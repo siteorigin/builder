@@ -45,9 +45,8 @@ describe('the request for a finding', () => {
     expect(findingHandoff(twin.state, finding('SEO_DESCRIPTION_MISSING', pageSeo(id, 'description')))?.text).toBe('Write a meta description for the “About” (/team/about/) page');
   });
 
-  it('asks for llms.txt and robots.txt as changes to the whole site', () => {
+  it('asks for robots.txt as a change to the whole site', () => {
     const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text, hostOnly: true });
-    expect(findingHandoff(base, finding('SEO_LLMS_TXT_OFF', { kind: 'site', field: 'llmsTxt' }, { severity: 'info', pillar: 'agentic' }))).toEqual(site('Turn on llms.txt so AI agents get an index of the site’s pages'));
     expect(findingHandoff(base, finding('SEO_SEARCH_CRAWLERS_BLOCKED', { kind: 'site', field: 'crawlerPolicy' }))).toEqual(site('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules'));
     // Whether AI training crawlers are let in is the author's own choice, which the request leaves alone.
     expect(findingHandoff(base, finding('SEO_AI_SEARCH_CRAWLERS_BLOCKED', { kind: 'site', field: 'crawlerPolicy' }))).toEqual(site('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules'));
@@ -650,7 +649,7 @@ describe('the request for a Project health warning', () => {
   it('gives a live session’s guest only what its host takes: a page’s or the whole site’s', () => {
     const entry: SeoHandoff = { mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_1', text: 'x' };
     const element: SeoHandoff = { mode: 'edit', scope: 'selection', pageId: about, ref: { owner: { kind: 'page', id: about }, instancePath: [], nodeId: 'n' }, text: 'x' };
-    const settings = findingHandoff(base, finding('SEO_LLMS_TXT_OFF', { kind: 'site', field: 'llmsTxt' }))!;
+    const settings = findingHandoff(base, finding('SEO_SEARCH_CRAWLERS_BLOCKED', { kind: 'site', field: 'crawlerPolicy' }))!;
     expect([entry, element, settings, toAbout, toSite, { mode: 'ask' as const, text: 'x' }].map(guestCanSend)).toEqual([false, false, false, true, true, true]);
   });
 });

@@ -669,11 +669,12 @@ describe('settings, audit and reserved addresses', () => {
     expect(projectSummary(changed, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: true, llmsFull: false, markdownMirrors: true, summary: 'Pots.' } });
   });
 
-  it('reports a site without llms.txt, and one whose llms.txt lists nothing', () => {
+  it('reports a site whose llms.txt lists nothing, and never one with llms.txt off', () => {
     const { state, home, services } = seoSite();
     const codes = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS')).map((f) => [f.code, f.pillar, f.severity, f.site, f.destination ?? null]);
     expect(codes(state)).toEqual([]);
-    expect(codes(run(state, { type: 'site.update', llmsTxt: false }))).toEqual([['SEO_LLMS_TXT_OFF', 'agentic', 'info', 'llmsTxt', { kind: 'site', field: 'llmsTxt' }]]);
+    // An index the author turned off is their choice (#2338).
+    expect(codes(run(state, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     const hidden = run(state, { type: 'page.update', pageId: home, noindex: true }, { type: 'page.update', pageId: services, noindex: true }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true } as never, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as never);
     expect(codes(hidden)).toEqual([['SEO_LLMS_TXT_EMPTY', 'agentic', 'warning', 'llmsTxt', null]]);
     // A published collection index alone is something llms.txt lists (#2323).
@@ -683,7 +684,7 @@ describe('settings, audit and reserved addresses', () => {
   it('leaves llms.txt off while Crawlers keeps AI search and AI assistants out, until the author turns it on (#2249)', () => {
     const { state } = seoSite();
     const only = run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' } });
-    const agentic = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS') || f.code === 'SEO_WEBMCP_OFF').map((f) => f.code);
+    const agentic = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS')).map((f) => f.code);
     expect(agentDiscovery(only.site).llmsTxt).toBe(false);
     expect(llmsTxt(only)).toBeUndefined();
     expect(agentic(only)).toEqual([]);
@@ -713,7 +714,7 @@ describe('settings, audit and reserved addresses', () => {
     expect(runSeoAudit(closed).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     const one = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } });
     expect(agentDiscovery(one.site).llmsTxt).toBe(true);
-    expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual(['SEO_LLMS_TXT_OFF']);
+    expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     expect(runSeoAudit(one).map((f) => f.code)).toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     // Search engines only with one AI assistant let back in has an AI reader again.
     const letIn = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'search-engines-only', overrides: { 'Claude-User': 'allow' } } });

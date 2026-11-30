@@ -154,8 +154,6 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     return null;
   }
   if (d.kind === 'site') {
-    if (f.code === 'SEO_WEBMCP_OFF') return siteSettings('Turn on WebMCP so AI agents in visitors’ browsers can use the site’s forms and search');
-    if (f.code === 'SEO_LLMS_TXT_OFF') return siteSettings('Turn on llms.txt so AI agents get an index of the site’s pages');
     if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     // Only the AI search engines the audit names: whether AI training crawlers are let in is the author's choice, kept as it is.
     if (f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
