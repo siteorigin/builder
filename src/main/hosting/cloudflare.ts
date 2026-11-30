@@ -22,7 +22,7 @@
 import { posix } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
-import { HOSTING_CANCELLED, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { HOSTING_CANCELLED, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
@@ -463,7 +463,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     return reached;
   }
 
-  const siteOf = (accountId: string, p: PagesProject): HostingSite => ({ id: p.name, name: p.name, accountId, url: siteUrl(p.subdomain) });
+  const siteOf = (accountId: string, p: PagesProject): HostingSite => ({ id: p.name, name: p.name, accountId, kind: 'pages', url: siteUrl(p.subdomain) });
 
   async function verifyToken(token: string, signal?: AbortSignal) {
     return { accounts: (await pagesAccounts(token, signal, true)).map((r) => r.account) };
@@ -476,7 +476,9 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     return { accounts: reached.map((r) => r.account), sites };
   }
 
-  async function createSite(token: string, o: { accountId: string; name?: string }, signal?: AbortSignal): Promise<HostingSite> {
+  async function createSite(token: string, o: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite> {
+    // A Pages project alone: a Worker, for a full site, comes with Cloudflare's full-site deploy.
+    if (o.kind !== 'pages') throw new HostingError('unsupported-target', 'The app can publish to a Cloudflare Pages project only, not a Worker, for now.');
     // Cloudflare names no project itself: one without a name is asked for again.
     const name = pagesProjectName(o.name ?? '');
     if (!name) throw new HostingError('invalid', 'Give the Cloudflare Pages project a name with letters or numbers in it.');
@@ -703,5 +705,14 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     return { deployId: deployment.id, url };
   }
 
-  return { id: 'cloudflare', verifyToken, listSites, createSite, deployFiles };
+  return {
+    id: 'cloudflare',
+    // Static sites in Pages projects by Direct Upload: a full site in a Worker, and its variables, come with Cloudflare's
+    // full-site deploy. Direct Upload sends no Functions, so a Pages project takes a static site alone.
+    capabilities: { targets: { pages: { modes: ['static'], env: false } } },
+    verifyToken,
+    listSites,
+    createSite,
+    deployFiles
+  };
 }

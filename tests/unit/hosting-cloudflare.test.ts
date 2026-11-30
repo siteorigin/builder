@@ -279,8 +279,8 @@ describe('Cloudflare Pages projects', () => {
         { id: OTHER, name: 'Agency' }
       ],
       sites: [
-        { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, url: 'https://bookshop-4xk.pages.dev/' },
-        { id: 'bookshop-blog', name: 'bookshop-blog', accountId: ACCOUNT, url: 'https://bookshop-blog.pages.dev/' }
+        { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-4xk.pages.dev/' },
+        { id: 'bookshop-blog', name: 'bookshop-blog', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-blog.pages.dev/' }
       ]
     });
     // As the controller keeps and shows an address: a public HTTPS one, written as a URL writes it.
@@ -306,31 +306,43 @@ describe('Cloudflare Pages projects', () => {
     expect(pagesProjectName('Caféine')).toBe('cafeine');
     expect(pagesProjectName(`${'a'.repeat(57)} b`)).toBe('a'.repeat(57));
     expect(pagesProjectName('¡¿!')).toBe('');
-    expect(await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop Café & Co!' })).toEqual({ id: 'bookshop-cafe-co', name: 'bookshop-cafe-co', accountId: ACCOUNT, url: 'https://bookshop-cafe-co-7qx.pages.dev/' });
+    expect(await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop Café & Co!', kind: 'pages' })).toEqual({ id: 'bookshop-cafe-co', name: 'bookshop-cafe-co', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-cafe-co-7qx.pages.dev/' });
     expect(cf.requests.at(-1)).toMatchObject({ method: 'POST', path: `/accounts/${ACCOUNT}/pages/projects`, auth: TOKEN, json: { name: 'bookshop-cafe-co', production_branch: 'main' } });
 
     const before = cf.requests.length;
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '¡¿!' }))).toMatchObject({ code: 'invalid' });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '¡¿!', kind: 'pages' }))).toMatchObject({ code: 'invalid' });
     // Cloudflare names no project itself: one asked for without a name is refused here, before any request.
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('Give the Cloudflare Pages project a name') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, kind: 'pages' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('Give the Cloudflare Pages project a name') });
+    expect(cf.requests).toHaveLength(before);
+  });
+
+  it('takes a static site in a Pages project alone, and makes no Worker', async () => {
+    const { cf, adapter } = setup();
+    // Direct Upload sends no Functions: a full site, and the variables its endpoints read, are not claimed.
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false } } });
+    expect(adapter.deployServer).toBeUndefined();
+    expect(adapter.listEnv).toBeUndefined();
+    expect(adapter.setEnv).toBeUndefined();
+    const before = cf.requests.length;
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop api', kind: 'worker' }))).toMatchObject({ code: 'unsupported-target' });
     expect(cf.requests).toHaveLength(before);
   });
 
   it('says a name is taken, the token cannot make projects, or Cloudflare may have made it without saying', async () => {
     const { cf, adapter } = setup();
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop' }))).toEqual(expect.objectContaining({ code: 'invalid', message: expect.stringContaining('already has a Pages project named bookshop') }));
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'pages' }))).toEqual(expect.objectContaining({ code: 'invalid', message: expect.stringContaining('already has a Pages project named bookshop') }));
     // Known by Cloudflare's code alone, whatever the status.
     cf.hook = (r) => (r.method === 'POST' ? refusal(400, 8000002, 'A project with this name already exists.') : undefined);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Shop two' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('named shop-two') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Shop two', kind: 'pages' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('named shop-two') });
     cf.hook = null;
     cf.readOnly.add(ACCOUNT);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop' }))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('permission to create Cloudflare Pages projects') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop', kind: 'pages' }))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('permission to create Cloudflare Pages projects') });
     cf.readOnly.clear();
     cf.hook = (r) => {
       if (r.method === 'POST') throw new TypeError('socket hang up');
       return undefined;
     };
-    const lost = await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop' }));
+    const lost = await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop', kind: 'pages' }));
     expect(lost).toMatchObject({ code: 'failed', message: expect.stringContaining('Refresh the list of projects') });
     // Making a project is never asked twice.
     expect(cf.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/pages/projects')).length).toBe(4);

@@ -1,8 +1,9 @@
 /**
- * Handing a built and verified static website to a hosting provider (#2492). The controller builds and checks the
- * website as the website export does (buildFromStaging), in its isolated staging copy; what this module gets is that
- * build's root folder. It lists every file of it with their digests, searches each for the user's secrets, and only
- * then hands the files to the provider's adapter, saying each stage as it reaches it.
+ * Handing a built and verified website to a hosting provider (#2492). The controller builds and checks the website as
+ * the website export does (buildFromStaging), in its isolated staging copy; what this module gets is that build's root
+ * folder, or for a full site (#2522) the host adapter's build in its parts (provider.ts, StagedServerBuild). It lists
+ * every file of it with their digests, searches each for the user's secrets, server code and host configuration as
+ * much as pages, and only then hands the files to the provider's adapter, saying each stage as it reaches it.
  *
  * The search is for what the user saved in the app (source secrets, AI keys, remote and hosting tokens), in each file's
  * name, its text in every form a secret can be written, and its raw bytes. A pattern for credentials in general is not
@@ -10,17 +11,17 @@
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeEntities } from '@shared/html-entities';
 import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
-import { HOSTING_OUTCOME_UNKNOWN, HOSTING_CANCELLED, type HostingFailure, type HostingStage } from '@shared/hosting';
+import { HOSTING_OUTCOME_UNKNOWN, HOSTING_CANCELLED, hostingKindTakes, type HostingFailure, type HostingStage, type HostingTargetKind } from '@shared/hosting';
 import type { ExportStage } from '@shared/api';
 import { holdsSecret } from '../sources/sync';
 import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
-import { HostingError, type DeployFile, type DeployOutcome, type HostingProviderAdapter } from './provider';
+import { HostingError, type DeployFile, type DeployOutcome, type HostingProviderAdapter, type ServerBuildArtifact, type StagedServerBuild } from './provider';
 
 /** The most files a website handed to a provider may have: more than any brochure or blog site builds. */
 export const MAX_DEPLOY_FILES = 20_000;
@@ -66,12 +67,17 @@ export async function deployManifest(root: string, opts: { signal?: AbortSignal;
   };
   await walk('');
   paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return listedFiles(root, paths, '', opts);
+}
+
+/** `paths` below `root`, each read once to be searched (by `prefix` + its path) and hashed. */
+async function listedFiles(root: string, paths: readonly string[], prefix: string, opts: { signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null }): Promise<DeployFile[]> {
   const files: DeployFile[] = [];
   for (const path of paths) {
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
     const abs = join(root, ...path.split('/'));
     const bytes = await fs.readFile(abs);
-    const refused = opts.inspect?.(path, bytes);
+    const refused = opts.inspect?.(prefix + path, bytes);
     if (refused) throw new DeployListError(refused, 'secret');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     files.push({
@@ -90,6 +96,86 @@ export async function deployManifest(root: string, opts: { signal?: AbortSignal;
     });
   }
   return files;
+}
+
+/** A path below a folder as a build names it: forward slashes, no empty, `.` or `..` part, nothing absolute. */
+const relOk = (v: unknown, allowEmpty = false): v is string =>
+  typeof v === 'string' && v.length <= 1024 && (v === '' ? allowEmpty : !v.includes('\\') && !v.includes('\0') && v.split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
+
+/**
+ * A full site's build (#2522) as it is handed to a provider: every file of its three parts, each read once to be
+ * searched and hashed as a static site's are. The build must lie inside `within` (the staged project), and each of its
+ * files be a plain file reached through plain folders only: a link anywhere on the way leads somewhere that is no part
+ * of the build. Its server code names its entry modules among its own files.
+ */
+export async function serverArtifact(build: StagedServerBuild, opts: { within: string; signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null }): Promise<ServerBuildArtifact> {
+  const unreadable = () => new DeployListError('The website’s server build could not be read, so it was not published.');
+  if (!build || typeof build.root !== 'string' || !isAbsolute(build.root)) throw unreadable();
+  // The staged project itself is a root too: Netlify's adapter, for one, writes the pages and the functions apart.
+  const inside = relative(opts.within, build.root);
+  if (inside.split(sep)[0] === '..' || isAbsolute(inside)) throw unreadable();
+  const parts = [build.assets, build.server, build.config];
+  if (parts.some((p) => !p || !relOk(p.dir, true) || !Array.isArray(p.files))) throw unreadable();
+  if (parts.reduce((n, p) => n + p.files.length, 0) > MAX_DEPLOY_FILES) throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
+  // Spread first, so a list with holes is read as the undefined it holds there, never skipped.
+  if (parts.some((p) => ![...p.files].every((f) => relOk(f)) || new Set(p.files).size !== p.files.length)) throw unreadable();
+  const serverFiles = new Set(build.server.files);
+  if (!Array.isArray(build.server.entries) || !build.server.entries.length || ![...build.server.entries].every((e) => typeof e === 'string' && serverFiles.has(e))) throw unreadable();
+  // Each file is one part's alone, as the staged project names it: never server code listed as an asset too, which
+  // the host would serve to anyone; and never in the staged project's own node_modules, the build tools kept for the
+  // next build once this one is handed over.
+  const listed = new Set<string>();
+  const atRoot = inside ? inside.split(sep).join('/') : '';
+  for (const p of parts)
+    for (const f of p.files) {
+      const rel = [p.dir, f].filter(Boolean).join('/');
+      // Compared as a disk that ignores case, or the form of an accented letter, would find the file: lower-cased, and
+      // folded up and down too, so letters with two lower-case forms (σ and ς) meet, and ß still meets ẞ.
+      const n = rel.normalize('NFC');
+      const keys = [n.toLowerCase(), n.toUpperCase().toLowerCase()];
+      if (keys.some((k) => listed.has(k))) throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
+      for (const k of keys) listed.add(k);
+      if ([atRoot, rel].filter(Boolean).join('/').split('/')[0].normalize('NFC').toUpperCase().toLowerCase() === 'node_modules') throw unreadable();
+    }
+  const stopped = () => {
+    if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
+  };
+  // Every folder from the staged project to the build's root, and on to each file, is looked at once: a plain folder,
+  // never a link, which would lead to files that are no part of the build.
+  const seen = new Set<string>();
+  const plainFrom = async (base: string, rel: string, lastIsFile: boolean, shown: (part: string) => string) => {
+    if (!rel) return;
+    const at = rel.split('/');
+    for (let i = 1; i <= at.length; i++) {
+      stopped();
+      const abs = join(base, ...at.slice(0, i));
+      const last = i === at.length;
+      const file = last && lastIsFile;
+      if (!file && seen.has(abs)) continue;
+      const st = await fs.lstat(abs).catch(() => null);
+      if (!st || (file ? !st.isFile() : !st.isDirectory())) throw new DeployListError(`The website’s server build has ${shown(at.slice(0, i).join('/'))}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`);
+      if (!file) seen.add(abs);
+    }
+  };
+  // The staged project itself too: never a link put in its place.
+  stopped();
+  const withinSt = await fs.lstat(opts.within).catch(() => null);
+  if (!withinSt?.isDirectory()) throw unreadable();
+  await plainFrom(opts.within, atRoot, false, () => 'a folder on the way to it');
+  stopped();
+  const rootSt = await fs.lstat(build.root).catch(() => null);
+  if (!rootSt?.isDirectory()) throw unreadable();
+  const list = async (dir: string, files: readonly string[]) => {
+    const prefix = dir ? `${dir}/` : '';
+    for (const f of files) await plainFrom(build.root, prefix + f, true, (part) => part);
+    return listedFiles(dir ? join(build.root, ...dir.split('/')) : build.root, files, prefix, opts);
+  };
+  return {
+    provider: build.provider,
+    assets: { dir: build.assets.dir, files: await list(build.assets.dir, build.assets.files) },
+    server: { dir: build.server.dir, entries: [...build.server.entries], files: await list(build.server.dir, build.server.files) },
+    config: { dir: build.config.dir, files: await list(build.config.dir, build.config.files) }
+  };
 }
 
 /** The most a compressed file of the website is read to once unpacked, to be searched. */
@@ -152,6 +238,11 @@ function siteAddress(v: unknown): string | null {
 export interface DeployBuiltOptions {
   /** The built website's root folder. */
   root: string;
+  /**
+   * A full site (#2522): the host adapter's build, inside `within` (the staged project), deployed to a target of
+   * `kind` through the adapter's deployServer in place of `root`'s files.
+   */
+  server?: { build: StagedServerBuild; within: string; kind: HostingTargetKind };
   adapter: HostingProviderAdapter;
   token: string;
   accountId: string;
@@ -173,9 +264,14 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
+  const inspect = (path: string, bytes: Buffer) => secretInFile(path, bytes, values);
   let files: DeployFile[];
+  let artifact: ServerBuildArtifact | null = null;
   try {
-    files = await deployManifest(opts.root, { signal: opts.signal, inspect: (path, bytes) => secretInFile(path, bytes, values) });
+    if (opts.server) {
+      artifact = await serverArtifact(opts.server.build, { within: opts.server.within, signal: opts.signal, inspect });
+      files = [...artifact.assets.files, ...artifact.server.files, ...artifact.config.files];
+    } else files = await deployManifest(opts.root, { signal: opts.signal, inspect });
   } catch (e) {
     if (opts.signal.aborted) return cancelled;
     const message = e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`;
@@ -183,21 +279,28 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   }
   if (opts.signal.aborted) return cancelled;
   if (!files.length) return { ok: false, code: 'failed', message: 'The built website has no files, so nothing was published.' };
+  // Built with another host's adapter, it would not run there.
+  if (artifact && artifact.provider !== opts.adapter.id) return { ok: false, code: 'failed', message: 'The website’s server was built for another host, so nothing was published.' };
+  // A full site goes only to an adapter that can deploy one, to a kind of target that takes one: the controller checked
+  // its capabilities, and this is its method.
+  const deployServer = opts.adapter.deployServer?.bind(opts.adapter);
+  if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a full site, so nothing was published.' };
+  if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a full site from the app yet, so nothing was published.' };
   const stop = await opts.beforeUpload?.();
   if (stop) return stop;
   if (opts.signal.aborted) return cancelled;
   opts.stage('upload', 0, files.length);
   let outcome: DeployOutcome;
+  const request = {
+    accountId: opts.accountId,
+    siteId: opts.siteId,
+    signal: opts.signal,
+    onProgress: (done: number, total: number) => {
+      if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
+    }
+  };
   try {
-    outcome = await opts.adapter.deployFiles(opts.token, {
-      accountId: opts.accountId,
-      siteId: opts.siteId,
-      files,
-      signal: opts.signal,
-      onProgress: (done, total) => {
-        if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
-      }
-    });
+    outcome = artifact && deployServer && opts.server ? await deployServer(opts.token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(opts.token, { ...request, files });
   } catch (e) {
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;

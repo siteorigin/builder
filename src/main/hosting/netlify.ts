@@ -332,11 +332,13 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     if (!isRecord(v) || !str(v.id) || !str(v.name)) return null;
     const accountId = accountOf(v);
     if (!accountId) return null;
-    return { id: v.id as string, name: v.name as string, accountId, url: httpsUrl(v.ssl_url) ?? httpsUrl(v.url) };
+    return { id: v.id as string, name: v.name as string, accountId, kind: 'site', url: httpsUrl(v.ssl_url) ?? httpsUrl(v.url) };
   };
 
   return {
     id: 'netlify',
+    // Static sites for now: a full site and its variables come with Netlify's full-site deploy (#2528).
+    capabilities: { targets: { site: { modes: ['static'], env: false } } },
 
     async verifyToken(token, signal) {
       try {
