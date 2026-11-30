@@ -1025,15 +1025,18 @@ function lessRetired(full: Collection, less: Collection): boolean {
     const f = own(full.entries, id);
     if (!f) return false;
     const values = Object.fromEntries(Object.entries(f.values ?? {}).filter(([name]) => !(Object.hasOwn(fields, name) && !Object.hasOwn(kept, name))));
-    const terms = Object.fromEntries(
-      Object.entries(f.terms ?? {}).flatMap(([tax, termIds]) => {
-        const left = termIds.filter((t) => !retiredTerm(tax, t));
-        return left.length ? [[tax, left]] : [];
-      })
-    );
-    const { values: _v, terms: _t, ...rest } = f;
+    // Filed under nothing, a grouping says what no filing there does, on either side.
+    const filed = (terms: EntryDoc['terms'], keep: (tax: string, t: string) => boolean) =>
+      Object.fromEntries(
+        Object.entries(terms ?? {}).flatMap(([tax, termIds]) => {
+          if (!Array.isArray(termIds)) return [[tax, termIds]];
+          const left = termIds.filter((t) => keep(tax, t));
+          return left.length ? [[tax, left]] : [];
+        })
+      );
+    const { values: _v, terms: ft, ...rest } = f;
     const { values: lv, terms: lt, ...lrest } = less.entries[id];
-    return sameValue(rest, lrest) && sameValue(values, lv ?? {}) && sameValue(terms, lt ?? {});
+    return sameValue(rest, lrest) && sameValue(values, lv ?? {}) && sameValue(filed(ft, (tax, t) => !retiredTerm(tax, t)), filed(lt, () => true));
   });
 }
 
