@@ -395,7 +395,7 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
           <div id="free-space-lead" className="storage-nothing">
             <p className="confirm-lead">There are no removed files to delete right now.</p>
             <p className="muted">
-              When you remove an image, font or document from Assets, its files are kept so Undo can bring it back. Once there are some, you can delete them here to free space.
+              When you remove an image, font, document, video or recording from Assets, its files are kept so Undo can bring it back. Once there are some, you can delete them here to free space.
               {shown.versions.count > 0 &&
                 (shown.versions.bytes - (shown.versions.historyBytes ?? 0) > 0
                   ? ` Saved versions take ${formatBytes(shown.versions.bytes)}; delete the ones you no longer need in History.`

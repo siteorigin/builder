@@ -70,7 +70,7 @@ import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/en
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
-import { absent, handleStamp, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
+import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
 
 export { statTrusted };
 import { claimedFiles, heldAsMedia, isVersionMedia, newVersionId, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, type PendingOutcome, type SavedVersion } from './versions';
@@ -164,14 +164,14 @@ const DROPPED_RUN_LIMIT = 200;
 /** How often an open project refreshes its lock, and how long an unrefreshed lock is still trusted. */
 export const LOCK_HEARTBEAT_MS = 30_000;
 export const LOCK_STALE_MS = 2 * 60_000;
-/**
- * Files written by the asset importer: name-hash8.ext, plus -480w style responsive copies. Documents (PDFs and the
- * like), videos and recordings are left out on purpose: authors placed such files in static/assets/ by hand before
- * the library took them, often with dated names ("rates-20240131.pdf") that look imported, and a sweep must never
- * delete one of those. A removed document's, video's or recording's file stays in the folder; exports leave it out.
- */
+/** Pictures and fonts written by the asset importer: name-hash8.ext, plus -480w style responsive copies. */
 const IMPORTED_ASSET_RE = IMPORTED_MEDIA_FILE;
-/** Documents, videos and recordings the importer named: never swept (see above), and never searched for the names of other files. */
+/**
+ * Documents, videos and recordings named as the importer names them, never searched for the names of other files.
+ * Authors placed such files in static/assets/ by hand before the library took them, often with dated names
+ * ("rates-20240131.pdf") that look imported, and those must never be counted as removed or deleted: one counts as the
+ * importer's only while its bytes still have the hash its name gives (see wroteWhole), as exports decide too.
+ */
 const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;
@@ -203,6 +203,8 @@ interface AssetInventory {
   pinned: Set<string>;
   /** For each history entry, the tokens of imported files its versions name. */
   byEntry: Array<Set<string>>;
+  /** A file the importer wrote: a picture or font named as it names them, or a document, video or recording whose bytes have the hash its name gives. */
+  imported(f: AssetFile): boolean;
   /** A file the project uses now: one the library lists, or one something in the project names. */
   inUse(f: AssetFile): boolean;
   /** An imported file nothing names: the project, recovery material and history all do without it. */
@@ -4895,6 +4897,25 @@ export class ProjectSession extends EventEmitter {
     }
   }
 
+  /**
+   * Whether the importer wrote `f`, a document, video or recording named as it names them: its bytes still have the
+   * hash its name gives. The answer is kept for as long as the file stays as it was, so a large video is read once.
+   */
+  private async wroteWhole(dir: string, f: AssetFile): Promise<boolean> {
+    const known = this.wholeFiles.get(f.name);
+    if (known && known.ino === f.ino && known.bytes === f.bytes && known.mtimeMs === f.mtimeMs) return known.own;
+    const read = await hashFileAt(join(dir, f.name), () => undefined);
+    if (typeof read !== 'object') return false;
+    // Only an answer about the very file the inventory saw counts, and is kept.
+    const st = await fs.lstat(join(dir, f.name)).catch(() => null);
+    if (!st?.isFile() || st.ino !== f.ino || st.size !== f.bytes || st.mtimeMs !== f.mtimeMs) return false;
+    const own = read.hash.startsWith(f.token);
+    this.wholeFiles.set(f.name, { ino: f.ino, bytes: f.bytes, mtimeMs: f.mtimeMs, own });
+    return own;
+  }
+  /** wroteWhole's answers, by file name. */
+  private wholeFiles = new Map<string, { ino: number; bytes: number; mtimeMs: number; own: boolean }>();
+
   /** What each stored version names, by hash and token. Versions never change, so the answers are kept. */
   private mentions = new Map<string, Map<string, boolean>>();
   /** What each project file names, by path and token, for as long as the file stays as it was. */
@@ -5031,7 +5052,10 @@ export class ProjectSession extends EventEmitter {
     // The library names its files outright; only the other imported files need a closer look.
     const library = new Set([...libraryFiles(this.docs.get(ASSETS_DOC)), ...libraryFiles(await this.diskContent(ASSETS_DOC))]);
     const listed = (f: AssetFile) => library.has(`static/assets/${f.name}`);
-    const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name);
+    // A document, video or recording the library no longer lists is read for its hash: an author's own file never counts.
+    const wrote = new Set<string>();
+    for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
+    const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
     const candidates = files.filter((f) => imported(f) && !listed(f));
     const tokens = [...new Set(candidates.map((f) => f.token))];
     const pinned = new Set<string>();
@@ -5054,7 +5078,7 @@ export class ProjectSession extends EventEmitter {
     const inUse = (f: AssetFile) => listed(f) || current.has(f.token);
     // A sweep never takes a file in its grace period, nor one whose token it did not ask the project about.
     const due = (f: AssetFile) => mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS;
-    return { dir, files, pinned, byEntry, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !pinned.has(f.token) && !inHistory(f.token) };
+    return { dir, files, pinned, byEntry, imported, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !pinned.has(f.token) && !inHistory(f.token) };
   }
 
   /** Why space cannot be freed now, if so. */
@@ -5084,7 +5108,7 @@ export class ProjectSession extends EventEmitter {
         media.bytes += f.bytes;
         continue;
       }
-      if (!IMPORTED_ASSET_RE.test(f.name)) continue;
+      if (!inv!.imported(f)) continue;
       const inHistory = inv!.byEntry.some((s) => s.has(f.token));
       if (!inHistory && !inv!.pinned.has(f.token)) continue;
       kept.files++;

@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import type { AssetRecord } from '@shared/types';
@@ -57,6 +58,19 @@ function image(dir: string, slug: string, hash: string, bytes = 1000): { asset: 
     ]
   };
   return { asset, files };
+}
+
+/**
+ * A document, video or recording as the importer leaves it: one file named by the first eight characters of the
+ * SHA-256 of its bytes. `named` gives it another name instead, as an author's own file has (`rates-20240131.pdf`).
+ */
+function whole(dir: string, slug: string, ext: string, kind: 'document' | 'video' | 'audio', mime: string, bytes = 1000, named?: string): { asset: AssetRecord; file: string } {
+  mkdirSync(join(dir, ASSETS), { recursive: true });
+  const content = Buffer.alloc(bytes, slug);
+  const hash = createHash('sha256').update(content).digest('hex');
+  const file = named ?? `${slug}-${hash.slice(0, 8)}.${ext}`;
+  writeFileSync(join(dir, ASSETS, file), content);
+  return { asset: { id: `a_${slug}`, name: slug, file: `${ASSETS}/${file}`, mime, bytes, hash, kind, createdAt: new Date().toISOString() }, file };
 }
 
 async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
@@ -376,6 +390,52 @@ describe('project storage', () => {
     for (const f of named.files) expect(has(dir, f)).toBe(true);
     for (const f of unnamed.files) expect(has(dir, f)).toBe(false);
     for (const f of fresh.files) expect(has(dir, f)).toBe(true);
+  });
+  it('counts and frees removed documents, videos and recordings the importer wrote, never an author\'s own dated file (issue 2313)', async () => {
+    const { dir, s } = await make();
+    const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf', 4000);
+    const mp4 = whole(dir, 'tour', 'mp4', 'video', 'video/mp4', 5000);
+    const mp3 = whole(dir, 'jingle', 'mp3', 'audio', 'audio/mpeg', 3000);
+    // An author's own file the library took as it was, named like an imported one but not by its bytes' hash.
+    const own = whole(dir, 'rates', 'pdf', 'document', 'application/pdf', 700, 'rates-20240131.pdf');
+    await add(s, [pdf.asset, mp4.asset, mp3.asset, own.asset], 'Import 4 files');
+    let info = await s.storageInfo();
+    expect(info.media).toEqual({ files: 4, bytes: 12_700 });
+    expect(info.kept).toEqual({ files: 0, bytes: 0 });
+
+    await remove(s, [pdf.asset, mp4.asset, mp3.asset, own.asset], 'Remove 4 files');
+    await site(s, { name: 'Later' }, 'Later edit');
+    info = await s.storageInfo();
+    expect(info.media).toEqual({ files: 0, bytes: 0 });
+    expect(info.kept).toEqual({ files: 3, bytes: 12_000 });
+    expect(info.reclaim).toMatchObject({ files: { files: 3, bytes: 12_000 }, undo: ['Import 4 files', 'Remove 4 files'], keptUndo: 1 });
+
+    const r = await s.reclaimStorage(info.reclaim!.key);
+    expect(r).toMatchObject({ ok: true });
+    for (const f of [pdf.file, mp4.file, mp3.file]) expect(has(dir, f)).toBe(false);
+    expect(has(dir, own.file)).toBe(true);
+    expect(labels(s)).toEqual(['Later edit']);
+    expect((await s.storageInfo()).kept).toEqual({ files: 0, bytes: 0 });
+  });
+
+  it('sweeps a removed document the importer wrote once history lets it go, and leaves one whose bytes no longer match its name', async () => {
+    const { dir, s } = await make();
+    const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf');
+    const edited = whole(dir, 'menu', 'pdf', 'document', 'application/pdf');
+    const own = whole(dir, 'rates', 'pdf', 'document', 'application/pdf', 700, 'rates-20240131.pdf');
+    await add(s, [pdf.asset, edited.asset, own.asset], 'Import 3 documents');
+    await remove(s, [pdf.asset, edited.asset, own.asset], 'Remove 3 documents');
+    await site(s, { name: 'Later' }, 'Later edit');
+    // Changed by hand since it was imported: it is the author's now, whatever its name says.
+    writeFileSync(join(dir, ASSETS, edited.file), 'edited by hand');
+    const old = new Date(Date.now() - 60 * 60_000);
+    for (const f of [pdf.file, edited.file, own.file]) utimesSync(join(dir, ASSETS, f), old, old);
+    s.historyByteLimit = 1;
+    await s.collectGarbage();
+    expect(labels(s)).toEqual(['Later edit']);
+    expect(has(dir, pdf.file)).toBe(false);
+    expect(has(dir, edited.file)).toBe(true);
+    expect(has(dir, own.file)).toBe(true);
   });
 });
 
