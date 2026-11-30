@@ -108,6 +108,7 @@ describe('update_archive_seo', () => {
     expect(session.state.collections.journal.settings.taxonomies.categories.terms.materials).toMatchObject({ noindex: true });
     const before = structuredClone(session.state);
     expect(await tool(h, { collectionId: 'journal', description: 'The journal.', noindex: false })).toMatchObject({ ok: false });
+    expect(await tool(h, { collectionId: 'journal', description: 'The journal.', noindex: true })).toMatchObject({ ok: false });
     const refused = await tool(h, { collectionId: 'journal', noindex: true });
     expect(refused.ok).toBe(false);
     expect(session.state).toEqual(before);

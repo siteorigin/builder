@@ -1756,10 +1756,10 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
     (kept ? kept.field : long!).focus();
     return true;
   };
+  let cancelled = false;
   try {
     leaveField(root);
     root?.addEventListener('input', typed);
-    if (refused()) return;
     const landed = (await appliesLanded()) as PromiseSettledResult<ApplyOutcome>[];
     // A field hears its refusal after the change does.
     await new Promise((r) => setTimeout(r));
@@ -1782,13 +1782,14 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
       showArchiveLayout(subject.collectionId);
     } else {
       // It may save the writer's entry first: asked to go elsewhere meanwhile, it doesn't.
-      await openCollectionList(subject.collectionId, still);
+      await openCollectionList(subject.collectionId, () => !(cancelled = !still()));
     }
   } finally {
     off();
     root?.removeEventListener('input', typed);
   }
   // The button went with the view: focus goes to the rail, on the panel now showing.
+  if (cancelled) return;
   requestAnimationFrame(() => {
     const s = getState();
     const tab = s.leftTab;

@@ -178,6 +178,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await listed(page)).toEqual(['archive:posts:categories:news']);
     await scope.selectOption('collection:posts');
     expect(await listed(page)).toEqual(all.filter((k) => !k?.startsWith('page:')));
+    // The kind narrows what the words find, too.
+    await scope.selectOption('pages');
+    await search.fill('spring');
+    expect(await listed(page)).toEqual([]);
+    await scope.selectOption('collection:posts');
     await search.fill('nothing like it');
     expect(await listed(page)).toEqual([]);
     expect(await page.locator('.seo-ov-empty').textContent()).toContain('No page or post matches.');
@@ -202,6 +207,12 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await kind.locator('aside select[aria-label="Show"]').selectOption('entries');
     await kind.locator('.seo-back').click();
     await focusIn(kind, '.seo-ov .seo-scope');
+    // Words that match it too: the kind is still what left it out.
+    const both = await open(services);
+    await both.locator('aside select[aria-label="Show"]').selectOption('entries');
+    await both.locator('aside input[aria-label="Search by title or address"]').fill('s');
+    await both.locator('.seo-back').click();
+    await focusIn(both, '.seo-ov .seo-scope');
   });
 
   it('changes a page address, refuses one in use, and opens the page once what was typed is saved', async () => {
@@ -213,8 +224,8 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await applied(page)).toEqual([]);
     // Text that can't be saved keeps the view.
     await page.locator('.seo-edit').click();
+    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('Correct it or press Escape')));
     expect((await editor(page)).leftTab).toBe('seo');
-    expect((await editor(page)).toasts.join(' ')).toContain('Correct it or press Escape');
     // The reason is there again when the field takes the refused text up.
     await page.evaluate((s) => (globalThis as unknown as Win).choose(s), spring);
     await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
@@ -223,7 +234,8 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await address.focus();
     await address.press('Escape');
     expect(await address.inputValue()).toBe('/services/');
-    // Typed and not yet left: opening saves it first, and goes only once it has landed.
+    // Typed and not yet left: opening saves it first, and goes only once it has landed, to Edit.
+    await page.evaluate(() => (globalThis as unknown as Win).set({ mode: 'preview' }));
     await page.evaluate(() => (globalThis as unknown as Win).hold());
     await address.fill('/classes/');
     await page.locator('.seo-edit').click();
@@ -233,7 +245,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.evaluate(() => (globalThis as unknown as Win).release());
     await left(page);
     expect(await applied(page)).toEqual([{ type: 'page.update', pageId: 'pg_services', route: '/classes/' }]);
-    expect(await editor(page)).toMatchObject({ leftTab: 'pages', pageId: 'pg_services' });
+    expect(await editor(page)).toMatchObject({ leftTab: 'pages', mode: 'edit', pageId: 'pg_services' });
   });
 
   it('stays while something typed is too long to save', async () => {
@@ -243,6 +255,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('too long to save')));
     expect(await editor(page)).toMatchObject({ leftTab: 'seo', subject: category });
     expect(await applied(page)).toEqual([]);
+    // Put back, nothing holds the view.
+    await page.locator('#seo-view-description').press('Escape');
+    await page.locator('.seo-edit').click();
+    await left(page);
   });
 
   it('changes an entry slug, refuses one in use, and opens the entry in the writer', async () => {
@@ -274,6 +290,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.locator('#writer').getByRole('button', { name: 'Move to drafts' }).click();
     await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.')));
     expect(await applied(page)).toEqual([]);
+    // Going somewhere else is not held up by it.
+    await page.evaluate((s) => (globalThis as unknown as Win).set({ leftTab: 'seo', seoSubject: s }), category);
+    await page.locator('.seo-edit', { hasText: 'Open collection' }).click();
+    await left(page);
+    expect(await editor(page)).toMatchObject({ leftTab: 'posts', contentCollection: 'posts' });
   });
 
   it('stays in the view when the project refuses the save, or the author goes elsewhere or types on while it runs', async () => {

@@ -21,13 +21,16 @@ function addressNote(published: boolean, inside: number): string | undefined {
  * beside it while the text stays, and the text is kept under the page's own place, so the field finds it again wherever
  * it next shows. `lockedBecause` shows the saved address read-only, with that reason.
  */
-export function PageAddressField({ page, state, upd, id, lockedBecause }: { page: PageDoc; state: ProjectState; upd: PageUpd; id?: string; lockedBecause?: string }) {
+export function PageAddressField(props: Props) {
+  // Made Home (or another page shown), the field is another one: a reason given for the last one's text goes with it.
+  return <AddressField key={`${props.page.id}:${props.page.id === props.state.site.homePageId}`} {...props} />;
+}
+
+type Props = { page: PageDoc; state: ProjectState; upd: PageUpd; id?: string; lockedBecause?: string };
+
+function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const isHome = page.id === state.site.homePageId;
-  // A reason is kept with the field it was given for: made Home (or another page shown), the field is another one. Held
-  // so rather than cleared by an effect, which would run after a field taking up refused text had just said why.
-  const place = `${page.id}:${isHome}`;
-  const [problem, setProblem] = useState<{ place: string; message: string } | null>(null);
-  const error = problem?.place === place ? problem.message : null;
+  const [error, setError] = useState<string | null>(null);
   const hint = isHome ? 'The home page is always at /' : lockedBecause ?? addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
   return (
     <Field
@@ -51,7 +54,7 @@ export function PageAddressField({ page, state, upd, id, lockedBecause }: { page
             const plan = planPageAddress(state, page.id, v);
             return 'error' in plan ? { message: plan.error } : null;
           }}
-          onProblem={(p) => setProblem(p ? { place, message: p.message } : null)}
+          onProblem={(p) => setError(p?.message ?? null)}
           onCommit={(v) => upd({ route: v }, 'Change page address')}
           ariaLabel="Page address"
         />

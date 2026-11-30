@@ -5,6 +5,8 @@
  */
 import type { EntryDoc, EntrySeo, EntryStructuredType } from '@shared/types';
 import { typePhrase } from '@shared/entry-structured-data';
+import { normalizeRoute } from '@shared/routes';
+import { keptDraft, keptField } from './kept-drafts';
 import { applyOps } from '../store';
 import { followPostChange } from './post-draft';
 import type { PostRef } from './posts';
@@ -53,8 +55,17 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
   }
 }
 
-/** The place the SEO view keeps a post's slug text under while it can't be saved; the writer asks after it. */
+/** The place the SEO view keeps a post's slug text under while it can't be saved. */
 export const seoSlugKey = (post: PostRef) => `seo:entry:${post.collectionId}:${post.entryId}:slug`;
+
+/**
+ * Whether the view keeps slug text for the post that its saved slug (`slug`) doesn't say, whether or not the view still
+ * shows it. Text the project has caught up with since (an Undo) is nothing unsaved.
+ */
+export function seoSlugUnsaved(workspaceKey: string | undefined, post: PostRef, slug: string): boolean {
+  const kept = keptDraft(keptField(workspaceKey, seoSlugKey(post)));
+  return !!kept && normalizeRoute(kept.text).slice(1, -1) !== slug;
+}
 
 /**
  * Save an edit of `post`'s search settings made outside the post writer (the SEO view): written as the writer writes

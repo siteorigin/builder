@@ -366,7 +366,8 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
     const key = returnTo.current;
     returnTo.current = null;
     if (!key || !ref.current) return;
-    const by = !matching || matching.has(key) ? '.seo-ov-filter input' : filter.query.trim() ? '.seo-search input' : '.seo-scope';
+    const left = groups.flatMap((g) => g.documents).find((d) => d.key === key);
+    const by = !matching || matching.has(key) ? '.seo-ov-filter input' : left && seoMatches(left, { query: filter.query, scope: 'all' }) ? '.seo-scope' : '.seo-search input';
     const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
     at?.focus();
     at?.scrollIntoView({ block: 'nearest' });
