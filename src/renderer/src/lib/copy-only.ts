@@ -4,10 +4,12 @@ import { isBinding, type ElementRef, type ProjectState } from '@shared/types';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { isSyncedCollection } from '@shared/collections';
 import { shownOnceIn } from '@engine/slots';
+import type { CodeTextTarget } from './model';
 
 /**
  * A live session's copy editor (#1318): the host's project is read-only to it but for the words of the text on its
- * pages and the copy and pictures of the components placed there that the host's grant names. This is what its editor
+ * pages and the copy and pictures of the components placed there, and of their lists' items, that the host's grant
+ * names. This is what its editor
  * offers and lets through to the host; the host checks every edit again, against the project as the edit would leave
  * it (engine/copy-editor.ts), and is the one that decides.
  */
@@ -53,6 +55,38 @@ export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, r
 }
 
 /**
+ * The lists of this placement whose items a copy editor may reword (#2191), in the design's order, each with the
+ * fields of an item the grant names for its design (`list.field`): a list the placement holds itself, or shows from
+ * its design, never one that comes from elsewhere, is filled from a collection or is worked out from the site's pages.
+ * Its items stay as they are: none is added, removed or moved.
+ */
+export function copyEditableListsOf(state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef): { prop: string; fields: string[] }[] {
+  const node = pageNode(state, ref);
+  if (node?.kind !== 'instance') return [];
+  const def = own(state.components, node.definitionId);
+  const granted = own(grant.props, node.definitionId);
+  if (!def || !Array.isArray(granted)) return [];
+  return Object.entries(def.properties).flatMap(([prop, schema]) => {
+    if (schema.type !== 'list' || schema.feed || isBinding(own(node.props, prop)) || Object.hasOwn(node.listSources ?? {}, prop)) return [];
+    const fields = Object.keys(schema.fields).filter((field) => granted.includes(`${prop}.${field}`));
+    return fields.length ? [{ prop, fields }] : [];
+  });
+}
+
+/** Whether a copy editor may reword this field of the items of this placement's list (copyEditableListsOf). */
+export const copyEditableItemField = (state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef, prop: string, field: string): boolean => copyEditableListsOf(state, grant, ref).some((l) => l.prop === prop && l.fields.includes(field));
+
+/**
+ * Whether a copy editor may type over a code placement's marked text on the page (#2191): a property, or one field of
+ * a list's item, its editor offers for that placement; never one field of an object.
+ */
+export function copyEditableCode(state: ProjectState, grant: CopyOnlyGrant, t: Pick<CodeTextTarget, 'owner' | 'nodeId' | 'prop' | 'field' | 'itemId'>): boolean {
+  const ref: ElementRef = { owner: t.owner, instancePath: [], nodeId: t.nodeId };
+  if (t.field === undefined) return copyEditablePropsOf(state, grant, ref).includes(t.prop);
+  return t.itemId !== undefined && copyEditableItemField(state, grant, ref, t.prop, t.field);
+}
+
+/**
  * Why a copy editor's editor does not send this batch to the host, naming the operation, or null when it goes: every
  * operation must be one the host lets a copy editor make (shared/live/copy-editor.ts), to text or a property this
  * editor offers. What the host checks against the project as the edit would leave it (a link retargeted in rich text,
@@ -81,7 +115,9 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return { message: 'A copy editor changes only text and pictures.', operationIndex };
     const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
     if (op.type === 'node.setContent' && !copyEditableText(state, ref)) return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };
-    if (op.type === 'instance.setProp' && !copyEditablePropsOf(state, grant, ref).includes(op.prop)) return { message: 'Only the host can change that.', operationIndex };
+    if (op.type === 'instance.setProp' && op.itemId !== undefined && op.field !== undefined) {
+      if (!copyEditableItemField(state, grant, ref, op.prop, op.field)) return { message: 'Only the host can change that.', operationIndex };
+    } else if (op.type === 'instance.setProp' && !copyEditablePropsOf(state, grant, ref).includes(op.prop)) return { message: 'Only the host can change that.', operationIndex };
   }
   return null;
 }

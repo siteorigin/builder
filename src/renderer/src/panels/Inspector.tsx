@@ -93,7 +93,7 @@ import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, se
 import { isRequiredRefusal } from '@shared/required';
 import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
-import { copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
+import { copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -725,6 +725,7 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
   const ref = selection && selection.owner.kind === 'page' && selection.instancePath.length ? { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] } : selection;
   const node = ref && !ref.slot ? resolveRef(state, ref).node : undefined;
   const props = ref && node?.kind === 'instance' ? copyEditablePropsOf(state, grant, ref) : [];
+  const lists = ref && node?.kind === 'instance' ? copyEditableListsOf(state, grant, ref) : [];
   const text = !!ref && node?.kind === 'text' && copyEditableText(state, ref);
   const note = grant.paused ? <p className="insp-note">{reason}</p> : null;
   const page = !ref && pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
@@ -761,7 +762,8 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
         <Section title="Content" id="copy-content" level={LEVEL}>
           {text && node.kind === 'text' ? <CopyTextField state={state} owner={ref.owner} node={node} /> : null}
           {node.kind === 'instance' && def && props.length ? <CopyPropFields state={state} owner={ref.owner} node={node} def={def} props={props} /> : null}
-          {!text && !props.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
+          {node.kind === 'instance' && def && lists.length ? <CopyListFields state={state} owner={ref.owner} node={node} def={def} lists={lists} /> : null}
+          {!text && !props.length && !lists.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
         </Section>
       </LockedFields>
     </div>
@@ -814,6 +816,49 @@ function CopyPropFields({ state, owner, node, def, props }: { state: ProjectStat
               typedAt={def.kind === 'code' ? here : undefined}
               copyOnly
             />
+          </div>
+        );
+      })}
+    </FieldHome>
+  );
+}
+
+/**
+ * The copy and pictures of the items of a placement's lists that the host lets a copy editor change (#2191): each item
+ * in the list's order, under its name, with only those fields. The list keeps its items: none is added, removed or
+ * moved here. Laid out as findField reads a list item's field, so Find and replace's Open and a double-click on the
+ * page land on it.
+ */
+function CopyListFields({ state, owner, node, def, lists }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; def: ComponentDefinition; lists: { prop: string; fields: string[] }[] }) {
+  const here = refTo(owner, node.id);
+  const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  return (
+    <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+      {lists.map(({ prop, fields }) => {
+        const schema = asCodeTakes(state, def, prop, def.properties[prop] as ListProp);
+        const items = (Array.isArray(node.props[prop]) ? node.props[prop] : schema.default) as ListItem[];
+        return (
+          <div key={prop} data-field={prop} className="copy-list">
+            <p className="copy-list-title">{schema.label}</p>
+            {items.map((item, i) => (
+              <div key={item.id} id={`list-item-${item.id}`} className="insp-group" role="group" aria-label={`${schema.itemLabel} ${i + 1}`}>
+                <p className="copy-list-item-title faint">{itemTitle(def, items, prop, item.id).replace(/^./, (c) => c.toUpperCase())}</p>
+                <FieldHome part={`prop:${prop}`} alive={propAlive(owner, node.id, prop)}>
+                  {fields.map((field) => {
+                    const f = schema.fields[field];
+                    const at = { itemId: item.id, field };
+                    const set = (value: unknown, edit?: PendingEdit) => claim(prop, at, () => applyListOp(owner, node.id, prop, { kind: 'field', itemId: item.id, field, value, edit }, fieldLabel(state, schema.label, here), `${node.id}:${prop}:${item.id}:${field}`));
+                    return (
+                      <div key={field} data-field={field}>
+                        <FieldHome part={`item:${item.id}:${field}`} alive={rowAlive(owner, node.id, prop, item.id, field)}>
+                          <ScalarField schema={f} value={Object.hasOwn(item, field) ? item[field] : f.default} state={state} onChange={set} copyOnly {...(refused(prop)(at) ? { error: refused(prop)(at) } : {})} />
+                        </FieldHome>
+                      </div>
+                    );
+                  })}
+                </FieldHome>
+              </div>
+            ))}
           </div>
         );
       })}

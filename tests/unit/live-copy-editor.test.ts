@@ -13,7 +13,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
-import { copyBatchProblem, copyEditablePropsOf, copyEditableText } from '../../src/renderer/src/lib/copy-only';
+import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePropsOf, copyEditableText } from '../../src/renderer/src/lib/copy-only';
 import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
@@ -983,6 +983,37 @@ describe('what a copy editor’s editor offers (#1318)', () => {
       })();
       expect(host, JSON.stringify(ops)).toBe(true);
     }
+  });
+
+  it('offers the items of a section’s list field by field, and sends the host only those fields (#2191)', () => {
+    let state = createStarterState('blank', 'Shipped', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'features.grid' }]);
+    state = r.state;
+    const grid = r.results[0].nodeId as string;
+    const items = node<InstanceNode>(state, owner, grid).props.items as Array<{ id: string }>;
+    const grant = grantOf(state);
+    expect(copyEditableListsOf(state, grant, at(owner, grid))).toEqual([{ prop: 'items', fields: ['title', 'description', 'linkLabel'] }]);
+    const title: EditOperation = { type: 'instance.setProp', owner, nodeId: grid, prop: 'items', itemId: items[0].id, field: 'title', value: 'Garden design' };
+    expect(copyBatchProblem(state, grant, [title])).toBeNull();
+    expect(copyEdit(state, [title]).problem).toBeNull();
+    for (const op of [
+      { ...title, field: 'link', value: { type: 'url', target: 'https://evil.example' } },
+      { ...title, field: 'icon', value: 'star' },
+      { type: 'instance.setProp', owner, nodeId: grid, prop: 'items', itemId: items[0].id, value: { title: 'Garden design' } },
+      { type: 'instance.listRemove', owner, nodeId: grid, prop: 'items', itemId: items[0].id }
+    ] as EditOperation[]) {
+      expect(copyBatchProblem(state, grant, [op]), JSON.stringify(op)).not.toBeNull();
+    }
+    // Typed over on the page: a granted field of an item, or a granted property, and nothing else.
+    expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'items', itemId: items[0].id, field: 'title' })).toBe(true);
+    expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'heading' })).toBe(true);
+    expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'items', itemId: items[0].id, field: 'link' })).toBe(false);
+    expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'headingLevel' })).toBe(false);
+    // A list shown from a collection is the collection's to change.
+    const connected = withNode(state, owner, grid, { ...node<InstanceNode>(state, owner, grid), listSources: { items: { query: { collection: 'services' }, fields: { title: 'title' } } } });
+    expect(copyEditableListsOf(connected, grant, at(owner, grid))).toEqual([]);
+    expect(copyBatchProblem(connected, grant, [title])).not.toBeNull();
   });
 });
 
