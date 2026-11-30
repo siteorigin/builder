@@ -127,12 +127,13 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget 
       i += marker[0].length;
       continue;
     }
-    if (c === '\n') {
-      // Two spaces at a line's end is a break; otherwise lines of a paragraph run on.
-      // Looked at in the text first: rewriting what is made at every line would read a long paragraph over and over.
-      if (text[i - 1] === ' ' && text[i - 2] === ' ') out = out.replace(/ {2,}$/, () => keep('<br>'));
-      out += '\n';
-      i++;
+    if (c === ' ') {
+      // Two spaces at a line's end is a break; otherwise lines of a paragraph run on. Each run of spaces is read once,
+      // here: looking back over what is made at every break would read a long paragraph over and over.
+      let j = i + 1;
+      while (text[j] === ' ') j++;
+      out += j - i > 1 && text[j] === '\n' ? keep('<br>') : text.slice(i, j);
+      i = j;
       continue;
     }
     out += escapeHtml(c);
@@ -274,6 +275,15 @@ const NOTE_BREAKS = new RegExp(
 );
 const NOTE_CELLS = new RegExp(`</?t[dh]${TAG_REST}`, 'gi');
 const NOTE_PICTURES = new RegExp(`<img${TAG_REST}`, 'gi');
+/** One attribute of a tag, with its value however it is quoted. */
+const ATTRIBUTE = /\s([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+/** A picture tag's alt text, as text of the HTML. */
+function altOf(tag: string): string {
+  for (const [, name, double, single, bare] of tag.slice(4).matchAll(ATTRIBUTE)) {
+    if (name.toLowerCase() === 'alt') return (double ?? single ?? bare ?? '').replace(/>/g, '&gt;');
+  }
+  return '';
+}
 const ANY_TAG = /<(?:"[^"<]*"|'[^'<]*'|[^<>"'])*>/g;
 
 /** A note's HTML as one item's words: its paragraphs, list items, rows and lines of code each on a line of their own. */
@@ -283,7 +293,7 @@ function noteLine(html: string): string {
     // left open are read once.
     .replace(/<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g, (_m, code: string) => `<div>${code.split('\n').map((l) => (l ? `<code>${l}</code>` : '')).join('<br>')}</div>`)
     // A picture has no place in a line of text, and one would part the list: its words stand for it.
-    .replace(NOTE_PICTURES, (tag) => /\salt="([^"]*)"/i.exec(tag)?.[1].replace(/>/g, '&gt;') ?? '')
+    .replace(NOTE_PICTURES, altOf)
     .replace(NOTE_CELLS, ' ')
     .split(NOTE_BREAKS)
     .map((part) => part.trim())
@@ -449,7 +459,7 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
         } else if (!l.trim()) {
           blank = true;
           items[items.length - 1].lines.push('');
-        } else if (/^ {2,}/.test(l)) {
+        } else if (/^ {2,}/.test(l) && !(NOTE_DEF.test(l) && l.search(/\S/) < item0Width)) {
           // Less the indentation of the item's own words, so a list inside it keeps the depth of the lists inside that.
           items[items.length - 1].lines.push(l.replace(new RegExp(`^ {0,${Math.max(2, Math.min(item0Width, 4))}}`), ''));
           blank = false;

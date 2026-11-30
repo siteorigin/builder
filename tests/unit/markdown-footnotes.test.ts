@@ -100,6 +100,17 @@ describe('Markdown footnotes', () => {
     }
   });
 
+  it('leaves a note outdented from a numbered item’s words out of its list', () => {
+    const html = markdownToHtml('10. Item[^a].\n\n  [^a]: First paragraph.\n\n    Second paragraph.');
+    expect(html).toContain('<ol><li>Item[1].</li></ol>');
+    expect(items(html)).toEqual(['First paragraph.<br>Second paragraph.']);
+  });
+
+  it('stands a raw picture’s alt text in for it, however it is written', () => {
+    const md = `A[^a]\n\n[^a]: <img src="a.jpg" alt='one'> <img alt=two src="b.jpg"> <img title='x alt="no"' ALT = "three > 2">`;
+    expect(items(markdownToHtml(md))).toEqual(['one two three &gt; 2']);
+  });
+
   it('keeps a long label a footnote’s, never a link’s', () => {
     const id = 'a'.repeat(300);
     const html = markdownToHtml(`Claim[^${id}].\n\n[^${id}]: https://example.com/note`);
@@ -130,6 +141,8 @@ describe('Markdown footnotes', () => {
     expect(items(markdownToHtml(many))).toHaveLength(5000);
     markdownToHtml('[^a]: x\n' + '\n'.repeat(100_000) + 'end');
     markdownToHtml('[^'.repeat(100_000));
+    expect(markdownToHtml('A   \nB c  d')).toBe('<p>A<br>\nB c  d</p>');
+    expect(pastedMarkdownHtml(`# H[^a]\n\n[^a]: s\n\n${'    x  \n'.repeat(30_000)}`)).toContain('<br>x<br>');
     markdownToHtml(`A[^a]\n\n[^a]: ${'<pre>'.repeat(50_000)}`);
     expect(performance.now() - start).toBeLessThan(5000);
   });
