@@ -944,6 +944,7 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
     if (!a) continue;
     if (a.kind === 'repeat') return 'is inside a list, where every item would share one dialog or drawer.';
     if (a.kind === 'instance') return 'is in content placed in a nested component, which decides where (and how often) it shows; put it in the design itself.';
+    if (a.kind === 'slot') return 'is in what a slot shows while it is empty, which a placement can leave out while its buttons still name it.';
     if (a.kind !== 'element') continue;
     if (mayLink(a)) return 'is inside a card that links somewhere, where nothing inside could be used.';
     if (a.carousel !== undefined) return 'is inside a carousel’s slides.';
