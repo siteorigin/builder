@@ -3,7 +3,7 @@
  * content the new design has a place for, and what it would lose. The engine applies the plan; the Inspector shows
  * the same plan before the author confirms, so what it previews is what the change does.
  */
-import type { BindingRef, ComponentDefinition, InstanceNode, ItemStyles, ListItem, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema } from '@shared/types';
+import type { BindingRef, ComponentDefinition, InstanceNode, ItemStyles, ListConnection, ListItem, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema } from '@shared/types';
 import { isBinding, isBindingRef } from '@shared/types';
 import { spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { hasRequired, isEmptyPropValue } from '@shared/required';
@@ -16,6 +16,9 @@ import { clone } from './install';
 import { normalizeProp, normalizeScalar } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill, takesComponent } from './slots';
 import { shownSlots } from './theme-updates';
+import { connectionProblem, listDestinationProblem, queryCollectionOf } from './collection-sources';
+import { formDestinationLookup } from './form-destinations';
+import { fieldFitProblem, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
 
 /** A property (or list field) whose content carries over, by its label in the old design and in the new. */
 export interface SwapCarry {
@@ -39,6 +42,8 @@ export interface SwapPlan {
   overrides?: Record<string, ResponsiveStyles>;
   itemOverrides?: Record<string, ItemStyles>;
   slots?: Record<string, string[]>;
+  /** The collections its lists show, by the new design's list (#2199). */
+  listSources?: Record<string, ListConnection>;
   /** Whether the placement's own entrance stays (a design built in the editor shows one, and code placing data-appear={so_appear}). */
   keepAppear: boolean;
   /** The anchor its old design gave it, which the placement now keeps itself so in-page links still find it. */
@@ -321,7 +326,9 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     if (carried.has(key)) continue;
     if (schema.type === 'list' && schema.feed) {
       // A list the site fills (its articles, this page, a collection's posts) goes unless the new design fills one the same way.
-      if (!Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: `the new design does not fill it from the site's ${FEED_WORDS[schema.feed]}` });
+      // Connected to a collection, it goes where the connection does (planListSources says when it cannot).
+      const connected = !!node.listSources && typeof node.listSources === 'object' && Object.hasOwn(node.listSources, key);
+      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: `the new design does not fill it from the site's ${FEED_WORDS[schema.feed]}` });
       continue;
     }
     const v = effectiveValue(node, key, schema);
@@ -409,7 +416,66 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   // A form's own tool name and description (WebMCP) go with it unless it becomes another form.
   const tool = toolOverrides(node);
   if ((tool.toolName || tool.toolDescription) && !isWebMcpForm(target)) dropped.push({ label: 'Agent tool name and description', reason: 'only a contact or signup form is a tool for AI agents' });
+  if (node.listSources && typeof node.listSources === 'object' && Object.keys(node.listSources).length) planListSources(state, owner, node, source, plan, listTo, designs);
   return plan;
+}
+
+/**
+ * A list shown from a collection (#2199) stays connected where its items go to a list of the new design, each item
+ * field filled from the entry field that filled the field it came from; a list the site fills, connected, to the new
+ * design's list filled the same way. A connection the new list cannot show (a field every item needs left unfilled)
+ * goes, said, and the list shows its own items again.
+ */
+function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNode, source: ComponentDefinition, plan: SwapPlan, listTo: Map<string, string>, designs: ProjectState): void {
+  const { target, props } = plan;
+  const withTarget: ProjectState = { ...designs, components: { ...designs.components, [target.id]: target } };
+  const lookup = formDestinationLookup(withTarget);
+  const planned: Record<string, ListConnection> = {};
+  for (const [prop, raw] of Object.entries(node.listSources!)) {
+    const fromSchema = own(source.properties, prop);
+    const connection = normalizeConnection(raw);
+    const name = (connection && (queryCollectionOf(state, owner, connection.query)?.settings.name ?? connection.query.collectionId)) || 'a collection';
+    const label = `${fromSchema?.label ?? prop} from ${name}`;
+    const lose = (reason: string) => plan.dropped.push({ label, reason });
+    if (!connection || fromSchema?.type !== 'list') {
+      lose('the connection cannot be read');
+      continue;
+    }
+    // Its items' list; for a list the site fills, the new design's list of its name, then one filled the same way,
+    // then one filled by hand that shows the same fields.
+    const taken = new Set([...listTo.values(), ...Object.keys(planned)]);
+    const free = Object.entries(target.properties).filter(([k, t]) => t.type === 'list' && !taken.has(k)) as Array<[string, ListProp]>;
+    const showsFields = (t: ListProp) => matchNames<ScalarPropSchema>(fromSchema.fields, t.fields, scalarFits).size > 0;
+    const to = listTo.get(prop) ?? (fromSchema.feed ? (free.find(([k, t]) => k === prop && showsFields(t)) ?? free.find(([, t]) => t.feed === fromSchema.feed) ?? free.find(([, t]) => !t.feed && showsFields(t)))?.[0] : undefined);
+    const toSchema = to === undefined ? undefined : own(target.properties, to);
+    if (to === undefined || toSchema?.type !== 'list' || Object.hasOwn(planned, to)) {
+      lose('the new design has no list to show the collection');
+      continue;
+    }
+    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits);
+    // An entry field the new item field cannot show (a choice it no longer offers) goes alone, the rest staying connected.
+    const collection = queryCollectionOf(state, owner, connection.query);
+    const fields: Record<string, string> = {};
+    const usedFrom = new Set<string>();
+    for (const [k, src] of fieldMap) {
+      if (!Object.hasOwn(connection.fields, src)) continue;
+      const entryField = collection ? rowFieldSchema(collection, connection.fields[src]) : undefined;
+      if (entryField && fieldFitProblem(entryField, toSchema.fields[k])) continue;
+      fields[k] = connection.fields[src];
+      usedFrom.add(src);
+    }
+    const moved = normalizeConnection({ ...connection, fields })!;
+    const candidate: InstanceNode = { ...node, definitionId: target.id, props, listSources: { ...planned, [to]: moved } };
+    const problem = connectionProblem(withTarget, owner, candidate, to, moved) ?? listDestinationProblem(withTarget, candidate, to, lookup);
+    if (problem) {
+      lose(`“${target.name}” ${problem}`);
+      continue;
+    }
+    planned[to] = moved;
+    plan.kept.push({ from: label, to: `${toSchema.label} from ${name}` });
+    for (const src of Object.keys(connection.fields)) if (!usedFrom.has(src)) plan.dropped.push({ label: `${label} → ${own(fromSchema.fields, src)?.label ?? src}`, reason: `the new design’s ${toSchema.label} have no place for it` });
+  }
+  if (Object.keys(planned).length) plan.listSources = planned;
 }
 
 /** Each item of the old list as an item of the new: its ID kept, matched fields carried, the rest at their defaults. */

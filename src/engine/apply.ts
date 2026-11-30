@@ -2251,6 +2251,8 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   else delete node.itemOverrides;
   if (plan.slots) node.slots = plan.slots;
   else delete node.slots;
+  if (plan.listSources) node.listSources = plan.listSources;
+  else delete node.listSources;
   if (!plan.keepAppear) delete node.appear;
   // A form's tool name and description stay with it when it becomes another form, and go when it becomes something else.
   if (!isWebMcpForm(target)) delete node.webmcp;
