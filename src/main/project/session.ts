@@ -5729,13 +5729,15 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * What tells whether a project handed over (#2405) changed between attempts to save it: its documents, and each media
-   * file a version of them holds by size and time. The record of what was published and the brief are no part of one.
+   * file a version of them holds by its bytes (a file's time changes when the same one is put back). The record of what was published and the brief are no part of one.
    */
   private async handoverContents(): Promise<Array<[string, string]>> {
     const contents = [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE);
     for (const rel of await this.versionMediaPaths(this.docs)) {
-      const st = await fs.lstat(join(this.dir, rel)).catch(() => null);
-      contents.push([rel, st ? `${st.size}:${st.mtimeMs}` : '']);
+      // A link, or a file that can't be read, counts as missing, as a version holds it.
+      const path = join(this.dir, rel);
+      const bytes = (await fs.lstat(path).catch(() => null))?.isFile() ? await fs.readFile(path).catch(() => null) : null;
+      contents.push([rel, bytes ? sha(bytes) : '']);
     }
     return contents;
   }
