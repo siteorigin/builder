@@ -267,7 +267,7 @@ function EndpointTester({ opening, route, methods, previewReady }: { opening: st
             Stop
           </button>
         ) : (
-          <button type="button" className="btn btn-sm btn-primary" disabled={!previewReady || saving || !path.trim()} onClick={() => void send()}>
+          <button type="button" className="btn btn-sm btn-primary" disabled={!previewReady || !path.trim()} onClick={() => void send()}>
             Send
           </button>
         )}

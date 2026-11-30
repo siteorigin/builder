@@ -5657,16 +5657,23 @@ export class Controller {
     const fence = this.writeFence(s);
     let release: ((files: string[]) => void) | null = null;
     let r: EndpointWrite | null = null;
+    let broke = false;
     try {
       r = await write((change) =>
         fence(async () => {
           release = this.stage ? null : ((await s.previewHold?.().catch(() => null)) ?? null);
-          await change();
+          try {
+            await change();
+          } catch (e) {
+            // Stopped part way: what it left on disk is handed over too.
+            broke = true;
+            throw e;
+          }
         })
       );
     } finally {
       // Only what was written is handed over: a refused save or a route already taken changed nothing.
-      (release as ((files: string[]) => void) | null)?.(r?.ok ? files : []);
+      (release as ((files: string[]) => void) | null)?.(r?.ok || broke ? files : []);
     }
     if (!r.ok || this.session !== s) return r;
     if (this.stage) {
@@ -5676,7 +5683,7 @@ export class Controller {
     const dev = this.dev;
     if (!(await this.previewPublished(s.revision, 10_000)) || !route || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
     const preview = loopbackPreview(dev.url);
-    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route);
+    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && !this.closing });
     return r;
   }
 

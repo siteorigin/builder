@@ -39,24 +39,35 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
 }
 
 /**
- * Wait until the preview has API endpoint `route` in its route list (#2234): SvelteKit takes a new route file a moment
- * after Vite does. Asked with OPTIONS, which runs none of the endpoint's handlers: a route it has answers anything but
- * 404 (405 for a method the endpoint leaves out). True once it does, false when `timeoutMs` pass first.
+ * Wait until the preview has API endpoint `route`, whose module exports `methods`, in its route list (#2234):
+ * SvelteKit takes a new route file a moment after Vite does. Asked with OPTIONS, which runs none of the endpoint's
+ * handlers: SvelteKit answers it for an endpoint without one with 405 and the methods it has, which no hook, page or
+ * missing route answers with. True once it does, false when `timeoutMs` pass first or `live` says to stop.
  */
-export async function waitForEndpointRoute(address: string, route: string, request: typeof fetch = fetch, timeoutMs = 5_000): Promise<boolean> {
+export async function waitForEndpointRoute(
+  address: string,
+  route: string,
+  methods: string[],
+  opts: { request?: typeof fetch; timeoutMs?: number; live?: () => boolean } = {}
+): Promise<boolean> {
+  const { request = fetch, timeoutMs = 5_000, live = () => true } = opts;
   const url = new URL(route, address);
   const deadline = Date.now() + timeoutMs;
-  do {
+  const handled = methods.some((m) => m === 'OPTIONS' || m === 'fallback');
+  while (live()) {
     try {
-      const response = await request(url, { method: 'OPTIONS', signal: AbortSignal.timeout(2_000) });
+      const response = await request(url, { method: 'OPTIONS', redirect: 'manual', signal: AbortSignal.timeout(2_000) });
       await response.body?.cancel().catch(() => undefined);
-      if (response.status !== 404) return true;
+      const allowed = new Set((response.headers.get('allow') ?? '').split(',').map((m) => m.trim().toUpperCase()));
+      // An endpoint with its own OPTIONS (or fallback) handler answers it itself: anything but not found will do.
+      if (handled ? response.status !== 404 : response.status === 405 && methods.every((m) => allowed.has(m))) return true;
     } catch {
       // Not answering yet: asked again.
     }
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 100));
-  } while (true);
+  }
+  return false;
 }
 
 /** Wait until Vite can serve the generated home page, not merely accept connections. */

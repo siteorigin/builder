@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
 
 describe('generated preview client URLs', () => {
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
@@ -74,5 +74,32 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
     }
     const mentioned = vi.fn().mockResolvedValue(new Response('<title>Home</title><p>data-so-render-error=</p>', { status: 500 }));
     await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', mentioned, 0)).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('a new API endpoint in the preview’s route list (#2234)', () => {
+  const answer = (status: number, allow?: string) => new Response(null, { status, headers: allow ? { allow } : {} });
+
+  it('waits for SvelteKit’s 405 naming the endpoint’s methods, past not found, a hook’s answer or another route’s methods', async () => {
+    const answers = [answer(404), answer(204), answer(405, 'GET, HEAD'), answer(405, 'GET, HEAD, POST')];
+    const request = vi.fn(async () => answers.shift()!) as unknown as typeof fetch;
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET', 'POST'], { request })).toBe(true);
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(vi.mocked(request).mock.calls[0]).toEqual([new URL('http://127.0.0.1:12345/api/search'), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
+  });
+
+  it('takes any answer but not found from an endpoint that answers OPTIONS itself', async () => {
+    const answers = [answer(404), answer(200)];
+    const request = vi.fn(async () => answers.shift()!) as unknown as typeof fetch;
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/cors', ['GET', 'OPTIONS'], { request })).toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up when the time is up, or at once when told to stop', async () => {
+    const request = vi.fn(async () => answer(404)) as unknown as typeof fetch;
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, timeoutMs: 0 })).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, live: () => false })).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });
