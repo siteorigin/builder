@@ -13,7 +13,8 @@ import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOver
 import { isDraftPage } from '@generator/index';
 import { isReadOnlyCollection } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { aiHandoffOffered } from '../lib/remote-session';
+import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-session';
+import { copyEditing } from '../lib/copy-only';
 import { archiveHandoff } from '../lib/seoHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
@@ -380,7 +381,10 @@ function SettingsHead({ id, action, children }: { id: string; action?: ReactNode
  * comes back wherever the field shows next. While they are away, nothing typed is laid over the previews.
  */
 function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: ProjectState; pageId: string; on: TypedSeoOn; preview: DocumentPreview | null; action: ReactNode }) {
-  const locked = useLockedFields();
+  // A page's structured data is the host's in a live session (#2187).
+  const outer = useLockedFields();
+  const scope = useStore(guestSeoScope);
+  const locked = outer || scope !== 'all';
   useEffect(() => () => on.clear(), [on]);
   if (!Object.hasOwn(state.pages, pageId)) return null;
   const page = state.pages[pageId];
@@ -810,9 +814,14 @@ export function SeoView({ shown }: { shown: boolean }) {
     []
   );
   const snap = useStore((s) => s.snapshot);
+  const guest = useStore(isRemoteShell);
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
   const readOnly = snap?.readOnly ?? null;
+  // A copy editor writes search text in a project otherwise read-only to it (#2187), while its editing is not paused; a
+  // collection's or a grouping's archive is a collection's setting, which is the host's.
+  const locked = !!readOnly && !copyEditing(snap);
+  const archiveLocked = !!readOnly || guest;
   const doc = seoDocument(state, subject);
   const collection = doc && doc.subject.kind !== 'page' && state ? state.collections[doc.subject.collectionId]?.settings.name : undefined;
   // The overview's filter is kept while a document is open, so Back returns to the list as it was.
@@ -905,9 +914,9 @@ export function SeoView({ shown }: { shown: boolean }) {
       <div className="seo-scroll" ref={scrollRef}>
         {doc && state && snap ? (
           doc.subject.kind === 'archive' ? (
-            <SeoViewArchive key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={!!readOnly} />
+            <SeoViewArchive key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={archiveLocked} />
           ) : (
-            <SeoViewDocument key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={!!readOnly} />
+            <SeoViewDocument key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={locked} />
           )
         ) : state && !hidden ? (
           <SeoOverview

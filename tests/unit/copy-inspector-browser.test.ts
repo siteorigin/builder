@@ -161,6 +161,20 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await panel.innerText()).not.toContain('Style');
   });
 
+  it('offers the page’s search title and description with nothing selected, and nothing else of its settings (#2187)', async () => {
+    const panel = await show(null);
+    const text = await panel.innerText();
+    expect(text).toMatch(/Search & sharing/);
+    expect(text).toMatch(/Select text or a section on the page to change its words and pictures/);
+    for (const label of ['Search title', 'Description']) expect(await panel.getByLabel(label, { exact: true }).getAttribute('readonly'), label).toBeNull();
+    // Whether search engines list it, its canonical address and its sharing image stay the host's.
+    expect(await panel.getByRole('switch', { name: 'Hide from search engines' }).isDisabled()).toBe(true);
+    expect(await panel.getByRole('switch', { name: 'Hide from site search' }).isDisabled()).toBe(true);
+    for (const gone of ['Title', 'Address', 'Structured data']) expect(await panel.getByLabel(gone, { exact: true }).count(), gone).toBe(0);
+    // Paused, they lock too.
+    expect(await (await show(null, true)).getByLabel('Search title', { exact: true }).getAttribute('readonly')).not.toBeNull();
+  });
+
   it('says what a copy editor can do with nothing selected, and that the rest is the host’s', async () => {
     expect(await (await show(null)).innerText()).toMatch(/Select text or a section on the page to change its words and pictures/);
     const header = state.site.shell.header.rootIds[0];

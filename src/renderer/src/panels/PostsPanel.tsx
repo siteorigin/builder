@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
+import { shellRole } from '../lib/remote-session';
+import { copyGrant } from '../lib/copy-only';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
@@ -645,7 +647,14 @@ export function PostsPanel() {
   const noun = entryNounLower(collection);
   // Where a count is said, the collection's own noun: "posts", "essays", "advisors", "properties" ("entries" with none).
   const plural = (n: number) => (n === 1 ? noun : pluralNoun(noun));
-  const readOnly = isReadOnlyCollection(collection);
+  // A live session's guest (#2187) writes entries and adds drafts (never while a copy editor's editing is paused), and
+  // sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
+  const role = useStore(shellRole);
+  const paused = useStore((s) => !!copyGrant(s.snapshot)?.paused);
+  const guest = role !== null;
+  const synced = isReadOnlyCollection(collection);
+  const readOnly = synced || guest;
+  const canDraft = !synced && (!guest || ((role === 'collaborator' || role === 'copy-editor') && !paused));
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
@@ -1216,8 +1225,7 @@ export function PostsPanel() {
       [
         { heading: 'Collections' },
         ...collections.map((c) => ({ label: c.name, hint: String(c.count), ariaLabel: `${c.name}, ${c.count} ${c.count === 1 ? 'entry' : 'entries'}`, checked: c.id === collection?.settings.id, onSelect: () => void choose(c.id) })),
-        { separator: true },
-        { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }
+        ...(guest ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
       ],
       'Collections'
     );
@@ -1230,7 +1238,9 @@ export function PostsPanel() {
       { heading: 'Sort' },
       ...POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) })),
       { separator: true },
-      { label: 'Show full titles', checked: fullTitles, toggle: true, description: 'Every title whole, rather than in two lines.', onSelect: () => setFullTitles(!fullTitles) },
+      { label: 'Show full titles', checked: fullTitles, toggle: true, description: 'Every title whole, rather than in two lines.', onSelect: () => setFullTitles(!fullTitles) }
+    ];
+    if (!guest) items.push(
       ...(!readOnly && rows.length > 1
         ? [{ label: `Select all ${rows.length} shown`, icon: <ListChecks />, description: `To publish, unpublish, file or delete them together. Shift+click or ${isMac ? '⌘' : 'Ctrl+'}click picks some.`, onSelect: pickAll }]
         : []),
@@ -1260,7 +1270,7 @@ export function PostsPanel() {
       { separator: true },
       ...sourceItems(id),
       ...(collections.length === 1 ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
-    ];
+    );
     menu.openAt(el, items, `${heading} options`);
   };
 
@@ -1367,7 +1377,7 @@ export function PostsPanel() {
     };
   };
 
-  const importButton = canImport && (
+  const importButton = canImport && !guest && (
     <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" title="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
       <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
     </button>
@@ -1385,8 +1395,14 @@ export function PostsPanel() {
         <div className="panel-body">
           <div className="posts-empty content-empty">
             <Library aria-hidden="true" />
-            <p>Keep collections of things the site shows: articles, people, projects or what clients say. Each starts with the fields it needs.</p>
-            <AddCollection state={state} onMade={made} />
+            {guest ? (
+              <p>The host’s project has no collections yet. Only the host can add one.</p>
+            ) : (
+              <>
+                <p>Keep collections of things the site shows: articles, people, projects or what clients say. Each starts with the fields it needs.</p>
+                <AddCollection state={state} onMade={made} />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1409,8 +1425,8 @@ export function PostsPanel() {
             </h3>
           )}
         </div>
-        {readOnly ? (
-          <span className="badge posts-readonly">Read-only</span>
+        {!canDraft ? (
+          synced ? <span className="badge posts-readonly">Read-only</span> : null
         ) : (
           <button
             ref={headAdd}
@@ -1429,15 +1445,15 @@ export function PostsPanel() {
         </button>
         {menu.node}
       </div>
-      {(readOnly || syncingHere || source) && (
+      {(synced || syncingHere || source) && (
         <SourceSyncNote
           name={orphaned ? undefined : source?.name}
-          attached={readOnly}
+          attached={synced}
           orphaned={orphaned}
           syncing={syncingHere}
           status={source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined}
-          canSync={!syncing && !snap.readOnly}
-          onSync={source && !orphaned && !snap.readOnly ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
+          canSync={!syncing && !snap.readOnly && !guest}
+          onSync={source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
         />
       )}
       {all > 0 && (
@@ -1561,7 +1577,7 @@ export function PostsPanel() {
           <div className="posts-empty">
             {isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
             <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets its own page on the site, in the site’s header and footer.` : `${collection.settings.name} has no entries yet.`}</p>
-            {!readOnly && (
+            {canDraft && (
               <button className="btn btn-sm btn-primary" onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>

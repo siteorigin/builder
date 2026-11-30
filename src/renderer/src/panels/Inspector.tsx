@@ -610,7 +610,7 @@ function InspectorBody() {
   if (workspace) return <PostOverview state={st} workspace={workspace} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
-  if (grant) return <CopyInspector key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`} state={st} grant={grant} selection={selection} reason={snap.readOnly!.reason} />;
+  if (grant) return <CopyInspector key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`} state={st} grant={grant} selection={selection} pageId={pageId} reason={snap.readOnly!.reason} />;
   const editingDef = definitionMode ? st.components[definitionMode.definitionId] : undefined;
   // While editing a component everywhere, every route (canvas, Layers, nothing selected) shows that component.
   const throughPlacement = !!selection && selection.instancePath.length > 0 && (() => {
@@ -717,15 +717,30 @@ function LockNotice({ state, selection, lock }: { state: ProjectState; selection
 /**
  * The Inspector of a live session's copy editor (#1318): the words of a page's own text element, or the copy and
  * pictures of a component placed on a page that the host lets a copy editor change, and nothing else. A part picked
- * inside a placement shows its placement's. While editing is paused the fields stay, locked, with why.
+ * inside a placement shows its placement's. With nothing selected, the page's search title and description (#2187).
+ * While editing is paused the fields stay, locked, with why.
  */
-function CopyInspector({ state, grant, selection, reason }: { state: ProjectState; grant: CopyOnlyGrant; selection: ElementRef | null; reason: string }) {
+function CopyInspector({ state, grant, selection, pageId, reason }: { state: ProjectState; grant: CopyOnlyGrant; selection: ElementRef | null; pageId: string | null; reason: string }) {
   // Inside a component placed on a page, what a copy editor can change is its placement's own.
   const ref = selection && selection.owner.kind === 'page' && selection.instancePath.length ? { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] } : selection;
   const node = ref && !ref.slot ? resolveRef(state, ref).node : undefined;
   const props = ref && node?.kind === 'instance' ? copyEditablePropsOf(state, grant, ref) : [];
   const text = !!ref && node?.kind === 'text' && copyEditableText(state, ref);
   const note = grant.paused ? <p className="insp-note">{reason}</p> : null;
+  const page = !ref && pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (page)
+    return (
+      <div className="panel-body insp">
+        <Header title={page.title} kind="Page · copy editing" icon={<FileText />} />
+        {note}
+        <LockedFields value={grant.paused}>
+          <Section title="Search & sharing" id="page-seo" level={LEVEL} scope={searchSummary(page)}>
+            <PageSearchSettings page={page} state={state} draft={isDraftPage(state, page)} upd={pageUpdater(page)} />
+          </Section>
+        </LockedFields>
+        <p className="faint insp-note">Select text or a section on the page to change its words and pictures. Everything else is the host’s to change.</p>
+      </div>
+    );
   if (!ref || !node)
     return (
       <div className="panel-body insp">

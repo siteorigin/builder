@@ -13,7 +13,7 @@ import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from './remote-snapshot';
-import { copyBatchProblem, copyEditing } from './copy-only';
+import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
 import { fieldKey } from './held';
@@ -59,10 +59,32 @@ export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote
 
 /** The sidebar views a guest has: the host's pages, their layers, and what can be inserted from the host's project. */
 export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert']);
-/** A copy editor (#1318) inserts nothing: it has the pages and their layers. */
-export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers']);
+/**
+ * A collaborator also writes the host's collections' entries, in the Content view, and pages' and entries' search
+ * text, in the SEO view (#2187). A viewer has neither.
+ */
+export const COLLABORATOR_LEFT_TABS: ReadonlySet<string> = new Set([...REMOTE_LEFT_TABS, 'posts', 'seo']);
+/** A copy editor (#1318) inserts nothing: it has the pages and their layers, and the Content and SEO views (#2187). */
+export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'posts', 'layers', 'seo']);
 /** The sidebar views a guest holding `role` has. */
-export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : REMOTE_LEFT_TABS);
+export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS);
+/**
+ * What of a page's or an entry's search and sharing settings the editor writes (#2187): `all` over this computer's own
+ * project; for a collaborator, `sharing` (the search title and description, and the sharing image); for a copy
+ * editor, `text` (the search title and description); for a viewer, `none`. Whether search engines and the site's own
+ * search list it, its canonical address, its revision date and its structured data stay the host's
+ * (shared/live/capabilities.ts).
+ */
+export type GuestSeoScope = 'all' | 'sharing' | 'text' | 'none';
+export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoScope {
+  // A copy editor's grant is the project's own word for it, whatever the join says.
+  if (copyGrant(s.snapshot)) return 'text';
+  if (!isRemoteShell(s)) return 'all';
+  const role = shellRole(s);
+  return role === 'collaborator' ? 'sharing' : role === 'copy-editor' ? 'text' : 'none';
+}
+/** Whether the editor offers the SEO view: over this computer's own project, or to a guest whose role writes search text (#2187). */
+export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
 /** The right panel's views a guest has: the Inspector and Site styles. The project brief is the host's. */
 export const REMOTE_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect', 'styles']);
 /**

@@ -856,9 +856,11 @@ describe('the host’s AI (#769)', () => {
     expect([...session.remoteRightTabs('collaborator')].sort()).toEqual(['chat', 'inspect', 'styles']);
     expect([...session.remoteRightTabs('viewer')].sort()).toEqual(['inspect', 'styles']);
     expect(session.remoteRightTabs(undefined).has('chat')).toBe(false);
-    // A copy editor (#1318) has the Inspector alone, and the pages and their layers with nothing to insert.
+    // A copy editor (#1318) has the Inspector alone, and the pages and their layers with nothing to insert, and both
+    // editing roles the Content and SEO views (#2187).
     expect([...session.remoteRightTabs('copy-editor')]).toEqual(['inspect']);
-    expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages']);
+    expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages', 'posts', 'seo']);
+    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo']);
     expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages']);
   });
 
@@ -871,13 +873,13 @@ describe('the host’s AI (#769)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
     const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
     const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
-    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert']);
+    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:seo']);
     // Site styles' site sections go where Site styles goes (#1858).
     expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual(['site-languages', 'site-code', 'settings-ai']);
     // Paused, a collaborator adds and inserts nothing, but keeps its views.
-    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert']);
+    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:seo']);
     expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert']);
-    expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers']);
+    expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers', 'panel:posts', 'panel:seo']);
   });
 
   it('takes a guest from Project health only where its role reaches (#1853)', () => {
@@ -970,7 +972,7 @@ describe('the host’s AI (#769)', () => {
     const running = () => ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] });
     afterEach(() => store.setState({ leftTab: 'pages', rightTab: 'inspect', remoteAiDraft: null }));
 
-    it('offers neither the SEO view nor Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it', async () => {
+    it('offers neither Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it, and the SEO view to the editing roles (#2187)', async () => {
       const { SeoInlineActions } = await import(/* @vite-ignore */ PATHS.seoPreview);
       const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
       const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home }, overlay: state, typed: {} })));
@@ -978,12 +980,14 @@ describe('the host’s AI (#769)', () => {
         await shown({ role });
         store.setState({ remoteAi: ai('join-1') });
         expect(session.aiHandoffOffered(store.getState())).toBe(false);
-        expect(render()).not.toContain('Open in SEO view');
+        // A copy editor writes search text in the SEO view (#2187); a viewer has none.
+        if (role === 'viewer') expect(render()).not.toContain('Open in SEO view');
+        else expect(render()).toContain('Open in SEO view');
         expect(render()).not.toContain('Optimize with AI');
       }
       await shown();
       store.setState({ remoteAi: null });
-      expect(render()).not.toContain('Open in SEO view');
+      expect(render()).toContain('Open in SEO view');
       expect(render()).not.toContain('Optimize with AI');
       store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
       expect(render()).not.toContain('Optimize with AI');
@@ -992,7 +996,6 @@ describe('the host’s AI (#769)', () => {
       expect(render()).not.toContain('Optimize with AI');
       store.setState({ remoteAi: ai('join-1') });
       expect(render()).toMatch(/<button type="button" class="btn btn-sm" title="Open the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
-      expect(render()).not.toContain('Open in SEO view');
       // Its own request still running on the host, or none left, it waits, saying why.
       store.setState({ remoteAi: running() });
       expect(render()).toMatch(/disabled=""[^>]*title="Your request to the host’s AI is still running/);
@@ -1000,15 +1003,22 @@ describe('the host’s AI (#769)', () => {
       expect(render()).toMatch(/disabled=""[^>]*title="You have used all the AI requests/);
     });
 
-    it('never opens the SEO view in the remote shell', async () => {
+    it('opens the SEO view for a guest who writes search text, never a viewer (#2187)', async () => {
       const actions = await import(/* @vite-ignore */ PATHS.actions);
-      await shown();
+      await shown({ role: 'viewer' });
       reset();
       expect(actions.openSeoView({ kind: 'page', pageId: home })).toBe(false);
       let left = 0;
       expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null })).toBe(false);
       expect(left).toBe(0);
       expect(store.getState().leftTab).toBe('pages');
+      for (const role of ['collaborator', 'copy-editor'] as const) {
+        await shown({ role });
+        reset();
+        expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null }), role).toBe(true);
+        expect(store.getState().leftTab).toBe('seo');
+      }
+      expect(left).toBe(2);
     });
 
     it('writes the request into a collaborator’s request to the host’s AI, never this computer’s conversation', async () => {
