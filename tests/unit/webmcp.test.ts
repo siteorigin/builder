@@ -148,7 +148,7 @@ describe('the contact form’s code', () => {
     expect(adapted).not.toBeNull();
     expect(adapted).toContain('toolname={ready ? so_webmcpName : undefined}');
     expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
-    expect(adapted).toContain("String((field.type === 'checkboxes' ? choice.label : field.label) ?? '')");
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\) \?\? ''\)\.trim\(\)/g)).toHaveLength(1);
     expect(adapted.match(/(?:readonly|disabled)=\{status === 'sending' && !so_answering\}/g)).toHaveLength(6);
     // Its hidden field, as the contact form's, takes no description.
     expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
@@ -197,6 +197,10 @@ describe('the contact form’s code', () => {
     // Nor without the `ready` it declares its tool by, nor with an answer outside the loop that names its choice.
     expect(changed('const ready = $derived(', 'const canSend = $derived(')).toBeNull();
     expect(changed('{#each choicesOf(field) as choice, j (choice.key)}', '{#each choicesOf(field) as option, j (option.key)}')).toBeNull();
+    // A loop renamed, its old opener only quoted in a comment, would leave `choice` naming nothing.
+    const renamed = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `<!-- {#each choicesOf(field) as choice, j (choice.key)} -->{#each choicesOf(field) as option, j (option.key)}${body.replaceAll('choice.', 'option.')}{/each}`);
+    expect(renamed).not.toBe(FORM_SOURCE_FOR_TESTS);
+    expect(adaptFormSource(renamed)).toBeNull();
     // A file beside it, however it is imported, would not be beside the copy.
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from './visitor-text.js';")).toBeNull();
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from'./visitor-text.js';")).toBeNull();
@@ -381,7 +385,10 @@ describe('the exported website with WebMCP on', () => {
     expect(unconnected).not.toContain('tooldescription');
     // Connected, but two fields sent under one name: still nothing it can send.
     const clashing = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }, { id: 'f2', label: 'Email again', name: 'email', type: 'email', required: false, placeholder: '' }] });
-    expect(form(await serverHtml(generateProject(clashing), 'webmcp-clashing-'))).not.toContain('toolname');
+    expect(form(await serverHtml(generateProject(clashing), 'webmcp-clashing-'))).not.toMatch(/toolname|tooldescription/);
+    // Nor with a question that offers no choices.
+    const unchoosable = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] });
+    expect(form(await serverHtml(generateProject(unchoosable), 'webmcp-unchoosable-'))).not.toMatch(/toolname|tooldescription/);
     expect(form(await serverHtml(generateProject(connected(s)), 'webmcp-connected-'))).toContain('toolname="contact"');
   });
 

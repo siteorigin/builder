@@ -28,7 +28,7 @@ export function FormToolFields({ state, owner, node, def }: { state: ProjectStat
       ? 'Used once WebMCP is on (Site styles › AI agents).'
       : unsendable
         ? `Agents are offered “${name}” only once the form can send, and ${unsendable}.`
-        : `Agents see “${name}”, numbered when a form in the page’s sections, header or footer has it already (search_site is the site search’s); a form inside a component or a content area adds its own ID instead.`;
+        : `Agents see “${name}” while the form can send, numbered when a form in the page’s sections, header or footer has it already (search_site is the site search’s); a form inside a component or a content area adds its own ID instead.`;
   return (
     <>
       <Field label="Agent tool name" hint={`What AI agents in a visitor’s browser call this form (WebMCP). Letters, digits, “_”, “-”. ${status}`}>

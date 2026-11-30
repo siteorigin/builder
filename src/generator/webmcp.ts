@@ -99,6 +99,25 @@ const READY = '\n\tconst ready = $derived(';
 /** Every module path the code imports, statically or not. */
 const SPECIFIERS = /\b(?:from|import)\s*\(?\s*(['"`])((?:(?!\1)[^\n])*)\1/g;
 
+/**
+ * Where, in a field region holding the choices group, the group's answer is named: the one field name between the group's
+ * opening and its close, directly inside the loop over its choices (opened once before it, not closed or nested
+ * between). Null when the group is written any other way. Comments are blanked first, so one quoting the loop counts
+ * for nothing.
+ */
+function answerAt(text: string): number | null {
+  const plain = text.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  const start = plain.indexOf(CHOICES_OPEN);
+  const end = plain.indexOf('</fieldset>', start);
+  if (start < 0 || end < 0) return null;
+  const group = plain.slice(start, end);
+  const names = [...group.matchAll(FIELD_NAME)];
+  if (names.length !== 1 || count(group, CHOICES_LOOP) !== 1) return null;
+  const between = group.slice(group.indexOf(CHOICES_LOOP) + CHOICES_LOOP.length, names[0].index);
+  if (group.indexOf(CHOICES_LOOP) > names[0].index! || /\{[#/:]/.test(between)) return null;
+  return start + names[0].index!;
+}
+
 /** Where each of the field regions is in the markup, as [start, end) pairs in order; null unless each is there once. */
 function fieldRegions(markup: string): Array<[number, number]> | null {
   const out: Array<[number, number]> = [];
@@ -156,20 +175,17 @@ export function adaptFormSource(source: string): string | null {
   if (!named || count(all, HIDDEN_FIELD) > 1 || named + count(all, HIDDEN_FIELD) !== count(all, NAME_ATTR)) return null;
   if (count(all, WHILE_SENDING) !== count(all, LOCK_ATTR)) return null;
   if (count(all, CHOICES_OPEN) !== 1) return null;
-  // The choices group's answers, each named once inside its loop, before the group closes.
-  const group = all.slice(all.indexOf(CHOICES_OPEN), all.indexOf('</fieldset>', all.indexOf(CHOICES_OPEN)));
-  const answer = group.search(FIELD_NAME);
-  if (!group.includes(CHOICES_LOOP) || count(group, FIELD_NAME) !== 1 || group.indexOf(CHOICES_LOOP) > answer || group.indexOf('{/each}', group.indexOf(CHOICES_LOOP)) < answer) return null;
+  // The choices group's answer is named once, inside the loop that makes `choice` its answer (comments aside).
+  if (fields.some((text) => text.includes(CHOICES_OPEN) && answerAt(text) === null)) return null;
   // Outside them, nothing an agent fills in: only the form's own name, the service's hidden fields and the trap, and
   // nothing that locks itself while sending.
   const outside = [markup.slice(0, regions[0][0]), markup.slice(regions[0][1], regions[1][0]), markup.slice(regions[1][1])].join('\n');
   if (OTHER_NAMES.some(([name, n]) => count(outside, name) !== n)) return null;
   if (count(outside, NAME_ATTR) !== OTHER_NAMES.length + count(outside, TRAP) || count(outside, LOCK_ATTR) !== count(outside, SEND_LOCK)) return null;
   const adaptFields = (text: string) => {
-    const start = text.indexOf(CHOICES_OPEN);
-    const end = start < 0 ? -1 : text.indexOf('</fieldset>', start);
+    const answer = text.includes(CHOICES_OPEN) ? answerAt(text) : null;
     return text
-      .replace(FIELD_NAME, (_m, tabs: string, name: string, at: number) => `\n${tabs}${name}\n${tabs}toolparamdescription={${at > start && at < end ? CHOICE_LABEL : LABEL}}`)
+      .replace(FIELD_NAME, (_m, tabs: string, name: string, at: number) => `\n${tabs}${name}\n${tabs}toolparamdescription={${at === answer ? CHOICE_LABEL : LABEL}}`)
       .replace(CHOICES_OPEN, `${CHOICES_OPEN} toolparamdescription={${LABEL}}`)
       .replace(WHILE_SENDING, (_m, attr: string, q: string) => `${attr}={status === ${q}sending${q} && !so_answering}`);
   };
