@@ -234,4 +234,58 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     expect(await chosen()).toEqual([inter.stack]);
     expect(await calls()).toEqual([]);
   });
+
+  it('finds serif families without the sans-serif ones, offers Fontsource when nothing included matches, and moves through the rows by keyboard (#2285)', async () => {
+    await open();
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const search = dialog.getByRole('searchbox', { name: 'Search fonts' });
+    // `serif` is a kind of its own, not the end of `Sans-serif`; `sans` still finds the sans-serif families.
+    await search.fill('serif');
+    await expect.poll(ids).toEqual(FONT_LIBRARY.filter((f) => f.category === 'serif').map((f) => f.id));
+    await search.fill('sans');
+    await expect.poll(ids).toEqual(FONT_LIBRARY.filter((f) => f.category === 'sans-serif').map((f) => f.id));
+    // A family the app does not ship is one click from Fontsource, still searched for.
+    await search.fill('zeta');
+    await expect.poll(() => dialog.locator('.font-library-state').textContent()).toContain('No families match “zeta”.');
+    await dialog.getByRole('button', { name: 'Search all of Fontsource' }).click();
+    await expect.poll(ids).toEqual(['zeta-sans']);
+    expect(await dialog.getByRole('radio', { name: 'All of Fontsource' }).isChecked()).toBe(true);
+    await search.fill('serif');
+    await expect.poll(ids).toEqual(['alpha-serif']);
+    await search.fill('');
+    await expect.poll(ids).toEqual(['alpha-serif', 'zeta-sans', 'noto-sans-jp', 'source-code-pro', 'fira-code', 'hand-script', 'inter']);
+    const pressed = () => dialog.locator('[aria-pressed="true"][data-font-library]').getAttribute('data-font-library');
+    const stops = () => dialog.locator('[data-font-library][tabindex="0"]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const focused = () => page.evaluate<string | null>('document.activeElement?.getAttribute("data-font-library") ?? document.activeElement?.textContent ?? null');
+    // From the search box the arrows move the choice and the typing goes on there.
+    expect(await pressed()).toBe('alpha-serif');
+    await search.press('ArrowDown');
+    await expect.poll(pressed).toBe('zeta-sans');
+    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    // The list is one Tab stop, the row chosen; in it the arrows, Home and End move the choice and focus together.
+    expect(await stops()).toEqual(['zeta-sans']);
+    await dialog.locator('[data-font-library="zeta-sans"]').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(pressed).toBe('noto-sans-jp');
+    expect(await focused()).toBe('noto-sans-jp');
+    await page.keyboard.press('End');
+    await expect.poll(pressed).toBe('inter');
+    expect(await focused()).toBe('inter');
+    await page.keyboard.press('Home');
+    await expect.poll(pressed).toBe('alpha-serif');
+    await page.keyboard.press('ArrowUp');
+    expect(await pressed()).toBe('alpha-serif');
+    expect(await stops()).toEqual(['alpha-serif']);
+    // One Tab leaves the list for the dialog's buttons.
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Cancel');
+    // Enter in the search box adds the family chosen.
+    await search.focus();
+    await search.press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await calls()).toEqual([[{ source: 'fontsource', id: 'alpha-serif' }, 'opening-1']]);
+    expect(await chosen()).toEqual(["'Alpha Serif', system-ui, sans-serif"]);
+  });
 });
