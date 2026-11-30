@@ -679,4 +679,17 @@ describe('a design with a background image', () => {
       expect(plan.rows).toEqual([expect.objectContaining({ property: 'backgroundImage', status: 'skip', reason: expect.stringMatching(/not in this project’s library/) })]);
     }
   });
+
+  it('skips a picture whose overlay follows a site colour this project doesn’t have, and pastes the rest (#2330)', () => {
+    let s = apply(studio(), [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
+    const teal = s.tokens.custom.find((t) => t.label === 'Teal')!;
+    s = setBg(s, { assetId: 'a_hero', scrim: `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)` });
+    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'paddingBlock', value: '24px' }]).state;
+    const copy = captureStyle(s, { owner: owner(s), instancePath: [], nodeId: 'n_band' })!;
+    const elsewhere = studio();
+    const plan = planStylePaste(elsewhere, copy, { owner: owner(elsewhere), instancePath: [], nodeId: 'n_box' }, 'every');
+    expect(plan.operations.map((o) => (o as { property: string }).property)).toEqual(['paddingBlock']);
+    expect(plan.rows).toContainEqual(expect.objectContaining({ property: 'backgroundImage', status: 'skip', reason: expect.stringMatching(/overlay follows the site style “color-custom-teal”/) }));
+    expect(() => applyOperations(elsewhere, plan.operations as EditOperation[])).not.toThrow();
+  });
 });

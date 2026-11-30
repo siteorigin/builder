@@ -10,7 +10,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, ElementRef, InstanceNode, ListItem, ListProp, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles, StyleScope, StyleScopeKey, StyleState, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { GRID_CHILD_PROPS } from './grid-child';
-import { CONTAINER_SCOPE_LABEL, STYLE_PROP_MAP, containerStyleError, canonicalStyleValue, isStateStyleProp, offeredStyleProps, placementStyleControls, stateStyleError, styleSetFor, tokenVar, validateStyleValue } from '@shared/styles';
+import { CONTAINER_SCOPE_LABEL, STYLE_PROP_MAP, containerStyleError, canonicalStyleValue, isStateStyleProp, offeredStyleProps, placementStyleControls, scrimVars, stateStyleError, styleSetFor, tokenVar, validateStyleValue } from '@shared/styles';
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
@@ -364,6 +364,9 @@ function prepare(state: ProjectState, known: Known, property: string, v: unknown
   if (isBackgroundImageValue(v)) {
     const asset = Object.hasOwn(state.assets.assets, v.assetId) ? state.assets.assets[v.assetId] : undefined;
     if (!isPictureAsset(asset)) return { error: 'The copied background image is not in this project’s library.' };
+    // Its overlay may follow a site colour by its variable: only one this project has.
+    const missing = typeof v.scrim === 'string' ? scrimVars(v.scrim).find((name) => !known.vars.has(name)) : undefined;
+    if (missing) return { error: `Its overlay follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
   }
   const token = tokenRef(property, v);
   if (token && !known.tokens.has(token)) return { error: removed(token) };
