@@ -78,9 +78,9 @@ describe('reading a file of records', () => {
   });
 
   it('numbers records as a spreadsheet numbers its rows, blank rows counted, and refuses a blank first row', () => {
-    const t = readCsvTable('c.csv', 'title,tuition\n\nSoils,"1,200"\n\n\nClay,"a ""b"" c"\n');
+    const t = readCsvTable('c.csv', 'title,tuition\n\nSoils,"12,34"\n\n\nClay,"a ""b"" c"\n');
     expect(t.rows).toEqual([
-      ['Soils', '1,200'],
+      ['Soils', '12,34'],
       ['Clay', 'a "b" c']
     ]);
     expect(t.rowNumbers).toEqual([3, 6]);
@@ -113,8 +113,9 @@ describe('mapping a file’s columns', () => {
     expect(recordTargets(c)).toEqual(['title', 'slug', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'field:code', 'field:duration', 'field:tuition', 'field:online', 'field:level', 'field:starts', 'field:site', 'field:summary', 'field:room']);
     expect(fieldsLeftOut(c)).toEqual(['Photo']);
     const more = applyOperations(courses(), [{ type: 'collection.update', collectionId: 'courses', fields: { ...c.settings.fields, lead: { type: 'reference', label: 'Lead', collection: 'courses', default: '' }, shots: { type: 'gallery', label: 'Shots', default: [] } } }] as EditOperation[]).state.collections.courses;
-    expect(fieldsLeftOut(more)).toEqual(['Photo', 'Lead', 'Shots']);
-    expect(recordTargets(more).some((t) => t === 'field:lead' || t === 'field:shots')).toBe(false);
+    expect(fieldsLeftOut(more)).toEqual(['Photo', 'Shots']);
+    expect(recordTargets(more)).toContain('field:lead');
+    expect(recordTargets(more)).not.toContain('field:shots');
   });
 
   it('matches a field’s name as it is spelled before matching it in any case', () => {
@@ -190,11 +191,11 @@ describe('planning an import into a structured collection', () => {
   it('names each cell its field can’t hold, by row and column, and plans nothing then', () => {
     const p = plan(courses(), [
       ['title', 'tuition', 'starts', 'level', 'online', 'duration'],
-      ['Soils', '1,200', '11/18/2026', 'Expert', 'maybe', '-3'],
+      ['Soils', '12,34', '11/18/2026', 'Expert', 'maybe', '-3'],
       ['', '5', '', '', '', '']
     ]);
     expect(p.problems).toEqual([
-      'Row 2, tuition: “1,200” is not a number written with digits and a point, such as 1200 or 12.5.',
+      'Row 2, tuition: “12,34” is not a number written with digits and a point, such as 1200, 12.5 or $1,200.',
       'Row 2, starts: “11/18/2026” is not a date written YYYY-MM-DD, such as 2026-11-18.',
       'Row 2, level: “Expert” is not one of its choices (Introductory, Advanced).',
       'Row 2, online: “maybe” is not yes or no (true or false).',
@@ -318,8 +319,8 @@ describe('planning an import into a structured collection', () => {
   it('says a link the engine refuses beside the other problems, keeps a link turned off, and an own value of spaces', () => {
     const s = courses();
     // Checked beside another problem, a link would be checked against an import missing that problem's record: it waits, and says so.
-    const both = plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '1,200']]);
-    expect(both.problems).toEqual(['Row 3, tuition: “1,200” is not a number written with digits and a point, such as 1200 or 12.5.', 'The links and formatted text in the file are checked once the problems above are fixed.']);
+    const both = plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '12,34']]);
+    expect(both.problems).toEqual(['Row 3, tuition: “12,34” is not a number written with digits and a point, such as 1200, 12.5 or $1,200.', 'The links and formatted text in the file are checked once the problems above are fixed.']);
     expect(plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '1200']]).problems[0]).toMatch(/^Row 2: “A” → Course site: "nowhere"/);
     const off = planRecordImport(s, 'courses', readJsonTable('c.json', '[{"title":"A","site":{"type":"none","target":""}}]'), ['title', 'field:site'], 'skip');
     expect(off.problems).toEqual([]);
@@ -629,5 +630,64 @@ describe('groupings, dates, authors and status (#2129)', () => {
     const p = plan(s, [['title', 'categories'], ['A', 'Clay'], ['B', 'Glaze']]);
     expect(p.problems).toHaveLength(1);
     expect(p.problems[0]).toMatch(/^Row 3: “Glaze” is no term of Categories yet\. .*unlock design editing/);
+  });
+});
+
+describe('formatted numbers and reference fields (#2324)', () => {
+  const withStaff = (): ProjectState =>
+    applyOperations(courses(), [
+      { type: 'collection.create', collectionId: 'staff', name: 'Staff', kind: 'structured', hasBody: false, pages: { detail: false, archive: false }, fields: {} },
+      { type: 'entry.create', collectionId: 'staff', entryId: 'en_ada00001', title: 'Ada', slug: 'ada', draft: false },
+      { type: 'entry.create', collectionId: 'staff', entryId: 'en_bo000001', title: 'Bo', slug: 'bo', draft: false },
+      {
+        type: 'collection.update',
+        collectionId: 'courses',
+        fields: { lead: { type: 'reference', label: 'Lead', collection: 'staff', default: '' }, team: { type: 'reference', label: 'Team', collection: 'staff', multiple: true, default: [] } }
+      }
+    ] as EditOperation[]).state;
+  const tuitions = (s: ProjectState, slugs: string[]) => slugs.map((k) => Object.values(s.collections.courses.entries).find((e) => e.slug === k)?.values?.tuition);
+
+  it('reads currency marks and thousands separators as the number they hold', () => {
+    const s = courses();
+    const p = plan(s, [['title', 'tuition'], ['A', '$240,000'], ['B', '185,000'], ['C', '€1,200.50'], ['D', '(1,200)'], ['E', '-$3,000'], ['F', '1 200 USD'], ['G', '1\u00a0200'], ['H', '(1200)'], ['I', '₱1,200'], ['J', '1,200 VED']]);
+    expect(p.problems).toEqual([]);
+    expect(tuitions(apply(s, p), ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])).toEqual([240000, 185000, 1200.5, -1200, -3000, 1200, 1200, -1200, 1200, 1200]);
+  });
+
+  it('refuses a number that could be read two ways, or a unit that is no currency', () => {
+    const p = plan(courses(), [['title', 'tuition'], ['A', '1.234,56'], ['B', '12,34'], ['C', 'abc'], ['D', '1 200 RPM'], ['E', '(-1,200)']]);
+    expect(p.problems.length).toBe(5);
+  });
+
+  it('reads a long run of spaces in a cell quickly', () => {
+    const t = Date.now();
+    const p = plan(courses(), [['title', 'tuition'], ['A', `1${' '.repeat(40000)}x`]]);
+    expect(p.problems.length).toBe(1);
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+
+  it('imports reference fields by slug or ID, and writes them back as slugs', () => {
+    const s = withStaff();
+    expect(fieldsLeftOut(s.collections.courses)).toEqual([]);
+    const p = plan(s, [['title', 'lead', 'team'], ['A', 'ada', 'ada; Bo'], ['B', 'en_bo000001', 'en_ada00001,bo'], ['C', '', '']]);
+    expect(p.problems).toEqual([]);
+    const t = apply(s, p);
+    const a = Object.values(t.collections.courses.entries).find((e) => e.slug === 'a')!;
+    expect(a.values?.lead).toBe('en_ada00001');
+    expect(a.values?.team).toEqual(['en_ada00001', 'en_bo000001']);
+    const sheet = collectionSheet(t, 'courses');
+    const row = sheet.find((r) => r[0] === 'b')!;
+    expect(row[sheet[0].indexOf('lead')]).toBe('bo');
+    expect(row[sheet[0].indexOf('team')]).toBe('ada; bo');
+    const again = plan(t, sheet, 'update');
+    expect(again.problems).toEqual([]);
+    expect(again.updates).toBe(0);
+  });
+
+  it('names a reference that matches no entry, names several for one, or is only separators', () => {
+    const p = plan(withStaff(), [['title', 'lead'], ['A', 'nobody'], ['B', 'ada; bo'], ['C', ';']]);
+    expect(p.problems.length).toBe(3);
+    expect(planRecordImport(withStaff(), 'courses', readJsonTable('c.json', JSON.stringify([{ title: 'A', team: [' ', ''] }])), ['title', 'field:team'], 'skip').problems.length).toBe(1);
+    expect(p.problems.join(' ')).toContain('nobody');
   });
 });
