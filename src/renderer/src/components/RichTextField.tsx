@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListO
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkRel } from '@shared/types';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
-import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
+import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
+import { pastedRichText } from '../lib/post-dom';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
@@ -485,6 +486,36 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     apply(edit, null);
   };
 
+  /**
+   * Formatted text pasted (from a document, a web page or the canvas) comes in as far as the field can hold it, as a
+   * paste on the canvas does (#2158): paragraphs, subheadings and quotes where the field shows them, lists, bold,
+   * italic and links, written in the field's text form; styles, classes and fonts keep only their words. A copy editor's
+   * field, Paste and Match Style, and a copy with no words take the plain text as the browser pastes it.
+   */
+  const paste = (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const el = field.current;
+    const now = current();
+    if (copyOnly || !el || !now) return;
+    const snapshot = getState();
+    const live = snapshot.snapshot?.state;
+    const preview = snapshot.runtime.state === 'ready' ? snapshot.runtime.url : null;
+    const read = pastedRichText(e.clipboardData.getData('text/html'), pages, preview, live ? collectionIndexRoutes(live) : undefined);
+    // Where the field shows no subheadings or quotes, they are paragraphs.
+    const blocks = paragraphs ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b)) : read.blocks;
+    const edit = pasteEdit(now, blocks, pages);
+    if (!edit) return;
+    e.preventDefault();
+    el.setSelectionRange(edit.from, edit.to);
+    // As typing: one step of the field's own Undo, saved as the field saves what is typed.
+    if (!document.execCommand('insertText', false, edit.insert)) {
+      el.setRangeText(edit.insert, edit.from, edit.to, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    el.setSelectionRange(edit.start, edit.end);
+    setNote(read.droppedLinks ? 'A pasted link goes somewhere a link here can’t: its words were pasted without it.' : '');
+    setAt({ ...now, text: el.value, start: edit.start, end: edit.end });
+  };
+
   // One Tab stop: the arrow keys, Home and End move between the buttons.
   const roam = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
@@ -625,7 +656,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} handle={handle} inputRef={field} ariaLabel={ariaLabel} placeholder={placeholder} prose />
+      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} ariaLabel={ariaLabel} placeholder={placeholder} prose />
     </div>
   );
 }

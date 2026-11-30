@@ -6,7 +6,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits } from '@shared/richtext';
+import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, type RichIndexes, type RichPages } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -376,6 +376,28 @@ function pastedLinks(state: ProjectState): ArticleRead {
 /** The most elements a copy may hold to be pasted as blocks: plenty for a post's most blocks with their marks. */
 const MAX_PASTED_ELEMENTS = 60_000;
 
+/** Copied HTML as the small copy blocksFromDom reads, or null when there is none or it is too large to read. */
+function pastedDom(html: string, preview: string | null): RichDomNode[] | null {
+  if (!html || html.length > 2_000_000) return null;
+  // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
+  // conditional blocks) lands there too.
+  const body = new DOMParser().parseFromString(`<body>${html}`, 'text/html').body;
+  // Far more elements than a post's blocks need is more than it can hold, and too many to read in one go.
+  if (body.getElementsByTagName('*').length > MAX_PASTED_ELEMENTS) return null;
+  return [...body.childNodes].flatMap((c) => pastedNodes(c, false, preview));
+}
+
+/**
+ * Copied HTML as the rich text of a page's text (the Inspector's rich text field, #2158), read as the canvas reads a
+ * paste: paragraphs, subheadings, quotes, lists (a list inside a list joining it), bold, italic, line breaks and links
+ * the text can store. Styles, classes, fonts and everything else keep only their words. A link copied from the site's
+ * preview (at `preview`) goes to its page. `droppedLinks` counts the links whose destination can't be stored.
+ */
+export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes?: RichIndexes): { blocks: RichText; droppedLinks: number } {
+  const nodes = pastedDom(html, preview);
+  return nodes ? blocksFromDom(nodes, pages, undefined, indexes) : { blocks: [], droppedLinks: 0 };
+}
+
 /**
  * Copied HTML as the blocks of an article's text: paragraphs, section headings (h2 to h4), quotes, lists, bold, italic,
  * line breaks and links to anywhere the writer can link to, read with the rules the writer reads its own text with.
@@ -384,13 +406,8 @@ const MAX_PASTED_ELEMENTS = 60_000;
  * hold (its words are then pasted as plain text, as before).
  */
 export function pastedArticle(html: string, state: ProjectState, preview: string | null = null): RichText {
-  if (!html || html.length > 2_000_000) return [];
-  // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
-  // conditional blocks) lands there too.
-  const body = new DOMParser().parseFromString(`<body>${html}`, 'text/html').body;
-  // Far more elements than a post's blocks need is more than it can hold, and too many to read in one go.
-  if (body.getElementsByTagName('*').length > MAX_PASTED_ELEMENTS) return [];
-  const nodes = [...body.childNodes].flatMap((c) => pastedNodes(c, false, preview));
+  const nodes = pastedDom(html, preview);
+  if (!nodes) return [];
   const blocks = blocksFromDom(nodes, state.pages, pastedLinks(state)).blocks.filter((b) => !isImageBlock(b));
   const chars = blocks.reduce((n, b) => n + spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0), 0);
   // A table larger than a table holds is more than the post can keep too.

@@ -5,7 +5,8 @@
  */
 import type { LinkRel, LinkValue } from '@shared/types';
 import { canonicalRels, linkTitle } from '@shared/link-rel';
-import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, parseRichText, sameRichText, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
+import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, parseRichText, richTextToMarkdown, sameRichText, spansToMarkdown, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
+import type { RichText } from '@shared/types';
 
 /** One replacement of `text.slice(from, to)` by `insert`, and the selection to show after it. */
 export interface TextEdit {
@@ -501,6 +502,47 @@ export function removeLink(at: TextAt, pages: RichPages): TextEdit | null {
   // Words at the start of a paragraph that read as a marker ("### News") stay words.
   if (from === l.marker.length && !l.kind) insert = escapeLineStart(insert);
   return lineEdit(l, from, to, insert, pages, at.plainAs);
+}
+
+/**
+ * Pasted rich text (#2158) put in place of the selection, as one edit. One paragraph goes in among the words where it
+ * lands, as typing them would, its marks and links written as the text form writes them. Anything more (several
+ * blocks, a subheading, a quote, a list) is lines of its own: the line the selection starts in ends before it, and
+ * the words after the selection go on, as the same kind of block, on a line after it. The caret ends after the paste.
+ */
+export function pasteEdit(at: TextAt, blocks: RichText, pages: RichPages): TextEdit | null {
+  if (!blocks.length) return null;
+  const { text, plainAs } = at;
+  const start = Math.min(at.start, at.end);
+  const end = Math.max(at.start, at.end);
+  const ls = lines(text, plainAs);
+  const first = lineAt(ls, start);
+  const last = lineAt(ls, end);
+  const done = (from: number, to: number, insert: string): TextEdit => ({ from, to, insert, start: from + insert.length, end: from + insert.length });
+  const only = blocks[0];
+  if (blocks.length === 1 && only.type === 'p') {
+    // Inside a link (its words or its address), a link of its own would break it: the words go in without theirs.
+    const inLink = (l: Line, x: number) => linkTokens(l.text, (t, n, r) => linkFromTarget(t, pages, n, r)).some((t) => x - l.from > t.start && x - l.from < t.end);
+    const spans = inLink(first, start) || inLink(last, end) ? only.spans.map(({ link: _link, ...rest }) => rest) : only.spans;
+    let insert = spansToMarkdown(spans, pages);
+    // Marked words that touch marked words beside them are kept apart, as the field writes them.
+    if (text.slice(0, start).endsWith('*') && insert.startsWith('*')) insert = `\\|${insert}`;
+    if (insert.endsWith('*') && text.slice(end).startsWith('*')) insert = `${insert}\\|`;
+    // Words at the start of a paragraph that read as a marker ("### News") stay words.
+    if (start === first.from + first.marker.length && !first.kind) insert = escapeLineStart(insert);
+    return done(start, end, insert);
+  }
+  let insert = richTextToMarkdown(blocks, pages, plainAs);
+  // Nothing but a marker before the selection on its line (an empty item): the paste takes the whole line.
+  const from = text.slice(first.from + first.marker.length, start).trim() ? start : first.from;
+  if (from > first.from) insert = `\n${insert}`;
+  const caret = from + insert.length;
+  // The words after the selection on its line go on as their own block, of the kind the line was; words that would
+  // read as a marker there stay words.
+  const body = last.from + last.marker.length;
+  const tail = text.slice(Math.max(end, body), last.to).trimStart();
+  if (tail) insert += `\n${last.marker ? last.marker + tail : escapeLineStart(tail)}`;
+  return { from, to: last.to, insert, start: caret, end: caret };
 }
 
 /** The text with an edit applied. */
