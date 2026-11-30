@@ -165,12 +165,32 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
   }
 }
 
-/** What a lock protects of a node: where it sits, and it with everything inside it, as stored. */
-function protectedView(tree: NodeTree | undefined, nodeId: string): string | null {
-  if (!tree || !Object.hasOwn(tree.nodes, nodeId)) return null;
-  const up = parentMap(tree);
-  const parent = up.get(nodeId);
-  const list = parent === undefined ? undefined : parent === null ? tree.rootIds : childLists(tree.nodes[parent]).find((cl) => cl.ids.includes(nodeId));
+/** JSON with every object's keys in order, so the same content always reads the same. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/**
+ * What a lock protects of a node: where it sits (the chain of what holds it, and the slot of each, not its place among
+ * its siblings, which may move around it) and it with everything inside it, as stored.
+ */
+function protectedView(tree: NodeTree | undefined, nodeId: string, up: Map<string, string | null> | undefined = tree && parentMap(tree)): string | null {
+  if (!tree || !up || !Object.hasOwn(tree.nodes, nodeId)) return null;
+  const chain: Array<[string | null, string | null]> = [];
+  const seen = new Set<string>([nodeId]);
+  for (let id = nodeId, parent = up.get(id); parent !== undefined; id = parent!, parent = up.get(id)) {
+    const slot = parent === null ? undefined : childLists(tree.nodes[parent]).find((cl) => cl.ids.includes(id))?.slot;
+    chain.push([parent, slot ?? null]);
+    if (parent === null || seen.has(parent)) break;
+    seen.add(parent);
+  }
   const ids: string[] = [];
   const walk = (id: string) => {
     if (ids.includes(id) || !Object.hasOwn(tree.nodes, id)) return;
@@ -178,8 +198,64 @@ function protectedView(tree: NodeTree | undefined, nodeId: string): string | nul
     for (const cl of childLists(tree.nodes[id])) cl.ids.forEach(walk);
   };
   walk(nodeId);
-  const slot = list && !Array.isArray(list) ? list.slot : undefined;
-  return JSON.stringify({ parent: parent ?? null, slot: slot ?? null, nodes: ids.map((id) => tree.nodes[id]) });
+  return stable({ chain, nodes: ids.map((id) => tree.nodes[id]) });
+}
+
+/** The lockable trees of a project: the shared header and footer, and each page. */
+function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree }> {
+  return [
+    { owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header },
+    { owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer },
+    ...Object.values(state.pages).map((p) => ({ owner: { kind: 'page', id: p.id } as OwnerRef, tree: p as NodeTree }))
+  ];
+}
+
+/**
+ * The changes the whole site takes, which reach locked nodes too: site styles, the theme, the library's images, fonts
+ * and documents, components' designs and contracts, and the site's own details. A lock protects what the node holds and
+ * where it sits, not what it shares with the rest of the site. Every other operation may change a locked node in no
+ * way, not even as a consequence (a menu following the pages, a page list losing a deleted page's card).
+ */
+const SITE_WIDE = new Set<EditOperation['type']>([
+  'node.setLocked',
+  'token.set', 'token.setColorScheme', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
+  'theme.apply', 'theme.refresh',
+  'asset.add', 'asset.update', 'asset.remove', 'asset.replace', 'asset.relink', 'asset.edit',
+  'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',
+  'component.duplicate', 'component.fork', 'component.remove', 'component.setPropSchema', 'component.removePropSchema', 'component.orderProperties',
+  'component.setPropDefault', 'component.setState', 'component.removeState', 'component.setPart', 'component.removePart', 'component.setVariant',
+  'component.removeVariant', 'component.setSlot', 'component.removeSlot', 'component.containerToSlot',
+  'site.update', 'brief.update', 'task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted'
+]);
+
+/** The locked nodes of a project as an operation finds them, to tell afterwards whether it changed any (refuseLockedDrift). */
+export interface LockedViews {
+  views: Array<{ owner: OwnerRef; nodeId: string; name: string; view: string }>;
+}
+
+/** What `op` must leave of the locked nodes, or null when it is a site-wide change or the project has no locks. */
+export function lockedViews(state: ProjectState, op: EditOperation): LockedViews | null {
+  if (SITE_WIDE.has(op.type)) return null;
+  const views: LockedViews['views'] = [];
+  for (const { owner, tree } of lockableTrees(state)) {
+    if (!hasLocks(tree)) continue;
+    const up = parentMap(tree);
+    for (const n of Object.values(tree.nodes)) if (n.locked === true) views.push({ owner, nodeId: n.id, name: displayName(state, n), view: protectedView(tree, n.id, up)! });
+  }
+  return views.length ? { views } : null;
+}
+
+/** Refuse an operation that changed, moved or removed a locked node as a consequence of what it was asked to do. */
+export function refuseLockedDrift(state: ProjectState, before: LockedViews): void {
+  for (const { owner, nodeId, name, view } of before.views) {
+    let tree: NodeTree | undefined;
+    try {
+      tree = getTree(state, owner);
+    } catch {
+      tree = undefined;
+    }
+    if (protectedView(tree, nodeId) !== view) fail(`This would change “${name}”, which is locked. Unlock it first.`, { owner, nodeId, locked: true });
+  }
 }
 
 /**

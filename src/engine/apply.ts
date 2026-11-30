@@ -96,7 +96,7 @@ import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags'
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
-import { lockableOwner, refuseLocked } from './locks';
+import { lockableOwner, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -248,8 +248,11 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   const shown = headerTopLevelMarks(state);
   // A locked node takes no change but its unlock (#2404), whoever asks: read against the state the operation finds.
   refuseLocked(state, op);
+  // Nor as a consequence of what it does elsewhere (a menu following the pages, a list losing a deleted page's card).
+  const locked = lockedViews(state, op);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
+  if (locked) refuseLockedDrift(state, locked);
   // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it
   // takes: the edit's own check counted them before the order was kept (#1931). Each language's own header has its own.
   for (const menu of shellMenus(state, 'header')) {

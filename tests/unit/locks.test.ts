@@ -173,6 +173,35 @@ describe('locking a section or element (#2404)', () => {
   });
 });
 
+describe('what a lock keeps from changes made elsewhere (#2404)', () => {
+  it('refuses an edit elsewhere that would change locked content as a consequence, and lets site-wide changes reach it', () => {
+    const s = createStarterState('business', 'Locks', false);
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const locked = lock(s, s.site.shell.header.rootIds[0], true, header);
+    // A new page added to the menu would change the locked header's links.
+    expect(() => run(locked, { type: 'page.create', title: 'Prices', addToNavigation: true })).toThrow(/would change “.*”, which is locked/);
+    expect(() => run(s, { type: 'page.create', title: 'Prices', addToNavigation: true })).not.toThrow();
+    // Left out of the menu, the page is made.
+    expect(Object.keys(run(locked, { type: 'page.create', title: 'Prices' }).pages)).toHaveLength(Object.keys(s.pages).length + 1);
+    // Site styles are the whole site's: they still change.
+    expect(() => run(locked, { type: 'token.set', tokenId: 'color.brand', value: '#123456' })).not.toThrow();
+  });
+
+  it('finds a locked node moved with what holds it, and reads the same content in any key order as the same', () => {
+    const s = lock(built(), 'n_para');
+    const moved = structuredClone(s);
+    const p = home(moved);
+    // The stack (holding the locked paragraph) moved into the other section, by hand: the paragraph's parent is the same.
+    (p.nodes.n_section as InstanceNode).slots!.content = ['n_head'];
+    (p.nodes.n_other as InstanceNode).slots = { content: ['n_stack'] };
+    expect(lockedChange(s, moved)).toMatchObject({ nodeId: 'n_para' });
+    const reordered = structuredClone(s);
+    const para = home(reordered).nodes.n_para as unknown as Record<string, unknown>;
+    home(reordered).nodes.n_para = Object.fromEntries(Object.entries(para).reverse()) as never;
+    expect(lockedChange(s, reordered)).toBeNull();
+  });
+});
+
 describe('what the assistant reads of a lock (#2404)', () => {
   it('marks locked nodes, sections holding them, and a selection inside one', () => {
     const s = lock(built(), 'n_para');
@@ -220,6 +249,20 @@ describe('a lock in the project session (#2404)', () => {
     expect(edit.ok).toBe(false);
     expect(edit.error?.message).toMatch(/inside “Stack”, which is locked/);
     expect(home(s.state).nodes.n_para).toMatchObject({ text: 'Legal words' });
+  });
+
+  it('refuses a run’s restore of a saved version that would change locked content', async () => {
+    const s = await session(built());
+    const o = owner(s.state);
+    expect(await s.saveVersion('Draft')).toMatchObject({ ok: true });
+    expect((await s.apply({ operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Final words' }, { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] }, { label: 'Finish', source: 'user' })).ok).toBe(true);
+    const id = s.versionsInfo().list.find((v) => v.name === 'Draft')!.id;
+    const review = (await s.reviewVersion(id)).review!;
+    await s.beginRun('run_restore');
+    const r = await s.restoreVersionForRun('run_restore', id, review.revision, { files: review.files, replaced: review.replaced, others: review.others });
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('would change “Stack”, which the author locked') });
+    expect(home(s.state).nodes.n_para).toMatchObject({ text: 'Final words' });
+    await s.abortRun();
   });
 
   it('refuses a run’s Undo that would change locked content, and leaves the author’s own', async () => {
@@ -305,6 +348,23 @@ describe('the assistant and a lock (#2404)', () => {
     const env = await assistant(built(), [() => finish('Nothing to do.')]);
     await env.send('Hello');
     expect(env.adapter.requests[0].system).not.toContain('Locked content:');
+  });
+
+  it('builds a page without a link in a locked menu, and says why', async () => {
+    const s = createStarterState('business', 'Locks', false);
+    const locked = lock(s, s.site.shell.header.rootIds[0], true, { kind: 'shell', id: 'header' });
+    let result: Record<string, unknown> = {};
+    const env = await assistant(locked, [
+      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, sections: [{ componentId: 'layout.section' }] })],
+      (req) => {
+        result = lastResult(req);
+        return finish('Built Prices; the header is locked, so it has no link yet.');
+      }
+    ]);
+    await env.send('Add a Prices page to the menu');
+    expect(result).toMatchObject({ ok: true, created: true, navigation: { header: 'locked' } });
+    expect(JSON.stringify(result.warnings)).toMatch(/header is locked by the author/);
+    expect(env.s.state.site.shell.header).toEqual(locked.site.shell.header);
   });
 
   it('builds a page around its locked sections, keeping and naming them', async () => {

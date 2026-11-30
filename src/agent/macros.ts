@@ -21,7 +21,7 @@ import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
-import { lockedAt, lockedInside } from '@engine/locks';
+import { lockedAt, lockedInside, refuseLocked } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -1176,6 +1176,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           order.splice(position, 0, b.nodeId);
           return;
         }
+        if (pinned(slot.id) && order[position] !== slot.id && slot.section !== undefined) leftLocked.add(slot.id);
         if (!pinned(slot.id) && order[position] !== slot.id) {
           order.splice(order.indexOf(slot.id), 1);
           order.splice(position, 0, slot.id);
@@ -1203,6 +1204,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         return;
       }
       // One holding a locked element stays where it is too, and only its own values change.
+      if (pinned(slot.id) && order[position] !== slot.id && slot.section !== undefined) leftLocked.add(slot.id);
       if (!pinned(slot.id) && order[position] !== slot.id) {
         order.splice(order.indexOf(slot.id), 1);
         order.splice(position, 0, slot.id);
@@ -1230,12 +1232,26 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   }
   const label = args.navLabel || page?.navLabel || title;
   const nav: Record<string, string> = {};
+  /** Why an operation reaches a locked node, or null. */
+  const lockRefusal = (st: ProjectState, op: EditOperation) => {
+    try {
+      refuseLocked(st, op);
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
   /** The menu links this call asked for: a run limited to the page may add these to the shared menus, and no more. */
   const navigation: EditOperation[] = [];
   for (const [shell, wanted] of [['header', args.addToHeaderNav], ['footer', args.addToFooterNav]] as const) {
     if (!wanted) continue;
     const r = navOps(scratch, shell, pageId, label);
     nav[shell] = r.status;
+    // A menu its author locked (#2404) takes no link: the page is built without one, and the result says why.
+    if (r.ops.some((op) => !!lockRefusal(scratch, op))) {
+      nav[shell] = 'locked';
+      continue;
+    }
     for (const op of r.ops) {
       try {
         applyOperation(scratch, op);
@@ -1263,7 +1279,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       index: i,
       nodeId: c.nodeId,
       componentId: c.def.componentId ?? c.def.id,
-      ...(c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ componentId: b.sent, nodeId: b.nodeId }))])) } : {})
+      // A locked section took nothing this call sent it, its blocks included.
+      ...(locked(c.nodeId) ? { locked: true } : c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ componentId: b.sent, nodeId: b.nodeId }))])) } : {})
     }));
   if (!ops.length) {
     // A repair is merged into the whole rejected draft: with nothing to change, the page already is that draft.
@@ -1286,7 +1303,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const saved = after.pages[pageId];
   // Links this call replaced, and any on this page whose place is gone or holds a value now, wait no longer.
   memory.pendingLinks = memory.pendingLinks.filter((p) => !pending.filled.includes(p) && !superseded(p) && (p.pageId !== pageId || stillWaiting(after, p)));
-  const placements = good.flatMap((c) => [c, ...c.slots.flatMap((slot) => slot.blocks)]);
+  // Not those in a locked section, or locked themselves, which took nothing (#2404).
+  const placements = good.flatMap((c) => (locked(c.nodeId) ? [] : [c, ...c.slots.flatMap((slot) => slot.blocks.filter((b) => !locked(b.nodeId)))]));
   for (const { nodeId, deferred } of placements) {
     for (const d of deferred) {
       if (d.itemIndex === undefined) {
@@ -1305,6 +1323,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
 
   const waiting = [...new Set(memory.pendingLinks.map((p) => p.route))].filter((r) => !pageAtRoute(after, r));
   const fullNav = Object.entries(nav).filter(([, s]) => s === 'full').map(([k]) => k);
+  const lockedNav = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
   const content = {
     ok: true,
     pageId,
@@ -1316,7 +1335,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(plan.kept.length ? { keptSections: plan.kept } : {}),
     ...lockedNote(),
     ...(waiting.length ? { linksWaitingForPages: waiting } : {}),
-    ...(fullNav.length ? { warnings: [`The ${fullNav.join(' and ')} navigation is full, so no link was added.`] } : {})
+    ...(fullNav.length || lockedNav.length
+      ? {
+          warnings: [
+            ...(fullNav.length ? [`The ${fullNav.join(' and ')} navigation is full, so no link was added.`] : []),
+            ...(lockedNav.length ? [`The ${lockedNav.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`] : [])
+          ]
+        }
+      : {})
   };
   return { ok: true, mutated: true, ops, results: res.results, content };
 }

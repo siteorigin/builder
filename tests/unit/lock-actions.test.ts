@@ -93,21 +93,23 @@ describe('locking from the editor (#2404)', () => {
     // Inside it, the command unlocks it by name.
     expect(locks.lockCommand(st(), at('n_para'))).toMatchObject({ label: 'Unlock “Stack”', locked: true });
     expect(locks.selectionLock(st(), at('n_para'))).toMatchObject({ own: false, node: { id: 'n_stack' } });
-    const unlock = locks.lockCommand(st(), at('n_stack'))!;
-    expect(unlock).toMatchObject({ label: 'Unlock', locked: true });
-    expect(await unlock.run()).toBe(true);
+    expect(locks.lockCommand(st(), at('n_stack'))).toMatchObject({ label: 'Unlock', locked: true });
+    // Chosen on what sits inside it, Unlock takes the lock off the stack, not the paragraph.
+    expect(await locks.lockCommand(st(), at('n_para'))!.run()).toBe(true);
     expect(nodes().n_stack.locked).toBeUndefined();
+    expect(nodes().n_para.locked).toBeUndefined();
   });
 
-  it('offers nothing to lock in a read-only project', async () => {
+  it('offers neither Lock nor Unlock in a read-only project', async () => {
+    await locks.lockCommand(st(), at('n_stack'))!.run();
+    expect(locks.lockCommand(st(), at('n_head'))).toMatchObject({ label: 'Lock' });
     store.setState({ snapshot: { ...store.getState().snapshot!, readOnly: { reason: 'Read only' } } as unknown as ProjectSnapshot });
     expect(locks.lockCommand(st(), at('n_stack'))).toBeNull();
+    expect(locks.lockCommand(st(), at('n_head'))).toBeNull();
   });
 
   it('holds back delete, duplicate, move and typing on the page for locked content, saying why', async () => {
     await locks.lockCommand(st(), at('n_stack'))!.run();
-    for (const id of ['n_stack', 'n_para', 'n_section']) expect(actions.structuralTarget(at(id)), id).toBeNull();
-    expect(actions.structuralTarget(at('n_head'))).not.toBeNull();
     expect(actions.canInlineEdit(at('n_para'))).toBe(false);
     expect(actions.canInlineEdit(at('n_head'))).toBe(true);
 
@@ -116,8 +118,12 @@ describe('locking from the editor (#2404)', () => {
     await actions.deleteSelection();
     expect(lastToast()).toBe('“Stack” is locked. Unlock it to change it.');
     await actions.deleteLayers();
-    await actions.duplicateSelection();
     await actions.moveSelection(1);
+    // Layers selected together with a locked one are neither moved nor deleted.
+    store.setState({ selection: at('n_head'), layerSet: { owner: home(), ids: ['n_stack', 'n_head'], anchor: 'n_stack' } });
+    await actions.deleteLayers();
+    expect(lastToast()).toBe('“Stack” is locked. Unlock it to change it.');
+    store.setState({ layerSet: null });
     store.setState({ selection: at('n_para') });
     await actions.deleteSelection();
     expect(lastToast()).toBe('This is inside “Stack”, which is locked. Unlock “Stack” to change it.');
@@ -126,8 +132,21 @@ describe('locking from the editor (#2404)', () => {
     expect(lastToast()).toBe('This holds “Stack”, which is locked. Unlock “Stack” first.');
     expect(JSON.stringify(nodes())).toBe(before);
 
+    // A copy of it is the author's own, unlocked, beside it; inside it, nothing is copied.
+    store.setState({ selection: at('n_stack') });
+    await actions.duplicateSelection();
+    const copy = store.getState().selection!.nodeId;
+    expect(copy).not.toBe('n_stack');
+    expect(nodes()[copy].locked).toBeUndefined();
+    store.setState({ selection: at('n_para'), toasts: [] });
+    const count = Object.keys(nodes()).length;
+    await actions.duplicateSelection();
+    expect(lastToast()).toMatch(/“Stack” is locked/);
+    expect(Object.keys(nodes())).toHaveLength(count);
+
     // Unlocked, it is deleted as before.
     await locks.lockCommand(st(), at('n_stack'))!.run();
+    expect(nodes().n_stack.locked).toBeUndefined();
     store.setState({ selection: at('n_stack') });
     await actions.deleteSelection();
     expect(nodes().n_stack).toBeUndefined();

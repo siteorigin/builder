@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
@@ -24,6 +24,7 @@ import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
+import { lockableOwner, lockedAt } from '@engine/locks';
 import { NEWS_IS_POSTS } from './retired-articles';
 import { newMacroMemory, RETIRED_PAGE_ARGS, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
@@ -525,6 +526,12 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
 const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRIEFS[name] !== undefined ? { brief: BRIEFS[name] } : {}) });
 /** The page tool's guidance: how to place blocks in slots only when its schema offers them (see asksForBlocks). */
 const describeUpsert = (blocks: boolean) => (blocks ? { description: UPSERT_BLOCKS_DESCRIPTION, brief: UPSERT_BLOCKS_BRIEF } : describe('upsert_page_with_sections'));
+
+/** The locked node a read node sits inside (#2404), named, when it is not the node itself (which says locked: true). */
+function insideLock(state: ProjectState, tree: NodeTree | undefined, nodeId: string): { insideLocked?: { nodeId: string; name: string } } {
+  const lock = tree ? lockedAt(tree, nodeId) : undefined;
+  return lock && lock.id !== nodeId ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } } : {};
+}
 
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
  *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
@@ -2223,7 +2230,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.nodeId) {
         const page = state.pages[a.pageId];
         if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
-        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId) } };
+        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId), ...insideLock(state, page, a.nodeId) } };
       }
       return { ok: true, content: { revision: host.revision(), ...detail } };
     }
@@ -2249,7 +2256,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node: n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
           displayName: displayName(state, n),
-          parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null
+          parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null,
+          ...insideLock(state, lockableOwner(a.owner) ? tree : undefined, a.nodeId)
         };
         if (n.kind === 'instance' && state.components[n.definitionId]) {
           out.component = componentDetail(state.components[n.definitionId]);

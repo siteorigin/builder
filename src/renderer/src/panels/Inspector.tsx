@@ -644,10 +644,15 @@ function InspectorBody() {
   if (!selection) return pageId ? <PageSettings key={`${pageId}:${handoff}`} page={st.pages[pageId]} state={st} /> : null;
   const r = resolveRef(st, selection);
   // A part a code component's author marked: the code has no nodes, so the part is named by its contract alone.
+  // Locked, or inside a locked section (#2404): what it is shows, unchangeable, under the way to unlock it.
+  const lock = selectionLock(st, selection);
   if (!r.node && isCodePart(st, selection))
     return (
       <div className="panel-body insp" key={JSON.stringify(selection)}>
-        <CodePartInspector state={st} selection={selection} tokens={tokens} />
+        {lock && <LockNotice state={st} selection={selection} lock={lock} />}
+        <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
+          <CodePartInspector state={st} selection={selection} tokens={tokens} />
+        </div>
       </div>
     );
   if (!r.node)
@@ -672,8 +677,6 @@ function InspectorBody() {
         <DefinitionOverview state={st} def={editingDef} nested />
       </div>
     );
-  // Locked, or inside a locked section (#2404): what it is shows, unchangeable, under the way to unlock it.
-  const lock = selectionLock(st, selection);
   return (
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {lock && <LockNotice state={st} selection={selection} lock={lock} />}

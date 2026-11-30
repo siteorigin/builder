@@ -44,7 +44,7 @@ import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
-import { lockCommand, selectionLock } from '../lib/locks';
+import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
 import { styleCopyItems } from './StylePaste';
@@ -2198,9 +2198,13 @@ export function Canvas() {
           : null;
     const locked = !t || t.owner.kind === 'shell';
     const lockCmd = mode === 'edit' ? lockCommand(state, ref) : null;
+    // Locked (#2404), inside a locked layer or holding one: never moved, wrapped, made a component or deleted here.
+    const fixed = !!t && !!structuralLockWhy(state, t);
+    // Inside a locked layer: a copy beside it would go into the locked layer, which takes none.
+    const within = !!t && selectionLock(state, t)?.own === false;
     const kept = definitionMode ? undefined : placedDefinition(state, t, devMode);
     const sib = siblings(state, t);
-    const reorderable = !!sib && sib.count > 1;
+    const reorderable = !fixed && !!sib && sib.count > 1;
     const name = chromeLabel(state, ref);
     // Commands act on the element the menu names, even if the selection moved on while it was open (a
     // Duplicate that finished selects its copy); one that no longer exists does nothing.
@@ -2239,7 +2243,7 @@ export function Canvas() {
         ...(!t && clipboard.length && ref.owner.kind === 'component' && !ref.instancePath.length ? [{ separator: true }, ...clipboard] : []),
         ...(t
           ? [
-              ...(reorderable || !locked || create ? [{ separator: true }] : []),
+              ...(reorderable || !locked || (create && !fixed) ? [{ separator: true }] : []),
               ...(reorderable
                 ? [
                     { label: 'Move up', icon: <ArrowUp />, shortcut: keys('⇧⌘↑'), disabled: sib!.index === 0, onSelect: on(() => announcedMove(() => moveSelection(-1))) },
@@ -2247,13 +2251,13 @@ export function Canvas() {
                   ]
                 : []),
               ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),
-              ...(locked ? [] : [...clipboard, { label: 'Duplicate', icon: <Copy />, shortcut: keys('⌘D'), onSelect: on(duplicateSelection) }]),
-              ...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: on(() => setState({ modal: { kind: 'create-component' as const, ref: create } })) }] : []),
-              ...(repeat ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: on(() => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } })) }] : []),
-              ...(!definitionMode && detachable(state, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: on(() => detachPlacement(ref)) }] : []),
+              ...(locked ? [] : [...clipboard, ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: keys('⌘D'), onSelect: on(duplicateSelection) }])]),
+              ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: on(() => setState({ modal: { kind: 'create-component' as const, ref: create } })) }] : []),
+              ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: on(() => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } })) }] : []),
+              ...(!definitionMode && !fixed && detachable(state, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: on(() => detachPlacement(ref)) }] : []),
               // Kept for every project, or sent as a file (#372).
               ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
-              ...(locked ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
+              ...(locked || fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
             ]
           : []),
         // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
@@ -2286,7 +2290,7 @@ export function Canvas() {
     const s = getState();
     const t = structuralTarget(s.selection);
     const st = s.snapshot?.state;
-    if (!t || !st || pageBehind()) return;
+    if (!t || !st || pageBehind() || structuralLockWhy(st, t)) return;
     const revision = s.snapshot!.revision;
     const tree = treeFor(st, t.owner);
     const info = tree && findParent(tree, t.nodeId);
@@ -2416,6 +2420,8 @@ export function Canvas() {
     if (!snap || snap.readOnly || snap.aiBusy || s.mode !== 'edit' || !s.frameReady || dragging || insertDrag.current || assetDrag.current || resizeDrag.current) return 'blocked';
     const t = structuralTarget(s.selection);
     if (!t || !s.selection || s.definitionMode || !s.pageId || s.selection.itemPath?.length || s.selection.instancePath.length) return 'unsupported';
+    // Locked (#2404), inside a locked layer or holding one: it stays where it is.
+    if (structuralLockWhy(snap.state, t)) return 'blocked';
     const owner: OwnerRef = s.templateMode ? templateOwner(s.templateMode) : { kind: 'page', id: s.pageId };
     if (t.owner.kind !== owner.kind || t.owner.id !== owner.id) return 'unsupported';
     const st = snap.state;
@@ -3576,7 +3582,7 @@ export function Canvas() {
   // own tree, inside a section, as the page shows it once.
   const canMoveSelection = (() => {
     const t = state && mode === 'edit' && !definitionMode && !snapshot?.readOnly && !snapshot?.aiBusy && addOwner && selection && !selection.itemPath?.length && !selection.instancePath.length ? structuralTarget(selection, { state }) : null;
-    if (!t || t.owner.kind !== addOwner!.kind || t.owner.id !== addOwner!.id) return false;
+    if (!t || t.owner.kind !== addOwner!.kind || t.owner.id !== addOwner!.id || structuralLockWhy(state!, t)) return false;
     const tree = treeFor(state!, t.owner);
     return !!tree && !!findParent(tree, t.nodeId)?.parentId;
   })();
@@ -4459,16 +4465,21 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
   // Locked, or inside a locked section (#2404): the chip says so, and offers its Unlock.
   const lockCmd = snapState && selection ? lockCommand(snapState, selection) : null;
   const lock = lockCmd?.locked ? lockCmd : null;
+  // Locked where it can't be unlocked from here (read-only, Content mode, a guest): said all the same.
+  const lockedOnly = !lock && !!snapState && !!selectionLock(snapState, selection);
   const top = -CHIP_H - 6;
   const left = chipLeft(box.left, w, frameWidth);
   const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
   const structural = !!t && !selection?.instancePath.length;
-  const canEdit = structural && t!.owner.kind !== 'shell';
+  // Not inside a locked layer (#2404), which takes no copy.
+  const canEdit = structural && t!.owner.kind !== 'shell' && !(snapState && selectionLock(snapState, t)?.own === false);
   // With layers selected together in Layers, the chip's commands (like their shortcuts) move and duplicate them all.
   const group = layerSet ? liveGroup() : null;
-  const canReorder = structural && !!sib && sib.count > 1;
+  // Locked (#2404), inside a locked layer or holding one: not moved (a Duplicate is the author's own copy).
+  const fixed = !!t && !!snapState && !!structuralLockWhy(snapState, t);
+  const canReorder = structural && !fixed && !!sib && sib.count > 1;
   // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
-  const canGrip = canReorder || (structural && canMove);
+  const canGrip = canReorder || (structural && !fixed && canMove);
   const canUp = group ? group.indexes[0] > 0 : !!sib && sib.index > 0;
   const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
   const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);
@@ -4592,6 +4603,11 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
             {!compact && 'Unlock'}
           </button>
         </>
+      )}
+      {lockedOnly && (
+        <span className="chip-text locked" role="img" aria-label="Locked" title="Locked against changes">
+          <Lock />
+        </span>
       )}
       {(!compact || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
       {!compact && (

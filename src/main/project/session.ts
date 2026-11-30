@@ -6101,7 +6101,7 @@ export class ProjectSession extends EventEmitter {
       this.activeRun = null;
       let r: RestoreVersionResult;
       try {
-        r = await this.restoreNow(id, expectedRevision, reviewed, stopped);
+        r = await this.restoreNow(id, expectedRevision, reviewed, stopped, true);
       } catch (e) {
         // Saved, and something after the save failed (a listener): the restore landed, and is reported as it stands, with
         // the History step it made when that is the newest.
@@ -6121,7 +6121,8 @@ export class ProjectSession extends EventEmitter {
   }
 
   /** restoreVersion's work, run inside serialize once nothing stops a restore. */
-  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+  /** `forRun`: an AI request restoring it for the author, which never changes what the author locked (#2404). */
+  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun = false): Promise<RestoreVersionResult> {
     // A saved version holds the site's design as it was: Content mode (#2403) never puts that back.
     if (contentModeOn(this.state)) return { ok: false, message: `Restoring a saved version brings back its design too. ${CONTENT_MODE_UNLOCK}` };
     {
@@ -6131,6 +6132,8 @@ export class ProjectSession extends EventEmitter {
       if (expectedRevision !== this.revision) return stale;
       const plan = await this.restorePlan(v);
       if (!plan.ok) return { ok: false, message: plan.message };
+      const lock = forRun ? lockedChange(this.state, plan.state) : null;
+      if (lock) return { ok: false, message: `Restoring “${v.name}” would change “${lock.name}”, which the author locked, so nothing was restored. The author can unlock it, or restore the version from History, Versions.` };
       // A file changed outside the app since the review would be put back without the author having been told.
       const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
       if (reviewed && (!same(reviewed.files, plan.files.map((f) => f.path)) || !same(reviewed.replaced, plan.files.filter((f) => f.replaces).map((f) => f.path)))) return stale;

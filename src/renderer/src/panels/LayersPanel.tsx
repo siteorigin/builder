@@ -14,7 +14,7 @@ import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type Me
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
-import { lockCommand, structuralLockWhy, treeLocks } from '../lib/locks';
+import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { withSeparator, wrapItems } from './WrapItems';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
@@ -615,12 +615,15 @@ export function LayersPanel() {
     const name = partDef && ref.partId ? partDef.parts[ref.partId]?.label ?? ref.partId : isDefRoot ? st.components[ref.owner.id]?.name ?? 'Component' : node ? layerLabel(st, node, ownerDef).label : 'Layer';
     // Shared header and footer rows are shared across pages: they are not moved, duplicated or deleted here.
     // The root of a component being edited is the component itself: it is not moved, copied or deleted here.
-    // A locked layer (#2404), one inside one and one holding one stay where they are, as they are.
-    const editable = topLevel && ref.owner.kind !== 'shell' && !isDefRoot && !structuralLockWhy(st, ref);
+    const editable = topLevel && ref.owner.kind !== 'shell' && !isDefRoot;
+    // A locked layer (#2404), one inside one and one holding one stay where they are, as they are; a copy of one is
+    // the author's own, though not inside a locked layer, which takes nothing.
+    const fixed = !!structuralLockWhy(st, ref);
+    const within = selectionLock(st, ref)?.own === false;
     const lockCmd = lockCommand(st, ref);
     const here = editable && !ref.instancePath.length ? findParent(tree, ref.nodeId) : null;
     // "Move to…": the keyboard and menu equivalent of dragging a layer into another container or slot.
-    const destinations = editable && !ref.instancePath.length && node ? moveDestinations(st, tree, ref.owner, [ref.nodeId]) : [];
+    const destinations = editable && !fixed && !ref.instancePath.length && node ? moveDestinations(st, tree, ref.owner, [ref.nodeId]) : [];
     // Moving a page's section to another page: one change, at the end of that page, planned now for the layer this
     // menu names (a change landing while it is open can move the selection elsewhere).
     const pages = editable && here?.parentId === null && ref.owner.kind === 'page' && !ref.instancePath.length ? otherPages(st, ref.owner.id) : [];
@@ -645,7 +648,7 @@ export function LayersPanel() {
         const by = vis.hiddenBy;
         out.push({ heading: `Hidden on ${size} by ${by.name}` }, { label: `Select ${by.target}`, icon: <CornerLeftUp />, onSelect: () => selectHider(ref.owner, by) });
       }
-      if (editable && !ref.instancePath.length && hideable(st, node)) {
+      if (editable && !fixed && !ref.instancePath.length && hideable(st, node)) {
         const edit = (edits: VisibilityEdit[], label: string, menuLabel: string, icon: React.ReactNode) => {
           if (edits.length) out.push({ label: menuLabel, icon, onSelect: () => applyVisibility(ref.owner, node.id, edits, label) });
         };
@@ -685,7 +688,7 @@ export function LayersPanel() {
       { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
       // Never about a row that has gone while the menu was open: the chat would fall back to editing the whole page.
       { label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } },
-      ...(editable && here
+      ...(editable && !fixed && here
         ? [
             { separator: true },
             { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: here.index === 0, onSelect: () => void moveSelection(-1) },
@@ -701,15 +704,14 @@ export function LayersPanel() {
         ? [
             { separator: true },
             ...copyPasteItems({ copy: ref.owner.kind === 'page' && !definitionMode ? () => void copySelection(plan) : null, paste: pasteAfter }),
-            { label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => void duplicateSelection() },
-            ...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component' as const, ref: create } }) }] : []),
-            ...(repeat ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: () => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
-            ...slotItems,
-            ...(!definitionMode && detachable(st, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: () => void detachPlacement(ref) }] : []),
+            ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => void duplicateSelection() }]),
+            ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component' as const, ref: create } }) }] : []),
+            ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: () => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
+            ...(fixed ? [] : slotItems),
+            ...(!definitionMode && !fixed && detachable(st, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: () => void detachPlacement(ref) }] : []),
             // Kept for every project, or sent as a file (#372).
             ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: () => void saveToLibrary(kept) }, { label: 'Export component…', icon: <Download />, onSelect: () => void exportComponentFile(kept) }] : []),
-            { separator: true },
-            { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }
+            ...(fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }])
           ]
         : // The component being edited everywhere takes a paste inside itself, though it is not copied or removed here.
           isDefRoot
@@ -999,6 +1001,8 @@ function SectionLabel({ id, icon, label }: { id: string; icon: React.ReactNode; 
 function moveDestinations(st: ProjectState, tree: NodeTree, owner: OwnerRef, ids: string[]) {
   const here = ids.length ? findParent(tree, ids[0]) : null;
   if (!here) return [];
+  // A locked layer (#2404), or one inside one, takes nothing.
+  const locked = treeLocks(tree).locked;
   const inside = new Set(ids.flatMap((id) => subtreeIds(tree, id)));
   const out: Array<{ path: string[]; parentId: string | null; slot?: string; index: number }> = [];
   // Each destination carries its full path of names, so repeated names can be told apart by their parents.
@@ -1029,7 +1033,7 @@ function moveDestinations(st: ProjectState, tree: NodeTree, owner: OwnerRef, ids
   };
   tree.rootIds.forEach(walk);
   for (const n of ordered) {
-    if (inside.has(n.id)) continue;
+    if (inside.has(n.id) || locked.has(n.id)) continue;
     if (n.kind === 'element') {
       if (here.parentId === n.id) continue;
       out.push({ path: pathOf(n.id), parentId: n.id, index: n.children.length });
@@ -1201,8 +1205,10 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // Locked (#2404), inside a locked layer, or holding one: it stays where it is, as it is.
   const locks = treeLocks(tree);
   const lockedHere = locks.locked.has(id);
-  const draggable = owner.kind !== 'shell' && !isDefRoot && !lockedHere && !locks.holds.has(id);
-  const canToggleHidden = owner.kind !== 'shell' && !isDefRoot && hideable(state, n);
+  // Dragging one of several layers selected together moves them all: none of them may be locked either.
+  const fixedRow = (r: string) => locks.locked.has(r) || locks.holds.has(r);
+  const draggable = owner.kind !== 'shell' && !isDefRoot && !fixedRow(id) && !(member && picked?.ids.some(fixedRow));
+  const canToggleHidden = owner.kind !== 'shell' && !isDefRoot && !lockedHere && hideable(state, n);
   // What the eye shows; what a click on it changes is planned when it is clicked.
   const eye = canToggleHidden ? eyeFace(vis.own, size) : null;
   // Hidden here by its own setting and by a layer above as well: showing it here takes both, and the eye says so.
@@ -1669,6 +1675,8 @@ function SlotRow({ state, owner, tree, placementId, placementName, slot, label, 
     if (!dragging || dragging.owner.kind !== owner.kind || dragging.owner.id !== owner.id) return null;
     // Never into the component itself, or into one inside a layer being dragged.
     if (dragging.ids.some((m) => m === placementId || subtreeIds(tree, m).includes(placementId))) return null;
+    // A locked placement (#2404), or one inside a locked layer, takes nothing.
+    if (treeLocks(tree).locked.has(placementId)) return null;
     return placeOps(tree, owner, dragging.ids, { parentId: placementId, slot, before: null });
   };
   return (
