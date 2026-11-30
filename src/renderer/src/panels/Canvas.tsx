@@ -1660,7 +1660,8 @@ export function Canvas() {
     if (to && 'templateMode' in to && visitWanted !== null) return;
     // Another entry of the same collection keeps what is selected in its layout; another collection's starts afresh.
     if (to && 'templateMode' in to) setState({ templateMode: to.templateMode, definitionMode: null, ...(to.templateMode.collectionId === s.templateMode?.collectionId ? {} : { selection: null }) });
-    else if (to && (to.pageId !== s.pageId || s.templateMode)) setState({ pageId: to.pageId, templateMode: null, selection: null });
+    // A link followed in the preview: Pages shows the page it led to (pageReveal).
+    else if (to && (to.pageId !== s.pageId || s.templateMode)) setState({ pageId: to.pageId, templateMode: null, selection: null, ...(s.snapshot && to.pageId !== s.pageId ? { pageReveal: { opening: s.snapshot.workspaceKey, pageId: to.pageId } } : {}) });
   }
 
   /** Where the keyboard is, for whether it comes back from the page (lib/clip-keys). */

@@ -284,6 +284,11 @@ export interface State {
   settingsSaving: number;
   providers: ProviderStatus[];
   pageId: string | null;
+  /**
+   * A page just gone to, for Pages to bring out of any collapsed page it is under, then clear: asked even when that page
+   * is the one already open, and kept until Pages is there to answer. `opening` is the project's (its workspaceKey).
+   */
+  pageReveal: { opening: string; pageId: string } | null;
   /** The post open in the Posts workspace (shown while the Posts panel is), kept while other panels are. */
   post: PostRef | null;
   /**
@@ -600,6 +605,7 @@ const live = create<State>((set) => ({
   settingsSaving: 0,
   providers: [],
   pageId: null,
+  pageReveal: null,
   post: null,
   contentCollection: null,
   postView: 'write',

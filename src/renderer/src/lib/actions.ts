@@ -1296,7 +1296,8 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
   const itself = target === null || (target === undefined && !covered && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
   const selection = target !== undefined ? target : s.mode === 'edit' && !itself && st ? placeOn(st, s.pagePlaces, pageId) : null;
   // A page opened while previewing is where Edit opens: what was selected before Preview is not selected again.
-  setState({ pageId, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
+  const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
+  setState({ pageId, pageReveal, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
   saveLocal({ pageId });
 }
 setPageOpener((pageId) => selectPage(pageId));
