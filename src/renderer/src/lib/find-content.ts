@@ -612,6 +612,7 @@ export function literalResult(m: ContentMatch, chosen: ContentMatch[], replaceme
     for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start)) out = out.slice(0, x.start) + replacement + out.slice(x.end);
     return out;
   };
+  if (m.field.rich) return undefined;
   if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line]))) : undefined;
   const text = m.part === 't' && typeof v === 'string' ? v : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string' ? (v.type === 'anchor' ? `#${v.target}` : v.target) : undefined;
   return text === undefined ? undefined : splice(text, m.part);

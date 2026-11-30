@@ -430,7 +430,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     const seen = new Map<string, string[]>();
     for (const m of matches) {
       // A list's lines (opening periods) are one field: counted together.
-      const k = Array.isArray(m.field.value) ? m.field.key : `${m.field.key}\u0000${m.part}`;
+      const k = !m.field.rich && Array.isArray(m.field.value) ? m.field.key : `${m.field.key}\u0000${m.part}`;
       const ids = seen.get(k);
       if (ids) ids.push(m.id);
       else seen.set(k, [m.id]);
@@ -1104,7 +1104,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                       // A removal says what the field is left with, worked out for every chosen match in it together.
                       const result = showDiff && !replacement ? literalResult(m, chosen, '') : undefined;
                       // A list's lines (opening periods) are said together: what the list is left with.
-                      const shared = showDiff && !replacement && chosen.filter((c) => c.field.key === m.field.key && (c.part === m.part || Array.isArray(m.field.value))).length > 1;
+                      const shared = showDiff && !replacement && chosen.filter((c) => c.field.key === m.field.key && (c.part === m.part || (!m.field.rich && Array.isArray(m.field.value)))).length > 1;
                       const leaves = note ? null : result !== undefined ? clip(result.replace(/\s+/g, ' ').trim()) : shared ? null : undefined;
                       // An unticked match that changes anyway, because it follows one that was chosen.
                       const follows = replacing && !isOn && !m.blocked ? knockOnFor(m) : undefined;
