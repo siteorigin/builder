@@ -60,7 +60,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { withPublished } = await import('@shared/published');
 const { REVIEWS_DIR, reviewDigestInput, isReviewEditionId } = await import('@shared/review-edition');
-const { listReviewEditions, reviewSiteDigest, writeReviewEdition } = await import('../../src/main/review-edition');
+const { listReviewEditions, removeReviewEdition, reviewSiteDigest, writeReviewEdition } = await import('../../src/main/review-edition');
 const { writeReviewSheet } = await import('../../src/main/review-sheet');
 const { StaticPreviews } = await import('../../src/main/static-preview');
 type ReviewShot = import('../../src/main/review-shot').ReviewShot;
@@ -1055,7 +1055,7 @@ describe('review rounds and deleting editions (#2138)', () => {
       if (!r.ok) throw new Error(r.message);
       return r;
     };
-    const first = await capture({ round: '  Round 1:\n Initial   concept ', note: ' Look at the header.\r\n\r\n\r\n\r\nThen the footer. ' });
+    const first = await capture({ round: '  Round 1:\n Initial   concept ', note: ' Look at the header.  \r\n \r\n\t\r\n\r\nThen the footer. ' });
     const second = await capture({ round: '   ', note: '' });
     return { ...b, first, second, opening: b.c.snapshot()!.workspaceKey };
   }
@@ -1079,10 +1079,13 @@ describe('review rounds and deleting editions (#2138)', () => {
     expect(html).toContain('Look at the header.\n\nThen the footer.');
   });
 
-  it('refuses an edition whose round or note was changed since it was captured', async () => {
+  it.each([
+    ['round', 'Initial concept', 'Final sign-off'],
+    ['note', 'Look at the header.', 'Approve everything.']
+  ])('refuses an edition whose %s was changed since it was captured', async (_what, was, now) => {
     const { c, first } = await two();
     const file = join(first.path, 'manifest.json');
-    writeFileSync(file, readFileSync(file, 'utf8').replace('Initial concept', 'Final sign-off'));
+    writeFileSync(file, readFileSync(file, 'utf8').replace(was, now));
     expect(await c.exportReviewSheet(first.edition.editionId, join(temp('out'), 'x.html'))).toMatchObject({ ok: false, message: expect.stringMatching(/changed or lost pictures/) });
   });
 
@@ -1092,6 +1095,7 @@ describe('review rounds and deleting editions (#2138)', () => {
     for (const extra of [{ round: 'r'.repeat(81) }, { note: 'n'.repeat(601) }, { round: 2 }, { note: ['x'] }]) expect(await c.captureReviewEdition({ routes: ['/'], ...extra })).toMatchObject({ ok: false });
     expect(env.builds).toBe(0);
     expect(await c.reviewEditions()).toEqual([]);
+    expect(await c.captureReviewEdition({ routes: ['/'], round: 'r'.repeat(80), note: 'n'.repeat(600) })).toMatchObject({ ok: true });
   });
 
   it('deletes one edition and its pictures, and clears what an earlier delete could not remove', async () => {
@@ -1100,11 +1104,45 @@ describe('review rounds and deleting editions (#2138)', () => {
     mkdirSync(left);
     writeFileSync(join(left, 'x.png'), 'x');
     const records = recordFiles(dir);
+    // Not a deleted edition's name, so never removed.
+    mkdirSync(join(dir, REVIEWS_DIR, '.notes.deleted'));
     expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: 'Deleted the review edition.' });
+    expect(readdirSync(join(dir, REVIEWS_DIR)).sort()).toEqual(['.notes.deleted', second.edition.editionId]);
     expect(await listed(c)).toEqual([second.edition.editionId]);
-    expect(readdirSync(join(dir, REVIEWS_DIR))).toEqual([second.edition.editionId]);
     expect(recordFiles(dir)).toEqual(records);
     expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+  });
+
+  it('tries again, when the editions are listed, to remove what a delete left behind', async () => {
+    const { c, dir } = await two();
+    const left = join(dir, REVIEWS_DIR, `.2026-11-27T10-00-00Z-0badc0de.1234abcd.deleted`);
+    mkdirSync(left);
+    writeFileSync(join(left, 'x.png'), 'x');
+    expect(await c.reviewEditions()).toHaveLength(2);
+    expect(existsSync(left)).toBe(false);
+  });
+
+  it('moves nothing when the reviews folder is swapped for a link while Windows holds the edition', async () => {
+    const { dir, first } = await two();
+    const reviews = join(dir, REVIEWS_DIR);
+    const elsewhere = temp('elsewhere');
+    cpSync(reviews, elsewhere, { recursive: true });
+    const kept = filesIn(elsewhere);
+    const rename = fsp.rename.bind(fsp);
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const held = vi.spyOn(fsp, 'rename').mockImplementationOnce(async () => {
+      await rename(reviews, `${reviews}-was`);
+      symlinkSync(elsewhere, reviews);
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    });
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      await expect(removeReviewEdition(dir, first.edition.editionId)).rejects.toThrow('is not a folder');
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+      held.mockRestore();
+    }
+    expect(filesIn(elsewhere)).toEqual(kept);
   });
 
   it('deletes nothing for another opening, a name that is no edition, or a link in an edition’s place', async () => {

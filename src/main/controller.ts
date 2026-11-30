@@ -42,7 +42,7 @@ import { markHandover } from './project/handover-marker';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import { StaticPreviews } from './static-preview';
-import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
+import { hasDeletedReviews, listReviewEditions, openReviewEdition, readReviewEdition, removeDeletedReviews, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
 import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
@@ -7722,7 +7722,11 @@ export class Controller {
 
   /** The open project's review editions, newest first. */
   async reviewEditions(): Promise<ReviewEditionManifest[]> {
-    return this.session ? listReviewEditions(this.session.dir) : [];
+    const s = this.session;
+    if (!s) return [];
+    // What a delete could not remove then is tried again here, written as every write into the project is.
+    if (!s.readOnly && (await hasDeletedReviews(s.dir))) await this.writeFence(s)(() => removeDeletedReviews(s.dir)).catch(() => false);
+    return listReviewEditions(s.dir);
   }
 
   /**
@@ -7744,7 +7748,8 @@ export class Controller {
       const wrote = await this.writeFence(s)(async () => {
         removed = await removeReviewEdition(s.dir, editionId, open);
       });
-      if (!wrote) return { ok: false, message: open() ? (s.readOnly?.reason ?? READ_ONLY) : closed };
+      // Refused with the project still open: it was taken over meanwhile.
+      if (!wrote) return { ok: false, message: open() ? (this.session?.readOnly?.reason ?? READ_ONLY) : closed };
       return removed ? { ok: true, message: 'Deleted the review edition.' } : { ok: false, message: gone };
     } catch (e) {
       return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };

@@ -347,7 +347,12 @@ export function reviewRoundWords(round: unknown, note: unknown): ReviewRoundWord
   if (round !== undefined && typeof round !== 'string') return { error: 'The round name must be text.' };
   if (note !== undefined && typeof note !== 'string') return { error: 'The note to the reviewer must be text.' };
   const name = (round ?? '').replace(/\s+/g, ' ').trim();
-  const words = (note ?? '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const words = (note ?? '')
+    .replace(/\r\n?/g, '\n')
+    // A line of spaces alone is a blank line.
+    .replace(/[^\S\n]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   if (name.length > MAX_REVIEW_ROUND) return { error: `The round name can be up to ${MAX_REVIEW_ROUND} characters.` };
   if (words.length > MAX_REVIEW_NOTE) return { error: `The note to the reviewer can be up to ${MAX_REVIEW_NOTE} characters.` };
   return { ...(name ? { round: name } : {}), ...(words ? { note: words } : {}) };

@@ -1039,7 +1039,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.getByRole('button', { name: 'Client review pages' }).click();
     await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
     const boxes = page.locator('.client-review-pages input[type="checkbox"]');
-    const ticked = () => boxes.evaluateAll((all) => (all as HTMLInputElement[]).filter((b) => b.checked).length);
+    const ticked = () => page.locator('.client-review-pages input:checked').count();
     const total = await boxes.count();
     const hint = page.locator('.client-review-hint');
     const capture = page.locator('.client-review-actions button');
@@ -1064,7 +1064,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await capture.getAttribute('aria-disabled')).toBe('true');
     await width(/^Tablet · 834 px/).check();
     expect(await capture.getAttribute('aria-disabled')).toBeNull();
-    for (const bad of ['319', '2561', '12.5', 'wide']) {
+    for (const bad of ['319', '2561', '12.5', 'wide', '   80000']) {
       await custom.fill(bad);
       expect(await hint.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
       expect(await custom.getAttribute('aria-invalid')).toBe('true');
@@ -1086,6 +1086,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__settle({ ok: false, message: 'The review build failed.' })`);
     await expect.poll(() => capture.getAttribute('aria-disabled')).toBeNull();
     expect(await round.inputValue()).toBe('  Round 2: Pricing ');
+    expect(await note.inputValue()).toBe('Check the new prices.');
     await capture.click();
     await expect.poll(() => page.evaluate(`window.__calls.length`)).toBe(2);
     await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), round: 'Round 2: Pricing', note: 'Check the new prices.' } })`);

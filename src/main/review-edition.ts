@@ -269,11 +269,37 @@ export async function readReviewEdition(projectDir: string, id: string): Promise
 /** A deleted edition's folder on its way out (removeReviewEdition). */
 const DELETED = /^\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{8}\.[0-9a-f]{8}\.deleted$/;
 
+/** The folders of deleted editions still in the reviews folder: real folders only, never a link. */
+async function deletedFolders(projectDir: string): Promise<string[]> {
+  let reviews: string;
+  try {
+    reviews = await reviewsFolder(projectDir, false);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const name of await fs.readdir(reviews).catch(() => [] as string[])) {
+    if (!DELETED.test(name)) continue;
+    const left = join(reviews, name);
+    if ((await fs.lstat(left).catch(() => null))?.isDirectory()) out.push(left);
+  }
+  return out;
+}
+
+/** Whether a deleted edition's files are still on disk (a file Windows held while it was removed). */
+export const hasDeletedReviews = async (projectDir: string): Promise<boolean> => (await deletedFolders(projectDir)).length > 0;
+
+/** Remove what is left of deleted editions; what is still held stays for the next try. */
+export async function removeDeletedReviews(projectDir: string): Promise<void> {
+  for (const left of await deletedFolders(projectDir)) await fs.rm(left, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+}
+
 /**
  * Take edition `id` out of the project for good; false when the project lists no such edition. Its folder is first
  * moved, in one step, to a name no edition is read under, so it is never listed or saved half removed, and nothing is
  * moved once `stillOpen` says no. What cannot then be removed (a file Windows still holds) is left under that name,
- * and removed with the next edition deleted. A link in an edition's place is not an edition, and is never followed.
+ * and tried again when the editions are next listed. A link in an edition's place is not an edition, and is never
+ * followed.
  */
 export async function removeReviewEdition(projectDir: string, id: string, stillOpen: () => boolean = () => true): Promise<boolean> {
   let reviews: string;
@@ -284,13 +310,16 @@ export async function removeReviewEdition(projectDir: string, id: string, stillO
   }
   if (!(await readManifest(reviews, id))) return false;
   const going = join(reviews, `.${id}.${randomBytes(4).toString('hex')}.deleted`);
-  // Asked again before each try (Windows can hold the folder a moment).
-  await renameReplacing(join(reviews, id), going, { rename: (a, b) => (stillOpen() ? fs.rename(a, b) : Promise.reject(new Error('The project was closed.'))) });
-  for (const name of await fs.readdir(reviews).catch(() => [] as string[])) {
-    if (!DELETED.test(name)) continue;
-    const left = join(reviews, name);
-    if ((await fs.lstat(left).catch(() => null))?.isDirectory()) await fs.rm(left, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
-  }
+  await renameReplacing(join(reviews, id), going, {
+    // Asked again before each try: Windows can hold the folder a moment, and meanwhile the project can close, or a
+    // folder over the edition be swapped for a link out of the project.
+    rename: async (from, to) => {
+      await reviewsFolder(projectDir, false);
+      if (!stillOpen()) throw new Error('The project was closed.');
+      await fs.rename(from, to);
+    }
+  });
+  await removeDeletedReviews(projectDir);
   return true;
 }
 

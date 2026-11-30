@@ -145,6 +145,7 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
   const draftsKey = JSON.stringify(pickedDrafts);
   // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
   const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey]);
+  const hintId = useId();
   const widths = chosenWidths(widthsTicked, customWidth);
   const widthsError = 'error' in widths ? widths.error : null;
   const cannot = blocked || !!draftLink || !!widthsError;
@@ -156,9 +157,9 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
     if (picked.length !== chosen.length) setChosen(picked);
   }, [pages]);
   const anyBusy = otherBusy || !!busy;
-  // As they are now, for an answer that arrives after the question was asked.
-  const now = useRef({ anyBusy, readOnly });
-  now.current = { anyBusy, readOnly };
+  // As it is now, for an answer that arrives after the question was asked.
+  const busyNow = useRef(anyBusy);
+  busyNow.current = anyBusy;
   // A question left open when the section goes (the project changed) is taken back, never answered for another.
   useEffect(() => () => withdrawConfirm(DELETE_QUESTION), []);
   // Where focus goes once the work ends (the dialog unlocks then): the outcome to read, or the button that was used.
@@ -277,7 +278,9 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
       tone: 'danger',
       icon: 'delete'
     });
-    if (!confirmed || key.current !== opening || now.current.anyBusy || now.current.readOnly) return;
+    // The project as the store has it: this section may be gone, with another project open in its place.
+    const live = getState().snapshot;
+    if (!confirmed || !live || live.workspaceKey !== opening || live.readOnly || busyNow.current) return;
     onBusy('delete');
     setOutcome(null);
     try {
@@ -351,7 +354,7 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
               ))}
               <label>
                 Custom width
-                <input className="input sm client-review-custom" type="text" inputMode="numeric" value={customWidth} placeholder="px" maxLength={6} aria-invalid={(!!customWidth.trim() && !!widthsError) || undefined} onChange={(e) => setCustomWidth(e.target.value)} />
+                <input className="input sm client-review-custom" type="text" inputMode="numeric" value={customWidth} placeholder="px" aria-invalid={(!!customWidth.trim() && !!widthsError) || undefined} aria-describedby={widthsError ? hintId : undefined} onChange={(e) => setCustomWidth(e.target.value)} />
               </label>
             </fieldset>
             <fieldset className="client-review-round" disabled={anyBusy}>
@@ -374,7 +377,7 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                   <CircleStop size={13} aria-hidden /> Stop capture
                 </button>
               )}
-              <span className="client-review-hint" role="status">
+              <span className="client-review-hint" id={hintId} role="status">
                 {busy === 'capture' ? (
                   <>
                     <Spinner decorative /> {captureStatus(progress, stopping)}
@@ -389,12 +392,12 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                   </>
                 ) : blocked ? (
                   'Capturing waits until the website can be exported. Earlier editions can still be saved.'
+                ) : widthsError ? (
+                  widthsError
                 ) : draftLink ? (
                   linkedChoosable ? `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.` : `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
                 ) : !picked.length ? (
                   'Choose at least one page.'
-                ) : widthsError ? (
-                  widthsError
                 ) : (
                   ''
                 )}
