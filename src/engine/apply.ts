@@ -533,7 +533,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
             : a.kind === 'audio'
               ? isAudioFile(a.file, a.mime) && a.width === undefined && a.height === undefined && !a.variants?.length && !a.font
               : !isDocumentMime(a.mime) && !documentFormat(a.file) && !isVideoMime(a.mime) && !videoFormat(a.file) && !isAudioMime(a.mime) && !audioFormat(a.file) && a.duration === undefined;
-      if (!fits) fail(`"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg or WAV recording' : `an ${a.kind}`}.`);
+      if (!fits) fail(`"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg, Opus or WAV recording' : `an ${a.kind}`}.`);
       // Only a picture's copies are made after it lands, and never beside copies it already has.
       if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length)) fail(`"${op.asset.name}" has no copies to wait for.`);
       if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
@@ -728,7 +728,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (!isVideoFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length || op.duration !== undefined) fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
       } else if (a.kind === 'audio') {
         // A recording's new file is any recording the library takes; it has no picture details.
-        if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg or WAV recording.`);
+        if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg, Opus or WAV recording.`);
       } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
       else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file)) fail(`"${a.name}" is not an image.`);
       // A name still the one the old file gave follows the new file (#2261); one the author chose stays.
@@ -1032,7 +1032,7 @@ const isDocumentFile = (file: string, mime: string) => isDocumentMime(mime) && d
 
 /** Whether a file is an MP4 or WebM video, its name and MIME type agreeing. */
 const isVideoFile = (file: string, mime: string) => isVideoMime(mime) && videoFormat(file)?.mime === mime;
-/** Whether a file is an MP3, M4A, Ogg or WAV recording, its name and MIME type agreeing. */
+/** Whether a file is an MP3, M4A, Ogg, Opus or WAV recording, its name and MIME type agreeing. */
 const isAudioFile = (file: string, mime: string) => isAudioMime(mime) && audioFormat(file)?.mime === mime;
 
 /**

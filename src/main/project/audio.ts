@@ -1,5 +1,5 @@
 /**
- * What an audio file's bytes are (#1945): whether a file named .mp3, .m4a, .ogg or .wav is that kind of recording, and
+ * What an audio file's bytes are (#1945): whether a file named .mp3, .m4a, .ogg, .opus or .wav is that kind of recording, and
  * how long it plays, read from the file's own headers. Nothing is decoded and nothing is converted; a recording whose
  * length its headers don't say is still taken, without one.
  */
@@ -24,7 +24,9 @@ export function audioInfo(buf: Buffer, ext: string): AudioInfo {
     case 'm4a':
       return m4aInfo(buf);
     case 'ogg':
-      return oggInfo(buf);
+      return oggInfo(buf, 'Ogg');
+    case 'opus':
+      return oggInfo(buf, 'Opus');
     case 'wav':
       return wavInfo(buf);
     default:
@@ -234,8 +236,9 @@ function oggStream(head: Buffer): OggStream {
   return 'other';
 }
 
-function oggInfo(buf: Buffer): AudioInfo {
-  const notOgg = 'it is not an Ogg recording, although its name says it is. Export it as Ogg (Vorbis or Opus), MP3 or M4A from the app that made it, then add that.';
+/** An Ogg recording, named .ogg or (#2198) .opus: `named` is the kind its file name says, for the refusal. */
+function oggInfo(buf: Buffer, named: 'Ogg' | 'Opus'): AudioInfo {
+  const notOgg = `it is not an ${named} recording, although its name says it is. Export it as Ogg (Vorbis or Opus), MP3 or M4A from the app that made it, then add that.`;
   if (!oggPage(buf, 0)) return no(notOgg);
   // Every page in turn: a file may chain several recordings one after another, each a stream of its own, and plays
   // as long as all of them together. A page cut short is a file cut short.

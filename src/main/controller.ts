@@ -4504,7 +4504,7 @@ export class Controller {
           name,
           bytes: 0,
           action: 'refuse',
-          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be added.'
+          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added.'
         });
     }
     return { paths: files, rows };

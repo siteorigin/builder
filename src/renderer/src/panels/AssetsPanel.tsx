@@ -233,7 +233,7 @@ const FILE_WORDS = {
     list: 'Audio',
     noun: 'recording',
     add: 'Add audio',
-    formats: 'MP3, M4A, Ogg or WAV, up to 25 MB',
+    formats: 'MP3, M4A, Ogg, Opus or WAV, up to 25 MB',
     intro: 'Recordings visitors play on your site, such as a podcast episode or a song preview. To play one, add an Audio player section and choose it there.',
     used: 'used',
     unused: 'not used',
@@ -2214,7 +2214,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         : section === 'videos'
           ? { label: 'Add videos', icon: <FilePlus />, run: () => void addVideos(), title: 'Choose MP4 or WebM videos for the site to play' }
         : section === 'audio'
-          ? { label: 'Add audio', icon: <AudioLines />, run: () => void addAudio(), title: 'Choose MP3, M4A, Ogg or WAV recordings for the site to play' }
+          ? { label: 'Add audio', icon: <AudioLines />, run: () => void addAudio(), title: 'Choose MP3, M4A, Ogg, Opus or WAV recordings for the site to play' }
           : { label: 'Add images', icon: <ImagePlus />, run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
   // An empty kind needs no count: its tab says so when opened, and the row stays inside a narrow sidebar.
   const tabCount = (n: number) => !narrow && n > 0 && <span className="asset-count">{n}</span>;
