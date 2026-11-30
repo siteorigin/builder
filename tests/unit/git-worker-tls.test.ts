@@ -20,12 +20,13 @@ describe('git worker TLS trust', () => {
     vi.stubEnv('SSL_CERT_FILE', '/ca/file.pem');
     vi.stubEnv('SSL_CERT_DIR', '/ca/dir');
     vi.stubEnv('SECRET_KEY', 'nope');
+    vi.stubEnv('SSL_CERT_DIR', '');
     const { workerEnv } = await import('../../src/main/git/process');
     const env = workerEnv();
     expect(env).toMatchObject({
       NODE_EXTRA_CA_CERTS: '/ca/corp.pem',
       SSL_CERT_FILE: '/ca/file.pem',
-      SSL_CERT_DIR: '/ca/dir',
+      SSL_CERT_DIR: '',
     });
     expect(env.SECRET_KEY).toBeUndefined();
   });
@@ -58,5 +59,25 @@ describe('git worker TLS trust', () => {
       }),
     ).toBe(false);
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it('asks only the publishing worker to add the system roots', async () => {
+    const { workerEnv } = await import('../../src/main/git/process');
+    expect(workerEnv().SITEORIGIN_GIT_SYSTEM_CA).toBeUndefined();
+    expect(workerEnv(true).SITEORIGIN_GIT_SYSTEM_CA).toBe('1');
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/main/git/worker.ts', 'utf8')).toMatch(/SITEORIGIN_GIT_SYSTEM_CA === '1'\) trustSystemCAs\(\)/);
+    expect(readFileSync('src/main/git/process.ts', 'utf8')).toMatch(/forkWorker\('SiteOrigin publishing', true\)/);
+  });
+
+  it('survives a setter that throws', async () => {
+    const { trustSystemCAs } = await import('../../src/main/git/trust-system-ca');
+    const api = {
+      getCACertificates: (() => ['a']) as never,
+      setDefaultCACertificates: () => {
+        throw new Error('no');
+      },
+    };
+    expect(trustSystemCAs(api)).toBe(false);
   });
 });
