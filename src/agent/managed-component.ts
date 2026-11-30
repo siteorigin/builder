@@ -231,7 +231,7 @@ const scalarProps = () =>
     z.object({ type: z.literal('enum'), ...PROP_HEAD, options: z.array(z.object({ value: z.string().max(60), label: z.string().max(80) }).strict()).min(1).max(50), default: z.string().optional() }).strict(),
     z.object({ type: z.literal('link'), ...PROP_HEAD, default: LINK.optional() }).strict(),
     z.object({ type: z.literal('image'), ...PROP_HEAD, default: IMAGE.optional() }).strict(),
-    z.object({ type: z.literal('icon'), ...PROP_HEAD, default: z.string().max(40).optional() }).strict(),
+    z.object({ type: z.literal('icon'), ...PROP_HEAD, default: z.string().max(80).optional() }).strict(),
     z.object({ type: z.literal('token'), ...PROP_HEAD, tokenGroup: z.enum(TOKEN_GROUPS), default: TOKEN_DEFAULT }).strict(),
     z
       .object({ type: z.literal('choices'), ...PROP_HEAD, default: z.array(z.object({ label: z.string().max(200), value: z.string().max(200).optional() }).strict()).max(MAX_CHOICES).optional().describe('Answers a visitor picks from, in order.') })

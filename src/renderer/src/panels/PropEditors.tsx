@@ -6,7 +6,8 @@ import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, PageDoc, Graph
 import { isEntryBinding, refKey } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
-import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons } from '../lib/icon-search';
+import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons, searchSvgIcons, svgIconOptions, type SvgIconOption } from '../lib/icon-search';
+import { resolveAssetIcon } from '@shared/asset-icons';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
@@ -1797,8 +1798,14 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
   );
 }
 
-/** One of the site's icons, drawn from the same data the generated site uses. */
+/**
+ * One of the site's icons, drawn from the same data the generated site uses; a library SVG (#2112) as its own file,
+ * fitted in the same square.
+ */
 export function IconGlyph({ name, size = 18 }: { name: string; size?: number }) {
+  const svg = useStore((s) => (s.snapshot ? resolveAssetIcon(s.snapshot.state.assets.assets, name) : undefined));
+  const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
+  if (svg) return <AssetImage asset={svg} devUrl={devUrl} original alt="" aria-hidden="true" width={size} height={size} style={{ width: size, height: size, objectFit: 'contain' }} />;
   const nodes = Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.sparkles;
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1836,8 +1843,17 @@ function iconStep(tiles: HTMLElement[], from: HTMLElement, key: string): HTMLEle
  * matches names and what icons mean ("email" finds Mail). The icons are one tab stop: arrow keys move, Enter or a
  * click chooses, Escape closes; a press or focus anywhere else puts it away.
  */
+/** The project's SVGs the icon picker offers (#2112), by name. */
+function useSvgIcons(): SvgIconOption[] {
+  const assets = useStore((s) => s.snapshot?.state.assets.assets);
+  const missing = useStore((s) => s.snapshot?.missingAssets);
+  return useMemo(() => (assets ? svgIconOptions(assets, missing) : []), [assets, missing]);
+}
+
 export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }: { value: string; onChange: (v: string) => void; label?: string; id?: string; describedBy?: string }) {
   const [open, setOpen] = useState(false);
+  const svgs = useSvgIcons();
+  const svgName = svgs.find((o) => o.value === value)?.name;
   const popId = useId();
   const btn = useRef<HTMLButtonElement>(null);
   const close = (focus: boolean) => {
@@ -1852,7 +1868,7 @@ export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }:
         className="input insp-icon-btn"
         id={id}
         aria-describedby={[describedBy, id ? `${popId}-cur` : undefined].filter(Boolean).join(' ') || undefined}
-        aria-label={id ? undefined : `${label}: ${iconName(value)}`}
+        aria-label={id ? undefined : `${label}: ${svgName ?? iconName(value)}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
@@ -1862,13 +1878,14 @@ export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }:
           <IconGlyph name={value} size={16} />
         </span>
         <span className="grow ellipsis" id={`${popId}-cur`}>
-          {Object.hasOwn(ICONS, value) ? iconName(value) : 'Choose an icon'}
+          {svgName ?? (Object.hasOwn(ICONS, value) ? iconName(value) : 'Choose an icon')}
         </span>
         <ChevronDown aria-hidden="true" className="faint" />
       </button>
       {open && (
         <IconPopover
           id={popId}
+          svgs={svgs}
           value={value}
           label={label}
           trigger={btn}
@@ -1883,7 +1900,7 @@ export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }:
   );
 }
 
-function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: string; value: string; label: string; trigger: React.RefObject<HTMLButtonElement | null>; onPick: (k: string) => void; onClose: (focus: boolean) => void }) {
+function IconPopover({ id, svgs, value, label, trigger, onPick, onClose }: { id: string; svgs: readonly SvgIconOption[]; value: string; label: string; trigger: React.RefObject<HTMLButtonElement | null>; onPick: (k: string) => void; onClose: (focus: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -1904,7 +1921,11 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
   const natural = useRef(0);
   const pointer = useRef('');
   const query = q.trim();
-  const shown = useMemo(() => searchIcons(query), [query]);
+  // The project's own SVGs (#2112) come first, found by their names; then the bundled icons.
+  const ownShown = useMemo(() => searchSvgIcons(svgs, query).map((o) => o.value), [svgs, query]);
+  const shown = useMemo(() => [...ownShown, ...searchIcons(query)], [ownShown, query]);
+  const svgNames = useMemo(() => new Map(svgs.map((o) => [o.value, o.name])), [svgs]);
+  const nameOf = (k: string) => svgNames.get(k) ?? iconName(k);
   const tabStop = rover && shown.includes(rover) ? rover : query || !shown.includes(value) ? shown[0] : value;
   // While searching, the first result is what Enter in the search box takes, and it is marked as such.
   const next = query && inSearch ? shown[0] : undefined;
@@ -2020,7 +2041,7 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
       role="option"
       data-icon={k}
       aria-selected={k === value}
-      aria-label={iconName(k)}
+      aria-label={nameOf(k)}
       tabIndex={k === tabStop ? 0 : -1}
       className={`insp-icon-tile${k === value ? ' current' : ''}${k === (hovered ?? next) ? ' pointed' : ''}`}
       onFocus={() => (setFocused(k), setHovered(null))}
@@ -2035,7 +2056,7 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
       onClick={() => onPick(k)}
     >
       <IconGlyph name={k} size={20} />
-      {few && <span className="ellipsis">{iconName(k)}</span>}
+      {few && <span className="ellipsis">{nameOf(k)}</span>}
     </button>
   );
   const count = shown.length === 1 ? '1 icon' : `${shown.length} icons`;
@@ -2113,7 +2134,7 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
           {query ? (
             <div className={`insp-icon-grid${few ? ' few' : ''}`}>{shown.map(tile)}</div>
           ) : (
-            ICON_GROUPS.map((g, i) => (
+            [...(svgs.length ? [{ name: 'Your SVGs', icons: svgs.map((o) => o.value) }] : []), ...ICON_GROUPS].map((g, i) => (
               <div key={g.name} className="insp-icon-group" role="group" aria-labelledby={`${id}-g${i}`}>
                 <div className="insp-icon-group-name" id={`${id}-g${i}`}>
                   {g.name}
@@ -2143,10 +2164,10 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
       {/* Names the icon pointed at, moved to, or that Enter would take; each tile already names itself to assistive tech. */}
       <div className={`insp-icon-foot${edges.below && shown.length ? ' lifted' : ''}`} aria-hidden="true">
         <IconGlyph name={named} size={16} />
-        <span className="grow ellipsis">{iconName(named)}</span>
+        <span className="grow ellipsis">{nameOf(named)}</span>
         {target && named !== target ? (
           // Pointing at one icon while Enter would take another: the footer says which Enter takes.
-          <span className="insp-icon-note">Enter picks {iconName(target)}</span>
+          <span className="insp-icon-note">Enter picks {nameOf(target)}</span>
         ) : named === value ? (
           <span className="insp-icon-note">Current</span>
         ) : next && named === next ? (
@@ -2155,7 +2176,7 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
       </div>
       {/* Mounted with the popover, so each search's result, and what Enter would choose, is announced. */}
       <span className="sr-only" role="status">
-        {query ? (shown.length ? `${count}. Enter chooses ${iconName(shown[0])}.` : `No icons match “${query}”.`) : searched ? `All ${ICON_ORDER.length} icons.` : ''}
+        {query ? (shown.length ? `${count}. Enter chooses ${nameOf(shown[0])}.` : `No icons match “${query}”.`) : searched ? `All ${ICON_ORDER.length + svgs.length} icons.` : ''}
       </span>
     </div>,
     document.body
