@@ -496,7 +496,7 @@ const UNCHANGED = 'Nothing in the site was changed.';
  * without waiting. Shared by the full and the focused site instructions.
  */
 const ASKING =
-  'When the user asks you to interview them, to ask them something or to let them choose, or when you would offer them a few options to pick from, ask with request_clarification instead of listing the options in your reply: one question per call, its options as choices (up to four, short and concrete; one with a trade-off worth knowing as { label, description }, a line on what it entails). To let them choose between library images, pass their assetIds (from search_assets) instead: the user sees the pictures, and the answer names the chosen assetId. The user can also type their own answer. Wait for each answer before asking the next question, then follow it: make the change it points to, or, when the user wants advice in chat only, reply in chat and change nothing.';
+  'When the user asks you to interview them, to ask them something or to let them choose, or when you would offer them a few options to pick from, ask with request_clarification instead of listing the options in your reply: one question per call, its options as choices (up to four, short and concrete). To let them choose between library images, pass their assetIds (from search_assets) instead: the user sees the pictures, and the answer names the chosen assetId. The user can also type their own answer. Wait for each answer before asking the next question, then follow it: make the change it points to, or, when the user wants advice in chat only, reply in chat and change nothing.';
 
 /**
  * Copy the model writes itself, from a short request, and copy the user supplies (a pasted draft, notes, sections),

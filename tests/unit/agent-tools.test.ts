@@ -2069,7 +2069,8 @@ describe('selection tools', () => {
     expect(text).toContain('"selection"');
     expect(text).not.toContain('"shell"');
     expect(text).not.toContain('Navigation');
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000);
+    // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70);
   });
 });
 
