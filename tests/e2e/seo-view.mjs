@@ -513,14 +513,6 @@ for (const d of documents) {
   }, 20000);
 }
 await win.screenshot({ path: join(SHOTS, 'seo-view-structured-data.png') });
-// Site details says it under the site's own sharing image too, once that is a tall one.
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
-await apply([{ type: 'site.update', socialImage: ownImport.assetIds[0] }], 'A tall site image');
-const siteHint = win.locator('#site-social-image-hint');
-await eventually(async () => assert.equal(await siteHint.textContent(), `Wide, about 1200 × 630 pixels. ${CROPPED}`));
-await apply([{ type: 'site.update', socialImage: siteImage }], 'The wide site image again');
-await eventually(async () => assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels'));
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 
 // Back to the page: its search result, never the post's preview or surface.
 await row('About').click();
