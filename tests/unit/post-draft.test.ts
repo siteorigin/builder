@@ -338,14 +338,45 @@ describe('the post draft', () => {
     await h.settled();
     expect(h.saves).toHaveLength(3);
     expect(h.draft.problem).toEqual({ kind: 'failed', message: 'text is too long.' });
-    // The correction replaces the refused step.
+    // The correction replaces the refused step, and what comes after it is saved together again.
     h.type('Short');
-    h.tick();
-    expect(h.saves[3].steps.map((t) => t.body)).toEqual([para('Short')]);
+    h.draft.checkpoint(false, false);
+    h.setText('Short, bold');
+    h.draft.checkpoint(true);
+    expect(h.saves[3].steps.map((t) => t.body)).toEqual([para('Short'), para('Short, bold')]);
     h.saves[3].answer({ kind: 'applied' });
     await h.settled();
     expect(h.draft.dirty).toBe(false);
     expect(h.draft.problem).toBeNull();
+  });
+
+  it('never sends a step and the text typed after it again in pieces after their save failed without refusing them (#2222)', async () => {
+    const h = harness();
+    h.type('One');
+    h.draft.checkpoint(true, false);
+    h.type('One, and two');
+    const first = h.draft.flush();
+    expect(h.saves[0].steps.map((t) => t.body)).toEqual([para('One'), para('One, and two')]);
+    h.saves[0].answer({ kind: 'failed', message: 'The disk is full.' });
+    expect(await first).toBe(false);
+    expect(h.saves).toHaveLength(1);
+    expect(h.draft.problem).toEqual({ kind: 'failed', message: 'The disk is full.' });
+  });
+
+  it('stops saying it is saving when a refused step leaves only text being composed, and saves that once composed (#2222)', async () => {
+    const h = harness();
+    h.type('Refused');
+    h.draft.checkpoint(true);
+    expect(h.saves).toHaveLength(1);
+    h.draft.compositionStart();
+    h.type('Refused, then composed');
+    h.saves[0].answer({ kind: 'failed', message: 'text is too long.', refused: true });
+    await h.settled();
+    expect(h.saves).toHaveLength(1);
+    expect(h.states.at(-1)).toMatchObject({ dirty: true, saving: false });
+    h.draft.compositionEnd();
+    h.tick();
+    expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('Refused, then composed')]);
   });
 
   it('never sends steps again in pieces after a save of them failed without refusing them: it may have landed (#2222)', async () => {

@@ -213,7 +213,12 @@ export class PostDraft {
       const items = this.single ? this.queued.slice(0, 1) : [...this.queued];
       const last = items.at(-1);
       const live = (!this.single || !items.length) && !this.composing && this.gen !== (last?.gen ?? this.saved);
-      if (!items.length && !live) return false;
+      // Only text being composed is left: saved once the composition ends, together again, and nothing is saving now.
+      if (!items.length && !live) {
+        this.single = false;
+        this.emit();
+        return false;
+      }
       const steps = items.map(({ body, step }) => ({ body, step }));
       if (live) steps.push({ body: this.deps.read(), step: this.stepNow });
       const gen = live ? this.gen : last!.gen;

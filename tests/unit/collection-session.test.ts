@@ -158,6 +158,24 @@ describe('collections on disk', () => {
     expect(saved()).toBe(original);
   });
 
+  it('records steps that leave the text as it was, writing it again as it is (#2222)', async () => {
+    const { dir, s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    const text = (body: string[]): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
+    const file = join(dir, `${POSTS}/entries/en_spring.json`);
+    const before = readFileSync(file, 'utf8');
+    const rows = s.historyInfo().entries.length;
+    // Bold on, then off again: two steps, and the text as it was.
+    await ok(s.apply({ operations: [text(['**Twenty new makers.**']), text(['Twenty new **makers**.'])], expectedRevision: s.revision }, { label: 'Edit post text', steps: ['k1', 'k2'] }));
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(s.historyInfo().entries.length).toBe(rows + 2);
+    expect(new Set(s.historyInfo().entries.map((e) => e.id)).size).toBe(s.historyInfo().entries.length);
+    await ok(s.undo());
+    expect(readFileSync(file, 'utf8')).not.toBe(before);
+    await ok(s.undo());
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
   it('refuses steps that are not entries’ fields, that do not match the batch, or that were not checked at a revision (#2222)', async () => {
     const { s } = await make();
     await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
@@ -169,6 +187,9 @@ describe('collections on disk', () => {
     await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', ''] }));
     await refused(s.apply({ operations: [text(['One']), { type: 'site.update', name: 'Two' }], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'] }));
     await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], source: 'ai' }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], history: false }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two']), text(['Three'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', , 'c'] as string[] }));
+    await refused(s.apply({ operations: [], expectedRevision: s.revision }, { label: 'Edit', steps: [] }));
     expect({ revision: s.revision, history: s.historyInfo() }).toEqual(before);
   });
 

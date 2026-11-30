@@ -2863,6 +2863,14 @@ export class ProjectSession extends EventEmitter {
         if (Object.keys(docs).length) stepped.push({ docs, coalesceKey: opts.steps![i] });
         from = to;
       }
+      // A document a step changes and a later one puts back is written again as it is: its journal checks it is still
+      // that, as late as any write is checked and when a save is finished on reopening, so its steps undo from there.
+      for (const path of new Set(stepped.flatMap((st) => Object.keys(st.docs)))) {
+        const content = nextDocs.get(path);
+        if (Object.hasOwn(changed, path) || content === undefined) continue;
+        const blob = blobOf(content);
+        writes.push({ path, blob, content, before: blob });
+      }
     }
     // An edit saved into a waiting run's checkpoint (#1281) is the author's step from that checkpoint: what the run
     // changed before it is the run's own, recorded when the run finishes, from the checkpoint the edit leaves.
@@ -4100,7 +4108,7 @@ export class ProjectSession extends EventEmitter {
       // checked at. Only entries' fields are saved so: each step must be one the project would take alone, and a step of
       // other code could be one no check sees (code put back by the step after it is never compiled).
       const steps = opts.steps;
-      if (steps && (steps.length !== ops.length || !steps.every((k) => typeof k === 'string' && k.length > 0) || ops.some((o) => o.type !== 'entry.update') || batch.expectedRevision === undefined || opts.runId || opts.asking || opts.source === 'ai' || opts.history === false))
+      if (steps && (!Array.isArray(steps) || !steps.length || steps.length !== ops.length || !Array.from(steps, (k) => typeof k === 'string' && k.length > 0).every(Boolean) || ops.some((o) => o.type !== 'entry.update') || batch.expectedRevision === undefined || opts.runId || opts.asking || opts.source === 'ai' || opts.history === false))
         return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be saved as separate steps.', recoverable: false } };
       // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
       // the author saw. One the run changed, or on something the run made, waits for the request to end.
@@ -4356,7 +4364,7 @@ export class ProjectSession extends EventEmitter {
         const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
         introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
         // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
-        for (let i = 0; stepStates && !introduced.length && i < stepStates.length - 1; i++) introduced = introducedDiagnostics(this.savingProblems(i ? stepStates[i - 1] : this.state), this.savingProblems(stepStates[i]));
+        for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) introduced = introducedDiagnostics(this.savingProblems(i ? stepStates[i - 1] : this.state), this.savingProblems(stepStates[i]));
       } catch (e) {
         if (!importing) throw e;
         return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The package's components are damaged: ${(e as Error).message}`, recoverable: true } };
@@ -4650,7 +4658,9 @@ export class ProjectSession extends EventEmitter {
       last.time = new Date().toISOString();
       last.revision = revision;
     } else {
-      id = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      // Steps saved together are made in the same moment: each still has an ID of its own.
+      do id = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      while (h.entries.some((e) => e.id === id));
       h.entries.push({
         id,
         label: opts.label,

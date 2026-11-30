@@ -737,7 +737,7 @@ function editOptions(opts: unknown): { label?: string; coalesceKey?: string; ste
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
   // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
-  const steps = Array.isArray(o.steps) ? (o.steps.every((k) => typeof k === 'string') ? (o.steps as string[]) : []) : undefined;
+  const steps = o.steps === undefined ? undefined : Array.isArray(o.steps) && Array.from(o.steps as unknown[], (k) => typeof k === 'string').every(Boolean) ? (o.steps as string[]) : [];
   return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(steps ? { steps } : {}), opening: o.opening };
 }
 
