@@ -8,8 +8,11 @@ import { selectArtifacts } from '../../scripts/release/generate-update-metadata'
 
 // The YAML reader electron-builder itself loads this file with.
 const { load } = createRequire(import.meta.url)('js-yaml') as { load(text: string): unknown };
+type Resources = Array<{ from: string; to: string }>;
 const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
-  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[] };
+  files: string[];
+  extraResources: Resources;
+  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources };
   linux: { category: string; target: string[]; extraResources?: Array<{ from: string; to: string }> };
   win: { target: string[]; extraResources?: Array<{ from: string; to: string }> };
   artifactName: string;
@@ -36,6 +39,16 @@ describe('the packaged app’s metadata', () => {
   it('files the app under graphics on macOS and Linux, not under developer tools', () => {
     expect(config.mac.category).toBe('public.app-category.graphics-design');
     expect(config.linux.category).toBe('Graphics;Publishing');
+  });
+});
+
+describe('the theme packs the installers carry', () => {
+  it('ships the packs folder, and the development fixtures in no installer (#2336)', () => {
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ from: 'resources/packs', to: 'resources/packs' }));
+    const copied = [config, config.mac, config.win, config.linux].flatMap((c) => c.extraResources ?? []).map((r) => r.from);
+    // Neither the fixtures' folder nor one that holds it.
+    for (const from of copied) expect(from).not.toMatch(/^(\.\/)?(resources\/?$|resources\/(packs-dev|\*))/);
+    for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
   });
 });
 

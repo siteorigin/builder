@@ -2,7 +2,7 @@
 // images' responsive copies in its media worker, and serves the preview with the packaged-only frame policy. It carries
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
 // Git writes and reads a versions repository from its own worker (#1152). On macOS its bundle also declares no camera,
-// microphone, audio capture or Bluetooth use.
+// microphone, audio capture or Bluetooth use. It carries no development theme fixtures (#2336).
 // Written for macOS, Windows and Linux; for now only the local stabilization run takes it, on macOS. APP_BIN overrides
 // the executable.
 import assert from 'node:assert/strict';
@@ -123,6 +123,12 @@ try {
     if (part) assert.ok((header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part), `${heading} is listed as ${part}`);
     assert.match(e.slice(e.indexOf('\n\n')), text, `${heading} carries its licence text`);
   }
+  // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
+  assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
+  assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
+  const catalogue = await win.evaluate(() => window.builder.app.catalogue());
+  assert.deepEqual([catalogue.packs.map((p) => p.id), catalogue.refused], [['foundation'], []], 'the packaged app loads its bundled theme and refuses none');
+
   // Help > Third-Party Notices hands that file to the desktop (recorded, as a test drives the app).
   const before = await desktopCursor(app);
   await chooseMenu(app, ['Help', 'Third-Party Notices']);

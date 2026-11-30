@@ -119,7 +119,7 @@ function writeNotices(root, resources, starterPackages) {
       npm: [npm, ...notices.packagesUnder(join(npm, 'node_modules'))],
       starter: starterPackages
     },
-    packsDirs: [join(resources, 'resources', 'packs'), join(resources, 'resources', 'packs-dev')],
+    packsDirs: [join(resources, 'resources', 'packs')],
     libraryDir: join(resources, 'resources', 'font-library')
   });
   writeFileSync(join(resources, notices.NOTICES_FILE), text);

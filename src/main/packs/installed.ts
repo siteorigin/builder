@@ -13,8 +13,9 @@ import { loadPacks, type LoadedPack, type PackRoot } from './loader';
 let catalogue: PackCatalogue = { packs: [], refused: [], userDir: '' };
 
 /**
- * Where packs are read from: the app's own, its development fixtures, then the person's. Fixtures ship too, so a
- * project switched to one in development stays editable; they are only offered in development builds.
+ * Where packs are read from: the app's own, its development fixtures, then the person's. No installer carries the
+ * fixtures (electron-builder.yml), and a folder that is not there holds no packs, so only a run from a checkout loads
+ * them: in a packaged app, a project that uses one has a theme that is not installed.
  */
 export function packRoots(resources: string, userData: string): PackRoot[] {
   return [...bundledPackRoots(resources), { dir: join(userData, 'packs'), source: 'user' }];

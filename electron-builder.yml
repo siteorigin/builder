@@ -32,14 +32,11 @@ extraResources:
   # The font library's families (src/catalogue/font-library.ts), fetched by `npm run fonts:library`.
   - from: resources/font-library
     to: resources/font-library
-  # Theme pack releases built by `npm run build:packs`. The development fixtures ship too, hidden from the theme
-  # picker, so a project switched to one while developing still opens for editing.
+  # Theme pack releases built by `npm run build:packs`. The development fixtures (resources/packs-dev) never ship:
+  # only a run from a checkout loads them.
   # A build's staging folders (.staging-<pid>) never ship, even one an interrupted build left behind.
   - from: resources/packs
     to: resources/packs
-    filter: ["**/*", "!.staging*", "!.staging*/**"]
-  - from: resources/packs-dev
-    to: resources/packs-dev
     filter: ["**/*", "!.staging*", "!.staging*/**"]
 
 mac:
