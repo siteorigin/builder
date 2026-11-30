@@ -19,7 +19,8 @@ import { sha256Hex } from '@shared/sha256';
  * The banner and the button are the layout's own markup, prerendered on every page in that page's language (visitor
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
- * or changing one, asks again. Withdrawing consent reloads the page, so what loaded stops. The editor's preview has
+ * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
+ * changing it. Withdrawing consent expires Google Analytics' cookies and reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -35,7 +36,7 @@ export const CONSENT_DAYS = 180;
 export const showsConsent = (site: SiteDoc): boolean => asksConsent(site) && publishedHeadParts(site).waits !== '';
 
 /** The visitor text only the banner and its button say. */
-export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
+export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
 
 /**
  * Where the browser remembers a visitor's choice: one key per project and the path it is published under, so a
@@ -114,8 +115,31 @@ export function consentScript(key: string, policy: string): string {
 			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
+	// Google Analytics' cookies: a withdrawal expires those this page can see wherever they may have been set, on the
+	// host or a domain above it, at the root or along the page's path, so none is sent once the page reloads.
+	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
+	const forget = () => {
+		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
+		if (!names.size) return;
+		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
+		let at = '';
+		for (const segment of location.pathname.split('/').filter(Boolean)) paths.push((at += '/' + segment), at + '/');
+		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
+		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
+	};
 	let choice = read(), started = false, reopened = false;
-	const show = (ui) => root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
+	const show = (ui) => {
+		root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
+		// Opened again, the banner says which answer holds, and can close without a new one.
+		const again = reopened && ui === 'choose';
+		for (const answer of ['accept', 'reject']) {
+			const button = d.querySelector('[data-so-consent="' + answer + '"]');
+			if (again) button?.setAttribute('aria-pressed', String(choice === answer));
+			else button?.removeAttribute('aria-pressed');
+		}
+		const close = d.querySelector('[data-so-consent="close"]');
+		if (close) close.hidden = !again;
+	};
 	show(choice ? 'saved' : 'choose');
 	// A fresh element like the held one; \`listen\` hears its load first, before any handler it carries can stop the event.
 	const copy = (source, listen) => {
@@ -139,7 +163,10 @@ export function consentScript(key: string, policy: string): string {
 	const start = async () => {
 		if (storable && !memory) {
 			const now = read();
-			if (now !== choice) show((choice = now) ? 'saved' : 'choose');
+			if (now !== choice) {
+				reopened = false;
+				show((choice = now) ? 'saved' : 'choose');
+			}
 		}
 		if (started || choice !== 'accept') return;
 		started = true;
@@ -225,9 +252,13 @@ export function consentScript(key: string, policy: string): string {
 			d.getElementById('so-consent-title')?.focus();
 			return;
 		}
+		if (value === 'close') return close();
 		if (value !== 'accept' && value !== 'reject') return;
+		// Only a yes taken back clears cookies: a first no leaves alone what another app on this host set.
+		const withdrawn = value === 'reject' && (choice === 'accept' || started);
 		choice = value;
 		save(value);
+		if (withdrawn) forget();
 		// What has loaded keeps running until the page goes: reloading it stops it.
 		if (value === 'reject' && started) {
 			// The browser may refuse to change its history (too many changes at once): the page reloads all the same.
@@ -244,17 +275,29 @@ export function consentScript(key: string, policy: string): string {
 		next?.focus();
 		reopened = false;
 	});
+	// Closed without a new answer, the banner goes and the choice holds: focus goes back to the button that opened it.
+	const close = () => {
+		if (!reopened) return;
+		reopened = false;
+		show(choice ? 'saved' : 'choose');
+		d.querySelector('[data-so-consent="settings"]')?.focus();
+	};
+	d.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && !e.defaultPrevented && reopened && e.target instanceof Element && e.target.closest('.so-consent')) close();
+	});
 	// A choice made in another tab, or while this page waited in the back-forward cache, holds here too: a withdrawal
 	// reloads a page whose trackers run, and a choice cleared or run out asks again.
 	const follow = () => {
 		if (!storable) return;
 		const now = read();
 		if (memory && now !== 'reject') return;
-		// Held back at once: nothing still queued is added while the page reloads.
-		if (started && now !== 'accept') return (choice = now), location.reload();
+		// Held back at once: nothing still queued is added while the page reloads. A no from another tab takes the yes back
+		// here too; a choice cleared or run out only asks again.
+		if (started && now !== 'accept') return (choice = now), now === 'reject' && forget(), location.reload();
 		if (now === choice) return;
 		choice = now;
 		memory = false;
+		reopened = false;
 		show(now ? 'saved' : 'choose');
 		begin();
 	};
@@ -275,6 +318,7 @@ export const CONSENT_BANNER = `<section class="so-consent" aria-labelledby="so-c
 		<div class="so-consent__actions">
 			<button type="button" class="so-consent__choice" data-so-consent="accept" lang={textLang('consentAccept')}>{text().consentAccept}</button>
 			<button type="button" class="so-consent__choice" data-so-consent="reject" lang={textLang('consentReject')}>{text().consentReject}</button>
+			<button type="button" class="so-consent__close" data-so-consent="close" hidden lang={textLang('consentClose')}>{text().consentClose}</button>
 		</div>
 	</div>
 </section>`;
@@ -284,7 +328,9 @@ export const CONSENT_SETTINGS = `<div class="so-consent-settings" data-search-ig
 
 /**
  * The banner's and the button's rules, appended to site.css on a site that asks. Accept and Reject look the same,
- * with the site's buttons' colours; the theme's focus ring shows on both. Print leaves both out.
+ * with the site's buttons' colours, until the banner is opened again: the answer in force then carries a ring and an
+ * underline (the underline holds in forced colours), at the same size. The theme's focus ring shows on all of them.
+ * Print leaves both out.
  */
 export const CONSENT_CSS = `/* The consent banner and the Privacy settings button (Site styles > Integrations), shown as the head's script says. */
 .so-consent, .so-consent-settings { display: none; }
@@ -298,7 +344,10 @@ html[${CONSENT_UI_ATTR}="saved"] .so-consent-settings { display: block; }
 :where(.so-consent__actions) { display: flex; flex-wrap: wrap; gap: var(--so-space-xs, 0.5rem); }
 :where(.so-consent__choice) { min-width: 8rem; min-height: 44px; padding: 0.5rem 1.25rem; border: 1px solid transparent; border-radius: var(--so-radius-md, 8px); background: var(--so-btn-bg, var(--so-color-text, CanvasText)); color: var(--so-btn-fg, var(--so-color-background, Canvas)); font: inherit; font-weight: 600; cursor: pointer; }
 :where(.so-consent__choice:hover) { background: var(--so-btn-bg-hover, var(--so-btn-bg, var(--so-color-text, CanvasText))); }
-:where(.so-consent__choice:focus-visible, .so-consent-settings__button:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
+:where(.so-consent__choice[aria-pressed="true"]) { box-shadow: 0 0 0 2px var(--so-color-background, Canvas), 0 0 0 4px var(--so-btn-bg, var(--so-color-text, CanvasText)); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.25em; }
+:where(.so-consent__close) { min-height: 44px; padding: 0.5rem 0.75rem; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.so-consent__close[hidden] { display: none; }
+:where(.so-consent__choice:focus-visible, .so-consent__close:focus-visible, .so-consent-settings__button:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
 :where(.so-consent-settings) { padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); text-align: center; }
 :where(.so-consent-settings__button) { min-height: 44px; padding: 0.5rem 0.75rem; border: 0; background: none; color: inherit; font: inherit; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 @media print { .so-consent, .so-consent-settings { display: none !important; } }

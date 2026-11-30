@@ -135,7 +135,8 @@ export const VISITOR_TEXT_KEYS = [
   'consentMessage',
   'consentAccept',
   'consentReject',
-  'consentSettings'
+  'consentSettings',
+  'consentClose'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -336,7 +337,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
       { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets what waits load.' },
       { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
-      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' }
+      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' },
+      { key: 'consentClose', label: 'Close', hint: 'The banner’s button, shown when it is opened again from Privacy settings, that closes it and keeps the choice made.' }
     ]
   }
 ];
@@ -453,7 +455,8 @@ const EN: VisitorText = {
   consentMessage: 'May we use optional services from other companies, such as analytics, marketing and fonts? Some may store cookies. You can change your choice at any time.',
   consentAccept: 'Accept',
   consentReject: 'Reject',
-  consentSettings: 'Privacy settings'
+  consentSettings: 'Privacy settings',
+  consentClose: 'Close'
 };
 
 const AR: VisitorText = {
@@ -568,7 +571,8 @@ const AR: VisitorText = {
   consentMessage: 'هل تسمح لنا باستخدام خدمات اختيارية من شركات أخرى، مثل التحليلات والتسويق والخطوط؟ قد يحفظ بعضها ملفات تعريف الارتباط. يمكنك تغيير اختيارك في أي وقت.',
   consentAccept: 'قبول',
   consentReject: 'رفض',
-  consentSettings: 'إعدادات الخصوصية'
+  consentSettings: 'إعدادات الخصوصية',
+  consentClose: 'إغلاق'
 };
 
 const HE: VisitorText = {
@@ -683,7 +687,8 @@ const HE: VisitorText = {
   consentMessage: 'האם אפשר להשתמש בשירותים אופציונליים של חברות אחרות, כמו ניתוח, שיווק וגופנים? חלקם עשויים לשמור קובצי Cookie. אפשר לשנות את הבחירה בכל עת.',
   consentAccept: 'אישור',
   consentReject: 'דחייה',
-  consentSettings: 'הגדרות פרטיות'
+  consentSettings: 'הגדרות פרטיות',
+  consentClose: 'סגירה'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
