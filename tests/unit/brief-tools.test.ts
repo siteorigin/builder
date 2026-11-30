@@ -473,8 +473,12 @@ describe('update_project_brief in a run (#1407)', () => {
     expect(checkAuthority(state, [note], page)).toMatch(/more than/);
     expect(checkAuthority(state, [add], page)).toMatch(/more than/);
     expect(checkAuthority(state, [{ ...note, description: 'x' }], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
-    expect(checkAuthority(state, [note, { type: 'site.update', name: 'X' }], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
-    expect(checkAuthority(state, [add, { type: 'site.update', name: 'X' }], page, { taskWrite: { ops: [add] } })).toMatch(/more than/);
+    expect(checkAuthority(state, [{ ...note, notes: 'Other text' }], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
+    // Beside an edit the page may make on its own, the private change is still checked as itself.
+    const title = { type: 'page.update' as const, pageId: state.site.homePageId, title: 'Welcome' };
+    expect(checkAuthority(state, [title], page)).toBeNull();
+    expect(checkAuthority(state, [note, title], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
+    expect(checkAuthority(state, [add, title], page, { taskWrite: { ops: [add] } })).toMatch(/more than/);
     expect(checkAuthority(state, [{ ...add, title: 'Other' }], page, { taskWrite: { ops: [add] } })).toMatch(/more than/);
   });
 
