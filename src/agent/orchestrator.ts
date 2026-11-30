@@ -748,8 +748,11 @@ function headerNoticeGuidance(state: ProjectState, tools: RunTools['tools']): st
   const root = state.site.shell.header.nodes[state.site.shell.header.rootIds[0]];
   const def = root?.kind === 'instance' ? state.components[root.definitionId] : undefined;
   const never = 'Never add a page section for it, which shows on that page only.';
-  if (def && Object.hasOwn(def.properties, 'notice'))
-    return `A notice for every page (a closure, holiday hours, an announcement) is the header's "notice" text, with an optional "noticeLabel" and "noticeLink"; set "notice" to "" to remove it. ${never}`;
+  if (def && Object.hasOwn(def.properties, 'notice')) {
+    // A temporary notice's last day reminds the author to take it down: the website keeps showing it until they do.
+    const ends = Object.hasOwn(def.properties, 'noticeEndDate') ? ' For a notice that ends (a closure, holiday hours, an event), set "noticeEndDate" to its last day as YYYY-MM-DD: the website keeps showing it, and Project health reminds the author once that day has passed.' : '';
+    return `A notice for every page (a closure, holiday hours, an announcement) is the header's "notice" text, with an optional "noticeLabel" and "noticeLink"; set "notice" to "" to remove it.${ends} ${never}`;
+  }
   // The theme's newer header has one: taken here when this project can, explained when it cannot.
   const update = themeUpdateNote(state, def);
   if (update?.newVersionAdds?.properties && Object.hasOwn(update.newVersionAdds.properties, 'notice')) {

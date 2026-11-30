@@ -569,7 +569,7 @@ describe('a notice for every page on a header that predates it', () => {
   const beforeNotice = (held: boolean) => {
     const s = structuredClone(createStarterState('business', 'Test', false));
     const header = s.components[HEADER];
-    for (const key of ['notice', 'noticeLabel', 'noticeLink']) {
+    for (const key of ['notice', 'noticeLabel', 'noticeLink', 'noticeEndDate']) {
       delete (header.properties as Record<string, unknown>)[key];
       delete headerNode(s).props[key];
     }
