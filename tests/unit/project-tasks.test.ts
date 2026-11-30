@@ -147,6 +147,10 @@ describe('the task operations', () => {
     expect(apply(apply(s, [A, B, C].map((taskId) => ({ type: 'task.setDone', taskId, done: true }) as EditOperation)), [{ type: 'task.clearCompleted' }]).tasks).toBeUndefined();
   });
 
+  it('lead to Published by, Languages and Privacy & cookies, and say they are there', () => {
+    for (const field of ['identity', 'language', 'privacyConsent'] as const) expect(taskTargetFound(fresh(), { kind: 'site', field })).toBe(true);
+  });
+
   it('say whether the place a task leads to is still there', () => {
     const s = apply(fresh(), [{ type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation, { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation]);
     expect(taskTargetFound(s, { kind: 'entry', entryId: 'en_launch1' })).toBe(true);

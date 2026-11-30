@@ -3,7 +3,7 @@
  * be linked to from where the author is now.
  */
 import type { ElementRef, ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from '@shared/types';
-import { findEntry } from '@shared/collections';
+import { findEntry, orderedEntries } from '@shared/collections';
 import { TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
 import { childLists, displayName } from '@engine/tree';
 import { getState, setState, toast } from '../store';
@@ -72,18 +72,24 @@ export function openTaskTarget(target: ProjectTaskTarget): void {
   }
 }
 
+/** A title as text: a hand-edited document may hold anything, and one bad title must not stop the menu opening. */
+const titled = (title: unknown): string => (typeof title === 'string' ? title.trim() : '');
+
 /** A place a task can be linked to from where the author is now, and what the choice is called. */
 export interface TaskLinkChoice {
   label: string;
+  /** Tells two places with one title apart: a page's address, an entry's slug. */
+  hint?: string;
   target: ProjectTaskTarget;
 }
 
 /**
  * The places a task can be linked to from where the author is: the post open in the writer, else the page in view (never
  * one under the writer, the SEO view, a post's preview, a collection's layout or Component Studio) and the section the
- * selection is in on it; then each site setting a task can lead to.
+ * selection is in on it; then every other page and collection entry of the project, and each site setting a task can
+ * lead to. These need no open page, so a task is linked from the Content list, the SEO view or Component Studio too.
  */
-export function taskLinkChoices(): { here: TaskLinkChoice[]; site: TaskLinkChoice[] } {
+export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoice[]; entries: Array<{ heading: string; choices: TaskLinkChoice[] }>; site: TaskLinkChoice[] } {
   const s = getState();
   const state = s.snapshot?.state;
   const here: TaskLinkChoice[] = [];
@@ -106,8 +112,26 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; site: TaskLinkChoic
       }
     }
   }
+  const taken = new Set(here.map((c) => JSON.stringify(c.target)));
+  const pages: TaskLinkChoice[] = [];
+  const entries: Array<{ heading: string; choices: TaskLinkChoice[] }> = [];
+  if (state) {
+    for (const id of state.site.pageOrder) {
+      if (!Object.hasOwn(state.pages, id)) continue;
+      const target = { kind: 'page' as const, pageId: id };
+      if (!taken.has(JSON.stringify(target))) pages.push({ label: titled(state.pages[id].title) || 'Untitled page', hint: typeof state.pages[id].route === 'string' ? state.pages[id].route : undefined, target });
+    }
+    for (const c of Object.values(state.collections ?? {})) {
+      const choices: TaskLinkChoice[] = [];
+      for (const e of orderedEntries(c)) {
+        const target = { kind: 'entry' as const, entryId: e.id };
+        if (!taken.has(JSON.stringify(target))) choices.push({ label: titled(e.title) || 'Untitled entry', hint: typeof e.slug === 'string' ? e.slug : undefined, target });
+      }
+      if (choices.length) entries.push({ heading: c.settings.name?.trim() || 'Entries', choices });
+    }
+  }
   const site = (Object.entries(TASK_SITE_FIELDS) as Array<[TaskSiteField, string]>).map(([field, label]) => ({ label, target: { kind: 'site' as const, field } }));
-  return { here, site };
+  return { here, pages, entries, site };
 }
 
 /** The id of the field a new task is typed in. */
