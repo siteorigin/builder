@@ -576,7 +576,15 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   const findings = row ? docFindings(row) : [];
   const noAddress = !publicUrl(seen.site);
-  const clear = !!row && !findings.length && !noAddress;
+  // As a document: one search engines can't list (a tag archive asked to be left out) isn't "clear", it is left out.
+  const clear = !!row && row.listed && !findings.length && !noAddress;
+  const settingsRef = useRef<HTMLDivElement>(null);
+  /** Bring the description into view and put the cursor in it, as a finding's link does. */
+  const goToDescription = () => {
+    const el = settingsRef.current?.querySelector<HTMLElement>('#seo-view-description');
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus({ preventScroll: true });
+  };
   const { collectionId, term } = subject;
   const offersAi = useStore(aiHandoffOffered);
   const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -600,7 +608,25 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
             <ul className="seo-findings" aria-label="What to fix">
               {findings.map((f) => (
                 <li key={f.label}>
-                  <Status tone={f.tone}>{f.label}</Status>
+                  <Status tone={f.tone}>
+                    {f.label}
+                    {f.field === 'description' && (
+                      <>
+                        {' '}
+                        <button type="button" className="link-btn seo-finding-go" onClick={goToDescription}>
+                          {locked ? 'Show the description' : 'Edit the description'}
+                        </button>
+                      </>
+                    )}
+                    {f.field === 'image' && (
+                      <>
+                        {' '}
+                        <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('socialImage')}>
+                          {locked ? 'Show Site details' : 'Set a site image'}
+                        </button>
+                      </>
+                    )}
+                  </Status>
                 </li>
               ))}
               {noAddress && (
@@ -631,7 +657,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
           <SeoPreview state={seen} subject={subject} overlay={seen} doc={preview} shown={shown} />
         </div>
       </Hideable>
-      <div className="seo-doc-settings" data-locked={locked || undefined}>
+      <div className="seo-doc-settings" data-locked={locked || undefined} ref={settingsRef}>
         <LockedFields value={locked}>
           <div className="seo-settings">
             <section className="seo-settings-group" aria-labelledby={headId}>
