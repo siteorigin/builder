@@ -18,7 +18,7 @@ import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
-import { crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
+import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { ownSiteAddress, showsEntryText, type SiteLink } from '@generator/checks';
 import { showsFormTool, showsSiteSearch } from '@generator/webmcp';
@@ -485,12 +485,14 @@ const entryHeadings: SeoAuditRule = {
 
 /**
  * What the website offers AI agents beside its pages (shared/llms.ts): its llms.txt index, which the author may have
- * turned off, and the pages and posts that index lists, which may be none.
+ * turned off, and the pages and posts that index lists, which may be none. An index left off while Crawlers keeps AI
+ * search and AI assistants out is the author's choice, and is never reported.
  */
 const agenticDiscovery: SeoAuditRule = {
   id: 'agentic-discovery',
   check({ state, documents }) {
-    if (!agentDiscovery(state.site).llmsTxt)
+    if (!agentDiscovery(state.site).llmsTxt) {
+      if (blocksAiReaders(crawlerRules(state.site))) return [];
       return [
         finding('agentic', {
           severity: 'info',
@@ -502,6 +504,7 @@ const agenticDiscovery: SeoAuditRule = {
           destination: { kind: 'site', field: 'llmsTxt' }
         })
       ];
+    }
     if (documents.some((d) => d.visibility.llms)) return [];
     return [
       finding('agentic', {
@@ -519,12 +522,13 @@ const agenticDiscovery: SeoAuditRule = {
 /**
  * WebMCP readiness: a website with a contact or signup form or its own search, which agents in a visitor's browser could use
  * through declared tools (shared/webmcp.ts), while the author has not turned WebMCP on. A suggestion only: it is off by
- * choice until the author decides agents may fill in the site's forms.
+ * choice until the author decides agents may fill in the site's forms, and never made while Crawlers keeps AI search and
+ * AI assistants out: the author has opted the website out of AI tools.
  */
 const webMcpReadiness: SeoAuditRule = {
   id: 'webmcp-readiness',
   check({ state }) {
-    if (webMcpOn(state.site)) return [];
+    if (webMcpOn(state.site) || blocksAiReaders(crawlerRules(state.site))) return [];
     // Only forms whose code can declare a tool: an edited copy would declare none, whatever the switch says.
     const forms = showsFormTool(state);
     const search = showsSiteSearch(state);

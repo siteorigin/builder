@@ -362,6 +362,18 @@ export function blockedCrawlers(rules: CrawlerRules): string[] {
   return [...out.values()].sort(byToken);
 }
 
+/** The kinds of crawler that read a website for AI tools' answers: AI search, and AI assistants opening a page. */
+const AI_READER_KINDS: readonly CrawlerKind[] = ['ai-search', 'ai-assistant'];
+
+/**
+ * Whether robots.txt keeps every listed AI search and AI assistant crawler out by name, as Traditional search engines
+ * only does: the website has opted out of AI tools reading it, so it offers them no llms.txt unless the author turns it
+ * on, and the audit does not ask for one. A policy that keeps only some of them out still has AI readers.
+ */
+export function blocksAiReaders(rules: CrawlerRules): boolean {
+  return KNOWN_CRAWLERS.filter((c) => AI_READER_KINDS.includes(c.kind)).every((c) => crawlerAction(rules, c.token).action === 'disallow');
+}
+
 /**
  * The policy as the site keeps it (see CrawlerPolicy): nothing for the default, and for Custom only the base, the
  * crawlers it names and its paths, each in the order robots.txt lists them, and the noai meta once the author chose it.

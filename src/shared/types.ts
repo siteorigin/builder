@@ -1263,7 +1263,7 @@ export interface SiteDoc {
   visitorText?: Record<string, Record<string, string>>;
   /**
    * What the website offers AI agents beside its pages (src/shared/llms.ts): the llms.txt index of its pages and entries,
-   * on unless this is false; llms-full.txt, every one of them in one file, while true; a Markdown copy beside each one
+   * on unless this is false (off unless it is true while `crawlerPolicy` keeps AI search and AI assistants out); llms-full.txt, every one of them in one file, while true; a Markdown copy beside each one
    * (`/about/index.html.md`), while true; and the short summary the index opens with, else the site's description.
    */
   llmsTxt?: boolean;

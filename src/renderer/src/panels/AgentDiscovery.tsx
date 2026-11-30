@@ -3,6 +3,7 @@ import type { ProjectState, SiteDoc } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, LLMS_TXT_FILE, MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
 import { webMcpOn } from '@shared/webmcp';
+import { blocksAiReaders, crawlerRules } from '@shared/crawler-policy';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { generateLlmsTxt } from '@generator/llms';
 import { DisclosureMark, DraftInput, Field, SwitchRow } from '../components/ui';
@@ -27,7 +28,8 @@ function Named({ name, tech }: { name: string; tech: string }) {
 /**
  * Site styles' AI agents section: what the website offers AI agents beside its pages (see shared/llms.ts). The page
  * index's summary and its preview sit under the index's switch, the only setting they belong to; the other three
- * are written whether or not the index is.
+ * are written whether or not the index is. While Crawlers keeps AI search and AI assistants out, a note says so: the
+ * index is then off unless the author turns it on, and those crawlers can't read any of these files.
  */
 export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState; onChange: (patch: Record<string, unknown>) => unknown }) {
   const site = state.site;
@@ -44,8 +46,14 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const described = typeof site.description === 'string' && site.description.trim() !== '';
   // One line for what the index opens with now; how to change that is behind the field's info button.
   const summaryHint: ReactNode = (typed ?? own).trim() ? undefined : described ? 'Using the site description' : undefined;
+  const aiBlocked = blocksAiReaders(crawlerRules(site));
   return (
     <>
+      {aiBlocked && (
+        <div className="field-hint" data-testid="agents-ai-blocked">
+          Crawlers keeps AI search and AI assistants out of this site, so they can’t read these files. The page index is off unless you turn it on.
+        </div>
+      )}
       <div className={`agents-feature${settings.llmsTxt ? ' on' : ''}`}>
         <SwitchRow
           id="site-llms-txt"
