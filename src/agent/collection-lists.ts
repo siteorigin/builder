@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { CURRENT_COLLECTION, QUERY_OPERATORS } from '@shared/collection-query';
+import { CURRENT_COLLECTION, QUERY_OPERATORS, TODAY } from '@shared/collection-query';
 import { getTree, displayName } from '@engine/tree';
 import { isCollectionLoop } from '@shared/types';
 import { fieldError, type FieldIssue } from './macros';
@@ -31,7 +31,10 @@ export const COLLECTION_QUERY = z
           .object({
             field: z.string().min(1).max(80).describe('title, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
             op: z.enum(QUERY_OPERATORS),
-            value: z.union([scalar, z.array(scalar).max(50)]).optional().describe('A list for in; true or false for exists (default true); one value for the rest.')
+            value: z
+              .union([scalar, z.array(scalar).max(50)])
+              .optional()
+              .describe(`A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD, or "${TODAY}" with eq, ne, gt, gte, lt or lte for the date the list is seen on (the website keeps it to each visitor's date): upcoming events are gte "${TODAY}", past ones lt "${TODAY}".`)
           })
           .strict()
       )

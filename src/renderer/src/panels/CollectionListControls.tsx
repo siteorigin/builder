@@ -4,12 +4,13 @@
  * field fills each item field), and a collection loop's query is chosen the same way. Every change is one edit.
  *
  * A filter reads as a sentence: the field and its test on one line, the value and its remove button on the next, and
- * "and" between filters. A yes-or-no field is filtered by Yes or No, never by typing "true".
+ * "and" between filters. A yes-or-no field is filtered by Yes or No, never by typing "true". A date compares with a
+ * date, or with "today": the date the list is shown on (#2266).
  */
 import { useId, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { Collection, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
-import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
+import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, TODAY, TODAY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
 import { fieldFitProblem, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
@@ -38,9 +39,13 @@ function collectionChoices(state: ProjectState, owner: OwnerRef): Array<{ value:
   return out;
 }
 
-/** A clause's value as typed: a number when it reads as one and the field holds numbers, a yes/no for one, else text. */
-function typedValue(raw: string, type: string | undefined, op: QueryOperator): QueryClause['value'] {
+/**
+ * A clause's value as typed: a number when it reads as one and the field holds numbers, a yes/no for one, today for a
+ * date's comparison however it is written, else text.
+ */
+function typedValue(raw: string, type: string | undefined, op: QueryOperator, date = false): QueryClause['value'] {
   if (op === 'exists') return undefined;
+  if (date && TODAY_OPERATORS.includes(op) && raw.trim().toLowerCase() === TODAY) return TODAY;
   const one = (v: string): string | number | boolean => (type === 'number' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : type === 'boolean' ? v.trim() === 'true' : v);
   if (op === 'in') return raw.split(',').map((v) => v.trim()).filter(Boolean).map(one);
   return one(raw);
@@ -136,7 +141,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                       const start = typed.trim() ? typed : type === 'boolean' ? 'true' : (firstTerm(c.field) ?? options?.[0]?.value ?? '');
                       // A choice leaving "is one of" keeps one of its chosen options, never them joined as one.
                       if (options && Array.isArray(c.value) && op !== 'in' && op !== 'exists') return replace({ field: c.field, op, value: String(c.value[0] ?? options[0]?.value ?? '') });
-                      replace({ field: c.field, op, ...(op === 'exists' ? {} : { value: typedValue(start, type, op) }) });
+                      replace({ field: c.field, op, ...(op === 'exists' ? {} : { value: typedValue(start, type, op, kind === 'date') }) });
                     }}
                   >
                     {opsFor(type).map((op) => (
@@ -165,7 +170,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                     </select>
                   ) : (
                     // Kept as typed until it is committed: a list's trailing comma, or a number half typed, is never read back over it.
-                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? 'YYYY-MM-DD' : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op) })} />
+                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (TODAY_OPERATORS.includes(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
                   )}
                   <button className="icon-btn sm" aria-label={`Remove filter ${i + 1}`} title="Remove filter" onClick={() => set({ where: where.filter((_, j) => j !== i) })}>
                     <Trash2 />
@@ -194,7 +199,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                   </div>
                 ) : kind === 'date' && c.op !== 'exists' ? (
                   <div className="field-hint" id={`${id}-hint-${i}`}>
-                    A date written as 2026-05-01.
+                    {TODAY_OPERATORS.includes(c.op) ? 'A date written as 2026-05-01, or today for the date the list is seen on.' : 'A date written as 2026-05-01.'}
                   </div>
                 ) : null}
               </div>
