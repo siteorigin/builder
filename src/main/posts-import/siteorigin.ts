@@ -9,6 +9,7 @@
  * and numbers (never PHP objects), bounded in depth and size, and every value is checked for its type where it is used.
  */
 import { decodeEntities } from '@shared/html-entities';
+import { parseVideoUrl } from '@shared/video';
 
 /** The deepest a serialized value or layout is read, and the most values one holds. */
 const MAX_DEPTH = 48;
@@ -60,20 +61,32 @@ export function phpUnserialize(text: string): Value | undefined {
     if (len < 0) fail();
     expect('"');
     const start = at;
-    // A string ends where its length says, or, its `\r`s lost, as many bytes earlier as it has line breaks.
+    // A string ends where its length says, or, its `\r`s lost, as many bytes earlier as it lost: one for each line
+    // break at most. The end where every line break before it lost one is taken first, since the bytes past a string's
+    // real end (the next value's) may hold a `";` too; then the latest that fits.
     let end = start + len;
-    if (!(bytes[end] === 0x22 && bytes[end + 1] === 0x3b)) {
-      let breaks = 0;
-      for (let i = start; i < Math.min(end, bytes.length); i++) if (bytes[i] === 0x0a) breaks++;
-      let found = -1;
-      for (let e = Math.min(end, bytes.length) - 1; e >= end - breaks && e >= start; e--) {
-        if (bytes[e] === 0x22 && bytes[e + 1] === 0x3b) {
-          found = e;
+    const closes = (e: number) => bytes[e] === 0x22 && bytes[e + 1] === 0x3b;
+    if (!closes(end)) {
+      const last = Math.min(end, bytes.length);
+      // breaksBefore[i]: the line breaks in the string's first i bytes.
+      const breaksBefore = new Uint32Array(last - start + 1);
+      for (let i = start; i < last; i++) breaksBefore[i - start + 1] = breaksBefore[i - start] + (bytes[i] === 0x0a ? 1 : 0);
+      let exact = -1;
+      let fits = -1;
+      for (let e = last - 1; e >= start; e--) {
+        const lost = len - (e - start);
+        const breaks = breaksBefore[e - start];
+        // More lost than the whole of it has line breaks: no earlier end can be its own.
+        if (lost > breaksBefore[last - start]) break;
+        if (!closes(e) || lost > breaks) continue;
+        if (fits < 0) fits = e;
+        if (lost === breaks) {
+          exact = e;
           break;
         }
       }
-      if (found < 0) fail();
-      end = found;
+      end = exact >= 0 ? exact : fits;
+      if (end < 0) fail();
     }
     at = end + 2;
     return bytes.toString('utf8', start, end);
@@ -89,17 +102,22 @@ export function phpUnserialize(text: string): Value | undefined {
     expect(':');
     if (type === 's') return str();
     if (type === 'i') return int(until(';'));
-    if (type === 'b') return until(';') === '1';
+    if (type === 'b') {
+      const b = until(';');
+      return b === '1' ? true : b === '0' ? false : fail();
+    }
     if (type === 'd') {
-      const n = Number(until(';', 40));
-      return Number.isFinite(n) ? n : 0;
+      const d = until(';', 40);
+      // PHP writes INF and NAN as words: neither is a value a layout needs.
+      if (/^-?(INF|NAN)$/.test(d)) return 0;
+      return /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(d) ? Number(d) : fail();
     }
     if (type === 'a' || type === 'O') {
       // An object's class is read past, never used: its properties are read as an array's are.
       if (type === 'O') {
-        int(until(':'));
+        const length = int(until(':'));
         expect('"');
-        until('"', 200);
+        if (until('"', 200).length !== length) fail();
         expect(':');
       }
       const n = int(until(':'));
@@ -233,7 +251,6 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
       return { kind: 'cta', title: plain(w.title), sub: plain(w.sub_title), button: button(b.text, b.url, b.new_window) };
     }
     case 'SiteOrigin_Widget_Hero_Widget':
-    case 'SiteOrigin_Widget_LayoutSlider_Widget':
     case 'SiteOrigin_Widget_Slider_Widget': {
       const frames = list(w.frames)
         .slice(0, MAX_ITEMS)
@@ -247,12 +264,11 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
               const one = button(inner.text, inner.url, inner.new_window);
               return one ? [one] : [];
             }),
-            picture: picture(bg.image ?? frame.foreground_image ?? frame.background_image, bg.image_fallback ?? frame.foreground_image_fallback)
+            picture: picture(bg.image || frame.foreground_image || frame.background_image, bg.image_fallback || frame.foreground_image_fallback || frame.background_image_fallback, bg.alt)
           };
         })
         .filter((f) => f.html.trim() || f.buttons.length || f.picture);
-      // A layout slider's frames are layouts of their own, which the import reads no further.
-      return frames.length ? { kind: 'hero', frames } : cls === 'SiteOrigin_Widget_Hero_Widget' ? null : { kind: 'unsupported', name: cls };
+      return frames.length ? { kind: 'hero', frames } : null;
     }
     case 'SiteOrigin_Widget_Features_Widget': {
       const items = list(w.features)
@@ -291,7 +307,8 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
           return {
             title: plain(o.title),
             sub: plain(o.subtitle),
-            price: plain(o.price, 100),
+            // The price it sells at: its sale price, when it has one.
+            price: plain(o.sale_price, 100) || plain(o.price, 100),
             per: plain(o.per, 100),
             featured: truthy(o.featured),
             features: list(o.features)
@@ -305,7 +322,7 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
       return columns.length ? { kind: 'prices', title: plain(w.title), columns } : null;
     }
     case 'SiteOrigin_Widget_Image_Widget': {
-      const p = picture(w.image, w.image_fallback, w.alt || w.title);
+      const p = picture(w.image, w.image_fallback, w.alt);
       return p ? { kind: 'image', title: plain(w.title), picture: p, href: soHref(w.url), newTab: truthy(w.new_window) } : null;
     }
     case 'WP_Widget_Media_Image': {
@@ -314,9 +331,11 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     }
     case 'SiteOrigin_Widget_Video_Widget': {
       const v = obj(w.video);
+      // Its own file: the first of its sources, as the widget now keeps them, or the one it kept before.
+      const source = obj(list(v.self_sources)[0]);
       const external = plain(w.external_video ?? v.external_video ?? w.video_external);
-      const file = attachment(w.self_video ?? v.self_video ?? w.video_self_hosted);
-      const fallback = plain(w.self_video_fallback ?? v.self_video_fallback);
+      const file = attachment(source.self_video ?? w.self_video ?? v.self_video ?? w.video_self_hosted);
+      const fallback = plain(source.self_video_fallback ?? w.self_video_fallback ?? v.self_video_fallback);
       const self = (w.host_type ?? v.host_type) === 'self';
       const url = self ? fallback : external || fallback;
       return url || file ? { kind: 'video', title: plain(w.title), url, file: self || !url ? file : '' } : null;
@@ -337,12 +356,14 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
 
 /** Every widget of a layout's `panels_data`, in the order it shows them: row by row, column by column. */
 export function layoutWidgets(data: unknown, depth = 0): SoWidget[] {
-  const widgets = list(obj(data).widgets);
-  const placed = widgets.slice(0, MAX_LAYOUT_WIDGETS).map((w, i) => {
+  const widgets = list(obj(data).widgets).slice(0, MAX_LAYOUT_WIDGETS * 4);
+  const place = (v: unknown) => {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v) : 0;
+    return Number.isFinite(n) ? n : 0;
+  };
+  const placed = widgets.map((w, i) => {
     const info = obj(obj(w).panels_info);
-    const grid = Number(info.grid);
-    const cell = Number(info.cell);
-    return { w: obj(w), info, grid: Number.isFinite(grid) ? grid : 0, cell: Number.isFinite(cell) ? cell : 0, i };
+    return { w: obj(w), info, grid: place(info.grid), cell: place(info.cell), i };
   });
   placed.sort((a, b) => a.grid - b.grid || a.cell - b.cell || a.i - b.i);
   const out: SoWidget[] = [];
@@ -352,7 +373,7 @@ export function layoutWidgets(data: unknown, depth = 0): SoWidget[] {
     if (!name) continue;
     // A layout inside a layout (Page Builder's own Layout Builder widget) brings its widgets in its place.
     if (name === 'SiteOrigin_Panels_Widgets_Layout' || name === 'SiteOrigin_Widget_Layout_Builder_Widget') {
-      if (depth < MAX_LAYOUT_DEPTH) out.push(...layoutWidgets(w.panels_data, depth + 1).slice(0, MAX_LAYOUT_WIDGETS - out.length));
+      if (depth < MAX_LAYOUT_DEPTH) out.push(...layoutWidgets(layoutData(w.panels_data), depth + 1).slice(0, MAX_LAYOUT_WIDGETS - out.length));
       continue;
     }
     const widget = readWidget(name, w);
@@ -361,21 +382,29 @@ export function layoutWidgets(data: unknown, depth = 0): SoWidget[] {
   return out;
 }
 
-/** The layout a `panels_data` meta value holds, or null when it holds none that can be read. */
-export function panelsMetaLayout(serialized: string): SoWidget[] | null {
+/** Whether `data` is a layout: one with its widgets listed. */
+const isLayout = (data: unknown): data is Obj => isObj(data) && (Array.isArray(data.widgets) || isObj(data.widgets));
+
+/** A layout's settings, as an object or as the JSON a layout inside another may keep them in. */
+function layoutData(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  try {
+    return JSON.parse(v.slice(0, RICH_CHARS)) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The layout a `panels_data` meta value holds: its widgets, `'damaged'` when it can't be read, or null when it holds
+ * none at all.
+ */
+export function panelsMetaLayout(serialized: string): SoWidget[] | 'damaged' | null {
   const trimmed = serialized.trim();
   if (!trimmed) return null;
   // Written as JSON by some tools, serialized by WordPress.
-  let data: unknown;
-  if (trimmed.startsWith('{')) {
-    try {
-      data = JSON.parse(trimmed);
-    } catch {
-      return null;
-    }
-  } else data = phpUnserialize(trimmed);
-  if (!isObj(data) || !('widgets' in data)) return null;
-  return layoutWidgets(data);
+  const data = trimmed.startsWith('{') ? layoutData(trimmed) : phpUnserialize(trimmed);
+  return isLayout(data) ? layoutWidgets(data) : 'damaged';
 }
 
 const LAYOUT_BLOCK = '<!-- wp:siteorigin-panels/layout-block';
@@ -392,6 +421,9 @@ export function layoutBlockParts(content: string): SoPart[] | null {
   if (!content.includes(LAYOUT_BLOCK)) return null;
   const parts: SoPart[] = [];
   let i = 0;
+  let found = false;
+  // Once no block is closed further on, no other is looked for: each open block would read to the end again.
+  let closers = true;
   for (;;) {
     const start = content.indexOf(LAYOUT_BLOCK, i);
     if (start < 0) break;
@@ -405,6 +437,7 @@ export function layoutBlockParts(content: string): SoPart[] | null {
     // A block's settings never hold `-->`: the editor writes its dashes escaped.
     const close = content.indexOf('-->', after);
     if (close < 0) break;
+    found = true;
     parts.push({ html: content.slice(i, start) });
     let attrs = content.slice(after, close).trim();
     const lone = attrs.endsWith('/');
@@ -415,14 +448,16 @@ export function layoutBlockParts(content: string): SoPart[] | null {
     } catch {
       data = undefined;
     }
-    parts.push(isObj(obj(data).panelsData) ? { widgets: layoutWidgets(obj(data).panelsData) } : { widgets: [], damaged: true });
+    parts.push(isLayout(obj(data).panelsData) ? { widgets: layoutWidgets(obj(data).panelsData) } : { widgets: [], damaged: true });
     i = close + 3;
     // An open block's inner HTML is the plugin's own preview of the layout, never read again.
-    if (!lone) {
+    if (!lone && closers) {
       const end = content.indexOf(LAYOUT_BLOCK_END, i);
       if (end >= 0) i = end + LAYOUT_BLOCK_END.length;
+      else closers = false;
     }
   }
+  if (!found) return null;
   parts.push({ html: content.slice(i) });
   return parts.filter((p) => !('html' in p) || p.html.trim());
 }
@@ -435,9 +470,14 @@ const SHORTCODE = /\[siteorigin_widget\b([^\]]{0,400})\]([\s\S]*?)\[\/siteorigin
  */
 export function shortcodeParts(content: string): SoPart[] | null {
   if (!/\[siteorigin_widget\b/i.test(content)) return null;
+  // Only as far as the last closing tag: an opening one after it is closed nowhere, and reading on from each would read
+  // the rest of the text again and again.
+  const closed = content.toLowerCase().lastIndexOf('[/siteorigin_widget]');
+  if (closed < 0) return null;
+  const head = content.slice(0, closed + '[/siteorigin_widget]'.length);
   const parts: SoPart[] = [];
   let i = 0;
-  for (const m of content.matchAll(SHORTCODE)) {
+  for (const m of head.matchAll(SHORTCODE)) {
     parts.push({ html: content.slice(i, m.index) });
     i = m.index + m[0].length;
     const cls = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]);
@@ -467,17 +507,23 @@ export function shortcodeParts(content: string): SoPart[] | null {
  */
 export function pageBuilderParts(content: string, panelsMeta: string | undefined): SoPart[] | null {
   const blocks = layoutBlockParts(content);
-  if (blocks) return blocks;
+  // A block-editor post may hold a widget's shortcode between its blocks too.
+  if (blocks) return blocks.flatMap((p) => ('html' in p ? (shortcodeParts(p.html) ?? [p]) : [p]));
   const meta = panelsMeta ? panelsMetaLayout(panelsMeta) : null;
-  if (meta && meta.length) return [{ widgets: meta }];
-  return shortcodeParts(content);
+  if (Array.isArray(meta) && meta.length) return [{ widgets: meta }];
+  const shortcodes = shortcodeParts(content);
+  // A layout that can't be read leaves the text Page Builder wrote from it, said to be incomplete.
+  if (meta === 'damaged') return [...(shortcodes ?? (content.trim() ? [{ html: content }] : [])), { widgets: [], damaged: true }];
+  return shortcodes;
 }
 
 // ---------------------------------------------------------------------------
 // As HTML
 // ---------------------------------------------------------------------------
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Text as HTML: never markup, nor a shortcode the post's reader would read (its brackets written as entities). */
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+const BUTTONS = /\[\s*buttons\s*\]/gi;
 const anchor = (b: SoButton) => `<a href="${esc(b.href)}"${b.newTab ? ' target="_blank"' : ''}>${esc(b.label || b.href)}</a>`;
 const heading = (level: number, text: string) => (text ? `<h${level}>${esc(text)}</h${level}>` : '');
 
@@ -508,8 +554,8 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
         .map((f) => {
           const buttons = f.buttons.length ? `<p>${f.buttons.map(anchor).join(' ')}</p>` : '';
           // A frame places its buttons with `[buttons]`, or under its text without one.
-          const placed = /\[buttons\]/i.test(f.html);
-          const body = text(f.html.replace(/\[buttons\]/gi, '\n\n[[so-buttons]]\n\n')).replace(/(?:<p>\s*)?\[\[so-buttons\]\](?:\s*<\/p>)?/g, buttons);
+          const placed = new RegExp(BUTTONS.source, 'i').test(f.html);
+          const body = text(f.html.replace(BUTTONS, '\n\n[[so-buttons]]\n\n')).replace(/(?:<p>\s*)?\[\[so-buttons\]\](?:\s*<\/p>)?/g, () => buttons);
           return (f.picture ? `<p>${img(f.picture)}</p>` : '') + body + (placed ? '' : buttons);
         })
         .join('');
@@ -529,7 +575,7 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
     case 'image': {
       const shown = img(w.picture);
       if (!shown) return '';
-      return `<p>${w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown}</p>`;
+      return heading(3, w.title) + `<p>${w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown}</p>`;
     }
     case 'video': {
       const url = w.url || (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '');
@@ -602,7 +648,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
     case 'hero': {
       const out: SoSection[] = [];
       for (const f of w.frames) {
-        const { heading, rest } = headingOf(f.html.replace(/\[buttons\]/gi, ''));
+        const { heading, rest } = headingOf(f.html.replace(BUTTONS, ''));
         const title = r.plain(heading);
         // A frame with no heading has nothing for a hero to lead with: the widget goes into the page's text.
         if (!title) return null;
@@ -652,7 +698,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     case 'video':
       // A video on the old site alone is never fetched: it goes into the text as a link to it.
-      return w.url && !w.file && /^https:\/\//i.test(w.url) ? [{ componentId: 'media.video', props: { title: w.title, url: { url: w.url } } }] : null;
+      return w.url && !w.file && /^https:\/\//i.test(w.url) && parseVideoUrl(w.url) ? [{ componentId: 'media.video', props: { title: w.title, url: { url: w.url } } }] : null;
     default:
       return null;
   }

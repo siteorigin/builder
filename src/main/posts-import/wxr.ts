@@ -10,7 +10,7 @@ import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { autop, classicHtml, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
 import { pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
 import { MediaTable } from './media';
 import { readContained } from './files';
@@ -423,7 +423,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           const src = listed?.src || p.url;
           return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
         };
-        const html = (part: string) => (blocks ? part : autop(prose(part)));
+        // A classic text's shortcodes are read before its paragraphs are written, as the post's own reader reads them.
+        const html = (part: string) => (blocks ? part : classicHtml(prose(part), report, gallery));
         const written = { ...opts, autop: false };
         const asHtml = (w: Parameters<typeof widgetHtml>[0]) => widgetHtml(w, picture, autop);
         if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map(asHtml).join('\n'))).join('\n'), written, report);
@@ -431,9 +432,14 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           // A page's widgets fill sections of the site's design where they can, between its text.
           body = [];
           let pending = '';
+          // Its footnotes are the page's own, shown once: under the first of its text that numbers them or has the
+          // footnotes block, else under the last.
+          let noted = false;
           const flush = (last = false) => {
-            // Its footnotes are the page's own, shown once, under the last of its text.
-            if (pending.trim()) body.push(...htmlToRichText(pending, last ? written : { ...written, wordpress: { footnotes: [] } }, report));
+            if (!pending.trim()) return;
+            const here = !noted && (last || /\bdata-fn=|<!--\s*wp:footnotes\b/.test(pending));
+            if (here) noted = true;
+            body.push(...htmlToRichText(pending, here ? written : { ...written, wordpress: { footnotes: [] } }, report));
             pending = '';
           };
           const reader = {
@@ -446,13 +452,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           };
           for (const p of parts) {
             if ('html' in p) {
-              pending += html(p.html);
+              pending += `${html(p.html)}\n`;
               continue;
             }
             for (const w of p.widgets) {
               const sections = widgetSections(w, reader);
               if (!sections) {
-                pending += asHtml(w);
+                pending += `${asHtml(w)}\n`;
                 continue;
               }
               flush();

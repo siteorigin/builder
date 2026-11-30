@@ -727,6 +727,14 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   );
 }
 
+/**
+ * A classic post's HTML as htmlToRichText reads it before its markup (#2154): its shortcodes read outside its code, then
+ * its paragraphs written. Text read so is read again with neither.
+ */
+export function classicHtml(html: string, report: HtmlReport, gallery?: GalleryPictures): string {
+  return autop(outsideCode(html, (t) => readShortcodes(t, report, gallery)));
+}
+
 /** `fn` applied to the parts of `html` outside its code (`<pre>` and `<code>`), which stays as written. */
 function outsideCode(html: string, fn: (text: string) => string): string {
   if (!/<(?:pre|code)[\s>]/i.test(html)) return fn(html);

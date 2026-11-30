@@ -92,6 +92,16 @@ describe('reading Page Builder’s serialized layouts', () => {
     expect(phpUnserialize(written)).toEqual({ text: 'one\ntwo' });
   });
 
+  it('takes the end of a string whose line breaks all lost their carriage returns before a `";` in the value after it', () => {
+    const written = ser(['\r\n'.repeat(13), '";i:1;s:1:"x']).replace(/\r\n/g, '\n');
+    expect(phpUnserialize(written)).toEqual(['\n'.repeat(13), '";i:1;s:1:"x']);
+  });
+
+  it('refuses scalars and objects written other than PHP writes them', () => {
+    for (const bad of ['b:2;', 'd:oops;', 'O:1:"stdClass":0:{}']) expect(phpUnserialize(bad)).toBeUndefined();
+    expect(phpUnserialize('O:8:"stdClass":0:{}')).toEqual([]);
+  });
+
   it('reads an object’s properties as an array’s, and never makes a PHP object or touches a prototype', () => {
     const v = phpUnserialize('a:2:{s:5:"style";O:8:"stdClass":1:{s:5:"color";s:3:"red";}s:9:"__proto__";a:1:{s:6:"polled";b:1;}}') as Record<string, unknown>;
     expect(v.style).toEqual({ color: 'red' });
@@ -121,6 +131,21 @@ describe('reading Page Builder’s serialized layouts', () => {
     expect(parts.map((p) => ('html' in p ? p.html.replace(/<!--.*?-->/g, '') : p.widgets.map((w) => (w.kind === 'button' ? w.button.label : w.kind)).join() + (p.damaged ? ' (damaged)' : '')))).toEqual(['<p>Before</p>', 'Book -- now', '<p>After</p>', ' (damaged)']);
     // A layout block's settings win over the meta a classic page would have.
     expect(pageBuilderParts(content, ser(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'meta' }])))).toEqual(parts);
+  });
+
+  it('takes a damaged layout for one, never for no layout, and a longer block name for another block', () => {
+    expect(pageBuilderParts('<p>Mirror</p>', 'a:1:{broken}')).toEqual([{ html: '<p>Mirror</p>' }, { widgets: [], damaged: true }]);
+    expect(pageBuilderParts('', JSON.stringify({ widgets: 7 }))).toEqual([{ widgets: [], damaged: true }]);
+    expect(layoutBlockParts('<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":7}} /-->')).toEqual([{ widgets: [], damaged: true }]);
+    const meta = ser(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'From meta' }]));
+    expect(pageBuilderParts('<!-- wp:siteorigin-panels/layout-block-other /-->', meta)).toEqual([{ widgets: [{ kind: 'text', title: '', html: 'From meta', autop: true }] }]);
+    // A layout inside another kept as JSON, and its grid given as something other than a number.
+    const nested = { widgets: [{ panels_data: JSON.stringify(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'inner' }])), panels_info: { class: 'SiteOrigin_Panels_Widgets_Layout', grid: { toString: 1 }, cell: 0 } }] };
+    expect(layoutWidgets(nested)).toEqual([{ kind: 'text', title: '', html: 'inner', autop: true }]);
+  });
+
+  it('reads no further than the last closing shortcode, however many open ones follow it', () => {
+    expect(shortcodeParts('[siteorigin_widget class="X"]'.repeat(5000))).toBeNull();
   });
 
   it('reads a [siteorigin_widget] shortcode from the settings it holds, the text around it as it is', () => {
@@ -258,6 +283,62 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const s = site();
     const source = await read(wxr([entry('page', 20, 'Broken', 'broken', '<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":[}} /-->')]), s);
     expect(source.pages![0]).toMatchObject({ unread: true, draft: true, notes: ['Its text could not be read: its Page Builder layout is damaged.'] });
+  });
+
+  it('puts a widget whose button goes to an imported post into the page’s text, which links to the post’s entry', async () => {
+    const s = site();
+    const data = layout(['SiteOrigin_Widget_Cta_Widget', { title: 'Read the story', button: { text: 'Read', url: 'post: 1' } }]);
+    const source = await read(wxr([entry('post', 1, 'Story', 'story', '<p>Once.</p>'), entry('page', 20, 'Welcome', 'welcome', '', meta('panels_data', ser(data)))]), s);
+    const { after } = commit(s, source);
+    const shown = sections(after, '/welcome/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text']);
+    const story = Object.values(after.collections.posts.entries).find((e) => e.title === 'Story')!;
+    expect(JSON.stringify(shown[1].props.body)).toContain(`{"type":"entry","target":"${story.id}"`);
+  });
+
+  it('updating a page whose author removed a Page Builder section brings its words back as text, and keeps galleries either side of one apart', async () => {
+    const s = site();
+    const img = (n: number) => `<!-- wp:image --><figure><img src="https://old.example/wp-content/uploads/2020/01/p${n}.jpg" alt="P${n}"></figure><!-- /wp:image -->`;
+    const para = (t: string) => `<!-- wp:paragraph --><p>${t}</p><!-- /wp:paragraph -->`;
+    const cta = (t: string) => layoutBlock(layout(['SiteOrigin_Widget_Cta_Widget', { title: t, button: { text: 'Go', url: 'https://shop.example/' } }]));
+    const files = ['2020/01/p1.jpg', '2020/01/p2.jpg', '2020/01/p3.jpg'];
+    const body = `${img(1)}${cta('Offer')}${img(2)}${para('Text B')}${img(3)}${para('Text C')}`;
+    const { after: first } = commit(s, await read(wxr([entry('page', 20, 'Gallery', 'gallery', body)], files), s));
+    const before = sections(first, '/gallery/');
+    expect(before.map((x) => x.componentId)).toEqual(['intro.page', 'media.gallery', 'cta.banner', 'media.gallery', 'content.text', 'media.gallery', 'content.text']);
+    const { after: again } = commit(first, await read(wxr([entry('page', 20, 'Gallery', 'gallery', body)], files), first), 'update');
+    expect(sections(again, '/gallery/').map((x) => [x.id, x.componentId])).toEqual(before.map((x) => [x.id, x.componentId]));
+    // The author removes the call to action: updating brings its words back in the text.
+    const edited = structuredClone(first);
+    const page = pageAt(edited, '/gallery/');
+    page.rootIds = page.rootIds.filter((id) => id !== 'n_wpso1');
+    delete page.nodes.n_wpso1;
+    const { plan, after } = commit(edited, await read(wxr([entry('page', 20, 'Gallery', 'gallery', body)], files), edited), 'update');
+    expect(sections(after, '/gallery/').flatMap((x) => (x.componentId === 'content.text' ? [text(x.props.body as RichText)] : []))).toEqual([['h3:Offer', 'p:Go'], ['p:Text B'], ['p:Text C']]);
+    expect(plan.pages[0].notes.join(' ')).not.toContain('left as it is');
+  });
+
+  it('shows a footnote numbered before a section under the text that numbers it', async () => {
+    const notes = JSON.stringify([{ id: 'n1', content: 'Baked at dawn.' }]);
+    const body = `<!-- wp:paragraph --><p>Before<sup data-fn="n1" class="fn"><a href="#n1" id="n1-link">1</a></sup></p><!-- /wp:paragraph -->${layoutBlock(layout(['SiteOrigin_Widget_Cta_Widget', { title: 'Hungry?' }]))}`;
+    const source = await read(wxr([entry('page', 20, 'Notes', 'notes', body, meta('footnotes', notes))]), site());
+    expect(JSON.stringify(source.pages![0].body)).toContain('Baked at dawn.');
+    expect(source.pages![0].notes).toEqual(['Its footnote is under a Footnotes heading, and its number no longer links to it.']);
+  });
+
+  it('keeps a video only its address can show, and words in brackets, as text', async () => {
+    const data = layout(['SiteOrigin_Widget_Video_Widget', { title: 'Tour', host_type: 'external', video: { external_video: 'https://www.dailymotion.com/video/x7tgad0' } }], ['SiteOrigin_Widget_Headline_Widget', { headline: { text: 'Literal [gallery ids=50]' } }]);
+    const source = await read(wxr([entry('page', 20, 'Tour', 'tour', '', meta('panels_data', ser(data))), attachment(50, '2020/01/oven.jpg', 'The oven')], ['2020/01/oven.jpg']), site());
+    const page = source.pages![0];
+    expect(page.widgets).toBeUndefined();
+    expect(text(page.body)).toEqual(['p:Tour', 'h2:Literal [gallery ids=50]']);
+  });
+
+  it('reads a classic post’s captions beside a widget’s shortcode as its own reader does', async () => {
+    const settings = JSON.stringify({ instance: { text: 'Order', url: 'https://shop.example/' } }).replace(/"/g, '&quot;');
+    const body = `[caption caption="Fresh loaves"]\n\n<img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">\n\n[/caption]\n\n[siteorigin_widget class="SiteOrigin_Widget_Button_Widget"]<input type="hidden" value="${settings}" />[/siteorigin_widget]`;
+    const source = await read(wxr([entry('post', 1, 'Loaves', 'loaves', body)], ['2020/01/oven.jpg']), site());
+    expect(source.posts[0].body).toEqual([expect.objectContaining({ type: 'image', caption: 'Fresh loaves' }), expect.objectContaining({ type: 'p' })]);
   });
 
   it('reads a classic post with only [siteorigin_widget] shortcodes, its other text given its paragraphs', async () => {
