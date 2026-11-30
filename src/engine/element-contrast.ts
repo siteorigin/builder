@@ -1,6 +1,6 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps, StyleValue, TokenDef } from '@shared/types';
 import { TEXT_TAGS, conditionRef, isBinding, isStateRef, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
-import { cascadeStyles, followedText, isGradient, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
+import { cascadeStyles, followedText, isGradient, isScrim, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
@@ -156,16 +156,23 @@ function colorReader(tokens: TokenDef[]) {
 }
 
 /**
- * A scrim that is one colour, as it paints in this palette: a site colour's variable followed, and a color-mix() worked
- * out where it can be (one with `transparent`, in any space, or two colours in srgb, mixed as a browser does, with
- * premultiplied alpha). Null for anything else, which is then measured as an overlay that can't be known.
+ * A scrim that is one colour, as it paints in this palette: a site colour's variable followed (to a colour written out
+ * that a scrim takes: anything else may paint nothing), and a color-mix() worked out where it can be (one with
+ * `transparent`, in any space, or two colours of srgb's own gamut in srgb, mixed as a browser does, with premultiplied
+ * alpha). Null for anything else, which is then measured as an overlay that can't be known.
  */
-function scrimColor(scrim: string, tokens: TokenDef[], read: (v: StyleValue | undefined) => Rgba | null): Rgba | null {
-  const color = (text: string): Rgba | null => {
+export function scrimColor(scrim: string, tokens: TokenDef[]): Rgba | null {
+  /** A colour as written, a site colour's variable followed. */
+  const written = (text: string): string | null => {
     const v = /^var\(\s*(--so-color-[A-Za-z0-9-]+)\s*\)$/.exec(text.trim());
-    if (!v) return parseColor(text);
+    if (!v) return text.trim();
     const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === v[1]);
-    return t ? read({ token: t.id }) : null;
+    const value = t ? followedText(tokens, t.id).trim() : '';
+    return value && isScrim(value) && !/gradient\(|var\(|color-mix\(/i.test(value) ? value : null;
+  };
+  const color = (text: string): Rgba | null => {
+    const w = written(text);
+    return w === null ? null : parseColor(w);
   };
   const mix = /^color-mix\(\s*in\s+([a-z0-9-]+)\s*,(.*)\)$/is.exec(scrim.trim());
   if (!mix) return color(scrim);
@@ -188,7 +195,9 @@ function scrimColor(scrim: string, tokens: TokenDef[], read: (v: StyleValue | un
     const c = color(solid.text);
     return c ? { ...c, a: c.a * (share / total) * scale } : null;
   }
-  if (mix[1].toLowerCase() !== 'srgb') return null;
+  // A colour from a wider space may lie outside srgb, where a browser mixes channels this would have clipped.
+  const narrow = (x: { text: string }) => /^(#|rgba?\(|hsla?\(|[a-z]+$)/i.test(written(x.text) ?? '(');
+  if (mix[1].toLowerCase() !== 'srgb' || !narrow(a) || !narrow(b)) return null;
   const [ca, cb] = [color(a.text), color(b.text)];
   if (!ca || !cb) return null;
   const [wa, wb] = [ca.a * (pa / total), cb.a * (pb / total)];
@@ -721,7 +730,7 @@ function treeContrast(
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;
           const scrim = typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string' ? (image as { scrim: string }).scrim.trim() : '';
-          const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens, read) : null;
+          const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens) : null;
           if (!scrim) [next.ground, next.picture] = [null, 'bare'];
           else if (!solid) [next.ground, next.picture] = [null, 'gradient'];
           else {

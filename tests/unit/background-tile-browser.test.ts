@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { effectiveTokens, generateSiteCss, pageNodeClass } from '@generator/index';
+import { effectiveTokens, generateSiteCss, generateTokensCss, pageNodeClass } from '@generator/index';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://tile.test';
@@ -64,15 +64,15 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     await browser?.close();
   }, 60_000);
 
-  /** The colours the site paints at these points of a band 100 wide, 100 tall unless said. */
-  async function paint(s: ProjectState, points: Array<[number, number]>, height = 100): Promise<Rgb[]> {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  /** The colours the site paints at these points of a band 100 wide, 100 tall unless said, on a light device or a dark one. */
+  async function paint(s: ProjectState, points: Array<[number, number]>, height = 100, dark = false): Promise<Rgb[]> {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
     try {
       await page.route(`${SITE}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/assets/dots.svg') return route.fulfill({ contentType: 'image/svg+xml', body: DOTS_SVG });
         if (path === '/assets/grain.png') return route.fulfill({ contentType: 'image/png', body: grainPng() });
-        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>` });
+        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${generateTokensCss(s)}</style><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>` });
       });
       await page.goto(`${SITE}/`, { waitUntil: 'networkidle' });
       const shot = (await page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 100 } })).toString('base64');
@@ -113,6 +113,25 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     // blue corner 50 across and 30 deep, reaching the box's left edge (shown whole, it would start 20px in).
     const covered = setBg(grain, { assetId: 'a_grain', tileSize: 16 });
     expect(await paint(covered, [[5, 10], [40, 20], [70, 10], [20, 45], [83, 53]], 60)).toEqual([BLUE, BLUE, WHITE, WHITE, WHITE]);
+  });
+
+  it('paints a scrim that follows a site colour in each palette, and the picture under one a browser can’t paint (#2330)', async () => {
+    const s = studio();
+    s.tokens.overrides['color.background'] = '#ff0000';
+    s.tokens.colorSchemeMode = 'system';
+    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, 'color.background': '#00ff00' };
+    const faded = setBg(s, { assetId: 'a_grain', size: 'tile', scrim: 'color-mix(in srgb, var(--so-color-background) 50%, transparent)' });
+    const near = (got: Rgb[], want: Rgb[]) => got.every((c, i) => c.every((v, k) => Math.abs(v - want[i][k]) <= 2));
+    // Half red over the grain's blue and white corners; in dark, half green.
+    const light = await paint(faded, [[2, 2], [6, 2]]);
+    expect(near(light, [[128, 0, 128], [255, 128, 128]]), JSON.stringify(light)).toBe(true);
+    const dark = await paint(faded, [[2, 2], [6, 2]], 100, true);
+    expect(near(dark, [[0, 128, 128], [128, 255, 128]]), JSON.stringify(dark)).toBe(true);
+    // A dark value the colour field lets through but no browser paints: the scrim is a clear layer, the picture stays.
+    faded.tokens.darkOverrides = { ...faded.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
+    expect(await paint(faded, [[2, 2], [6, 2], [10, 2]], 100, true)).toEqual([BLUE, WHITE, BLUE]);
+    // So does a scrim of colour syntax a browser refuses (comma channels of mixed kinds).
+    expect(await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'rgba(0%, 0, 0, 0.5)' }), [[2, 2], [6, 2]])).toEqual([BLUE, WHITE]);
   });
 
   it('draws the scrim once over the whole box while the tile repeats under it', async () => {

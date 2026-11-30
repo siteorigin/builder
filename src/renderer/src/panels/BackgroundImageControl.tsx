@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
 import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
 import { isScrim, linkOf, scrimVars, tokenVar } from '@shared/styles';
@@ -81,15 +81,14 @@ export function describeBackgroundImage(v: StyleValue | undefined): string {
 /** An overlay as a background layer: a gradient as it is, a colour as a flat gradient, so it can sit over another layer. */
 const overlayLayer = (scrim: string) => (/gradient\(/i.test(scrim) ? scrim : `linear-gradient(${scrim}, ${scrim})`);
 
-/**
- * The colour a site colour paints, its links followed, as an overlay takes it; undefined for one the site doesn't have,
- * or whose value an overlay can't follow (see the generator's scrimColorVars).
- */
+/** The colour a site colour paints, its links followed; undefined for one the site doesn't have (or a loop of links). */
 function siteColor(tokens: TokenDef[], id: string): string | undefined {
-  for (let cur: string | null = id, depth = 0; cur && depth < 8; depth++) {
+  const seen = new Set<string>();
+  for (let cur: string | null = id; cur && !seen.has(cur); ) {
+    seen.add(cur);
     const t = tokens.find((x) => x.id === cur);
     if (!t || t.group !== 'color') return undefined;
-    if (typeof t.value === 'string') return isScrim(t.value) && !/gradient\(|var\(/i.test(t.value) ? t.value : undefined;
+    if (typeof t.value === 'string') return t.value;
     cur = linkOf(t.value, 'color');
   }
   return undefined;
@@ -152,9 +151,15 @@ export function BackgroundImageControl({
   const runtime = useStore((s) => s.runtime);
   const boxRatio = useOverlay(selectedRatio);
   const ids = { fit: useId(), tile: useId(), scrim: useId(), scrimText: useId(), focus: useId() };
-  // Custom just chosen: the field shows, seeded with the overlay there is, until a colour is saved or another is picked.
-  const [drafting, setDrafting] = useState(false);
+  // Custom just chosen: the field and its swatch show, seeded with the overlay there was then, until another overlay is
+  // saved (a pick from the swatch keeps them open through its drag until its save lands) or another is chosen.
+  const [draftFrom, setDraftFrom] = useState<string | null>(null);
   const value = isBackgroundImageValue(raw) ? raw : undefined;
+  const scrimNow = (value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '';
+  const drafting = draftFrom !== null && draftFrom === scrimNow;
+  useEffect(() => {
+    if (draftFrom !== null && draftFrom !== scrimNow) setDraftFrom(null);
+  }, [draftFrom, scrimNow]);
   if (!state) return null;
   const write = (next: BackgroundImageValue, expectedRevision?: number) => onSet(canonicalBackgroundImage(next), expectedRevision);
   // A picture showing through (from All sizes, Default or the design) is shown with its settings, quietly, as any style
@@ -220,7 +225,7 @@ export function BackgroundImageControl({
               value={preset}
               onChange={(e) => {
                 const next = e.target.value;
-                setDrafting(next === 'custom');
+                setDraftFrom(next === 'custom' ? scrim : null);
                 if (next === 'custom') return;
                 write({ ...shown, scrim: next || undefined });
               }}
@@ -246,14 +251,12 @@ export function BackgroundImageControl({
                   label={`${label} overlay`}
                   propId="background"
                   problemOf={overlayProblem}
+                  text={scrim}
                   presets={tokens.flatMap((t) => {
                     const color = t.group === 'color' ? siteColor(tokens, t.id) : undefined;
-                    return color !== undefined ? [{ id: t.id, label: t.label, value: color }] : [];
+                    return color !== undefined && isScrim(color) ? [{ id: t.id, label: t.label, value: color }] : [];
                   })}
-                  onPick={(next) => {
-                    setDrafting(false);
-                    return write({ ...shown, scrim: normalizeColorText(next) });
-                  }}
+                  onPick={(next) => write({ ...shown, scrim: normalizeColorText(next) })}
                 />
                 <ColorTextInput
                   id={ids.scrimText}
@@ -265,11 +268,12 @@ export function BackgroundImageControl({
                   ariaLabel={`${label}: overlay color or gradient`}
                   problemOf={overlayProblem}
                   onSave={(s) => {
-                    setDrafting(false);
+                    // Saving what is there already lands nothing to end the draft on.
+                    if (s === scrim) setDraftFrom(null);
                     return write({ ...shown, scrim: s });
                   }}
                   onClear={() => {
-                    setDrafting(false);
+                    setDraftFrom(null);
                     return write({ ...shown, scrim: undefined });
                   }}
                 />

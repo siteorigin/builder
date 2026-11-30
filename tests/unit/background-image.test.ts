@@ -19,7 +19,7 @@ import { imageUses } from '@engine/image-uses';
 import { validateState } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
 import { defFile, generateComponentsCss, generateProject, generateSiteCss, nodeClass, pageNodeClass, variantClass } from '@generator/index';
-import { fileVar } from '@generator/background';
+import { SCRIM_PROPERTY_CSS, fileVar } from '@generator/background';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { imageInfo } from '../../src/main/project/media';
@@ -267,7 +267,7 @@ describe('a tiled background image', () => {
   it('repeats only the picture, from the top left, under a scrim drawn once over the whole box', () => {
     const scrim = 'linear-gradient(to bottom, rgba(0, 0, 0, 0), #000000cc)';
     const s = setBg(tiles(), { assetId: 'a_grain', size: 'tile', tileSize: 96, position: '30% 20%', scrim });
-    expect(generateSiteCss(s)).toContain(`--so-bg-image: ${scrim}, url("/assets/grain-11112222.png");`);
+    expect(generateSiteCss(s)).toContain(`--so-bg-scrim: ${scrim};\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/grain-11112222.png");`);
     expect(geometry(s)).toEqual(['100% 100%, 96px auto', 'center, 0% 0%', 'no-repeat, repeat']);
     expect(geometry(setBg(s, { assetId: 'a_grain', size: 'tile', tileSize: 96 }))).toEqual(['96px auto', '0% 0%', 'repeat']);
     // Back to filling the box: the focus returns, nothing repeats, and the width waits for the next tiling.
@@ -341,37 +341,25 @@ describe('a scrim that follows a site colour (#2330)', () => {
   const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
   const band = `.${pageNodeClass('n_band')}`;
 
-  it('is stored and written as the variable, so the dark palette repaints it', () => {
+  it('is stored and written as the variable, so the dark palette repaints it, through the registered scrim layer', () => {
     const s = setBg(studio(), { assetId: 'a_hero', scrim: FADE });
     expect(home(s).nodes.n_band.styles?.base?.backgroundImage).toEqual({ assetId: 'a_hero', scrim: FADE });
-    expect(generateSiteCss(s)).toContain(`${band} {\n\t--so-bg-image: linear-gradient(${FADE}, ${FADE}), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;`);
+    const css = generateSiteCss(s);
+    expect(css).toContain(`${band} {\n\t--so-bg-scrim: linear-gradient(${FADE}, ${FADE});\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;`);
+    // Registered as an image, ahead of every rule: a scrim a browser can't paint becomes a clear layer, never takes the picture.
+    expect(css.startsWith(SCRIM_PROPERTY_CSS)).toBe(true);
+    expect(SCRIM_PROPERTY_CSS).toBe("@property --so-bg-scrim {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n");
+    // A site with no scrim registers nothing.
+    expect(generateSiteCss(setBg(studio(), { assetId: 'a_hero' }))).not.toContain('@property');
   });
 
-  it('refuses a site colour the site doesn’t have, and paints the picture alone if one goes missing', () => {
-    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(/--so-color-nowhere, which is not a site color an overlay can follow/);
+  it('refuses a site colour the site doesn’t have, and warns of one that has gone', () => {
+    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(/--so-color-nowhere, which is not one of the site's colors/);
     const s = studio();
     home(s).nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_hero', size: 'contain', scrim: 'linear-gradient(var(--so-color-nowhere), #000)' } } };
-    const css = generateSiteCss(s);
-    // The picture, its own size and nothing of the scrim: a variable naming nothing would take the picture with it.
-    expect(css).toContain(`${band} {\n\t--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: contain;\n\t--so-bg-position: 50% 50%;\n\t--so-bg-repeat: no-repeat;`);
-    expect(css).not.toContain('--so-color-nowhere');
     const found = validateState(s).filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d));
     expect(found.map((d) => [d.severity, d.code, d.site])).toEqual([['warning', 'STYLE_VALUE_INVALID', 'n_band|own|base|backgroundImage']]);
     expect(found[0].message).toMatch(/overlay names --so-color-nowhere/);
-  });
-
-  it('follows only a colour whose value paints in every palette visitors see', () => {
-    // A dark value the colour field lets through but a browser can't paint would take the picture down with the scrim.
-    const s = studio();
-    s.tokens.colorSchemeMode = 'toggle';
-    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
-    expect(() => setBg(s, { assetId: 'a_hero', scrim: FADE })).toThrow(/--so-color-background, which is not a site color an overlay can follow/);
-    home(s).nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_hero', scrim: FADE } } };
-    expect(generateSiteCss(s)).toContain(`${band} {\n\t--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: cover;`);
-    // A dark palette visitors never see doesn't count.
-    const off = structuredClone(s);
-    off.tokens.colorSchemeMode = 'single';
-    expect(generateSiteCss(off)).toContain(`${band} {\n\t--so-bg-image: linear-gradient(${FADE}, ${FADE}), url(`);
   });
 
   it('keeps a custom colour a scrim names from being removed', () => {
@@ -533,11 +521,11 @@ describe('the stylesheet', () => {
     const s = setBg(studio(), { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
     const css = generateSiteCss(s);
     expect(css).toContain(
-      `${band(s)} {\n\t--so-bg-image: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;\n\t--so-bg-position: center, 50% 30%;\n\t--so-bg-repeat: no-repeat, no-repeat;\n\tbackground-image: var(--so-bg-image, none);`
+      `${band(s)} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;\n\t--so-bg-position: center, 50% 30%;\n\t--so-bg-repeat: no-repeat, no-repeat;\n\tbackground-image: var(--so-bg-image, none);`
     );
     // Phones and tablets take the smallest copy as wide as their widest screen, and the wider ones by density.
-    expect(css).toMatch(/@media \(max-width: 767\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: linear-gradient\(rgba\(0, 0, 0, 0\.55\), rgba\(0, 0, 0, 0\.55\)\), image-set\(url\("\/assets\/harbour-1a2b3c4d-960w\.jpg"\) 1\.25x, url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.875x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 3\.125x\);/);
-    expect(css).toMatch(/@media \(min-width: 768px\) and \(max-width: 1023\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: linear-gradient\(rgba\(0, 0, 0, 0\.55\), rgba\(0, 0, 0, 0\.55\)\), image-set\(url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.406x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 2\.344x\);/);
+    expect(css).toMatch(/@media \(max-width: 767\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-scrim\), image-set\(url\("\/assets\/harbour-1a2b3c4d-960w\.jpg"\) 1\.25x, url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.875x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 3\.125x\);/);
+    expect(css).toMatch(/@media \(min-width: 768px\) and \(max-width: 1023\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-scrim\), image-set\(url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.406x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 2\.344x\);/);
     // A box inside never takes the band's picture.
     expect(css).toContain(`:where(${band(s)}) {\n\t--so-bg-image: initial;`);
   });
@@ -570,7 +558,7 @@ describe('the stylesheet', () => {
     const css = generateComponentsCss(s);
     const phone = css.slice(css.indexOf('@media (max-width: 767.98px)'));
     const copy = phone.indexOf(`.${variantClass(def, 'layout', 'wide')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-image: var(${fileVar('a_other', 768)});`);
-    const own = phone.indexOf(`.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-image: linear-gradient(#0008, #0008), var(${fileVar('a_hero', 768)});`);
+    const own = phone.indexOf(`.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t\t--so-bg-image: var(--so-bg-scrim), var(${fileVar('a_hero', 768)});`);
     expect(copy).toBeGreaterThan(-1);
     expect(own).toBeGreaterThan(copy);
   });
@@ -618,7 +606,7 @@ describe('the stylesheet', () => {
     let s = setBg(studio(), { assetId: 'a_hero' });
     s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', state: 'hover', property: 'backgroundImage', value: { assetId: 'a_other', scrim: '#0008' } }]).state;
     const css = generateSiteCss(s);
-    const hover = css.search(/@media \(hover: hover\) \{\n\t\.so-n-n_band:where\(:hover\) \{\n\t\t--so-bg-image: linear-gradient\(#0008, #0008\), url\("\/assets\/market-5e6f7a8b\.jpg"\);/);
+    const hover = css.search(/@media \(hover: hover\) \{\n\t\.so-n-n_band:where\(:hover\) \{\n\t\t--so-bg-scrim: linear-gradient\(#0008, #0008\);\n\t\t--so-bg-image: var\(--so-bg-scrim\), url\("\/assets\/market-5e6f7a8b\.jpg"\);/);
     expect(hover).toBeGreaterThan(-1);
     // After the resting picture at every size, its phone copy included.
     expect(css.lastIndexOf('harbour-1a2b3c4d')).toBeLessThan(hover);
@@ -635,8 +623,8 @@ describe('the stylesheet', () => {
     // Every rule stays in components.css, in its place in the cascade, naming the picture by its variable; it is reset there too.
     const v = fileVar('a_hero');
     const dark = `.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')}`;
-    expect(shared).toContain(`${dark} {\n\t--so-bg-image: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), var(${v});`);
-    expect(shared).toMatch(new RegExp(`@media \\(max-width: 767\\.98px\\) \\{\\n\\t${dark.replace(/[.-]/g, '\\$&')} \\{\\n\\t\\t--so-bg-image: linear-gradient\\(rgba\\(0, 0, 0, 0\\.6\\), rgba\\(0, 0, 0, 0\\.6\\)\\), var\\(${fileVar('a_hero', 768)}\\);`));
+    expect(shared).toContain(`${dark} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6));\n\t--so-bg-image: var(--so-bg-scrim), var(${v});`);
+    expect(shared).toMatch(new RegExp(`@media \\(max-width: 767\\.98px\\) \\{\\n\\t${dark.replace(/[.-]/g, '\\$&')} \\{\\n\\t\\t--so-bg-image: var\\(--so-bg-scrim\\), var\\(${fileVar('a_hero', 768)}\\);`));
     expect(shared).toContain(`:where(${dark}) {\n\t--so-bg-image: initial;`);
     // The design's own file defines each variable, for every size, on :root.
     const own = files.get(defFile(def))!;
@@ -705,5 +693,8 @@ describe('a design with a background image', () => {
     expect(plan.operations.map((o) => (o as { property: string }).property)).toEqual(['paddingBlock']);
     expect(plan.rows).toContainEqual(expect.objectContaining({ property: 'backgroundImage', status: 'skip', reason: expect.stringMatching(/overlay follows the site style “color-custom-teal”/) }));
     expect(() => applyOperations(elsewhere, plan.operations as EditOperation[])).not.toThrow();
+    // Into a project that has the colour, the picture goes with it.
+    const here = planStylePaste(s, copy, { owner: owner(s), instancePath: [], nodeId: 'n_box' }, 'every');
+    expect(here.operations.map((o) => (o as { property: string }).property).sort()).toEqual(['backgroundImage', 'paddingBlock']);
   });
 });

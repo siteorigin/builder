@@ -88,6 +88,7 @@ export function ColorPick({
   presets,
   propId,
   problemOf,
+  text,
   label = 'Color',
   title,
   className = ''
@@ -108,6 +109,8 @@ export function ColorPick({
   propId?: string;
   /** Why text typed in the picker can't be saved, for a colour that takes something other than a style property's (a scrim). */
   problemOf?: (text: string) => { message: string } | null;
+  /** The saved value as written, for the picker's text field, when `value` is that value painted (a site colour it names written out). */
+  text?: string;
   /** What the colour is for, such as "Brand color": the swatch and the picker are named after it. */
   label?: string;
   title?: string;
@@ -223,6 +226,8 @@ export function ColorPick({
           presets={presets}
           propId={propId}
           problemOf={problemOf}
+          // Once a colour is picked, the field shows it; until then, the value as written.
+          text={draft === null ? text : undefined}
           pick={pick}
           busy={() => inflight.current.length > 0}
           onClose={(refocus) => {
@@ -252,6 +257,7 @@ function ColorPopover({
   presets,
   propId,
   problemOf,
+  text,
   pick,
   busy,
   onClose
@@ -268,6 +274,7 @@ function ColorPopover({
   presets?: ColorPreset[];
   propId?: string;
   problemOf?: (text: string) => { message: string } | null;
+  text?: string;
   pick: (next: Hsva | string, withAlpha?: boolean) => void;
   busy: () => boolean;
   onClose: (refocus: boolean) => void;
@@ -577,7 +584,7 @@ function ColorPopover({
               {alphaProblem} Not saved.
             </div>
           )}
-          <ColorTextInput propId={propId} problemOf={problemOf} className="input sm mono color-pop-hex" errorClassName="color-pop-error" value={shown} ariaLabel={`${label} value`} onSave={(v) => take(v)} />
+          <ColorTextInput propId={propId} problemOf={problemOf} className="input sm mono color-pop-hex" errorClassName="color-pop-error" value={text ?? shown} ariaLabel={`${label} value`} onSave={(v) => take(v)} />
           {!!presets?.length && <Presets presets={presets} onChoose={take} />}
         </>
       )}

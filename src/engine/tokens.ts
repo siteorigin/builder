@@ -268,10 +268,7 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   return uses;
 }
 
-/**
- * The first variable a background image's scrim names that is no site colour a scrim can follow (see scrimColorVars),
- * if there is one: the generator leaves such a scrim out.
- */
+/** The first variable a background image's scrim names that none of the site's colours writes, if there is one. */
 export function missingScrimColor(state: ProjectState, scrim: string): string | undefined {
   const names = scrimVars(scrim);
   if (!names.length) return undefined;

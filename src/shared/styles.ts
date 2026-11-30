@@ -1091,12 +1091,12 @@ export function isScrim(raw: string): boolean {
  * A scrim's colours: hex of 3, 4, 6 or 8 digits, rgb(), hsl(), oklch(), oklab(), lch() or lab() of plain numbers, a
  * few keywords, a site colour's variable (`var(--so-color-background)`, which follows the dark palette), or a
  * color-mix() of two of those. No other variable, which could name the picture itself, and nothing a colour function
- * would only read at run time (relative colours, calc()). A site colour's variable must name a colour the site has:
- * the engine refuses one that doesn't, and the generator leaves the scrim out (keeping the picture) if one goes
- * missing, since a variable naming nothing would make the browser drop the picture with it.
+ * would only read at run time (relative colours, calc()). The engine refuses a site colour's variable the site doesn't
+ * have; one a browser still can't paint leaves the scrim a clear layer, never the picture gone (see the generator's
+ * SCRIM_PROPERTY_CSS).
  */
 /** A plain number, a percentage, or an angle in degrees, as one colour channel. */
-const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,6})?|\\.\\d{1,6})';
+const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})';
 const SCRIM_CHANNEL = { number: new RegExp(`^${SCRIM_NUMBER}%?$`), percent: new RegExp(`^${SCRIM_NUMBER}%$`), hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`) };
 function isScrimColor(raw: string, mixed = false): boolean {
   const c = raw.trim();
@@ -1105,6 +1105,8 @@ function isScrimColor(raw: string, mixed = false): boolean {
   const mix = /^color-mix\((.*)\)$/is.exec(c);
   if (mix) {
     if (mixed) return false;
+    // An empty argument (two commas together, or one at either end) is no mix a browser takes.
+    if (/(^|,)\s*(,|$)/.test(mix[1])) return false;
     const parts = splitTop(mix[1], (ch) => ch === ',').map((x) => x.trim());
     if (parts.length !== 3 || !SCRIM_MIX_SPACE_RE.test(parts[0])) return false;
     const shares: number[] = [];

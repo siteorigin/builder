@@ -12,7 +12,9 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
-import { bodyPaints, elementContrastDiagnostics } from '@engine/element-contrast';
+import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@engine/element-contrast';
+import { effectiveTokens } from '@generator/index';
+import type { Rgba } from '@shared/color';
 import { ValidationCache } from '@engine/validation-cache';
 import { itemOverrideClass } from '@shared/item-styles';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
@@ -302,6 +304,21 @@ describe('text over a picture whose overlay follows a site colour (#2330)', () =
     expect(contrast(switchable(FADE))).toEqual([]);
     // The fixed white overlay it replaces reads in light, and fails once the dark palette turns the text light.
     expect(contrast(switchable('rgba(255, 255, 255, 0.75)')).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 19))).toEqual(['In the dark palette']);
+  });
+
+  it('mixes as CSS Color 5 does: shares scaled to their total, alpha premultiplied, a total under 100% see-through', () => {
+    const tokens = effectiveTokens(fresh());
+    const near = (got: Rgba | null, want: Rgba) => expect(got && [got.r, got.g, got.b, got.a].map((v, i) => Math.abs(v - [want.r, want.g, want.b, want.a][i]) < 0.01)).toEqual([true, true, true, true]);
+    // 40% and 60% of the half: weights 0.2 and 0.15, red 4/7 and blue 3/7 of the mix, at 0.35 scaled by the 50% total.
+    near(scrimColor('color-mix(in srgb, rgb(255 0 0 / 0.5) 20%, rgb(0 0 255 / 0.25) 30%)', tokens), { r: (255 * 4) / 7, g: 0, b: (255 * 3) / 7, a: 0.175 });
+    // A missing share is what the other leaves; two over 100% scale down to it, with no alpha gained.
+    near(scrimColor('color-mix(in srgb, #ff0000 0%, #0000ff)', tokens), { r: 0, g: 0, b: 255, a: 1 });
+    near(scrimColor('color-mix(in srgb, #ff0000 80%, #0000ff 80%)', tokens), { r: 127.5, g: 0, b: 127.5, a: 1 });
+    near(scrimColor('color-mix(in oklch, transparent 30%, #000000)', tokens), { r: 0, g: 0, b: 0, a: 0.7 });
+    // A site colour as this palette has it, and nothing for one a scrim can't follow or a colour outside srgb's gamut.
+    near(scrimColor('color-mix(in srgb, var(--so-color-surface) 50%, transparent)', tokens), { r: 0xfa, g: 0xf9, b: 0xf5, a: 0.5 });
+    expect(scrimColor('var(--so-color-nowhere)', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, oklch(65% 0.25 270), black)', tokens)).toBeNull();
   });
 
   it('works out a mix with transparent in any space and two colours in srgb, and leaves other mixes unmeasured', () => {

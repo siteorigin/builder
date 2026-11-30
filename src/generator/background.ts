@@ -8,17 +8,26 @@
  * variables (`paintDecls`). Variables inherit, so each such element also starts them unset at zero specificity
  * (`resetDecls`): a box inside a hero never takes the hero's photograph.
  *
+ * A scrim is its own layer, through a variable registered as an image (SCRIM_PROPERTY_CSS): one a browser can't paint
+ * (a site colour it follows set to something that is no colour, or a colour syntax a browser doesn't take) falls back
+ * to a transparent layer, rather than making the browser drop the whole background, picture and all.
+ *
  * A design's rules live in components.css, which every page loads, so they never name a file there: they name the
  * picture by a variable of its own (`fileVar`), which the design's .svelte file defines on :root. A design no published
  * page imports defines nothing, ships no picture, and its rules paint none; every rule keeps its place in the cascade.
  */
 import { backgroundImageError, backgroundPosition, isPictureAsset } from '@shared/background-image';
-import { isScrim, scrimVars } from '@shared/styles';
+import { isScrim } from '@shared/styles';
 import { stableHash } from '@shared/ids';
 import { copyMime } from '@shared/picture-formats';
 import type { AssetRecord, BackgroundImageValue, StyleValue } from '@shared/types';
 
 export const BG_VARS = { image: '--so-bg-image', size: '--so-bg-size', position: '--so-bg-position', repeat: '--so-bg-repeat' } as const;
+
+/** The scrim's layer, on the element that paints it; registered, so it doesn't inherit (see SCRIM_PROPERTY_CSS). */
+export const SCRIM_VAR = '--so-bg-scrim';
+/** The scrim's variable, registered as one image: a value a browser can't paint becomes a transparent layer instead. */
+export const SCRIM_PROPERTY_CSS = `@property ${SCRIM_VAR} {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n`;
 
 /** The widest a phone and a tablet screen can be, in CSS pixels (see MEDIA_QUERIES): the most a background spans there. */
 export const RANGE_WIDTHS = { phone: 768, tablet: 1024 } as const;
@@ -88,19 +97,11 @@ function imageFor(asset: AssetRecord, original: string, span?: number): string {
   return `image-set(${used.map((c) => `${c.url} ${density(c)}x`).join(', ')})`;
 }
 
-/**
- * What a background image paints with, from the library: the record and the original's address, or null when nothing
- * can be painted. A scrim naming a site colour the site doesn't have (`colors`: the variables its colours write) is
- * left out: the variable would name nothing, and the browser would drop the picture with it.
- */
-function resolve(raw: StyleValue, assets: Record<string, AssetRecord>, colors: ReadonlySet<string> = new Set()): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
+/** What a background image paints with, from the library: the record and the original's address, or null when nothing can be painted. */
+function resolve(raw: StyleValue, assets: Record<string, AssetRecord>): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
   // Read again here: a hand-edited document never reached validation.
   if (backgroundImageError(raw, isScrim)) return null;
-  let value = raw as BackgroundImageValue;
-  if (typeof value.scrim === 'string' && scrimVars(value.scrim).some((v) => !colors.has(v))) {
-    value = { ...value };
-    delete value.scrim;
-  }
+  const value = raw as BackgroundImageValue;
   const asset = Object.hasOwn(assets, value.assetId) ? assets[value.assetId] : undefined;
   if (!asset || !isPictureAsset(asset)) return null;
   const original = fileUrl(asset.file);
@@ -148,23 +149,23 @@ function layers(r: NonNullable<ReturnType<typeof resolve>>, screen: number | und
     image = `var(${name})`;
   }
   const scrim = typeof r.value.scrim === 'string' ? r.value.scrim.trim() : '';
-  return scrim ? `${scrimLayer(scrim)}, ${image}` : image;
+  return scrim ? `var(${SCRIM_VAR}), ${image}` : image;
 }
 
 /**
  * The declarations a background image writes in one rule: its variables and the longhands that paint them. `span`
  * is the widest the screen can be where the rule applies (a phone's or tablet's rule picks a copy for it; without one,
- * the original); `colors`, the variables the site's colours write, which a scrim may name. Nothing for a value that
- * does not name a library image's file, a scrim outside its grammar, or a hand-edited shape.
+ * the original). Nothing for a value that does not name a library image's file, a scrim outside its grammar, or a
+ * hand-edited shape.
  */
-export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>, colors?: ReadonlySet<string>): string[] {
-  const r = resolve(raw, assets, colors);
+export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>): string[] {
+  const r = resolve(raw, assets);
   if (!r) return [];
   const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
   const own = placement(r.value, r.asset);
   // The scrim covers the whole box once, over the picture, whether the picture fills it, repeats or neither.
   const geometry = scrim ? { size: `100% 100%, ${own.size}`, position: `center, ${own.position}`, repeat: `no-repeat, ${own.repeat}` } : own;
-  return [`${BG_VARS.image}: ${layers(r, span, files)}`, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
+  return [...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []), `${BG_VARS.image}: ${layers(r, span, files)}`, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
 }
 
 /**
@@ -172,7 +173,7 @@ export function backgroundImageDecls(raw: StyleValue, assets: Record<string, Ass
  * sets, so the original is fetched only where a screen needs it. Written even when the size takes the original, so a
  * rule for every size that wins over another's keeps winning at each size. Null for a value that paints nothing.
  */
-export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>, colors?: ReadonlySet<string>): string | null {
-  const r = resolve(raw, assets, colors);
+export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>): string | null {
+  const r = resolve(raw, assets);
   return r ? `${BG_VARS.image}: ${layers(r, span, files)}` : null;
 }
