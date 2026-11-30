@@ -2835,7 +2835,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
       {typedAt && schema.type === 'string' ? (
-        <TypedOnPage at={typedAt} prop={name} value={value}>
+        <TypedOnPage at={typedAt} prop={name}>
           {field}
         </TypedOnPage>
       ) : (
@@ -2847,16 +2847,18 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
 
 /**
  * Shows on the page what is typed into a code placement's text field before it is saved (see lib/reveal). Typing ends
- * when the field is left, goes, or its saved value changes; Escape cancels it.
+ * when the field is left or goes; Escape cancels it. A save landing meanwhile ends nothing: the field keeps the text
+ * being typed, so the page does too.
  */
-function TypedOnPage({ at, prop, value, children }: { at: ElementRef; prop: string; value: unknown; children: (onLive: (text: string) => void) => ReactNode }) {
+function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; children: (onLive: (text: string) => void) => ReactNode }) {
   const owner = useId();
   const cancelling = useRef(false);
   const end = (cancelled = false) => {
     const t = getState().typedText;
-    if (t?.owner === owner && t.text !== null) setState({ typedText: { ...t, text: null, cancelled } satisfies TypedText });
+    // Escape also cancels text already left, whose save was refused or is still on its way.
+    if (t?.owner === owner && (t.text !== null || (cancelled && !t.cancelled))) setState({ typedText: { ...t, text: null, cancelled } satisfies TypedText });
   };
-  useEffect(() => () => end(), [refKey(at), prop, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => end(), [refKey(at), prop]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div
       style={{ display: 'contents' }}

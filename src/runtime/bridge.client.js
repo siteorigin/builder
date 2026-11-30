@@ -1487,6 +1487,8 @@ function setTyped(t) {
   const value = t && typeof t.value === 'string' && t.value.length <= MAX_TEXT_CHARS ? t.value : null;
   typed = t && str(t.ctx) && str(t.node) && str(t.bind) && t.bind ? { ctx: t.ctx, node: t.node, items: str(t.items) ? t.items : '', bind: t.bind, value, restore: !!t.restore } : null;
   reconcileReveal();
+  // Typing that has ended is dealt with: nothing more is looked for, and what is still shown settles by itself.
+  if (typed && typed.value === null) typed = null;
   scheduleRects();
 }
 /** Where a disclosure is on the page: its placement, node and item, or the element itself when it has none. */

@@ -116,6 +116,28 @@ describe.skipIf(!browserInstalled)('text typed for a code section (#2146)', { ti
     expect(await typed()).toMatchObject({ prop: 'heading', text: null, cancelled: true });
   });
 
+  it('cancels, on Escape, text already left whose save has not landed', async () => {
+    await heading().fill('Refused words');
+    await page.locator('#away').click();
+    await heading().focus();
+    await heading().press('Escape');
+    expect(await typed()).toMatchObject({ text: null, cancelled: true });
+  });
+
+  it('keeps what is being typed when a save of the same field lands meanwhile', async () => {
+    await heading().fill('Second revision');
+    const saved = structuredClone(state);
+    (saved.pages[home].nodes[hero] as InstanceNode).props.heading = 'First revision';
+    await page.evaluate(([s, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel }), [saved, selection] as const);
+    expect(await heading().inputValue()).toBe('Second revision');
+    expect(await typed()).toMatchObject({ prop: 'heading', text: 'Second revision' });
+  });
+
+  it('follows a multiline field too', async () => {
+    await page.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Supporting text', exact: true }).fill('Two lines of lead');
+    expect(await typed()).toMatchObject({ prop: 'lead', text: 'Two lines of lead' });
+  });
+
   it('ends it when the selection takes the field away', async () => {
     await heading().fill('Half typed');
     await page.evaluate(([s]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: null }), [state] as const);

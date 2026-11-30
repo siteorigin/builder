@@ -365,8 +365,10 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     const typedText = (value: string | null, restore = false) => send('typedText', { target: value === null && !restore ? null : { ctx: 'page:p', node: 'hero', items: '', bind: 'heading', value, restore } });
     await typedText('Typed heading');
     expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
-    // A list item revealed meanwhile leaves it alone.
-    await reveal(null);
+    // A list item revealed meanwhile, or no longer, leaves it alone.
+    await reveal('a', 'page:p|faq', { text: 'Answer typed too' });
+    expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
+    await reveal(null, 'page:p|faq');
     expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
     // The browser renders the heading afresh, as a change of its level does: what is typed shows in the new element.
     await inFrame(`const h = doc.createElement('h4'); h.setAttribute('data-so-text', 'heading'); h.append('Saved heading', ''); doc.querySelector('#code h3').replaceWith(h);`);
