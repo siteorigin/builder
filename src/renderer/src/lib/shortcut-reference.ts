@@ -68,7 +68,7 @@ export function shortcutReference(platform: string, askAi: string): ShortcutGrou
     },
     {
       title: 'Pages and Layers',
-      rows: [row('Rename', ['F2']), row('Row options', ['⇧F10']), row('Move a page up or down', ['⇧⌘↑', '⇧⌘↓'])]
+      rows: [row('Rename', ['F2']), row('Row options', ['⇧F10']), row('Move a page up or down', ['⇧⌘↑', '⇧⌘↓']), row('Collapse or expand subpages', ['←', '→'])]
     },
     {
       title: 'Preview',

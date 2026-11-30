@@ -1,6 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -31,7 +31,38 @@ import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
+import { ancestorsOf, blockOf, dropOn, isInside, moved, outline, stepped, visiblePages, type Place } from '../lib/page-outline';
 import { isRemoteShell } from '../lib/remote-session';
+
+/**
+ * The pages whose subpages are folded away, remembered for this viewer and project (a convenience, so it may be lost).
+ * A page that has none, for now, keeps its mark, so an Undo or a page moved back finds it as it was left.
+ */
+const foldedKey = (dir: string) => `pages-collapsed:${dir}`;
+const NONE_FOLDED: ReadonlySet<string> = new Set();
+function readFolded(dir: string): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(foldedKey(dir)) ?? '[]');
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveFolded(dir: string, ids: ReadonlySet<string>) {
+  try {
+    if (ids.size) localStorage.setItem(foldedKey(dir), JSON.stringify([...ids]));
+    else localStorage.removeItem(foldedKey(dir));
+  } catch {
+    // Not kept: every page starts expanded next time.
+  }
+}
+
+/** Whether every word of `query` is in the page's title or address. */
+function pageMatches(page: { title: string; route: string } | undefined, query: string): boolean {
+  if (!page) return false;
+  const hay = `${fold(page.title)} ${fold(page.route)}`;
+  return fold(query).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
 const MAX_DEPTH = 4;
@@ -75,82 +106,6 @@ function starterNote(st: ProjectState, starter: PageStarter): string {
   const names = pageStarterComponents(st, starter).map((id) => catalogueComponent(st.site.themeId, id)?.name ?? id);
   return names.length ? names.join(', ') : 'No sections: this theme has none of them';
 }
-/** Is `route` inside the section whose address is `parent`? The home page ("/") is no one's section. */
-const isInside = (route: string, parent: string) => parent !== '/' && route !== parent && route.startsWith(parent);
-
-type Place = { depth: number; parent?: string };
-/**
- * The outline the page order draws: a page sits one step in under the page before it whose address contains its
- * own (/about/team/ under /about/), as long as the pages between them are inside that section too. A page whose
- * section is elsewhere in the order stays at the top level, so the outline never shows an order the site lacks.
- */
-function outline(st: ProjectState, order: string[]): Map<string, Place> {
-  const place = new Map<string, Place>();
-  const open: string[] = [];
-  for (const id of order) {
-    const route = st.pages[id]?.route ?? '';
-    while (open.length && !isInside(route, st.pages[open[open.length - 1]].route)) open.pop();
-    place.set(id, { depth: open.length, parent: open[open.length - 1] });
-    if (route !== '/') open.push(id);
-  }
-  return place;
-}
-
-/** A page and the pages drawn under it: they move together. */
-function blockOf(order: string[], place: Map<string, Place>, id: string): string[] {
-  const i = order.indexOf(id);
-  const d = place.get(id)?.depth ?? 0;
-  let j = i + 1;
-  while (j < order.length && (place.get(order[j])?.depth ?? 0) > d) j++;
-  return order.slice(i, j);
-}
-
-/**
- * The order with `id` and its pages moved to before (or after) `target`, or null when that changes nothing or would
- * move any page in or out of a section: a move changes where a page is listed, never which section it is drawn in.
- * `into` is the one exception, for Move under: the page joins that section, and no other page changes.
- */
-function moved(st: ProjectState, order: string[], place: Map<string, Place>, id: string, target: string, after: boolean, into?: string): string[] | null {
-  const block = blockOf(order, place, id);
-  if (block.includes(target)) return null;
-  const rest = order.filter((x) => !block.includes(x));
-  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, ...block);
-  if (rest.every((x, k) => x === order[k])) return null;
-  const next = outline(st, rest);
-  for (const x of order) {
-    if (x !== id && block.includes(x)) continue;
-    const a = x === id && into ? { depth: (place.get(into)?.depth ?? 0) + 1, parent: into } : place.get(x);
-    const b = next.get(x);
-    if (a?.depth !== b?.depth || a?.parent !== b?.parent) return null;
-  }
-  return rest;
-}
-
-/**
- * Move up or down past the next page at its level (a section with its pages), or null at the end. A place where the
- * page would join a section it is not in is passed over: it goes on to the one beyond.
- */
-function stepped(st: ProjectState, order: string[], place: Map<string, Place>, id: string, by: -1 | 1): string[] | null {
-  const d = place.get(id)?.depth ?? 0;
-  const at = (x: string) => place.get(x)?.depth ?? 0;
-  let k = order.indexOf(id);
-  for (;;) {
-    if (by < 0) {
-      k--;
-      while (k >= 0 && at(order[k]) > d) k--;
-      if (k < 0 || at(order[k]) < d) return null;
-      const o = moved(st, order, place, id, order[k], false);
-      if (o) return o;
-    } else {
-      k += blockOf(order, place, order[k]).length;
-      if (k >= order.length || at(order[k]) < d) return null;
-      const next = blockOf(order, place, order[k]);
-      const o = moved(st, order, place, id, next[next.length - 1], true);
-      if (o) return o;
-    }
-  }
-}
-
 /** The section page an address belongs under (the page with the longest address containing it), if there is one. */
 function sectionFor(st: ProjectState, order: string[], id: string): string | undefined {
   const route = st.pages[id]?.route ?? '';
@@ -213,6 +168,15 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 export function PagesPanel() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
+  const reveal = useStore((s) => s.pageReveal);
+  // The pages whose subpages are folded away, kept per project (see readFolded). Read again as the project changes.
+  // A live session's guest has no folder of the project: each time it is joined has its own.
+  const dir = snap ? snap.dir || snap.workspaceKey : '';
+  const [folds, setFolds] = useState(() => ({ dir, ids: readFolded(dir) }));
+  if (folds.dir !== dir) setFolds({ dir, ids: readFolded(dir) });
+  const folded = folds.dir === dir ? folds.ids : NONE_FOLDED;
+  // Counts the pages brought out of a fold, so the one gone to is scrolled to once its row is there.
+  const [revealed, setRevealed] = useState(0);
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -411,30 +375,86 @@ export function PagesPanel() {
       clicks.drop();
     };
   }, [clicks, opening]);
+  const place = snap ? outline(snap.state, snap.state.site.pageOrder) : new Map<string, Place>();
+  const setFolded = (change: (ids: Set<string>) => void) =>
+    setFolds((was) => {
+      const before = was.dir === dir ? was.ids : readFolded(dir);
+      const ids = new Set(before);
+      change(ids);
+      // Each change only adds or only removes, so one that leaves as many changes nothing.
+      if (ids.size === before.size) return was;
+      saveFolded(dir, ids);
+      return { dir, ids };
+    });
+  /** Unfold what `id` is drawn under, so its row is in the list. */
+  const unfoldTo = (id: string, within = place) => {
+    const over = ancestorsOf(within, id);
+    // Worked out against the folds as they are when it applies: a move asks after its save, and they may have changed.
+    if (over.length) setFolded((ids) => over.forEach((a) => ids.delete(a)));
+  };
+  // The current page is never left folded away by going to it (pageReveal), by the editor moving to another page, or
+  // by a change that moves it from view into a folded page. Opening a project is none of those: its folds are as they
+  // were left, and folding away the current page's own section is the author's choice, which stands.
+  const above = pageId ? ancestorsOf(place, pageId).join(' ') : '';
+  const seen = useRef<{ opening: string; pageId: string | null; above: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!snap) return;
+    const was = seen.current;
+    const now = { opening: snap.workspaceKey, pageId, above };
+    seen.current = now;
+    const asked = !!reveal && reveal.opening === now.opening && reveal.pageId === pageId;
+    if (reveal) setState({ pageReveal: null });
+    const wasHidden = !!was && was.above.split(' ').some((a) => folded.has(a));
+    const changed = !!was && was.pageId !== null && was.opening === now.opening && (was.pageId !== pageId || (was.above !== above && !wasHidden));
+    if (!pageId || !(asked || changed) || !ancestorsOf(place, pageId).some((a) => folded.has(a))) return;
+    unfoldTo(pageId);
+    // A find that leaves the page out would hide it again.
+    if (query && !pageMatches(snap.state.pages[pageId], query)) setQuery('');
+    setRevealed((n) => n + 1);
+  }, [snap?.workspaceKey, pageId, above, reveal]);
+  // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
+  // while drawing, when the row focus is on is still there.
+  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-listbox [data-page]')?.dataset.page;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!focusedNow || !list || (document.activeElement && document.activeElement !== document.body)) return;
+    const row = (id: string) => list.querySelector<HTMLElement>(`[data-page="${id}"]`);
+    if (row(focusedNow)) return;
+    // Once the list has settled: the page open is brought straight back out of a fold (above), and keeps focus.
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean)?.focus();
+    });
+  });
   // When the current page changes (from here, the toolbar, the canvas or the command menu), its row is
   // brought into view without taking focus; scrolling the list by hand in between is left alone.
   useEffect(() => {
     if (!pageId || !listRef.current?.offsetParent) return;
     listRef.current.querySelector<HTMLElement>(`[data-page="${pageId}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [pageId]);
+  }, [pageId, revealed]);
   if (!snap) return null;
   const st = snap.state;
   // The modifier this platform's keys use, as the row's shortcuts are announced.
   const mac = api.platform === 'darwin';
   const order = st.site.pageOrder;
   const homeId = st.site.homePageId;
-  const place = outline(st, order);
   const depthOf = (id: string) => place.get(id)?.depth ?? 0;
   const words = fold(query).split(/\s+/).filter(Boolean);
   const finding = words.length > 0;
-  const matches = (id: string) => {
-    const p = st.pages[id];
-    const hay = `${fold(p.title)} ${fold(p.route)}`;
-    return words.every((w) => hay.includes(w));
-  };
-  const shown = finding ? order.filter(matches) : order;
+  // Find looks through every page, folded away or not.
+  const shown = finding ? order.filter((id) => pageMatches(st.pages[id], query)) : visiblePages(order, place, folded);
   const showFind = order.length >= FIND_FROM || finding;
-  const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : pageId && shown.includes(pageId) ? pageId : shown[0];
+  /** The page's row, or that of the nearest page it is folded away under. */
+  const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
+  const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
+  const subpages = (id: string) => blockOf(order, place, id).length - 1;
+  const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
+  /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
+  const setFold = (id: string, away: boolean) => {
+    setPeek(null);
+    setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
+    setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(subpages(id))}`);
+  };
 
   // After an inline edit ends, keyboard focus goes back to what it was about, unless the user has
   // already clicked somewhere else.
@@ -463,9 +483,10 @@ export function PagesPanel() {
   // A page clicked a moment ago opens only while it is still in the project.
   clickActions.current = { open: (id) => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id) && open(id), rename: setRenaming };
   renameGone.current = (id) => {
-    // Still a page, no longer matching the find (the AI changed its address): the find clears, so its row comes back
-    // under the field, brought into view, and the author goes on typing.
-    if (Object.hasOwn(st.pages, id) && finding) {
+    // Still a page, no longer matching the find (the AI changed its address) or now under a folded page: the find
+    // clears and the fold opens, so its row comes back under the field, brought into view, and the author goes on typing.
+    if (Object.hasOwn(st.pages, id)) {
+      unfoldTo(id);
       setQuery('');
       return void requestAnimationFrame(() => rowEl(id)?.scrollIntoView({ block: 'nearest' }));
     }
@@ -593,6 +614,9 @@ export function PagesPanel() {
     if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
     const after = outline(st, o);
     const section = after.get(id)?.parent;
+    // A page put under a folded one (Move under) is shown where it landed. Any other move keeps its section, and a
+    // fold made while it saved stands.
+    if (section !== place.get(id)?.parent) unfoldTo(id, after);
     const level = o.filter((x) => after.get(x)?.parent === section && (after.get(x)?.depth ?? 0) === (after.get(id)?.depth ?? 0));
     setAnnounce(`${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`);
     requestAnimationFrame(() => {
@@ -689,6 +713,8 @@ export function PagesPanel() {
       // The page opens and the chat becomes an edit of it alone, the message box ready.
       { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) },
       { label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) },
+      // The row's own toggle is for the pointer and the arrow keys; here it is for everything else.
+      ...(under && !finding ? [folded.has(id) ? { label: 'Expand subpages', icon: <ChevronRight />, shortcut: '→', onSelect: () => setFold(id, false) } : { label: 'Collapse subpages', icon: <ChevronDown />, shortcut: '←', onSelect: () => setFold(id, true) }] : []),
       // Home is the top level itself, and an address four levels down has no room for another.
       ...(isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
       { label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) },
@@ -758,8 +784,9 @@ export function PagesPanel() {
   // A drop shows its line only where it would change the order without moving any other page in or out of a
   // section; the line's dot sits at the depth the page will have there.
   const dragBlock = dragId ? blockOf(order, place, dragId) : [];
-  const dropTarget = (id: string, after: boolean) => (dragId && moved(st, order, place, dragId, id, after) ? { id, after } : null);
-  const dropOrder = dragId && dropAt ? moved(st, order, place, dragId, dropAt.id, dropAt.after) : null;
+  const dropped = (id: string, at: string, after: boolean) => moved(st, order, place, id, dropOn(order, place, folded, at, after), after);
+  const dropTarget = (id: string, after: boolean) => (dragId && dropped(dragId, id, after) ? { id, after } : null);
+  const dropOrder = dragId && dropAt ? dropped(dragId, dropAt.id, dropAt.after) : null;
   const dropDepth = dragId && dropOrder ? (outline(st, dropOrder).get(dragId)?.depth ?? 0) : 0;
 
   const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -968,7 +995,7 @@ export function PagesPanel() {
             className={`list pages-list${finding ? ' finding' : ''}`}
             role="listbox"
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
-            aria-description={`Type a title to jump to it. F2 renames, Shift+F10 opens page options, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page.`}
+            aria-description={`Type a title to jump to it. F2 renames, Shift+F10 opens page options, Left and Right arrows collapse and expand subpages, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page.`}
             ref={listRef}
             hidden={!shown.length}
             onFocus={(e) => {
@@ -1016,7 +1043,12 @@ export function PagesPanel() {
               const homeSection = finding ? undefined : sectionFor(st, order, id);
               const away = homeSection && homeSection !== place.get(id)?.parent ? homeSection : undefined;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
-              const nextId = order[order.indexOf(id) + 1];
+              const nextId = shown[shown.indexOf(id) + 1];
+              const kids = finding ? 0 : subpages(id);
+              const closed = kids > 0 && folded.has(id);
+              // The page open is folded away under this one.
+              const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id);
+              const foldKeys = finding ? '' : `${kids || place.get(id)?.parent ? ' ArrowLeft' : ''}${kids ? ' ArrowRight' : ''}`;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
                 <div
@@ -1026,8 +1058,9 @@ export function PagesPanel() {
                   data-page={id}
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
-                  aria-description={[section ? `${p.route}, in ${st.pages[section].title}` : p.route, away && `listed apart from ${st.pages[away].title}`].filter(Boolean).join(', ')}
-                  aria-keyshortcuts={`F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
+                  // An option takes no aria-expanded, so its fold is said with its address.
+                  aria-description={[section ? `${p.route}, in ${st.pages[section].title}` : p.route, away && `listed apart from ${st.pages[away].title}`, kids > 0 && `${countOf(kids)}, ${closed ? 'collapsed' : 'expanded'}`, holdsCurrent && 'the open page among them'].filter(Boolean).join(', ')}
+                  aria-keyshortcuts={`F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown${foldKeys}`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
@@ -1056,7 +1089,7 @@ export function PagesPanel() {
                     e.preventDefault();
                     // Worked out again from where the page was let go, by the same rule as the line.
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    const o = dragId ? moved(st, order, place, dragId, id, e.clientY > r.top + r.height / 2) : null;
+                    const o = dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
                     if (dragId && o) void moveTo(dragId, o, 'moved', false);
                     endDrag();
                   }}
@@ -1073,7 +1106,18 @@ export function PagesPanel() {
                       // Escape leaves the find and keeps this row, now in its place in the outline.
                       e.stopPropagation();
                       setQuery('');
-                      requestAnimationFrame(() => (rowEl(id)?.scrollIntoView({ block: 'nearest' }), rowEl(id)?.focus({ preventScroll: true })));
+                      // A page folded away stays so; focus goes to the page it is folded under.
+                      const to = [id, ...ancestorsOf(place, id)].find((x) => visiblePages(order, place, folded).includes(x)) ?? id;
+                      requestAnimationFrame(() => (rowEl(to)?.scrollIntoView({ block: 'nearest' }), rowEl(to)?.focus({ preventScroll: true })));
+                    }
+                    // Left folds a page's subpages away, or goes to the page it is under; Right shows them, or goes to the first.
+                    if (!finding && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                      e.preventDefault();
+                      if (e.key === 'ArrowLeft') {
+                        if (kids && !closed) setFold(id, true);
+                        else if (place.get(id)?.parent) rowEl(place.get(id)!.parent!)?.focus();
+                      } else if (closed) setFold(id, false);
+                      else if (kids) rowEl(order[order.indexOf(id) + 1])?.focus();
                     }
                     // Shift+Cmd/Ctrl+Up/Down moves the page in the order, as it moves a layer in Layers.
                     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -1132,6 +1176,23 @@ export function PagesPanel() {
                     {date && <span className="page-date">{date}</span>}
                     {away && <span className="page-aside">Listed apart from {st.pages[away].title}</span>}
                   </span>
+                  {kids > 0 && (
+                    <button
+                      type="button"
+                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
+                      tabIndex={-1}
+                      aria-expanded={!closed}
+                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
+                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
+                      // As with the options button: focus handed to it goes on to the row, where the row's keys work.
+                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
+                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
+                    >
+                      {closed && <span className="page-fold-count">{kids}</span>}
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               );
             })}

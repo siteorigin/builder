@@ -37,6 +37,15 @@
   /* A top-level page that follows a section's last page starts a new block, so the outline reads in groups. */
   .pages-list .page-row.after-section { margin-top: 4px; }
   /* The glyph says what the page is (home, draft, article, page); on the current page it sits in a filled tile. */
+  /* A page with subpages: its toggle at the end of the title line, with the count of them while they are folded away. */
+  .page-fold { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 24px; height: 24px; margin: -2px 0 0 -4px; padding: 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font: inherit; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .page-fold:hover { background: var(--panel-2); color: var(--text); }
+  .pages-list .page-fold svg { width: 14px; height: 14px; color: inherit; transform: rotate(90deg); transition: transform 120ms; }
+  .pages-list .page-fold[aria-expanded='false'] svg { transform: none; }
+  .pages-list .page-row.selected .page-fold { color: var(--text-2); }
+  /* The page open is folded away under this one. */
+  .pages-list .page-fold.holds-current { color: var(--accent-text); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .pages-list .page-fold svg { transition: none; } }
   .page-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
   .pages-list .page-glyph svg { width: 15px; height: 15px; color: inherit; }
   .pages-list .page-row.selected .page-glyph { background: var(--accent-fill); color: var(--on-accent); }
@@ -118,7 +127,7 @@
   .pages-list .page-row.renaming { box-shadow: none; }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
   .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions { visibility: hidden; }
+  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
   .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */
