@@ -15,10 +15,10 @@ import { visitAddress } from './Canvas';
 /** Bumped by every index or note's page asked for, so a request still waiting gives way to a later one. */
 let jumps = 0;
 
-/** What the editor shows, as far as a request waiting to show something else must find it unchanged. */
+/** What the editor shows, as far as a request waiting to show something else must find it unchanged (the sidebar's panel aside, which shows nothing there). */
 const where = () => {
   const s = getState();
-  return JSON.stringify({ opening: s.snapshot?.workspaceKey, pageId: s.pageId, post: s.post, leftTab: s.leftTab, mode: s.mode, template: s.templateMode, definition: !!s.definitionMode });
+  return JSON.stringify({ opening: s.snapshot?.workspaceKey, pageId: s.pageId, post: s.post, mode: s.mode, template: s.templateMode, definition: !!s.definitionMode });
 };
 
 /**

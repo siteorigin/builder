@@ -106,6 +106,7 @@ describe('where a note is', () => {
     expect(notePlace(state, { text: 'x', previewPath: index })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}page/2/` })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}category/news/` })).toEqual({ collectionId: 'posts', target: null });
+    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}PAGE/2/` })).toBe('string');
     // Pages the index does not have (the draft is not listed, so two posts make two pages), and an archive of a category
     // with nothing in it, are none of the site's.
     expect(typeof notePlace(state, { text: 'x', previewPath: `${index}page/3/` })).toBe('string');

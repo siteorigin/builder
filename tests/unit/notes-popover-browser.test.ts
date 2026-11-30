@@ -172,6 +172,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // One whose entry has gone says so.
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`);
     expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
+    expect(await page.locator('.notes-row:has-text("Old post") .notes-ai').count()).toBe(0);
     // Fix with AI asks about the post; no request is about an index.
     expect(await page.locator('.notes-row:has-text("Brighter photo") .notes-ai').count()).toBe(1);
     expect(await page.locator('.notes-row:has-text("Fewer posts per page") .notes-ai').count()).toBe(0);
