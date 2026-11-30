@@ -2860,6 +2860,22 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   // Variant options and parts removed since copying are dropped, as they were from every live placement;
   // only then is what remains checked for site styles.
   const tree = clone(clip.tree);
+  // Text's links to entries and terms' archives (#2278): an entry removed since is said, and a term renamed or removed
+  // since leaves its link going to the collection's index, as the live links to it went.
+  const links = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(links);
+    if (!v || typeof v !== 'object') return;
+    // Only a span's link: what text holds, never a property's own object that happens to read alike.
+    const o = v as { text?: unknown; link?: Partial<LinkValue> };
+    const l = typeof o.text === 'string' && o.link && typeof o.link === 'object' ? o.link : undefined;
+    if (l?.type === 'entry' && typeof l.target === 'string' && !findEntry(state, l.target)) gone('links to an entry');
+    if (l?.type === 'collection' && l.term && typeof l.target === 'string') {
+      const t = state.collections?.[l.target]?.settings.taxonomies?.[l.term.taxonomy];
+      if (!t || !Object.hasOwn(t.terms ?? {}, l.term.id)) delete l.term;
+    }
+    Object.values(v).forEach(links);
+  };
+  links(tree.nodes);
   const tokens = new Set(effectiveTokens(state).map((t) => t.id));
   for (const n of Object.values(tree.nodes)) {
     if (n.kind === 'instance') {
@@ -4788,7 +4804,7 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
 }
 
 /** A link whose address the site works out as it is generated, so it follows a page or collection that moves. */
-const sitesLink = (l: LinkValue | undefined) => l?.type === 'page' || l?.type === 'collection';
+const sitesLink = (l: LinkValue | undefined) => l?.type === 'page' || l?.type === 'collection' || l?.type === 'entry';
 
 const holdsPageLink = (v: unknown): boolean => {
   if (Array.isArray(v)) return v.some(holdsPageLink);

@@ -6,10 +6,10 @@
  * RichDomNode), and this module turns it back into blocks. Marks are independent, so text can be bold and italic
  * at once, and an asterisk is just a character. Links are read back by destination, so a page link keeps its ID.
  */
-import type { ComponentDefinition, GraphNode, ProjectState, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
+import type { ComponentDefinition, GraphNode, LinkValue, ProjectState, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { codeTakesBlocks, designCalled } from '@generator/index';
-import { asParagraphList, isListBlock, isTextBlock, sameRichText, toRichText } from '@shared/richtext';
+import { asParagraphList, isImageBlock, isListBlock, isTextBlock, mapRuns, sameRichText, spanRuns, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
@@ -110,6 +110,123 @@ function alignItems(before: string[], after: string[]): number[] {
  * different kind of block. Unchanged items are found by their words, in order; a changed one takes the kind of the
  * item in its place while the edit keeps the number of items, and is a paragraph otherwise.
  */
+/**
+ * `next`, text edited on the page, with the links of `before` (the text as stored) that the page shows as words alone
+ * put back on those words (#2278): a link to an entry with no page of its own, or to a term's archive while no
+ * published entry is filed under it, renders no link the edit could carry, yet stays the author's. Each goes back on
+ * its words where the edit left them unlinked: the same occurrence of them (the second "clay" stays the second), or
+ * while the edit changed how many there are, the one nearest where they were. Words marked differently since (one of
+ * them made bold) are still its words. One whose words are gone goes with them, and one the edit kept is left as it is.
+ */
+export function keepUnshownLinks(before: unknown, next: RichText, shown: (link: LinkValue) => boolean): RichText {
+  const runsOf = (blocks: RichText) => blocks.flatMap((b) => (isImageBlock(b) ? [] : spanRuns(b)));
+  const same = (a: LinkValue, b: LinkValue) => JSON.stringify(a) === JSON.stringify(b);
+  // Runs are told apart by a character text never holds, so a line break inside a link's words is still its words.
+  const END = '\u0000';
+  // The text before, run after run, with where each link the page did not show was in it.
+  let was = '';
+  const lost: Array<{ from: number; to: number; link: LinkValue }> = [];
+  for (const run of runsOf(toRichText(before))) {
+    for (const s of run) {
+      const last = lost.at(-1);
+      if (s.link && !shown(s.link)) {
+        if (last && last.to === was.length && same(last.link, s.link)) last.to += s.text.length;
+        else lost.push({ from: was.length, to: was.length + s.text.length, link: s.link });
+      }
+      was += s.text;
+    }
+    was += END;
+  }
+  if (!lost.length) return next;
+  // The edited text the same way, with what in it is linked already.
+  const runs = runsOf(next);
+  let now = '';
+  const starts: number[] = [];
+  const kept: LinkValue[] = [];
+  const spans: Array<[number, number]> = [];
+  for (const run of runs) {
+    starts.push(now.length);
+    for (const s of run) {
+      if (s.link) {
+        spans.push([now.length, now.length + s.text.length]);
+        kept.push(s.link);
+      }
+      now += s.text;
+    }
+    now += END;
+  }
+  // What the edit linked (the author's) and what links come back to here, each marked once.
+  const authored = new Uint8Array(now.length + 1);
+  for (const [a, b] of spans) authored.fill(1, a, b);
+  const taken = authored.slice();
+  const word = (c: string | undefined) => !!c && /[\p{L}\p{N}_]/u.test(c);
+  // Whole words, when the link was on whole words: "clay" is not the start of "claymore", but "order" in "preorder" is.
+  const whole = (text: string, at: number, words: string) => !(word(words[0]) && word(text[at - 1])) && !(word(words.at(-1)) && word(text[at + words.length]));
+  const found = new Map<string, number[]>();
+  const occurrences = (text: string, words: string, key: string, wholeOnly: boolean) => {
+    let out = found.get(key);
+    if (out) return out;
+    out = [];
+    for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) if (!wholeOnly || whole(text, at, words)) out.push(at);
+    found.set(key, out);
+    return out;
+  };
+  const free = (from: number, to: number, marks = taken) => {
+    for (let i = from; i < to; i++) if (marks[i] || now[i] === END) return false;
+    return true;
+  };
+  const placed: Array<{ from: number; to: number; link: LinkValue }> = [];
+  const place = (at: number, words: string, link: LinkValue) => {
+    placed.push({ from: at, to: at + words.length, link });
+    taken.fill(1, at, at + words.length);
+  };
+  // Each link's same occurrence first, so none is taken by another link looking for somewhere near.
+  const nearby: Array<{ from: number; words: string; link: LinkValue; there: number[] }> = [];
+  for (const { from, to, link } of lost) {
+    const words = was.slice(from, to);
+    if (!words.trim() || kept.some((k) => same(k, link))) continue;
+    const wholeOnly = whole(was, from, words);
+    const then = occurrences(was, words, `was\n${wholeOnly}\n${words}`, wholeOnly);
+    // Only words of the same shape: a link on part of a word never moves onto a word of its own, nor the reverse.
+    const there = occurrences(now, words, `now\n${wholeOnly}\n${words}`, wholeOnly).filter((a) => whole(now, a, words) === wholeOnly);
+    const wanted = there.length === then.length ? there[then.indexOf(from)] : undefined;
+    // The same occurrence, unless the edit linked it to something else: then that link has replaced this one.
+    if (wanted !== undefined && !free(wanted, wanted + words.length, authored)) continue;
+    if (wanted !== undefined && free(wanted, wanted + words.length)) place(wanted, words, link);
+    else nearby.push({ from, words, link, there });
+  }
+  for (const { from, words, link, there } of nearby) {
+    const near = (from * now.length) / Math.max(1, was.length);
+    let at: number | undefined;
+    for (const a of there) if (free(a, a + words.length) && (at === undefined || Math.abs(a - near) < Math.abs(at - near))) at = a;
+    if (at !== undefined) place(at, words, link);
+  }
+  if (!placed.length) return next;
+  // Each run's spans cut where a link comes back, its words keeping their own marks.
+  let r = 0;
+  return next.map((b) =>
+    isImageBlock(b)
+      ? b
+      : mapRuns(b, (run) => {
+          let at = starts[r++];
+          return run.flatMap((s) => {
+            const start = at;
+            at += s.text.length;
+            if (s.link) return [s];
+            const cuts = [...new Set([start, at, ...placed.flatMap((p) => [p.from, p.to]).filter((c) => c > start && c < at)])].sort((x, y) => x - y);
+            return cuts
+              .slice(0, -1)
+              .map((c, i) => {
+                const piece: RichSpan = { ...s, text: s.text.slice(c - start, cuts[i + 1] - start) };
+                const link = placed.find((p) => c >= p.from && cuts[i + 1] <= p.to)?.link;
+                return link ? { ...piece, link } : piece;
+              })
+              .filter((x) => x.text);
+          });
+        })
+  );
+}
+
 export function storedEdit(node: GraphNode | undefined, current: unknown, next: string | RichText): string | RichText {
   const kind = node?.kind === 'text' && node.rich ? node.paragraphList : undefined;
   if (!kind || !Array.isArray(next)) return next;

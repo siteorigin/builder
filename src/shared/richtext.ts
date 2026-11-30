@@ -1,7 +1,7 @@
 import type { LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
-import { COLLECTION_ID_RE } from './collections';
+import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
 
 /**
  * Structured rich text: the canonical stored form of every rich text value.
@@ -319,6 +319,12 @@ export const sameRichText = (a: RichText, b: RichText) => JSON.stringify(a) === 
 export type RichPages = Record<string, { id: string; route: string }>;
 /** The address of each collection's index a link can go to, by collection ID (see shared/archives.ts). */
 export type RichIndexes = Record<string, string>;
+/**
+ * The other addresses of this site a link read from a page can go to, in lowercase, while no page has them: each
+ * entry's page (`{ type: 'entry' }`) and each category's or tag's archive (`{ type: 'collection', term }`). Page text
+ * shows them by their addresses, so its links are read back to what they were stored as (see linkRoutes).
+ */
+export type RichRoutes = Record<string, LinkValue>;
 
 const URL_RE = /^https?:\/\/[^\s<>"]+$/i;
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
@@ -330,17 +336,24 @@ export const isTelephone = (t: string): boolean => TEL_RE.test(t) && (t.match(/\
 
 /**
  * A link written as text or read from an href: a full http(s) URL, mailto:, tel:, #anchor, a page route (with an
- * optional #anchor), a page ID, `collection:` and a collection's ID, or the address of a collection's index in
- * `indexes` (while no page has it). Null for anything else, javascript: and other schemes included. `rel` is kept only
+ * optional #anchor), a page ID, `entry:` and an entry's ID, `collection:` and a collection's ID (and a term's), or the
+ * address of a collection's index in `indexes` or of an entry or a term's archive in `routes` (while no page has it). Null for anything else, javascript: and other schemes included. `rel` is kept only
  * on a web address.
  */
-export function linkFromTarget(raw: string, pages: RichPages, newTab = false, rel?: readonly string[], indexes: RichIndexes = {}): LinkValue | null {
+export function linkFromTarget(raw: string, pages: RichPages, newTab = false, rel?: readonly string[], indexes: RichIndexes = {}, routes: RichRoutes = {}): LinkValue | null {
   const t = raw.trim();
   const tab = newTab ? { newTab: true } : {};
   // A collection's index by its ID: whether the project has it is for the project to say (see normalizeLink).
   if (t.startsWith(COLLECTION_LINK_PREFIX)) {
-    const id = t.slice(COLLECTION_LINK_PREFIX.length);
-    return COLLECTION_ID_RE.test(id) ? { type: 'collection', target: id, ...tab } : null;
+    // Or one of its terms' archive, written after it: `collection:posts/categories/soil`.
+    const [id, taxonomy, term, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
+    if (!COLLECTION_ID_RE.test(id) || more.length || (taxonomy !== undefined && !(TERM_ID_RE.test(taxonomy) && TERM_ID_RE.test(term ?? '')))) return null;
+    return { type: 'collection', target: id, ...(taxonomy !== undefined ? { term: { taxonomy, id: term } } : {}), ...tab };
+  }
+  // An entry by its ID, its query going with it (#2278): whether the project has it is the project's to say too.
+  if (t.startsWith(ENTRY_LINK_PREFIX)) {
+    const to = entryTarget(t.slice(ENTRY_LINK_PREFIX.length));
+    return /^[A-Za-z0-9_-]{1,80}$/.test(to.target) && (to.query ?? '').length <= MAX_LINK_QUERY ? { type: 'entry', ...to, ...tab } : null;
   }
   if (/^https?:/i.test(t)) {
     if (!URL_RE.test(t)) return null;
@@ -364,7 +377,19 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
   if (page) return { type: 'page', target: page.id, ...anchored, ...tab };
   // An index has no sections to jump to: an address with one is not the index's.
   const index = anchor ? undefined : Object.keys(indexes).find((id) => indexes[id].toLowerCase() === wanted.toLowerCase());
-  return index ? { type: 'collection', target: index, ...tab } : null;
+  if (index) return { type: 'collection', target: index, ...tab };
+  // An entry's page or a term's archive, neither with sections either. Only an entry's link keeps a query.
+  if (anchor) return null;
+  const q = path.indexOf('?');
+  const at = q < 0 ? wanted : (() => {
+    const r = readablePath(path.slice(0, q));
+    return r === '/' ? '/' : `/${r.replace(/^\/+|\/+$/g, '')}/`;
+  })();
+  const found = Object.hasOwn(routes, at.toLowerCase()) ? routes[at.toLowerCase()] : undefined;
+  if (!found) return null;
+  if (found.type !== 'entry') return q < 0 ? { ...found, ...tab } : null;
+  const query = q < 0 ? '' : linkQuery(path.slice(q));
+  return query.length > MAX_LINK_QUERY ? null : { type: 'entry', target: found.target, ...(query ? { query } : {}), ...tab };
 }
 
 /** How a link reads as text: pages by their route, which stays readable and maps back to the same page ID. */
@@ -381,7 +406,7 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
     case 'entry':
       return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
     case 'collection':
-      return `${COLLECTION_LINK_PREFIX}${link.target}`;
+      return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : ''}`;
     // Only a table cell's text keeps one (see engine/values.ts tableCell).
     case 'document':
       return `${DOCUMENT_LINK_PREFIX}${link.target}`;

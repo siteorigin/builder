@@ -4,13 +4,13 @@
  * or pointed elsewhere when it goes, and pictures they show count as uses of the library's images.
  */
 import { describe, expect, it } from 'vitest';
-import type { AssetRecord, EntryDoc, InstanceNode, ProjectState } from '@shared/types';
+import type { AssetRecord, EntryDoc, InstanceNode, LinkValue, ProjectState, RichText } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, assetUsages } from '@engine/apply';
-import { normalizeRichText } from '@engine/values';
+import { applyOperations, assetUsages, captureClipboard } from '@engine/apply';
+import { normalizeLink, normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
@@ -18,7 +18,10 @@ import { MIGRATIONS, migrateProject } from '@shared/migrations';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
 import { todayArticleDate } from '@shared/articles';
 import { publishedState, resolveLink } from '@generator/index';
-import { linkToTarget } from '@shared/richtext';
+import { linkFromTarget, linkToTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';
+import { blocksFromDom } from '@shared/richtext-tree';
+import { collectionIndexRoutes, linkRoutes, linkShown } from '@shared/archives';
+import { keepUnshownLinks } from '../../src/renderer/src/lib/richtext';
 import { toolDefinitions } from '@agent/tools';
 
 const image = (id: string): AssetRecord => ({ id, name: `Photo ${id}`, file: `static/assets/${id}-1a2b3c4d.png`, mime: 'image/png', bytes: 10, hash: `hash-${id}`, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
@@ -331,7 +334,7 @@ describe('collections', () => {
     expect(next.collections.posts.entries.en_odd.values).toEqual({ type: 'page', target: contact.id, anchor: 'original' });
   });
 
-  it('keeps links in an entry’s text to pages and entries, and refuses entry links anywhere else', () => {
+  it('keeps links in an entry’s text to pages and entries, and refuses entry links outside text', () => {
     let s = blog();
     const about = pageAt(s, '/about/');
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [our studio](/about/), the [spring post](entry:en_spring) and [this](/blog/spring-open-studio/).'] });
@@ -344,16 +347,17 @@ describe('collections', () => {
     expect(linkToTarget(links[1], s.pages)).toBe('entry:en_spring');
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](entry:en_nothing)'] }])).toThrow(/entry "en_nothing" does not exist/);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](/blog/nothing/)'] }])).toThrow(/no page or entry has the route/);
-    // Page content cannot hold one: nothing could show it there yet.
+    // A link field outside an entry (a button's) cannot hold one: it has no way to choose one yet.
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring' } }])).toThrow(/only be made in an entry's text/);
+    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring' } }])).toThrow(/only be made in text, or in an entry's fields/);
     // The website sends such a link to the entry's page, at its current address (#393).
     expect(resolveLink({ type: 'entry', target: 'en_spring' }, { state: s } as never)).toEqual({ href: '/blog/spring-open-studio/' });
-    // Structured blocks, list items included, are held to the same rule as text.
+    // Structured blocks, list items included, are held to the same rule as text: any text can hold one (#2278).
     const list = [{ type: 'ul', items: [[{ text: 'Spring', link: { type: 'entry', target: 'en_spring' } }]] }];
     expect(normalizeRichText(list, s, 'Text', undefined, { entries: true })).toEqual(list);
-    expect(() => normalizeRichText(list, s, 'Text')).toThrow(/only be made in an entry's text/);
-    expect(() => normalizeRichText('[Read](entry:en_spring)', s, 'Text')).toThrow(/only be made in an entry's text/);
+    expect(normalizeRichText(list, s, 'Text')).toEqual(list);
+    expect(normalizeRichText('[Read](entry:en_spring?ref=home)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Read', link: { type: 'entry', target: 'en_spring', query: '?ref=home' } }] }]);
+    expect(() => normalizeRichText('[Read](entry:en_nothing)', s, 'Text')).toThrow(/entry "en_nothing" does not exist/);
     // A //host path is not an address of this site.
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[x](//blog/spring-open-studio/)'] }])).toThrow();
     // An entry can link to its own new address in the change that gives it.
@@ -365,7 +369,103 @@ describe('collections', () => {
     const hand = structuredClone(s);
     const handHeader = hand.site.shell.header.nodes[hand.site.shell.header.rootIds[0]] as InstanceNode;
     handHeader.props.ctaLink = { type: 'entry', target: 'en_spring' };
-    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry, which only another entry can link to/);
+    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry, which only text can link to/);
+  });
+
+  it('keeps a page’s text links to entries and terms’ archives, reads them back from the page, and keeps them to the terms (#2278)', () => {
+    let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['soil'] } });
+    const about = pageAt(s, '/about/');
+    s = run(s, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: about.id },
+      componentId: 'content.text',
+      props: { body: ['See [spring](entry:en_spring?ref=about), [winter](/blog/winter-hours/), [soil](collection:posts/categories/soil) and [soil again](/blog/category/soil/).'] }
+    });
+    const textOf = (state: ProjectState) => {
+      const page = state.pages[about.id];
+      // The text section just added, the page's last.
+      const node = page.nodes[page.rootIds[page.rootIds.length - 1]] as InstanceNode;
+      return { node, body: node.props.body as RichText };
+    };
+    const linksOf = (state: ProjectState) => textOf(state).body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : []));
+    const soil = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } };
+    expect(linksOf(s)).toEqual([{ type: 'entry', target: 'en_spring', query: '?ref=about' }, { type: 'entry', target: 'en_winter' }, soil, soil]);
+    // Nothing to report: page text can hold them, and the website sends them to the entry's page and the term's archive.
+    expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+    expect(resolveLink(soil as LinkValue, { state: s } as never)).toEqual({ href: '/blog/category/soil/' });
+    expect(linkToTarget(soil as LinkValue, s.pages)).toBe('collection:posts/categories/soil');
+    // Edited on the page, where each link is only its address, they are read back as they were stored.
+    const shown = [{ tag: 'p', children: [{ tag: 'a', href: '/blog/spring-open-studio/?ref=about', children: ['spring'] }, ' and ', { tag: 'a', href: '/blog/category/soil/', children: ['soil'] }] }];
+    expect(blocksFromDom(shown, s.pages, undefined, collectionIndexRoutes(s), linkRoutes(s))).toEqual({
+      blocks: [{ type: 'p', spans: [{ text: 'spring', link: { type: 'entry', target: 'en_spring', query: '?ref=about' } }, { text: ' and ' }, { text: 'soil', link: soil }] }],
+      droppedLinks: 0
+    });
+    // Edited as text in the Inspector, they are written and read as they were stored too.
+    const md = richTextToMarkdown(textOf(s).body, s.pages);
+    expect(md).toContain('(entry:en_spring?ref=about)');
+    expect(md).toContain('(collection:posts/categories/soil)');
+    expect(normalizeRichText(md, s, 'Text')).toEqual(textOf(s).body);
+    expect(parseRichText(md, { markdown: true, link: (to, n, r) => linkFromTarget(to, s.pages, n, r) })).toEqual(textOf(s).body);
+    // A link the page shows as words alone (a term with no published entry has no archive) is kept through an edit of
+    // the text on the page, which could not carry it.
+    const quiet = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' });
+    const clay = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } } as LinkValue;
+    const stored: RichText = [{ type: 'p', spans: [{ text: 'Read ' }, { text: 'clay', link: clay }, { text: ' and ' }, { text: 'soil', link: soil as LinkValue }, { text: '.' }] }];
+    expect([linkShown(quiet)(clay), linkShown(quiet)(soil as LinkValue), linkShown(quiet)({ type: 'entry', target: 'en_spring' })]).toEqual([false, true, true]);
+    const edited: RichText = [{ type: 'p', spans: [{ text: 'Now read clay and ' }, { text: 'soil', link: soil as LinkValue }, { text: '.' }] }];
+    expect(keepUnshownLinks(stored, edited, linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'Now read ' }, { text: 'clay', link: clay }, { text: ' and ' }, { text: 'soil', link: soil }, { text: '.' }] }]);
+    // The same occurrence of its words keeps it, words marked otherwise since included, and one kept is never doubled.
+    const twice: RichText = [{ type: 'p', spans: [{ text: 'clay and ' }, { text: 'clay', link: clay }] }];
+    expect(keepUnshownLinks(twice, [{ type: 'p', spans: [{ text: 'clay and clay.' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'clay and ' }, { text: 'clay', link: clay }, { text: '.' }] }]);
+    const words: RichText = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'clay pots', link: clay }] }];
+    expect(keepUnshownLinks(words, [{ type: 'p', spans: [{ text: 'See ' }, { text: 'clay', strong: true }, { text: ' pots' }] }], linkShown(quiet))).toEqual([
+      { type: 'p', spans: [{ text: 'See ' }, { text: 'clay', strong: true, link: clay }, { text: ' pots', link: clay }] }
+    ]);
+    expect(keepUnshownLinks(twice, [{ type: 'p', spans: [{ text: 'clay and ' }, { text: 'clay', link: clay }] }], linkShown(quiet))).toEqual(twice);
+    // Words over a line break are still its words; a part of a longer word is not.
+    const broken: RichText = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'clay\npots', link: clay }] }];
+    expect(keepUnshownLinks(broken, [{ type: 'p', spans: [{ text: 'Now see clay\npots' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'Now see ' }, { text: 'clay\npots', link: clay }] }]);
+    expect(keepUnshownLinks(twice, [{ type: 'p', spans: [{ text: 'claymore' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'claymore' }] }]);
+    // A link on part of a word stays on it; two links on overlapping words each keep their own once moved about.
+    expect(keepUnshownLinks([{ type: 'p', spans: [{ text: 'pre' }, { text: 'order', link: clay }] }], [{ type: 'p', spans: [{ text: 'A preorder' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'A pre' }, { text: 'order', link: clay }] }]);
+    const red = { ...clay, newTab: true } as LinkValue;
+    const pair: RichText = [{ type: 'p', spans: [{ text: 'red clay', link: red }, { text: ' and ' }, { text: 'clay', link: clay }] }];
+    expect(keepUnshownLinks(pair, [{ type: 'p', spans: [{ text: 'clay and red clay' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'clay', link: clay }, { text: ' and ' }, { text: 'red clay', link: red }] }]);
+    // A link on part of a word never moves onto a word of its own; a moved link never takes another's own place.
+    expect(keepUnshownLinks([{ type: 'p', spans: [{ text: 'pre' }, { text: 'order', link: clay }, { text: ' and order' }] }], [{ type: 'p', spans: [{ text: 'and order' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'and order' }] }]);
+    const b = { ...clay, term: { taxonomy: 'categories', id: 'b' } } as LinkValue;
+    const c = { ...clay, term: { taxonomy: 'categories', id: 'c' } } as LinkValue;
+    const three: RichText = [{ type: 'p', spans: [{ text: 'red ' }, { text: 'clay', link: red }, { text: ' and ' }, { text: 'clay', link: b }, { text: ' and ' }, { text: 'clay', link: c }] }];
+    const kept3 = keepUnshownLinks(three, [{ type: 'p', spans: [{ text: 'clay red clay and and clay' }] }], linkShown(quiet));
+    expect(kept3.flatMap((x) => ('spans' in x ? x.spans : [])).filter((sp) => sp.link).at(-1)!.link).toEqual(c);
+    // Words the edit linked elsewhere keep the new link: the old one never moves onto other words.
+    const relinked: RichText = [{ type: 'p', spans: [{ text: 'clay', link: { type: 'url', target: 'https://example.com/' } }, { text: ' and clay' }] }];
+    const first: RichText = [{ type: 'p', spans: [{ text: 'clay', link: clay }, { text: ' and clay' }] }];
+    expect(keepUnshownLinks(first, relinked, linkShown(quiet))).toEqual(relinked);
+    // Its words gone, it goes with them.
+    expect(keepUnshownLinks(stored, [{ type: 'p', spans: [{ text: 'Nothing.' }] }], linkShown(quiet))).toEqual([{ type: 'p', spans: [{ text: 'Nothing.' }] }]);
+    // A term the collection has not got (renamed or removed while a copy of the text was elsewhere) goes to the index, as
+    // the live links to it went: the text is never refused for it.
+    expect(normalizeRichText('[x](collection:posts/categories/clay)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'x', link: { type: 'collection', target: 'posts' } }] }]);
+    // A link field (a button's) keeps no term: it goes to the index.
+    expect(normalizeLink(soil, s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
+    // Renamed, the term's links follow it; deleted, they go to the collection's index.
+    const renamed = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soil', label: 'Soils' });
+    expect(linksOf(renamed).slice(2)).toEqual([{ ...soil, term: { taxonomy: 'categories', id: 'soils' } }, { ...soil, term: { taxonomy: 'categories', id: 'soils' } }]);
+    const removed = run(renamed, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soils' });
+    expect(linksOf(removed).slice(2)).toEqual([{ type: 'collection', target: 'posts' }, { type: 'collection', target: 'posts' }]);
+    const regrouped = run(s, { type: 'collection.update', collectionId: 'posts', taxonomies: { tags: { label: 'Tags', terms: {} } } });
+    expect(linksOf(regrouped).slice(2)).toEqual([{ type: 'collection', target: 'posts' }, { type: 'collection', target: 'posts' }]);
+    // A copy pasted after its term was renamed goes to the collection's index, as the live links went; one pasted after
+    // its entry was removed is refused.
+    const clip = captureClipboard(s, about.id, textOf(s).node.id);
+    const pasted = applyOperations(renamed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] }).state;
+    const copy = pasted.pages[about.id].nodes[pasted.pages[about.id].rootIds.at(-1)!] as InstanceNode;
+    expect((copy.props.body as RichText).flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : [])).slice(2)).toEqual([{ type: 'collection', target: 'posts' }, { type: 'collection', target: 'posts' }]);
+    const gone = run(s, { type: 'node.remove', owner: { kind: 'page', id: about.id }, nodeId: textOf(s).node.id }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
+    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to an entry/);
+    // An entry the text links to is guarded like any other link to it.
+    expect(entryLinkUses(s, 'en_spring').map((u) => u.owner)).toEqual([{ kind: 'page', id: about.id }]);
   });
 
   it('guards links to an entry it removes, or points them at a replacement entry or page', () => {

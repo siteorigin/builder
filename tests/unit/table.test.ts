@@ -623,7 +623,7 @@ describe('column alignment and rich cells (issue #1901)', () => {
     // The limit is on the words a visitor reads, not on where a link goes.
     expect(set(`[${'x'.repeat(TABLE_LIMITS.cell - 5)}](https://example.com/${'p'.repeat(400)})`)[0].text).toHaveLength(TABLE_LIMITS.cell - 5);
     expect(refused(() => set('x'.repeat(TABLE_LIMITS.cell + 1)))).toContain(`longer than ${TABLE_LIMITS.cell}`);
-    expect(refused(() => set('[Visit](/no-such-page/)'))).toContain('no page has the route');
+    expect(refused(() => set('[Visit](/no-such-page/)'))).toContain('no page or entry has the route');
     expect(refused(() => set('[Guide](document:a_guide)'))).toContain('document "a_guide" is not in the library');
     // Spans are taken as they are, their links checked.
     const spans = [{ text: 'Book', strong: true, link: { type: 'page', target: about } }];

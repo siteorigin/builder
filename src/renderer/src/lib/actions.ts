@@ -22,7 +22,8 @@ import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { EARLIER_MS, appliesLanded, trackApply, within, type ApplyOutcome } from './pending';
-import { storedEdit } from './richtext';
+import { keepUnshownLinks, storedEdit } from './richtext';
+import { linkShown } from '@shared/archives';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
@@ -1057,6 +1058,8 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   // A repeated item without the field shows the field's default, which is what the edit started from.
   const current = shownOrDefault(snapshot.state, ref, target.value);
   text = storedEdit(r.node as GraphNode | undefined, current, text);
+  // The links the page showed as words alone come back on them: the edit could not carry them (#2278).
+  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state));
   // A copyright line showing the current year keeps its `{year}` where the edit left the year it showed.
   if (showsCopyright(target.value)) text = keptCopyrightYear(current, text);
   // Nothing to store (an empty line added at the end, say): the page shows the text as stored again.
@@ -1136,6 +1139,8 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
     return 'restore';
   }
   const current = codeTextShown(snapshot.state, t);
+  // The links the page showed as words alone come back on them, as in any other text (#2278).
+  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state));
   if (sameValue(current, text)) return 'restore';
   if (typeof text === 'string' && !text.trim() && codeTextFollowsPage(snapshot.state, t)) {
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
