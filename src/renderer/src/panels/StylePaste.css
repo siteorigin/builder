@@ -36,6 +36,10 @@
   .paste-group { display: flex; flex-direction: column; gap: 6px; }
   .paste-group + .paste-group { margin-top: 4px; }
   .paste-target { margin: 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  /* Several layers pasted onto together: each one's changes under its name (#2306). */
+  .paste-dest { display: flex; flex-direction: column; gap: 6px; }
+  .paste-dest + .paste-dest { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .paste-dest-name { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .paste-reach { color: var(--text-3); }
 
   /* The property, the size and the before → after are three columns every row in a card shares. The size column has a

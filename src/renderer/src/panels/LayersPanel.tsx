@@ -18,7 +18,7 @@ import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/sav
 import { withSeparator, wrapItems } from './WrapItems';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import { copyPasteItems, PasteHere } from './CopyPaste';
-import { styleCopyItems } from './StylePaste';
+import { groupStyleItems, styleCopyItems } from './StylePaste';
 import { clip, contentText, everySizeEdits, eyeAction, eyeFace, hiddenAncestor, hideHereEdits, holdsSelection, isSelectedRow, layerLabel, rowVisibility, selectionKeysOf, showHereEdits, sizesText, type HiddenBy, type RowVisibility, type Size, type VisibilityEdit } from '../lib/layers';
 import { besideOf, cannotGroup, extendTo, inGroup, layerRef, NOT_SIBLINGS, toggle, type Group } from '../lib/layer-set';
 import { createComponentTarget, refExists, resolveRef, treeFor } from '../lib/model';
@@ -573,6 +573,8 @@ export function LayersPanel() {
       ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
       ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, count, openerOf(el, primary)), 0) }] : []),
       ...withSeparator(wrapItems(plan, { wrap: (k) => void wrapLayers(k, plan, true).then((ok) => ok && announce(`Wrapped ${count} in a ${WRAP_NAMES[k]}`)), ungroup: () => void ungroupLayers(plan, true).then((ok) => ok && announce(`Ungrouped ${count}`)) })),
+      // The copied style onto all of them, reviewed together (#2306): for the layers the menu was opened on.
+      ...withSeparator(groupStyleItems(plan.group.ids.map((id) => layerRef(plan.group.owner, id)), count, (open) => asPlanned(plan, async () => open()))),
       { separator: true },
       ...copyPasteItems({ copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null, paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true)) }),
       { label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => reported(duplicateLayers(plan, true), `Duplicated ${count}`) },
