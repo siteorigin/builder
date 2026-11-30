@@ -1,4 +1,4 @@
-import type { PageDoc, ProjectState, SiteDoc } from './types';
+import type { Collection, EntryDoc, PageDoc, ProjectState, SiteDoc } from './types';
 
 /** A language code of the shape a page or site accepts: "en", "fr", "en-AU", "zh-Hant-TW". */
 export const LANGUAGE_CODE = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/;
@@ -112,6 +112,119 @@ export function isHomeVersion(state: Pick<ProjectState, 'site' | 'pages'>, pageI
   const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
   const group = home && translationGroup(home);
   return !!group && Object.hasOwn(state.pages, pageId) && translationGroup(state.pages[pageId]) === group;
+}
+
+/** A language section of the website: a published version of Home other than the default Home, at its own address. */
+export interface HomeSection {
+  /** The version's route ("/ar"): every address under it is in the section. */
+  route: string;
+  /** Its language, as the page names it. */
+  language: string;
+  /** The version's page. */
+  pageId: string;
+}
+
+/** The segments of a route, as an address under it starts with them. */
+const routeSegments = (route: string) => route.split('/').filter(Boolean);
+
+/**
+ * The website's language sections (HomeSection), deepest first, so the first one an address is under is the one it
+ * belongs to. Only a translated Home makes a section, and only while its set of versions can name each other (each
+ * published, no two in one language): a version of Home at the root is the default Home's own place, which every
+ * other address is under.
+ */
+export function homeSections(state: Pick<ProjectState, 'site' | 'pages'>): HomeSection[] {
+  const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
+  const group = home && translationGroup(home);
+  if (!home || !group) return [];
+  const members = [...new Set(translationMembers(state, group))].filter((p) => state.site.pageOrder.includes(p.id) && !(p.draft === true && p.id !== state.site.homePageId));
+  if (members.length < 2 || new Set(members.map((p) => languageKey(pageLanguage(state.site, p)))).size < members.length) return [];
+  return members
+    .filter((p) => p.route !== home.route && routeSegments(p.route).length > 0)
+    .map((p) => ({ route: p.route, language: pageLanguage(state.site, p), pageId: p.id }))
+    .sort((a, b) => routeSegments(b.route).length - routeSegments(a.route).length || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
+}
+
+/** What a collection's language is read from: its own, and the address its pages are under. */
+type CollectionPlace = { language?: unknown; route?: unknown } | undefined;
+
+/**
+ * The language a collection's index, archives and entries are written in: its own when it names a valid one, else that
+ * of the deepest language section (a translated Home) its address is under, else the site's.
+ */
+export function collectionLanguage(state: Pick<ProjectState, 'site' | 'pages'>, settings: CollectionPlace): string {
+  if (settings && isLanguageCode(settings.language)) return settings.language;
+  return inheritedCollectionLanguage(state, settings);
+}
+
+/** The language a collection without one of its own is in: its address's language section's, else the site's. */
+export function inheritedCollectionLanguage(state: Pick<ProjectState, 'site' | 'pages'>, settings: CollectionPlace): string {
+  const route = settings?.route;
+  if (typeof route === 'string') {
+    const own = routeSegments(route.toLowerCase());
+    for (const s of homeSections(state)) {
+      const section = routeSegments(s.route.toLowerCase());
+      if (section.length <= own.length && section.every((seg, i) => seg === own[i])) return s.language;
+    }
+  }
+  return siteLanguage(state.site);
+}
+
+/** The way a collection's text runs: the site's own way for its language, that language's way otherwise. */
+export function collectionDirection(state: Pick<ProjectState, 'site' | 'pages'>, settings: CollectionPlace): TextDirection {
+  return directionIn(state.site, collectionLanguage(state, settings));
+}
+
+/** The collections in a translation group, by ID. */
+export function collectionTranslationMembers(state: Pick<ProjectState, 'collections'>, group: string): Collection[] {
+  return Object.keys(state.collections ?? {})
+    .sort()
+    .map((id) => state.collections[id])
+    .filter((c) => c?.settings && translationGroup(c.settings) === group);
+}
+
+/** The entries in a translation group, across every collection, by collection ID and then in each one's own order of keys. */
+export function entryTranslationMembers(state: Pick<ProjectState, 'collections'>, group: string): Array<{ collection: Collection; entry: EntryDoc }> {
+  const out: Array<{ collection: Collection; entry: EntryDoc }> = [];
+  for (const id of Object.keys(state.collections ?? {}).sort()) {
+    const collection = state.collections[id];
+    for (const entry of Object.values(collection?.entries ?? {})) if (entry && typeof entry === 'object' && translationGroup(entry) === group) out.push({ collection, entry });
+  }
+  return out;
+}
+
+/** Two collections, or two entries, of one translation group in the same language: their names, and that language. */
+export interface CollectionTranslationClash {
+  a: string;
+  b: string;
+  language: string;
+}
+
+/** The first two of `members` (each named and in a language) that are in the same language, if any. */
+function firstNamedClash(members: Array<{ name: string; language: string }>): CollectionTranslationClash | null {
+  const seen = new Map<string, string>();
+  for (const m of members) {
+    const key = languageKey(m.language);
+    const first = seen.get(key);
+    if (first !== undefined) return { a: first, b: m.name, language: m.language };
+    seen.set(key, m.name);
+  }
+  return null;
+}
+
+/** Two collections of a translation group in the same language, the first such pair, if any. */
+export function collectionTranslationClash(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, group: string): CollectionTranslationClash | null {
+  return firstNamedClash(collectionTranslationMembers(state, group).map((c) => ({ name: String(c.settings.name ?? c.settings.id), language: collectionLanguage(state, c.settings) })));
+}
+
+/** Two entries of a translation group in the same language (their collections'), the first such pair, if any. */
+export function entryTranslationClash(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, group: string): CollectionTranslationClash | null {
+  return firstNamedClash(entryTranslationMembers(state, group).map(({ collection, entry }) => ({ name: String(entry.title ?? entry.id), language: collectionLanguage(state, collection.settings) })));
+}
+
+/** How a clash of collections or entries reads to the author. */
+export function collectionClashMessage(clash: CollectionTranslationClash): string {
+  return `“${clash.a}” and “${clash.b}” are translations of each other and would both be in “${clash.language}”. Give one of them its own language, or unlink them.`;
 }
 
 /**

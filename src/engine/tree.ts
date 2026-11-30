@@ -1,7 +1,8 @@
 import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
-import { isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK } from '@shared/code-text';
 
@@ -458,6 +459,8 @@ export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer'
   const showing = pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false));
   const languages = showing.map((p) => pageLanguage(state.site, p));
   if (elsewhere || showing.length) languages.push(site);
+  // An entry's or an archive's page shows the version its collection's language picks.
+  if (elsewhere) for (const c of Object.values(state.collections ?? {})) if (c?.settings && (hasDetailPages(c.settings) || hasArchivePages(c.settings))) languages.push(collectionLanguage(state, c.settings));
   // A translated Home's alone: the default Home has no section of its own, whatever its language.
   if (showing.length) for (const p of pages) if (p.id !== state.site.homePageId && isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
   return new Set(languages.map((l) => shellMarkFor(marks, l, site)));

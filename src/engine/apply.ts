@@ -46,7 +46,7 @@ import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRo
 import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
-import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, collectionLanguage, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { defaultAssetName } from '@shared/asset-name';
@@ -1816,7 +1816,10 @@ function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult 
   const name = languageLabel(language);
   if (languageKey(language) === languageKey(siteLanguage(state.site)))
     fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
-  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p), siteLanguage(state.site)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
+  const inLanguage = (code: string) => shellMarkFor([language], code, siteLanguage(state.site)) === language;
+  // A collection's pages show it too, in the collection's language.
+  if (!Object.values(state.pages).some((p) => inLanguage(pageLanguage(state.site, p))) && !Object.values(state.collections ?? {}).some((c) => c?.settings && inLanguage(collectionLanguage(state, c.settings))))
+    fail(`No page or collection is in ${name} yet: set a page's language to it first (page.update language).`);
   if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
   const shown = shownShellRoots(tree, language, siteLanguage(state.site));
   if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);

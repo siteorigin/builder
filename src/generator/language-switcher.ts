@@ -1,8 +1,10 @@
 import type { PageDoc, ProjectState } from '@shared/types';
-import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { siteEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
-import { isDraftPage, routeId, translationVersions } from './index';
+import { collectionVersionsOf, isDraftPage, routeId, translationVersions } from './index';
 
 /**
  * The language switcher (SiteDoc.languageSwitcher): links at the end of the shared header's menu from the page a
@@ -63,6 +65,12 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     const code = pageLanguage(state.site, page);
     if (!languages.has(languageKey(code))) languages.set(languageKey(code), code);
   }
+  // Then each language a collection's pages are in, by collection ID: its index's, archives' and entries' (#2126).
+  const archives = archivePages(state);
+  const entries = siteEntries(state);
+  const paged = new Set([...archives.map((a) => a.collectionId), ...entries.map((e) => e.collection.settings.id)]);
+  const collectionCodes = [...paged].sort().map((id) => collectionLanguage(state, state.collections[id].settings));
+  for (const code of collectionCodes) if (!languages.has(languageKey(code))) languages.set(languageKey(code), code);
   if (languages.size < 2) return null;
   // Every destination is one of those pages: a version an archive page has the address of is not where it leads.
   const live = new Set(pages.map((p) => p.id));
@@ -99,7 +107,7 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
   const switch_: LanguageSwitch = { routes: {}, homes: {} };
   // From every language a page is in (each code it is written as, in lower case, as the layout names it), and the
   // site's own (an entry's or archive's page).
-  const codes = new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))].map(visitorTextLanguage));
+  const codes = new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p)), ...collectionCodes].map(visitorTextLanguage));
   for (const code of [...codes].sort()) switch_.homes[code] = linksFrom(languageKey(code), new Map());
   for (const page of pages) {
     const versions = versionsOf(page);
@@ -108,5 +116,16 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     const direct = new Map(versions.filter((v) => v.pageId !== page.id).map((v) => [languageKey(v.language), v] as const));
     switch_.routes[routeId(page.route)] = linksFrom(own, direct);
   }
+  // A linked collection's pages (every page of its index and of its terms' archives) lead to each other version's
+  // index, and a linked entry's page to each other version of it; their other languages to that language's Home.
+  const docs = collectionVersionsOf(state);
+  const from = (key: string, language: string, route: string) => {
+    const versions = Object.hasOwn(docs, key) ? docs[key] : undefined;
+    if (!versions) return;
+    const direct = new Map(versions.filter((v) => v.key !== key).map((v) => [languageKey(v.language), v] as const));
+    switch_.routes[routeId(route)] = linksFrom(languageKey(language), direct);
+  };
+  for (const a of archives) from(`collection:${a.collectionId}`, collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
+  for (const { collection, entry, route } of entries) from(`entry:${entry.id}`, collectionLanguage(state, collection.settings), route);
   return switch_;
 }

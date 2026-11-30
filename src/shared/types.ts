@@ -1911,6 +1911,17 @@ export interface CollectionDoc {
    */
   route?: string;
   /**
+   * The language its index, archives and entries are written in, as a code such as "ar" or "en-AU". Absent: the
+   * language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/),
+   * else the site's (see shared/languages.ts collectionLanguage).
+   */
+  language?: string;
+  /**
+   * Collections sharing this key are the same collection in different languages: each index lists every other as an
+   * alternate version. No two collections of one group are in the same language. The key means nothing beyond that.
+   */
+  translationGroup?: string;
+  /**
    * The external source its entries are synced from. While set, its entries are read-only to manual edits: detaching
    * (removing it) makes them local entries, edited as any other.
    */
@@ -2011,6 +2022,11 @@ export interface EntryDoc {
   /** Custom field values by field name. A field left out shows its default. */
   values: Record<string, CollectionFieldValue>;
   body: RichText;
+  /**
+   * Entries sharing this key are the same entry in different languages, each in its collection's: each page lists
+   * every other as an alternate version. No two entries of one group are in the same language.
+   */
+  translationGroup?: string;
   /** Where it was synced from, for an entry written by a sync. Detaching its collection clears it: the entry is local. */
   source?: EntrySource;
   /** The post it was imported from, so importing that site's later export or that folder again knows it (#1519, #2241). */
