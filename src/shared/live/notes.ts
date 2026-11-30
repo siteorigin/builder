@@ -51,14 +51,26 @@ export const NOTE_SCHEMA = z
     authorRole: z.enum(NOTE_AUTHOR_ROLES),
     /** When it was left, in milliseconds since the epoch on the host's clock. */
     createdAt: z.number().int().nonnegative(),
-    /** The page it is on. */
-    pageId,
-    /** The element it is pinned to, on that page or its header or footer; null for the page itself. */
+    /** The page it is on, for a note on one of the site's pages. */
+    pageId: pageId.optional(),
+    /**
+     * The collection it is on, for a note on a page a collection has (#2186): one of its entries (`entryId`), or its
+     * index, the index's later pages and its archives all being the index's.
+     */
+    collectionId: pageId.optional(),
+    entryId: pageId.optional(),
+    /** The element it is pinned to, on its page or that page's header or footer; null for the page itself, and always null on a collection's page. */
     target: ELEMENT_REF_SCHEMA.nullable(),
     resolved: z.boolean()
   })
-  .strict();
+  .strict()
+  .refine((n) => (n.pageId === undefined) !== (n.collectionId === undefined) && (n.entryId === undefined || n.collectionId !== undefined) && (n.target === null || n.pageId !== undefined), {
+    message: 'A note is on a page, or on a collection’s index or one of its entries, and only a page’s note is pinned to an element.'
+  });
 export type LiveNote = z.infer<typeof NOTE_SCHEMA>;
+
+/** Where a note is: a page and, when pinned to one, an element of it; or a collection's index, or one of its entries (#2186). */
+export type NotePlace = { pageId: string; target: LiveNote['target'] } | { collectionId: string; entryId?: string; target: null };
 
 /** The project's notes, newest first, and whether the host lets guests leave notes now. */
 export interface LiveNotes {

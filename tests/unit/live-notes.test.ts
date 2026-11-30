@@ -6,7 +6,9 @@ import { createStarterState } from '@catalogue/starters';
 import { checkRpcRequest } from '@shared/live/capabilities';
 import { encodeFrame } from '@shared/live/messages';
 import { isLiveNotes, MAX_NOTES, MAX_NOTES_BYTES, NOTE_TEXT_MAX, normalizeNoteText, NOTES_CHANGED, type LiveNote } from '@shared/live/notes';
-import type { ProjectState } from '@shared/types';
+import type { EditOperation, ProjectState } from '@shared/types';
+import { applyOperations } from '@engine/apply';
+import { entryRoute } from '@shared/collections';
 import { makeNote, notePlace, NotesStore } from '../../src/main/project/notes';
 
 /** Pinned notes (#770): the contract guests are held to, and how the host keeps them on disk. */
@@ -72,6 +74,51 @@ describe('where a note is', () => {
     expect(notePlace(state, { text: 'x', previewPath: '/' })).toEqual({ pageId: home, target: null });
     expect(typeof notePlace(state, { text: 'x', previewPath: '/nowhere/' })).toBe('string');
     expect(typeof notePlace(state, { text: 'x', pageId: 'p_gone' })).toBe('string');
+  });
+
+  // #2186: a guest in the browser viewer on a blog post, a case study or a collection's index could write a note, and
+  // was then told it was on none of the site's pages.
+  it('finds a collection’s entry, or its index and the index’s later pages and archives, by its address', () => {
+    const run = (st: ProjectState, ...ops: EditOperation[]) => applyOperations(st, ops).state;
+    const post = (entryId: string, title: string, extra: Record<string, unknown> = {}) => ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt: '2026-04-01', draft: false, body: [`${title}.`], ...extra }) as EditOperation;
+    const state = run(
+      project().state,
+      { type: 'collection.create', collectionId: 'posts', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+      post('en_kiln', 'New kiln', { terms: { categories: ['news'] } }),
+      post('en_glaze', 'Glaze night'),
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-05-01' } as EditOperation
+    );
+    const blog = state.collections.posts;
+    const kiln = entryRoute(blog, blog.entries.en_kiln)!;
+    const index = blog.settings.route!;
+    expect(notePlace(state, { text: 'x', previewPath: kiln })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: `${kiln.toUpperCase().slice(0, -1)}?ref=1` })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    // A draft shows in the preview the guests see, as a draft page does.
+    expect(notePlace(state, { text: 'x', previewPath: entryRoute(blog, blog.entries.en_draft)! })).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: index })).toEqual({ collectionId: 'posts', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: `${index}page/2/` })).toEqual({ collectionId: 'posts', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: `${index}category/news/` })).toEqual({ collectionId: 'posts', target: null });
+    // Pages the index does not have, and an archive of a category with nothing in it, are none of the site's.
+    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}page/9/` })).toBe('string');
+    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}no-such-post/` })).toBe('string');
+    // Nothing on a collection's page is one of the project's elements to pin a note to.
+    expect(notePlace(state, { text: 'x', previewPath: kiln, target: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: 'n1' } })).toMatch(/cannot be pinned/);
+
+    const made = makeNote({ text: 'Swap the photo', previewPath: kiln }, { collectionId: 'posts', entryId: 'en_kiln', target: null }, { name: 'Ann', role: 'viewer' }, 42);
+    expect(made).toMatchObject({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    expect(made).not.toHaveProperty('pageId');
+    expect(isLiveNotes({ notes: [made], guestNotes: true })).toBe(true);
+    expect(isLiveNotes({ notes: [makeNote({ text: 'Tidy the list', previewPath: index }, { collectionId: 'posts', target: null }, { name: 'Ann', role: 'viewer' })], guestNotes: true })).toBe(true);
+  });
+
+  it('holds a note to exactly one place, and an element only on a page', () => {
+    const ok = (n: Partial<LiveNote>) => isLiveNotes({ notes: [{ ...note('a'), pageId: undefined, ...n }], guestNotes: true });
+    expect(ok({ pageId: 'p1' })).toBe(true);
+    expect(ok({ collectionId: 'posts', entryId: 'en_1' })).toBe(true);
+    expect(ok({})).toBe(false);
+    expect(ok({ pageId: 'p1', collectionId: 'posts' })).toBe(false);
+    expect(ok({ entryId: 'en_1' })).toBe(false);
+    expect(ok({ collectionId: 'posts', target: { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' } })).toBe(false);
   });
 
   it('keeps an element only on the note’s page or in the shared header and footer', () => {
