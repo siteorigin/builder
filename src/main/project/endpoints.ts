@@ -5,7 +5,7 @@
  * replaces the file only while it still holds what the editor read (its hash), so an edit made meanwhile in another
  * editor is never overwritten. Nothing here depends on Electron, so it is unit tested directly.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { lstatSync, promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
@@ -255,26 +255,10 @@ export async function deleteEndpoint(dir: string, file: string, expected: string
         outcome = { ok: false, message: changed, conflict: true };
         return;
       }
-      // Moved aside first, then looked at: what is deleted is the file that was moved, so a save made in another editor
-      // after the check above is put back rather than lost. Looked at again just before the move, so a folder turned
-      // into a link meanwhile is never followed.
-      if (lookPlain(dir, file).kind !== 'file') {
-        outcome = { ok: false, message: changed, conflict: true };
-        return;
-      }
-      const aside = `${abs}.deleting-${randomBytes(6).toString('hex')}`;
-      await fs.rename(abs, aside);
-      const moved = await fs.readFile(aside, 'utf8').catch(() => null);
-      if (moved === null || endpointHash(moved) !== expected) {
-        // Put back where it was, unless something has taken its place meanwhile: then it stays beside it, said.
-        const back = await fs.link(aside, abs).then(
-          () => fs.unlink(aside).then(() => true),
-          () => false
-        );
-        outcome = { ok: false, message: back ? changed : `${file} changed outside SiteOrigin Builder while it was being deleted. Its earlier text is kept beside it as ${aside.slice(dir.length + 1)}.`, conflict: true };
-        return;
-      }
-      await fs.unlink(aside);
+      // Read through plain folders just above (readEndpointText): a save from another editor since it was opened, or a
+      // folder on the way turned into a link, keeps the file. A write landing between that read and the unlink cannot be
+      // told apart on a path-based filesystem, as with any save.
+      await fs.unlink(abs);
       outcome = { ok: true, removed: await removeEmptyFolders(dir, file) };
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };

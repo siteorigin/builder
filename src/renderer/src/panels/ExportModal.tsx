@@ -615,10 +615,10 @@ function useStaticExportEndpoints(opening: string | undefined, node: boolean): {
     const r = await Promise.resolve()
       .then(() => api.project.staticExportEndpoints(at))
       .catch(() => null);
-    if (n !== asked.current || live.current.opening !== at) return null;
-    if (r?.ok !== true || !Array.isArray(r.routes)) return null;
+    if (live.current.opening !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
     const routes = r.routes.filter((x): x is string => typeof x === 'string');
-    setFound({ opening: at, routes });
+    // Shown only when no later scan was asked for since; the answer still goes to whoever asked (an export waiting on it).
+    if (n === asked.current) setFound({ opening: at, routes });
     return routes;
   }, []);
   useEffect(() => {
@@ -853,8 +853,13 @@ export function ExportModal() {
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
           // folder is chosen, the warning now naming it, so the author starts it again knowing.
           const now = await checkServerEndpoints();
-          if (now?.some((r) => !warned.includes(r))) return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          // The project, or the dialog, gone while it was checked: nothing is exported.
+          if (getState().snapshot?.workspaceKey !== opening || getState().modal?.kind !== 'export') return null;
+          if (now?.some((r) => !warned.includes(r))) {
+            // Shown with the warning that stopped it (the latest scan's answer), the receipt before it put away.
+            return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
+          }
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
@@ -881,6 +886,8 @@ export function ExportModal() {
       // earlier report goes: shown again, it would be announced as if it were this attempt's.
       // Stopped before it started by an endpoint the warning names now: focus goes to the warning.
       if (r.cancelled && r.endpointsWarned) {
+        setResult(null);
+        setNotesOpen(false);
         settle.current = 'endpoints';
         return;
       }
