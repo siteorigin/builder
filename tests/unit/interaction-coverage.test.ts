@@ -51,12 +51,12 @@ describe('what the readers find in the app', () => {
   it('keeps each platform’s accelerators: Redo on Ctrl+Y on Windows, Shift+Cmd/Ctrl+Z elsewhere', () => {
     const redo = (p: NodeJS.Platform) => (appMenuTemplate(p, { projectOpen: true, developer: false }, MENU_ACTIONS).find((m) => m.label === 'Edit')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'edit-redo')!.accelerator;
     expect([redo('win32'), redo('darwin'), redo('linux')]).toEqual(['Control+Y', 'Shift+CommandOrControl+Z', 'Shift+CommandOrControl+Z']);
-    // Export and Close Project are offered only with a project open.
-    const file = (p: NodeJS.Platform, open: boolean) => (appMenuTemplate(p, { projectOpen: open, developer: false }, MENU_ACTIONS).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).filter((i) => i.id === 'export' || i.id === 'close-project').map((i) => [i.id, i.enabled]);
+    // Export, Duplicate Project and Close Project are offered only with a project open.
+    const file = (p: NodeJS.Platform, open: boolean) => (appMenuTemplate(p, { projectOpen: open, developer: false }, MENU_ACTIONS).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).filter((i) => i.id === 'export' || i.id === 'duplicate-project' || i.id === 'close-project').map((i) => [i.id, i.enabled]);
     for (const p of ['darwin', 'win32', 'linux'] as const)
       expect([file(p, true), file(p, false)], p).toEqual([
-        [['export', true], ['close-project', true]],
-        [['export', false], ['close-project', false]]
+        [['export', true], ['duplicate-project', true], ['close-project', true]],
+        [['export', false], ['duplicate-project', false], ['close-project', false]]
       ]);
   });
 

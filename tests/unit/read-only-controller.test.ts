@@ -202,19 +202,19 @@ describe('a project another app is editing', () => {
     await c.trustAndOpen(dir);
     // The copy's folder is named after it, in the folder chosen for it: here, the project itself or a folder in it.
     for (const [parentDir, name] of [[dir, 'copy'], [join(dir, '..draft'), 'copy'], [join(dir, 'missing'), 'copy']]) {
-      expect(await c.duplicate({ name, parentDir, opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
+      expect(await c.duplicate({ mode: 'copy', name, parentDir, opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
     }
     // Through a linked folder that leads back into the project, to a folder not made yet.
     const link = join(temp('links'), 'back');
     symlinkSync(dir, link);
-    expect(await c.duplicate({ name: 'copy', parentDir: join(link, 'new'), opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
+    expect(await c.duplicate({ mode: 'copy', name: 'copy', parentDir: join(link, 'new'), opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
     await c.close();
     expect(snapshotTree(dir)).toEqual(before);
     // A new folder elsewhere is still fine.
     const { c: again } = controller();
     await again.trustAndOpen(dir);
     const elsewhere = temp('elsewhere');
-    expect((await again.duplicate({ name: 'copy', parentDir: elsewhere, opening: again.openingKey! })).ok).toBe(true);
+    expect((await again.duplicate({ mode: 'copy', name: 'copy', parentDir: elsewhere, opening: again.openingKey! })).ok).toBe(true);
     expect(existsSync(join(elsewhere, 'copy', 'siteorigin.project.json'))).toBe(true);
   });
 });

@@ -25,6 +25,15 @@
   .duplicate-form .scope-note { font-size: 12px; }
   .duplicate-form .scope-note > svg { margin-top: 2px; }
   .duplicate-form .scope-note > span { text-wrap: pretty; }
+  /* What the copy is (#2133): an exact working copy, or a new site for another client from this one. */
+  .duplicate-modes { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .duplicate-modes > legend { padding: 0; margin-bottom: 2px; }
+  .duplicate-mode { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; }
+  .duplicate-mode:has(> input:checked) { border-color: var(--accent); background: var(--panel-2); }
+  .duplicate-mode > input { flex: none; margin: 2px 0 0; }
+  .duplicate-mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.4; }
+  .duplicate-mode-desc { color: var(--text-2); font-size: 12px; text-wrap: pretty; }
+  .duplicate-modes:disabled .duplicate-mode { cursor: default; }
   .path-readout { display: flex; align-items: flex-start; gap: 8px; min-width: 0; min-height: 32px; margin: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); user-select: text; }
   .path-readout > svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--text-3); }
   .path-readout .path-text { min-width: 0; overflow-wrap: anywhere; }

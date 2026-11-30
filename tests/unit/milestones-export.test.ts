@@ -124,7 +124,7 @@ describe('the starting version, as a project opens', () => {
     const c = await open(dir);
     expect((await c.saveVersion('Approved', c.openingKey!)).ok).toBe(true);
     const sites = temp('sites');
-    const dup = await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
+    const dup = await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
     expect(dup.ok).toBe(true);
     await c.close();
     const copy = await open((dup as { dir: string }).dir);

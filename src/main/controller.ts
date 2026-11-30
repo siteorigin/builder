@@ -50,7 +50,8 @@ import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewSt
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
-import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, type DamagedFile } from './project/documents';
+import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
+import { startFreshSite } from '@engine/fresh-site';
 import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
@@ -102,7 +103,7 @@ import {
   type HostingStatusResult
 } from '@shared/hosting';
 import { httpsGitTransport, type RemotePushTransport } from './remote/transport';
-import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
+import { GENERATED_MANIFEST, listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
 import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
@@ -289,6 +290,49 @@ const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
  * rule is still in the project), and no file at the project's top that a snapshot takes added since, but for the
  * milestone's documents (`docs`), which it holds as the app has them, checked to be the folder's before it was saved.
  */
+/**
+ * Rewrites, in the copy at `dir`, each canonical document `next` holds differently from `prev` (the state the copy was
+ * taken from), and removes each one `next` no longer has: a fresh site's (#2133). Its generated files go too, so none
+ * of them says the first site's details (an analytics ID, a verification tag) while the copy sits unopened: each is
+ * still claimed by the copy's generated manifest, so its first opening writes it again from the new documents. Only
+ * files still exactly as generated go, and never the setup files the copy's trust is judged by.
+ */
+async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectState): Promise<void> {
+  const was = stateToDocs(prev);
+  const now = stateToDocs(next);
+  for (const [path, text] of now) {
+    if (path === MANIFEST_FILE || was.get(path) === text) continue;
+    const abs = safeJoin(dir, path);
+    await fs.mkdir(dirname(abs), { recursive: true });
+    await fs.writeFile(abs, text);
+  }
+  for (const path of was.keys()) if (!now.has(path)) await fs.rm(safeJoin(dir, path), { force: true });
+  // The addresses an export delivered are the first site's, whatever the project held of them when it was copied.
+  if (!next.published) await fs.rm(safeJoin(dir, PUBLISHED_FILE), { force: true });
+  const manifest = await readIfExists(join(dir, GENERATED_MANIFEST));
+  let parsed: { files?: unknown; pending?: unknown } | null = null;
+  try {
+    parsed = manifest ? JSON.parse(manifest) : null;
+  } catch {
+    parsed = null;
+  }
+  // A file is the app's as it was last written, or as a publication that stopped part way was about to write it.
+  const claims = new Map<string, Set<string>>();
+  for (const list of [parsed?.files, parsed?.pending])
+    if (list && typeof list === 'object') for (const [path, hash] of Object.entries(list)) if (typeof hash === 'string') claims.set(path, (claims.get(path) ?? new Set()).add(hash));
+  for (const [path, hashes] of claims) {
+    if ((CONFIG_FILES as readonly string[]).includes(path)) continue;
+    let abs: string;
+    try {
+      abs = safeJoin(dir, path);
+    } catch {
+      continue;
+    }
+    const bytes = await fs.readFile(abs).catch(() => null);
+    if (bytes && hashes.has(sha(bytes))) await fs.rm(abs, { force: true });
+  }
+}
+
 async function copiedAsCaptured(dir: string, dest: string, files: Map<string, string>, docs: Set<string>): Promise<boolean> {
   const covered = (rel: string) => FINGERPRINTED.has(rel.split('/')[0]) || rel === VERCEL_CONFIG_FILE;
   const read = (abs: string) => fs.readFile(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'EISDIR' ? null : Promise.reject(e)));
@@ -4065,7 +4109,8 @@ export class Controller {
    * Copy the open project to a new folder named after `opts.name` in `opts.parentDir` (#176), as the opening it was
    * chosen in left it. The copy gets its own project ID and keeps the name it is given in Recent projects and the
    * toolbar (`workingCopyName`), whatever its site is called; the site's visitor-facing name and every page are copied
-   * as they are. The new folder is claimed first, so a folder already there (empty or not, another copy's or an
+   * as they are. A fresh site (`mode: 'fresh'`, #2133) is the same copy started over for another client: named `name`,
+   * with none of the original's client details, brief or to-do list (engine/fresh-site.ts). The new folder is claimed first, so a folder already there (empty or not, another copy's or an
    * export's) is never taken over, and the copy is built in a private folder beside it and moved into place in one
    * step, so a copy that fails leaves nothing behind. The open project stays open, and nothing in its folder is
    * written. Quitting waits for a copy under way. While the folder does not hold every change yet (the AI is still
@@ -4154,14 +4199,29 @@ export class Controller {
         const unsaved = this.duplicateBlocked(s);
         if (unsaved) throw Object.assign(new Error(unsaved), { code: 'UNSAVED' });
         // The copy is the project itself, brief and to-do list and all, with its sources' settings as the project holds them, and as
-        // the folder holds them too, so they match the collections copied beside them.
+        // the folder holds them too, so they match the collections copied beside them. A fresh site leaves out the
+        // brief and to-do list, and rewrites the documents its client's details were in.
         const sources = await this.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
-        await copyProjectSource(s.dir, tmp, { keepPrivate: true });
+        const freshSite = opts.mode === 'fresh';
+        await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
         await writeExportedSources(tmp, s.state, { keep: true });
+        let kept = s.state;
+        if (freshSite) {
+          // Started over from the documents the copy holds, which a project open read-only here may hold newer than
+          // it shows: nothing of the first client's in them is left behind.
+          // The addresses an export delivered go unread: they are the first site's, whatever state their file is in.
+          await fs.rm(join(tmp, PUBLISHED_FILE), { force: true });
+          const staged = await readState(tmp);
+          const fresh = structuredClone(staged);
+          const problem = startFreshSite(fresh, name);
+          if (problem) throw Object.assign(new Error(problem), { code: 'FRESH' });
+          await writeChangedDocs(tmp, staged, fresh);
+          kept = fresh;
+        }
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.
-        await leaveOutRetiredAssets(tmp, s.state);
+        await leaveOutRetiredAssets(tmp, kept);
       });
       const manifestPath = join(tmp, MANIFEST_FILE);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
@@ -4180,6 +4240,7 @@ export class Controller {
       const err = e as NodeJS.ErrnoException;
       if (err.code === 'STALE_OPENING') return stale;
       if (err.code === 'UNSAVED') return { ok: false, field: 'form', message: err.message };
+      if (err.code === 'FRESH') return { ok: false, field: 'form', message: err.message };
       if (err.code === 'ENOENT' && !existsSync(opts.parentDir)) return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };
       if (err.code === 'EEXIST') return taken;
       if (err.code === 'ENOSPC') return { ok: false, field: 'form', message: 'Your disk is full. Free up some space and try again.' };
