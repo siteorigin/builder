@@ -37,6 +37,7 @@ import { blankPages, describeDraftLink, emptySectionMessage, emptySections, miss
 import { archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, installedFonts, usedPackFonts } from '@catalogue/fonts';
 import { codeNeeds } from './definitions';
+import { contentFieldHolding, type ContentField } from './content-field';
 import { collectionSourceProblems, loopMembers } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
@@ -82,7 +83,15 @@ export interface Diagnostic {
    * telling it apart.
    */
   prop?: string;
+  /**
+   * The content field that holds what it is about (an image with no description, a button with no link, a link to a
+   * draft), so Project health opens that field. Where to fix it, not what the problem is: no part of telling it apart.
+   */
+  at?: ContentField;
 }
+
+/** A diagnostic's `at`, when there is one to give. */
+const withField = (at: ContentField | undefined): { at?: ContentField } => (at ? { at: at.itemId !== undefined ? { prop: at.prop, itemId: at.itemId, field: at.field } : at.field !== undefined ? { prop: at.prop, field: at.field } : { prop: at.prop } } : {});
 
 /** A sample finding's short name (Diagnostic.sample). */
 export interface SampleNaming {
@@ -612,7 +621,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
     // A lone { assetId } is a picture missing its description when the library holds a picture by that ID (#1899).
     if ('assetId' in o && o.assetId && !(isVideoValue(v) && asset?.kind !== 'image') && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
-      out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId });
+      out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId, ...withField(contentFieldHolding(state, tree.nodes[nodeId], (x) => x === v)) });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
   for (const n of Object.values(tree.nodes)) {
@@ -645,7 +654,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     }
   if (owner.kind !== 'component') {
     for (const b of unlinkedButtons(state, tree))
-      out.push({ severity: 'warning', code: 'BUTTON_UNLINKED', message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`, owner, nodeId: b.nodeId });
+      out.push({ severity: 'warning', code: 'BUTTON_UNLINKED', message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`, owner, nodeId: b.nodeId, ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined)) });
     for (const m of unlinkedMenuLinks(state, tree))
       out.push({ severity: 'warning', code: 'MENU_LINK_UNLINKED', message: `${label}: the “${m.label}” menu link has no destination, so it goes nowhere. Choose where it goes, or remove it from the menu.`, owner, nodeId: m.nodeId });
     // Pages and the shared header and footer, as the export notes name them: a collection's layout is read without the
@@ -815,6 +824,7 @@ export function draftLinkDiagnostics(state: ProjectState, parts?: CheckParts): D
     owner: l.owner,
     ...(l.nodeId ? { nodeId: l.nodeId } : {}),
     site: draftLinkSite(l),
+    ...withField(l.at),
     ...(l.owner.kind === 'template' && l.shownOn ? { entryId: l.shownOn } : {})
   }));
 }

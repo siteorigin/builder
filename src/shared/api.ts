@@ -164,6 +164,8 @@ export interface Diagnostic {
   sample?: { what: string; words?: string; photo?: true };
   /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
   prop?: string;
+  /** The content field holding what it is about (an image, a button's link, a link to a draft): see the engine's Diagnostic. */
+  at?: { prop: string; itemId?: string; field?: string };
 }
 
 /**
@@ -698,8 +700,17 @@ export type EditorDestination =
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
-  /** One field of a placement's content: a property, one field of an object (`field`), of a list item (`itemId` and `field`), or a table's row (`itemId`), column (`field`) or cell (both). */
-  | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string };
+  /**
+   * One field of a placement's content: a property, one field of an object (`field`), of a list item (`itemId` and
+   * `field`), or a table's row (`itemId`), column (`field`) or cell (both); or a basic element's own image, link or
+   * text. `control: 'alt'` lands on an image's description rather than its picker.
+   */
+  | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; control?: 'alt' }
+  /**
+   * An element's Style: a placement's part (`partId`, 'root' for the placement itself) or a basic element's own, at
+   * the size (`scope`) its colour was set for, with its Text color or Background row focused when one is named.
+   */
+  | { kind: 'style'; owner: OwnerRef; nodeId: string; partId?: string; prop?: 'color' | 'background'; scope?: 'base' | 'phone' | 'tablet' | 'desktop' };
 
 /** One note about an export, in the order the export said it, with where to fix what it describes when it can be fixed. */
 export interface ExportNote {

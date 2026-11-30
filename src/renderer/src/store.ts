@@ -772,6 +772,8 @@ export interface InspectorFocus {
   prop: string;
   itemId?: string;
   field?: string;
+  /** Which of the field's controls to land on, when not its first: an image's description. */
+  control?: 'alt';
   /** The field's label, to say it has gone. */
   label: string;
 }

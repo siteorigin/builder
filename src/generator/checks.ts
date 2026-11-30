@@ -18,6 +18,7 @@ import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findP
 import { shellLanguages } from '@shared/shell-languages';
 import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
+import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
 import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
@@ -3490,7 +3491,12 @@ export interface DraftLink {
   anchor?: string;
   /** For a link in a collection's layout: the published entry whose page shows it (one of its link fields, say). */
   shownOn?: string;
+  /** On a page or the shared header or footer: the content field of its node that holds the link, when one does. */
+  at?: ContentField;
 }
+
+/** Whether `x` is a stored link going where `link` goes. */
+const sameLink = (x: unknown, link: LinkValue) => !!x && typeof x === 'object' && (x as LinkValue).type === link.type && (x as LinkValue).target === link.target;
 
 /** A draft a link can lead to: a page, or a collection entry. */
 type DraftTarget = { pageId: string; entryId?: undefined } | { entryId: string; pageId?: undefined };
@@ -3655,7 +3661,9 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
       const id = JSON.stringify([src.owner, reportId, key, to]);
       if (seen.has(id)) continue;
       seen.add(id);
-      draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}) });
+      // On a page or a shared part, the field holding it, found by the link itself: its node's own, or the placement's.
+      const at = src.owner.kind === 'page' || src.owner.kind === 'shell' ? contentFieldHolding(state, src.tree().nodes[reportId], (x) => sameLink(x, link)) : undefined;
+      draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}), ...(at ? { at } : {}) });
     }
   // A published entry's text: a link to a draft entry, a page link to a draft page, or a typed address of one.
   for (const { entry, collection } of entries) {

@@ -1,5 +1,7 @@
 import type { Diagnostic, EditorDestination, ExportNote } from '@shared/api';
-import type { ComponentDefinition, ListItem, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ListItem, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
+import { RESPONSIVE_SCOPES, parseStyleScopeKey } from '@shared/types';
+import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
@@ -51,6 +53,11 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const schema = def && Object.hasOwn(def.properties, d.prop) ? def.properties[d.prop] : undefined;
     return schema?.type === 'token' ? { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop } : null;
   }
+  // Text made hard to read by a colour set on the element itself (or a part of it, or an element around it): its Style.
+  if ((d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') && d.nodeId && d.owner && (d.owner.kind === 'page' || d.owner.kind === 'shell')) return styleDestination(state, d.owner as OwnerRef, d.nodeId, d.site);
+  // An image with no description, a button with no link, a link to a draft: the field that holds it, in the Inspector.
+  const field = fieldDestination(state, d);
+  if (field) return field;
   // A verification code the website cannot use is corrected in Search engine verification.
   if (!d.owner && d.code === 'VERIFICATION_INVALID') return { kind: 'site', field: 'verification' };
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.
@@ -89,6 +96,70 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
 export function entryTextDestination(state: ProjectState, entryId: string): EditorDestination | null {
   const found = findEntry(state, entryId);
   return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId, field: 'body' } : null;
+}
+
+/** The findings whose diagnostic names the content field that holds what it is about (Diagnostic.at). */
+const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT']);
+
+/** The content field a finding names (Diagnostic.at), on its element as it is now; an image's at its description. */
+function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {
+  if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive'].includes(d.owner.kind)) return null;
+  const owner = d.owner as OwnerRef;
+  const tree = treeFor(state, owner);
+  if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
+  const { prop, itemId, field } = d.at;
+  return { kind: 'prop', owner, nodeId: d.nodeId, prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}), ...(d.code === 'ALT_MISSING' ? { control: 'alt' as const } : {}) };
+}
+
+type StyleDestination = Extract<EditorDestination, { kind: 'style' }>;
+
+/** A Text color or Background set in `styles` at a size (all sizes first), at rest: the one a contrast finding leads to. */
+function colourSet(styles: ResponsiveStyles | undefined): Pick<StyleDestination, 'prop' | 'scope'> | null {
+  const keys = Object.keys(styles ?? {}).sort((a, b) => Number(b === 'base') - Number(a === 'base'));
+  for (const prop of ['color', 'background'] as const)
+    for (const key of keys) {
+      const at = parseStyleScopeKey(key);
+      if (!at || at.state || !(RESPONSIVE_SCOPES as readonly string[]).includes(at.scope)) continue;
+      const scope = at.scope as ResponsiveScope;
+      if (styles?.[key as keyof ResponsiveStyles]?.[prop] !== undefined) return { prop, ...(scope !== 'base' ? { scope } : {}) };
+    }
+  return null;
+}
+
+/**
+ * Where text too faint to read is fixed when no site style property of its placement chose its colour: the Style of
+ * the placement's part that shows it, else of the placement itself, at the Text color or Background it sets; for a
+ * basic element, its own, else that of the nearest element around it that sets one. With none set anywhere, the
+ * element's Style. Null once the element is gone.
+ */
+export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: string, site?: string): StyleDestination | null {
+  const tree = treeFor(state, owner);
+  const node = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+  if (!tree || !node) return null;
+  if (node.kind === 'instance') {
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    // The design's node the text is in, as the finding's site names it: [placement, design node, ...].
+    let shown: unknown;
+    try {
+      shown = site ? (JSON.parse(site) as unknown[])[1] : undefined;
+    } catch {
+      shown = undefined;
+    }
+    const part = def && typeof shown === 'string' ? Object.keys(def.parts ?? {}).find((p) => p !== 'root' && def.parts[p].nodeId === shown) : undefined;
+    for (const partId of [part, 'root']) {
+      const set = partId ? colourSet(node.overrides?.[partId]) : null;
+      if (set) return { kind: 'style', owner, nodeId, ...(partId !== 'root' ? { partId } : {}), ...set };
+    }
+    return { kind: 'style', owner, nodeId };
+  }
+  for (let at: string | null = nodeId, hops = 0; at && hops < 64; hops++) {
+    const n: GraphNode | undefined = Object.hasOwn(tree.nodes, at) ? tree.nodes[at] : undefined;
+    if (!n) break;
+    const set = n.kind !== 'instance' ? colourSet(n.styles) : null;
+    if (set) return { kind: 'style', owner, nodeId: at, ...set };
+    at = findParent(tree, at)?.parentId ?? null;
+  }
+  return { kind: 'style', owner, nodeId };
 }
 
 const ACCESSIBILITY_CODES = new Set(['HTML_ID_DUPLICATE', 'EMPTY_HEADING', 'LINK_NAME_MISSING', 'BUTTON_NAME_MISSING', 'VIDEO_TITLE_MISSING', 'VIDEO_URL_UNSUPPORTED', 'EMBED_TITLE_MISSING', 'EMBED_URL_UNSUPPORTED', 'MAP_PLACE_UNSUPPORTED']);
@@ -158,6 +229,8 @@ export function destinationLabel(dest: EditorDestination): string {
       return 'Show on page';
     case 'prop':
       return 'Go to field';
+    case 'style':
+      return dest.prop === 'background' ? 'Go to Background' : dest.prop === 'color' ? 'Go to Text color' : 'Go to Style';
   }
 }
 

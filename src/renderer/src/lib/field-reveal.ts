@@ -1,17 +1,24 @@
 // Finding a content field the Inspector shows, and bringing it to the author's attention ("Open in inspector").
 import { fieldControl } from './inspector-focus';
 
-/** What names a content field: the component's property, and for a list item or a table cell, the item (row) and field (column). */
-export type FieldRequest = { prop: string; itemId?: string; field?: string };
+/**
+ * What names a content field: the component's property, and for a list item or a table cell, the item (row) and field
+ * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker).
+ */
+export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' };
+
+/** The controls a request can name within a field. */
+const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = { alt: 'textarea.insp-alt' };
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
-export function revealField(slot: HTMLElement) {
+export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
   // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
   const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = fieldControl(slot);
+  const named = control ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
+  const target = named ?? fieldControl(slot);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-  control?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true });
   box.classList.remove('field-located');
   // Restarts the ring when the same field is opened again.
   void box.offsetWidth;
