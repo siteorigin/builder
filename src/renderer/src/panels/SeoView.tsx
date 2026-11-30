@@ -568,11 +568,10 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
 }
 
 /**
- * A collection's index, or a category's or tag's archive, in the view (#1802): its previews and findings as for any
- * other document, and what it says of itself, which no setting of its own decides. Its search title is its name and the
- * site's, its sharing image the site's, and search engines may always list it while the website publishes it; its
- * description is its collection's (an index) or its category's own, edited here as in the collection's settings, else
- * the wording the website writes for it. A tag has no description of its own to edit.
+ * A collection's index, or a term's archive, in the view (#1802): its previews and findings as for any other document,
+ * and what it says of itself. Its search title is its name and the site's, and its sharing image the site's; its
+ * description is its collection's (an index) or its term's own, else the wording the website writes for it. Search
+ * engines may list an index while the website publishes it; a term's archive can ask them not to.
  */
 function SeoViewArchive({ state, doc, subject, shown, locked }: { state: ProjectState; doc: SeoDocument; subject: ArchiveViewSubject; shown: boolean; locked: boolean }) {
   const headId = useId();
@@ -582,7 +581,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   const findings = row ? docFindings(row) : [];
   const noAddress = !publicUrl(seen.site);
-  // As a document: one search engines can't list (a tag archive asked to be left out) isn't "clear", it is left out.
+  // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
   // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
   const clear = !!row && row.listed && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -706,15 +705,15 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                   )}
                 </div>
               </Field>
-              {term?.taxonomy === 'tags' ? (
+              {term ? (
                 <SwitchRow
                   checked={hidden}
-                  onChange={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'tags', termId: term.id, noindex: v } }], v ? `Hide the “${termLabel}” tag archive from search engines` : `Let search engines list the “${termLabel}” tag archive`)}
+                  onChange={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: term.taxonomy, termId: term.id, noindex: v } }], v ? `Hide the “${termLabel}” ${termKind} archive from search engines` : `Let search engines list the “${termLabel}” ${termKind} archive`)}
                   label="Hide from search engines"
                   hint="When on, search engines are asked not to list this archive, and the sitemap leaves it out. Visitors can still open it and follow its links."
                 />
               ) : (
-                <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its term archives off in its settings to leave it out of the website.">
+                <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index off in its settings to leave it out of the website.">
                   <p className="seo-archive-value">{siteNoindex(state.site) ? 'Asked not to list it: Site visibility hides the whole site' : 'Can be listed'}</p>
                 </Field>
               )}
