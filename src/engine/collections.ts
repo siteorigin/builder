@@ -971,10 +971,11 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * Why going from `before` to `after` changes what a synced collection's entries say, or null: a collection synced
- * afterwards whose entries differ from what they were (a field or grouping taken from them, a term renamed on them, a
- * picture replaced in them; an undo of an edit made before a sync, or one that attaches it again as it takes an edit
- * back). The source is where they change, and its next sync would put back what it says. Its settings (its layout,
- * its order) stay the author's; a collection detached by the change, or made by it, is local. Removing a synced
+ * afterwards whose entries differ from what they were (a term renamed on them, a picture replaced in them; an undo of
+ * an edit made before a sync, or one that attaches it again as it takes an edit back). The source is where they change,
+ * and its next sync would put back what it says. Its settings (its layout, its order, its fields and groupings) stay
+ * the author's, and a field or grouping taken from it takes what its entries held there with it (#2246); a collection
+ * detached by the change, or made by it, is local. Removing a synced
  * collection is refused on its own (see collectionRemove). `except` leaves out a collection, or several: the one a sync
  * writes, or those only restores of saved versions change (#1474). Worded to follow "This" or "it".
  */
@@ -1007,12 +1008,40 @@ function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, 
   });
 }
 
+/**
+ * Whether `after` is `before` settled on the fields and groupings `settings` gives them (see settleEntries): the same
+ * entries, each holding what it held but for the values of fields gone and its filings under groupings or terms gone.
+ */
+function settledEntries(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, settings: CollectionDoc): boolean {
+  const ids = Object.keys(after);
+  if (ids.length !== Object.keys(before).length) return false;
+  const fields = settings.fields ?? {};
+  const taxonomies = settings.taxonomies ?? {};
+  return ids.every((id) => {
+    const b = own(before, id);
+    if (!b) return false;
+    const values = Object.fromEntries(Object.entries(b.values ?? {}).filter(([name]) => Object.hasOwn(fields, name)));
+    const terms = Object.fromEntries(
+      Object.entries(b.terms ?? {}).flatMap(([tax, termIds]) => {
+        const kept = Object.hasOwn(taxonomies, tax) ? termIds.filter((t) => Object.hasOwn(taxonomies[tax].terms, t)) : [];
+        return kept.length ? [[tax, kept]] : [];
+      })
+    );
+    const { values: _v, terms: _t, ...rest } = b;
+    const { values: av, terms: at, ...arest } = after[id];
+    return sameValue(rest, arest) && sameValue(values, av ?? {}) && sameValue(terms, at ?? {});
+  });
+}
+
 export function syncedEntryChange(before: ProjectState, after: ProjectState, except?: string | ReadonlySet<string>): string | null {
   const excepted = (id: string) => (typeof except === 'string' ? id === except : !!except?.has(id));
   for (const c of Object.values(after.collections ?? {})) {
     if (!isSyncedCollection(c?.settings) || excepted(c.settings.id)) continue;
     const was = own(before.collections ?? {}, c.settings.id);
     if (!was || sameValue(was.entries, c.entries)) continue;
+    // Still synced, with only what a field or grouping taken from it held taken from its entries (#2246): a sync writes
+    // what its source says into the fields and groupings the collection has, so the next one puts none of it back.
+    if (isSyncedCollection(was.settings) && settledEntries(was.entries, c.entries, c.settings)) continue;
     // Attached again as it was detached (an undo of Detach): the very same entries, each given back only where it came
     // from, by the source it is attached to.
     if (!isSyncedCollection(was.settings) && sameEntriesBut(was.entries, c.entries, c.settings.sourceId!)) continue;
