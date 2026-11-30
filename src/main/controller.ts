@@ -66,7 +66,7 @@ import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBin
 import { HostingError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
-import { createCloudflarePagesAdapter } from './hosting/cloudflare';
+import { createCloudflareAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
 import {
   HOSTING_KIND_LABELS,
@@ -8235,7 +8235,7 @@ export class Controller {
   // -------------------------------------------------------------------------
 
   /** The providers' adapters (main/hosting/provider.ts), one for each provider the app can publish to; tests give fakes. */
-  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflarePagesAdapter() };
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflareAdapter() };
 
   /**
    * What builds and checks a full site with the host's own SvelteKit adapter (#2523, #2524): none until it lands, and
