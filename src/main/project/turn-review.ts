@@ -171,10 +171,10 @@ function stepContext(docs: DocVersions[]): StepContext {
   const added = new Map<string, Obj>();
   const used = new Set<string>();
   for (const { path, before, after } of docs) {
-    if (!COMPONENT_DOC.test(path)) {
-      placedIn(after, used);
-      continue;
-    }
+    // Elements are placed on pages and in the header and footer; nothing else a step writes places one.
+    if (PAGE_DOC.test(path) && isObj(after)) placedIn(after.nodes, used);
+    if (path === `${DOC_DIR}/site.json` && isObj(after)) placedIn(after.shell, used);
+    if (!COMPONENT_DOC.test(path)) continue;
     const def = isObj(after) ? after : isObj(before) ? before : null;
     if (def && typeof def.id === 'string' && typeof def.name === 'string') names.set(def.id, def.name);
     if (before === null && isObj(after) && after.owner === 'theme' && typeof after.id === 'string') added.set(after.id, after);

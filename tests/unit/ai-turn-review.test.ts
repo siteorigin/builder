@@ -756,8 +756,14 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
       { owner: 'Workshops', property: 'Page', change: 'added', after: '/workshops/' },
       { owner: 'Workshops', property: 'Section', change: 'added', after: 'Centered hero' }
     ];
-    // Placed with what it needs, the theme the same: the page says it all.
+    // Placed with what it needs, the theme the same: the page says it all, by the name the step gave the section,
+    // whatever it is called since.
     expect(stepChanges(docs, s.state)).toEqual(placedRows);
+    const renamed = { ...s.state, components: { ...s.state.components, theme_x: { ...Object.values(s.state.components)[0], id: 'theme_x', name: 'Renamed hero' } } };
+    expect(stepChanges(docs, renamed)).toEqual(placedRows);
+    // Placed in a collection entry's data is not placed on the site.
+    const entry = { path: 'siteorigin/collections/books/entries/en_one.json', before: null, after: { id: 'en_one', title: 'One', values: { hero: { kind: 'instance', definitionId: 'theme_x' } } } };
+    expect(stepChanges([entry, ...docs.slice(1)], s.state).map((c) => c.owner)).toEqual(expect.arrayContaining(['Centered hero', 'Site styles']));
     // Brought in but placed nowhere (taken out again in the same turn): the definitions and the pins are news.
     expect(stepChanges(docs.slice(1), s.state)).toEqual([
       { owner: 'Centered hero', property: 'Component', change: 'added' },
@@ -767,6 +773,8 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     const withLock = (after: unknown) => stepChanges([...docs.slice(0, 3), { path: LOCK, before: lock, after }], s.state).slice(2);
     const themeRow = [{ owner: 'Site styles', property: 'Theme', change: 'changed' }];
     expect(withLock({ ...pins, theme: { ...lock.theme, id: 'other' } })).toEqual(themeRow);
+    // Written again with no pin added.
+    expect(withLock({ ...lock })).toEqual(themeRow);
     expect(withLock({ ...pins, theme: { ...lock.theme, version: '9.9.9' } })).toEqual(themeRow);
     expect(withLock({ ...pins, schemaVersion: lock.schemaVersion + 1 })).toEqual(themeRow);
     const [first] = Object.keys(lock.components);
