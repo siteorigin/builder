@@ -784,3 +784,35 @@ describe('articles in the editor and the AI tools', () => {
     expect(headerMenu(s)).toBeNull();
   });
 });
+
+describe('articles in other languages (#2212)', () => {
+  /** A German site with a Japanese article and a French one beside the German one, each on its own language's home. */
+  function multilingual() {
+    let s = createStarterState('business', 'Galerie', false);
+    s.site.language = 'de';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_de', title: 'Neue Ausstellung', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_ja', title: '新しい展覧会', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_fr', title: 'Nouvelle exposition', starter: 'article', articleDate: '2026-11-15' },
+      { type: 'page.create', pageId: 'pg_ja_home', title: 'ホーム' }
+    ]).state;
+    s.pages.pg_ja.language = 'ja';
+    s.pages.pg_ja_home.language = 'JA';
+    s.pages.pg_fr.language = 'fr';
+    return s;
+  }
+
+  it('dates an article’s own header in the article’s language', () => {
+    const s = multilingual();
+    expect(articleRows(s, 'currentPage', 'pg_ja')[0].dateLabel).toBe('2026年12月1日');
+    expect(articleRows(s, 'currentPage', 'pg_fr')[0].dateLabel).toBe('15 novembre 2026');
+    expect(articleRows(s, 'currentPage', 'pg_de')[0].dateLabel).toBe('1. Dezember 2026');
+  });
+
+  it('lists only the articles in the language of the page the list is on', () => {
+    const s = multilingual();
+    expect(articleRows(s, 'articles', 'pg_ja_home').map((r) => [r.id, r.dateLabel])).toEqual([['pg_ja', '2026年12月1日']]);
+    expect(articleRows(s, 'articles', s.site.homePageId).map((r) => r.id)).toEqual(['pg_de']);
+    expect(listedArticles(s, 'pg_ja')).toEqual([]);
+  });
+});
