@@ -162,7 +162,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   } catch {
     siteOrigin = undefined;
   }
-  const media = new MediaTable(root, realRoot, siteOrigin);
+  const media = new MediaTable(root, realRoot, siteOrigin, true);
   /** The site's name, as its SEO plugin fills it into a post's search title. */
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(childText(channel, 'title').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();

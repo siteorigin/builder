@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileDown, TriangleAlert } from 'lucide-react';
+import { Download, FileDown, TriangleAlert } from 'lucide-react';
 import { NOT_IN_FOLDER } from '@shared/api';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
@@ -271,6 +271,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   // The post types ticked, which the review shown brings once it is read again with them.
   const [types, setTypes] = useState(() => chosenTypes(first));
   const [reading, setReading] = useState(false);
+  // Downloading the missing pictures from the old site, which the author asked for (#2131).
+  const [downloading, setDownloading] = useState(false);
   const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
@@ -283,6 +285,14 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const typesRef = useRef<HTMLSpanElement>(null);
   // Read again, the button that had focus is gone: focus goes back to the types chosen, once they can take it.
   const refocus = useRef(false);
+  // Downloaded, the button that had focus is gone: focus goes to what came of it.
+  const downloadedRef = useRef<HTMLElement | null>(null);
+  const refocusDownload = useRef(false);
+  useEffect(() => {
+    if (!refocusDownload.current || reading) return;
+    refocusDownload.current = false;
+    downloadedRef.current?.focus();
+  }, [preview.id, reading]);
   useEffect(() => {
     if (!refocus.current || reading) return;
     refocus.current = false;
@@ -345,6 +355,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length;
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
   const missing = chosen.missing;
+  // Missing pictures the old site may still have, offered to download only when the author asks (#2131).
+  const offered = chosen.downloads?.offered ?? 0;
+  const hosts = chosen.downloads?.hosts ?? [];
+  const downloaded = chosen.downloads?.downloaded ?? 0;
+  const downloadFailed = chosen.downloads?.failed ?? 0;
   const missingList = (
     <ul className="import-names single">
       {missing.map((m, i) => (
@@ -354,16 +369,21 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       ))}
     </ul>
   );
-  /** Read the export again with the post types ticked: its review takes this one's place, or this one stays. */
-  const reread = async () => {
+  /**
+   * Read the export again with the post types ticked: its review takes this one's place, or this one stays. With
+   * `download`, the missing pictures this review offers for that way of importing are downloaded first (#2131).
+   */
+  const reread = async (download?: PostImportExisting) => {
     setReading(true);
+    if (download) setDownloading(true);
     let r: PostImportReviewResult;
     try {
-      r = await api.project.refreshPostImport(preview.id, opening, types);
+      r = download ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download) : await api.project.refreshPostImport(preview.id, opening, types);
     } catch {
-      r = { ok: false, message: 'The export could not be read again. Try again.' };
+      r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
     } finally {
       setReading(false);
+      setDownloading(false);
     }
     // Closed meanwhile: the new review is no one's.
     if (!mounted.current || getState().modal !== own || getState().snapshot?.workspaceKey !== opening || shown.current !== preview.id) {
@@ -375,7 +395,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     setTypes(chosenTypes(r.preview));
     // The choice made for what is already here stands, while the new review still offers it.
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
-    refocus.current = true;
+    if (download) refocusDownload.current = true;
+    else refocus.current = true;
   };
   const run = async () => {
     setBusy(true);
@@ -394,13 +415,15 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     }
     // Pictures that could not be added are each listed in the dialog, which stays over the first post; otherwise the
     // dialog goes and a notice says the import is done, with its Undo.
-    if (r.notes?.length) setDone(r);
+    // So do pictures that could not be downloaded from the old site (#2131): the result lists each, with why.
+    const notDownloaded = downloadFailed > 0;
+    if (r.notes?.length || notDownloaded) setDone(r);
     else close();
     // The first imported post opens in the writer, but never over a post whose text could not be saved: that one stays,
     // with what to do about it above its text.
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
-    if (!r.notes?.length) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
+    if (!r.notes?.length && !notDownloaded) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
   if (done) {
@@ -432,17 +455,21 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           </>
         }
       >
-        <p className="import-result-lead" ref={resultRef} tabIndex={-1}>
-          The import is done, but {plural(notes.length, 'picture', 'pictures')} could not be added
-          {missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} left out during review` : ''}, so{' '}
+        <p className="import-result-lead" ref={resultRef} tabIndex={-1} data-testid="post-import-result-lead">
+          {notes.length
+            ? `The import is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} left out during review` : ''}, so `
+            : `The import is done, but ${plural(missing.length, 'picture was', 'pictures were')} left out during review${downloadFailed ? `, ${downloadFailed === missing.length ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : ''}, so `}
           {notes.length + missing.length === 1 ? 'its post or page shows without it' : 'their posts and pages show without them'}.
         </p>
         {(done.addedToNavigation !== undefined || done.addedToFooter !== undefined) && <p className="import-result-steps">{blogMenuSaid(done, offer)}</p>}
         <p className="import-result-steps">
-          {notes.length === 1
+          {!notes.length
+            ? `To put ${missing.length === 1 ? 'it' : 'them'} back, add ${missing.length === 1 ? 'the picture' : 'each picture'} to Assets, then place it in ${missing.length === 1 ? 'its post or page' : 'each listed post or page'}.`
+            : notes.length === 1
             ? `To put it back, fix the file as described below, add it to Assets, then place it in ${notes[0].posts.length > 1 ? 'each listed post or page' : 'its post or page'}. Or undo the import, fix the file, and import again.`
             : 'To put them back, fix each file as described below, add it to Assets, then place it in each listed post or page. Or undo the import, fix the files, and import again.'}
         </p>
+        {notes.length > 0 && (
         <section className="import-review-group" aria-labelledby="post-import-not-added">
           <ReviewHeading id="post-import-not-added">{plural(notes.length, 'picture', 'pictures')} not added</ReviewHeading>
           <ul className="import-review">
@@ -459,6 +486,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             ))}
           </ul>
         </section>
+        )}
         {missing.length > 0 && (
           // What the review already said would be left out stays on the list of what to put back.
           <section className="import-review-group" aria-labelledby="post-import-left-out">
@@ -665,6 +693,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             'Pictures',
             <>
               {chosen.pictures ? `${chosen.pictures.toLocaleString()} found` : 'None found'}
+              {!!chosen.downloads?.downloaded && <span data-testid="post-import-downloaded">{` (${chosen.downloads.downloaded.toLocaleString()} downloaded from the old site)`}</span>}
               {missing.length > 0 && (
                 <>
                   {' · '}
@@ -699,7 +728,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                   </label>
                 ))}
               </span>
-              {(typesChanged || reading) && (
+              {(typesChanged || (reading && !downloading)) && (
                 <span className="post-import-types-apply">
                   <button className="btn btn-sm" data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
                     {reading ? 'Reading…' : 'Update review'}
@@ -759,6 +788,33 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         <label className="post-import-menu">
           <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))} /> {blogMenuLabel(offer)}
         </label>
+      )}
+      {!blocked && !nothing && (offered > 0 || downloadFailed > 0 || downloaded > 0) && (
+        <section className="import-review-group post-import-download" aria-labelledby="post-import-download" data-testid="post-import-download">
+          <ReviewHeading id="post-import-download">
+            <Download aria-hidden="true" /> {offered > 0 ? `${plural(offered, 'missing picture', 'missing pictures')} may still be on the old site` : 'Pictures from the old site'}
+          </ReviewHeading>
+          {(downloaded > 0 || downloadFailed > 0) && (
+            <p className="post-import-download-result" ref={(el) => void (downloadedRef.current = el)} tabIndex={-1} data-testid="post-import-download-result">
+              {[downloaded ? `${plural(downloaded, 'picture was', 'pictures were')} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you import.` : '', downloadFailed ? `${plural(downloadFailed, 'picture', 'pictures')} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed with the pictures left out, with why.` : ''].filter(Boolean).join(' ')}
+            </p>
+          )}
+          {offered > 0 && (
+            <>
+              <p className="post-import-download-what">
+                {offered === 1 ? 'A picture the posts show is not in the chosen folder.' : `${plural(offered, 'picture', 'pictures')} the posts show are not in the chosen folder.`} Downloading {offered === 1 ? 'it' : 'them'} connects to {hosts.join(', ')} over the internet (HTTPS) and asks for those pictures alone, following a server’s redirect to another secure address when it gives one. Nothing is downloaded unless you choose to. Pictures that download are added to Assets when you import; any that can’t be are listed with why.
+              </p>
+              <span className="post-import-download-apply">
+                <button className="btn btn-sm" data-testid="post-import-download-apply" onClick={() => void reread(existing)} disabled={busy || reading || typesChanged}>
+                  {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
+                </button>
+                <span className="muted" role="status">
+                  {downloading ? `Downloading from ${hosts.join(', ')}. This can take a few minutes for many pictures.` : typesChanged ? 'Update the review with the ticked post types first.' : ''}
+                </span>
+              </span>
+            </>
+          )}
+        </section>
       )}
       {missing.length > 0 &&
         (missing.length <= 3 ? (

@@ -1,6 +1,6 @@
 /**
  * What the import worker reads from a WordPress export or a Markdown folder: posts in the project's own terms, the
- * pictures they show (found beside the export, never fetched), and what was left out. The main process plans the
+ * pictures they show (found beside the export, never fetched by the reader), and what was left out. The main process plans the
  * import from it against the open project (see plan.ts).
  */
 import { createHash } from 'node:crypto';
@@ -139,9 +139,18 @@ export interface SourceMedia {
   key: string;
   /** The reference as the post wrote it. */
   ref: string;
-  /** The file, absolute, checked to be inside the chosen folder. */
+  /** The file, absolute, checked to be inside the chosen folder (or, `downloaded`, inside the review's downloads folder). */
   path?: string;
   problem?: string;
+  /**
+   * A WordPress picture not found in the folder: the HTTPS address the review may offer to download it from (#2131).
+   * Nothing is fetched unless the author asks.
+   */
+  download?: string;
+  /** Its file was downloaded from its address when the author asked, into the review's own folder (download.ts). */
+  downloaded?: true;
+  /** The author asked, and it could not be downloaded: `problem` says why. */
+  downloadFailed?: true;
 }
 
 /** A post type of a WordPress export (`post`, `portfolio`, `tribe_events`) as an import offers it (#2132). */
