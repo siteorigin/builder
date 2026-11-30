@@ -98,12 +98,14 @@ export interface SlotDraft {
   restricted: boolean;
   categories: ComponentCategory[];
   primitives: SlotPrimitive[];
+  /** Components the slot names by ID: kept as they are, and shown as taken so a slot naming one is not "nothing checked". */
+  componentIds: string[];
   /** The most it holds, as typed: blank for no limit. */
   max: string;
 }
 
 export function slotDraft(d: SlotDef): SlotDraft {
-  return { label: d.label, description: d.description ?? '', restricted: restrictsKinds(d), categories: [...(d.categories ?? [])], primitives: [...(d.primitives ?? [])], max: d.max === undefined ? '' : String(d.max) };
+  return { label: d.label, description: d.description ?? '', restricted: restrictsKinds(d), categories: [...(d.categories ?? [])], primitives: [...(d.primitives ?? [])], componentIds: [...(d.componentIds ?? [])], max: d.max === undefined ? '' : String(d.max) };
 }
 
 /** Why a draft can't be saved, in words, or null when it can. */
@@ -127,8 +129,8 @@ const DRAFT_PARTS: Array<{ keys: Array<keyof SlotDraft>; same: (a: SlotDraft, b:
   { keys: ['label'], same: (a, b) => a.label.trim() === b.label.trim() },
   { keys: ['description'], same: (a, b) => a.description.trim() === b.description.trim() },
   {
-    keys: ['restricted', 'categories', 'primitives'],
-    same: (a, b) => a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives)))
+    keys: ['restricted', 'categories', 'primitives', 'componentIds'],
+    same: (a, b) => a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives) && sameSet(a.componentIds, b.componentIds)))
   },
   { keys: ['max'], same: (a, b) => limitOf(a.max) === limitOf(b.max) }
 ];
@@ -172,6 +174,7 @@ export function editSlotOp(def: ComponentDefinition, slot: string, draft: SlotDr
   if (!draft.restricted) {
     if (d.categories !== undefined) op.categories = null;
     if (d.primitives !== undefined) op.primitives = null;
+    if (d.componentIds !== undefined) op.componentIds = null;
     changed ||= restrictsKinds(d);
   } else {
     // In the order the editor lists them, once each. A slot that took anything before is given both lists, so it

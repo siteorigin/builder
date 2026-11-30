@@ -285,6 +285,16 @@ describe('changing a slot’s contract (#655)', () => {
     expect(run(s, [media]).state.components[c.id].slots!.buttons).toEqual({ label: 'Buttons', description: 'Calls', primitives: ['link'], categories: ['media'], max: 2 });
   });
 
+  it('words a slot by category labels and component names, and Anything clears component IDs too (#2312)', () => {
+    const c = withButtons();
+    expect(slotAccepts({ label: 'x', categories: ['social-proof', 'custom'], primitives: ['text'] })).toBe('social proof or your own components and text');
+    const s = run(c.s, [{ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', componentIds: ['layout.section'] }]).state;
+    expect(slotDraft(s.components[c.id].slots!.buttons).componentIds).toEqual(['layout.section']);
+    const anything = editSlotOp(c.def(s), c.slot, draft(s, c.def(s), c.slot, { restricted: false }))!;
+    expect(anything).toMatchObject({ componentIds: null });
+    expect(run(s, [anything]).state.components[c.id].slots!.buttons.componentIds).toBeUndefined();
+  });
+
   it('a slot that took anything takes only what is checked, even nothing', () => {
     const c = withButtons();
     const op = editSlotOp(c.def(c.s), c.slot, draft(c.s, c.def(c.s), c.slot, { restricted: true }));
