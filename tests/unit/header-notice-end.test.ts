@@ -70,7 +70,7 @@ describe('the header notice’s end date (#2136)', () => {
     expect(ended(hidden)).toEqual([]);
     // Hidden on phones only, it still shows on larger screens.
     const phones = structuredClone(s);
-    header(phones).styles = { mobile: { hidden: true } };
+    header(phones).styles = { phone: { hidden: true } };
     expect(ended(phones).map((d) => d.nodeId)).toEqual([headerId(s)]);
     // No page shows the header.
     const none = run(s, ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
