@@ -314,11 +314,17 @@ describe('syncing a source into a project', () => {
       expect([world.imports, assets(), Object.keys(s.state.assets.assets).length, Object.keys(s.state.collections.team.entries)]).toEqual([0, before, library, []]);
       expect(spools()).toEqual([]);
     }
+    // A reply that leaves out one of the pictures its records show.
+    const short: SyncRunner = { run: async (...a) => { const r = await deps.runner.run(...a); r.images.pop(); return r; }, stop: () => deps.runner.stop() };
+    expect(await syncSource({ ...deps, runner: short }, 'people')).toMatchObject({ ok: false, code: 'image' });
+    expect(world.imports).toBe(0);
     // A file lost once importing has begun, and a picture the library cannot take in.
     let read: string | undefined;
     const losing: SyncRunner = { run: async (name, req, opts) => ((read = req.spool), deps.runner.run(name, req, opts)), stop: () => deps.runner.stop() };
     const lost = await syncSource({ ...deps, runner: losing, importImage: async (...a) => (rmSync(join(read!, spoolFile(1))), deps.importImage(...a)) }, 'people');
     expect(lost).toEqual({ ok: false, code: 'image', message: '“People API” was not synced: a picture could not be fetched.' });
+    // The first picture was imported, so the check before importing had passed: reading the second is what failed.
+    expect(world.imports).toBe(1);
     const undecodable = await syncSource({ ...deps, importImage: async () => { throw new Error('Unsupported image.'); } }, 'people');
     expect(undecodable).toEqual({ ok: false, code: 'image', message: '“People API” was not synced: a picture could not be fetched (Unsupported image).' });
     expect(Object.keys(s.state.collections.team.entries)).toEqual([]);
