@@ -379,7 +379,7 @@ function endpointsOf(): EndpointToolHost {
   return {
     list: async () => ({ ok: true, endpoints: [...files.keys()].map(ep), environment }),
     read: async (file) => (files.has(file) ? { ok: true, text: files.get(file)!, hash: hashOf(files.get(file)!) } : { ok: false, message: `${file} is not an endpoint of the site.` }),
-    check: () => ({ ok: true }),
+    check: () => ({ ok: true, reads: { names: [], unnamed: false } }),
     create: async (route, language, text) => {
       const file = `src/routes${route}/+server.${language}`;
       if (files.has(file)) return { ok: false, message: `${route} already has an endpoint.` };

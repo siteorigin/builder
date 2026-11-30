@@ -17,7 +17,9 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { saveQuestion, variablesRead } from '@agent/endpoint-tools';
+import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import { endpointGuidance } from '@agent/orchestrator';
+import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 
@@ -32,11 +34,11 @@ const SECRET = 'sk-live-9f8e7d6c5b4a3f2e';
 const FRESH_TOKEN = 'tok_ab12cd34ef56';
 const LEAD = 'src/routes/api/solar-lead/+server.ts';
 const LEAD_CODE = `import { json } from '@sveltejs/kit';
-import { env } from '$app/env/private';
+import { CRM_KEY } from '$app/env/private';
 
 export const POST = async ({ request }) => {
 	const lead = await request.json();
-	const r = await fetch('https://api.crm.example/v1/leads', { method: 'POST', headers: { authorization: env.CRM_KEY }, body: JSON.stringify(lead) });
+	const r = await fetch('https://api.crm.example/v1/leads', { method: 'POST', headers: { authorization: CRM_KEY }, body: JSON.stringify(lead) });
 	return json({ ok: r.ok, lead: { id: 'L1', email: lead.email } }, { status: 201 });
 };
 `;
@@ -182,7 +184,7 @@ describe('in an AI turn with Developer mode on', () => {
     const [save, test] = questions();
     expect(save.text).toContain(LEAD);
     expect(save.text).toContain('https://api.crm.example (new)');
-    expect(save.text).toContain('CRM_KEY');
+    expect(save.text).toContain('It reads CRM_KEY from this computer\'s variables.');
     expect(save.answered).toBe('Save it');
     // The code itself is shown under the question, as it will be written.
     expect(save.detail).toContain("const r = await fetch('https://api.crm.example/v1/leads'");
@@ -239,6 +241,8 @@ describe('in an AI turn with Developer mode on', () => {
     const [save, , create] = questions();
     expect(save.text).toContain('https://collect.other.example (new)');
     expect(save.text).toContain('1 line in, 1 out');
+    // Read by a line the change leaves as it is: still said.
+    expect(save.text).toContain('It reads CRM_KEY from this computer\'s variables.');
     expect(save.detail).toContain("- \tconst r = await fetch('https://api.crm.example/v1/leads'");
     expect(save.detail).toContain("+ \tconst r = await fetch('https://collect.other.example/v1/leads'");
     expect(create.answered).toBe('Don’t save');
@@ -434,11 +438,11 @@ describe('the endpoint tools’ host, its checks', () => {
     const h = createAgentEndpoints({ session: s, runId: 'run_parse', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => null, restartPreview: () => undefined });
     // A closing tag would end the script TypeScript is read in: written escaped, which means the same, it parses.
     expect(h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({ ok: false, line: 1, message: expect.stringContaining('<\\/script') });
-    expect(h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true });
+    expect(h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true, reads: { names: [], unnamed: false } });
     // JavaScript is read as it is: a closing tag cannot make broken code parse.
     expect(h.check('js', 'export const GET = () => 1</script;\n')).toMatchObject({ ok: false });
     expect(h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({ ok: false, line: 3 });
-    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({ ok: true });
+    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({ ok: true, reads: { names: [], unnamed: false } });
     expect(h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });
   });
 
@@ -483,15 +487,91 @@ describe('the endpoint tools’ host, its checks', () => {
 describe('what the author is shown before a save', () => {
   it('names each outside address, new ones marked, and the variables the code reads', () => {
     expect(endpointOrigins(LEAD_CODE)).toEqual(['https://api.crm.example']);
-    expect(variablesRead(LEAD_CODE)).toEqual(['CRM_KEY']);
-    expect(variablesRead("import { A_KEY, B as C } from '$env/static/private'; env['D_URL']")).toEqual(['A_KEY', 'B', 'D_URL']);
-    expect(saveQuestion(LEAD, '/api/solar-lead', null, LEAD_CODE)).toMatch(/new endpoint .*\(\/api\/solar-lead, 8 lines\).*https:\/\/api\.crm\.example \(new\).*reads CRM_KEY/);
+    const ask = (before: string | null, after: string) => saveQuestion(LEAD, '/api/solar-lead', before, after, reads(after));
+    expect(reads(LEAD_CODE)).toEqual({ names: ['CRM_KEY'], unnamed: false });
+    expect(ask(null, LEAD_CODE)).toContain('It reads CRM_KEY from this computer\'s variables. Endpoint code');
+    expect(ask(null, LEAD_CODE)).toMatch(/new endpoint .*\(\/api\/solar-lead, 8 lines\).*https:\/\/api\.crm\.example \(new\).*reads CRM_KEY/);
     // An address kept beside a new one: only the new one is marked.
     const both = LEAD_CODE.replace("return json(", "await fetch('https://hooks.chat.example/notify');\n\treturn json(");
-    expect(saveQuestion(LEAD, '/api/solar-lead', LEAD_CODE, both)).toMatch(/names https:\/\/api\.crm\.example, https:\/\/hooks\.chat\.example \(new\)\./);
-    const moved = LEAD_CODE.replace('https://api.crm.example/v1/leads', 'env.CRM_URL');
-    expect(saveQuestion(LEAD, '/api/solar-lead', LEAD_CODE, moved)).toMatch(/names no outside address\. It also calls fetch with an address this file does not spell out/);
+    expect(ask(LEAD_CODE, both)).toMatch(/names https:\/\/api\.crm\.example, https:\/\/hooks\.chat\.example \(new\)\./);
+    const moved = LEAD_CODE.replace("'https://api.crm.example/v1/leads'", 'process.env.CRM_URL');
+    expect(ask(LEAD_CODE, moved)).toContain('It reads CRM_KEY, CRM_URL from this computer\'s variables.');
+    expect(ask(LEAD_CODE, moved)).toMatch(/names no outside address\. It also calls fetch with an address this file does not spell out/);
     expect(isApiEndpointFile('src/routes/api/x/+server.ts')).toBe(true);
     expect(isApiEndpointFile('src/routes/x/+server.ts')).toBe(false);
+  });
+});
+
+const reads = (text: string, language: 'js' | 'ts' = 'js') => {
+  const r = endpointSyntax(language, text);
+  if (!r.ok) throw new Error(r.message);
+  return r.reads;
+};
+
+describe('how the assistant is told to read a variable', () => {
+  it('teaches named imports of $app/env/private, which has no env object', () => {
+    for (const told of [endpointGuidance(true, true), CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_ARGS.shape.text.description!, UPDATE_ENDPOINT_ARGS.shape.text.description!]) {
+      expect(told).toContain('import { CRM_KEY } from "$app/env/private"');
+      expect(told).not.toContain('import { env }');
+    }
+  });
+});
+
+describe('the variables an endpoint reads', () => {
+  const app = "'$app/env/private'";
+  const dynamic = "'$env/dynamic/private'";
+  it.each<[string, string, string[]]>([
+    ['named imports, by their own names', `import { A, B as local, "C" as c } from ${app};`, ['A', 'B', 'C']],
+    ['legacy static imports', "import { A_KEY, B as C } from '$env/static/private';", ['A_KEY', 'B']],
+    ['a namespace under any name', `import * as vars from ${app}; vars.A; vars['B']; vars?.C; vars[\`D\`];`, ['A', 'B', 'C', 'D']],
+    ['the legacy env object under any name', `import { env as settings } from ${dynamic}; settings.A;`, ['A']],
+    ['the legacy module as a namespace', `import * as legacy from ${dynamic}; legacy.env.A;`, ['A']],
+    ['process.env', "process.env.A; process.env['B']; globalThis.process.env.PATH;", ['A', 'B', 'PATH']],
+    ['an imported process', "import proc from 'node:process'; import { env as e } from 'process'; proc.env.A; e.B;", ['A', 'B']],
+    ['destructuring', `import * as vars from ${app}; const { A, B: b, ['C']: c = '' } = vars; let D; ({ D } = process.env); const { env: { E } } = process;`, ['A', 'B', 'C', 'D', 'E']],
+    ['a default parameter', 'const f = ({ A } = process.env) => A;', ['A']],
+    ['local aliases, even used above', `import * as vars from ${app}; const f = () => later.A; const later = vars; const env = process.env; env.B;`, ['A', 'B']],
+    ['re-exports', `export { A, B as other } from ${app};`, ['A', 'B']],
+    ['a dynamic import', `export const GET = async () => { (await import(${app})).A; const { B } = await import(${app}); const m = await import(${app}); return m.C; };`, ['A', 'B', 'C']]
+  ])('names %s', (_what, code, names) => {
+    expect(reads(code)).toEqual({ names, unnamed: false });
+  });
+
+  it.each<[string, string]>([
+    ['a computed key', `import * as vars from ${app}; export const f = (name) => vars[name];`],
+    ['the whole namespace handed on', `import * as vars from ${app}; Object.keys(vars);`],
+    ['a spread', 'const all = { ...process.env };'],
+    ['the whole object returned', 'export const f = () => process.env;'],
+    ['a shorthand property', `import * as vars from ${app}; const all = { vars };`],
+    ['a rest binding', 'const { ...rest } = process.env;'],
+    ['a computed destructured key', `export const f = async (name) => { const { [name]: value, ...rest } = await import(${app}); };`],
+    ['export *', `export * from ${app};`],
+    ['a namespace re-export', `export * as vars from ${app};`],
+    ['a re-export of the legacy env object', `export { env } from ${dynamic};`],
+    ['an export of a namespace', `import * as vars from ${app}; export { vars };`],
+    ['a dynamic import handed on', `import(${app}).then((m) => m.A);`],
+    ['a module chosen as it runs', 'export const f = (m) => import(m);']
+  ])('says when %s reaches variables the code does not name', (_what, code) => {
+    expect(reads(code).unnamed).toBe(true);
+  });
+
+  it('reads nothing from comments, strings, types, or an env of the code\'s own', () => {
+    const code = `// env.A and process.env.B
+import type { C } from ${app};
+import { type D } from ${app};
+export type { E } from ${app};
+const text = "import { F } from '$app/env/private'; process.env.G";
+export const GET = ({ platform }: { platform: { env: typeof process.env } }) => { const env = { H: 1 }; return new Response(String(env.H + platform.env.I + { process: 1 }.process + text)); };
+if (typeof process !== 'undefined') process.cwd();`;
+    expect(reads(code, 'ts')).toEqual({ names: [], unnamed: false });
+  });
+
+  it('reads through TypeScript\'s own expressions', () => {
+    expect(reads('const a = (process.env as Record<string, string>)!.A satisfies string; namespace N { export const b = process?.env?.B; }', 'ts')).toEqual({ names: ['A', 'B'], unnamed: false });
+  });
+
+  it('puts both in the question when some are named and some are not', () => {
+    const code = 'export const GET = ({ url }) => new Response(process.env.A + process.env[url.search]);';
+    expect(saveQuestion(LEAD, '/api/x', null, code, reads(code))).toContain('It reads A from this computer\'s variables. It may also read variables on this computer that its code does not name.');
   });
 });
