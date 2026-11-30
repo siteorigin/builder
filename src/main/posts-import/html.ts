@@ -727,6 +727,16 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   );
 }
 
+/**
+ * A piece of a WordPress post's HTML as htmlToRichText reads it before its markup (#2154): its shortcodes read outside
+ * its code, then, with `paragraphs`, its paragraphs written. Each piece is made ready so once, and the pieces are then
+ * read together with neither.
+ */
+export function wordpressHtml(html: string, report: HtmlReport, gallery: GalleryPictures | undefined, paragraphs: boolean): string {
+  const read = outsideCode(html, (t) => readShortcodes(t, report, gallery));
+  return paragraphs ? autop(read) : read;
+}
+
 /** `fn` applied to the parts of `html` outside its code (`<pre>` and `<code>`), which stays as written. */
 function outsideCode(html: string, fn: (text: string) => string): string {
   if (!/<(?:pre|code)[\s>]/i.test(html)) return fn(html);

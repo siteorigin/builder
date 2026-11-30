@@ -97,8 +97,11 @@ describe('reading Page Builder’s serialized layouts', () => {
   it('takes the end of a string whose line breaks all lost their carriage returns before a `";` in the value after it', () => {
     const written = ser(['\r\n'.repeat(13), '";i:1;s:1:"x']).replace(/\r\n/g, '\n');
     expect(phpUnserialize(written)).toEqual(['\r\n'.repeat(13), '";i:1;s:1:"x']);
-    // However many: twelve land the declared length on that `";` exactly.
-    expect(phpUnserialize(ser(['\r\n'.repeat(12), '";i:1;s:1:"x']).replace(/\r\n/g, '\n'))).toEqual(['\r\n'.repeat(12), '";i:1;s:1:"x']);
+    // Twelve land the declared length on that `";` exactly, so it reads whole either way: which it is can't be told,
+    // and neither is taken.
+    expect(phpUnserialize(ser(['\r\n'.repeat(12), '";i:1;s:1:"x']).replace(/\r\n/g, '\n'))).toBeUndefined();
+    // Nor text that never had them, whose lengths read whole with them put back too.
+    expect(phpUnserialize(`a:2:{i:0;s:36:"Keep${'\n'.repeat(16)}";i:1;s:16:"DROP";i:1;s:1:"X";}`)).toBeUndefined();
     // Text that never had them is read as written.
     expect(phpUnserialize(ser(['one\ntwo', 'x']))).toEqual(['one\ntwo', 'x']);
   });
@@ -146,6 +149,8 @@ describe('reading Page Builder’s serialized layouts', () => {
     expect(pageBuilderParts('<p>Plain</p>', 'a:0:{}')).toBeNull();
     expect(pageBuilderParts('<p>Plain</p>', ser({ grids: [] }))).toBeNull();
     expect(pageBuilderParts('<p>Plain</p>', 'N;')).toBeNull();
+    // JSON that can't be read is a damaged layout, not none.
+    expect(pageBuilderParts('', '{"widgets":[')).toEqual([{ widgets: [], damaged: true }]);
     // A layout kept as JSON is read whole, however much else it keeps.
     expect(pageBuilderParts('', JSON.stringify({ ...layout(['SiteOrigin_Widget_Editor_Widget', { text: 'Big' }]), notes: 'x'.repeat(2_100_000) }))).toEqual([{ widgets: [{ kind: 'text', title: '', html: 'Big', autop: true }] }]);
     expect(layoutBlockParts('<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":7}} /-->')).toEqual([{ widgets: [], damaged: true }]);
@@ -154,6 +159,18 @@ describe('reading Page Builder’s serialized layouts', () => {
     // A layout inside another kept as JSON, and its grid given as something other than a number.
     const nested = { widgets: [{ panels_data: JSON.stringify(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'inner' }])), panels_info: { class: 'SiteOrigin_Panels_Widgets_Layout', grid: { toString: 1 }, cell: { toString: 1 } } }] };
     expect(layoutWidgets(nested)).toEqual([{ kind: 'text', title: '', html: 'inner', autop: true }]);
+  });
+
+  it('says where a layout had more widgets than an import brings', () => {
+    const many = layout(...Array.from({ length: 401 }, (_, i): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Editor_Widget', { text: `W${i}` }]));
+    const read = layoutWidgets(many);
+    expect(read.length).toBe(401);
+    expect(read[400]).toEqual({ kind: 'more' });
+  });
+
+  it('reads a video from the first of its sources with an address when the first names a file the export lacks', () => {
+    const parts = shortcodeParts(`[siteorigin_widget class="SiteOrigin_Widget_Video_Widget"]<input type="hidden" data-value="{}" value="${JSON.stringify({ instance: { host_type: 'self', video: { self_sources: [{ self_video: 90 }, { self_video_fallback: 'https://cdn.example/tour.mp4' }] } } }).replace(/"/g, '&quot;')}" />[/siteorigin_widget]`);
+    expect(parts).toEqual([{ widgets: [{ kind: 'video', title: '', url: 'https://cdn.example/tour.mp4', file: '90' }] }]);
   });
 
   it('reads no further than the last closing shortcode, however many open ones follow it', () => {
@@ -363,6 +380,30 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const page = source.pages![0];
     expect(page.widgets).toBeUndefined();
     expect(text(page.body)).toEqual(['p:Tour', 'h2:Literal [gallery ids=50]']);
+  });
+
+  it('keeps a Custom HTML widget’s link whole in a classic post, and notes the widgets a layout had too many of', async () => {
+    const many = layout(['WP_Widget_Custom_HTML', { content: '<a href="https://example.test/">one\n\ntwo</a>' }], ...Array.from({ length: 400 }, (): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Editor_Widget', { text: 'More' }]));
+    const source = await read(wxr([entry('post', 1, 'Links', 'links', '', meta('panels_data', ser(many)))]), site());
+    const first = source.posts[0].body[0];
+    expect(first.type).toBe('p');
+    expect('spans' in first && first.spans.every((x) => x.link?.target === 'https://example.test/')).toBe(true);
+    expect(source.posts[0].notes).toContain('Its Page Builder layout has more widgets than an import brings (400): the rest were left out.');
+  });
+
+  it('leaves a widget whose sections don’t all fit out whole, and again when the page is updated, so it stays a draft', async () => {
+    const s = site();
+    const cta = (n: number): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Cta_Widget', { title: `Offer ${n}`, button: { text: 'Go', url: 'https://shop.example/' } }];
+    const hero: [string, Record<string, unknown>] = ['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h2>One</h2>' }, { content: '<h2>Two</h2>' }] }];
+    const data = layout(...Array.from({ length: 23 }, (_, i) => cta(i)), hero, cta(23));
+    const items = () => wxr([entry('page', 20, 'Offers', 'offers', '', meta('panels_data', ser(data)))]);
+    const { plan, after: first } = commit(s, await read(items(), s));
+    expect(sections(first, '/offers/').filter((x) => x.componentId.startsWith('hero.'))).toEqual([]);
+    expect(sections(first, '/offers/').filter((x) => x.componentId === 'cta.banner').length).toBe(24);
+    expect(plan.pages[0]).toMatchObject({ draft: true, draftReason: 'it has more Page Builder sections than a page is given, so some were left out' });
+    const { plan: again } = commit(first, await read(items(), first), 'update');
+    expect(again.pages[0].draft).toBe(true);
+    expect(again.pages[0].notes).toContain('2 Page Builder sections past the 24 a page is given were left out.');
   });
 
   it('reads a classic post’s captions beside a widget’s shortcode as its own reader does', async () => {

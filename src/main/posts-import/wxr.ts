@@ -10,8 +10,8 @@ import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
-import { pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
+import { autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
 import { MediaTable } from './media';
 import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
@@ -416,16 +416,17 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const parts = pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined);
       if (!parts) body = htmlToRichText(prose(content), opts, report);
       else {
-        // A Page Builder layout (#2154): its widgets read where they are among the text around them, as HTML the
-        // post's own reader then reads with the rest, its shortcodes and (in a classic text) paragraphs with it.
+        // A Page Builder layout (#2154): its widgets read where they are among the text around them, as HTML. Each piece
+        // has its shortcodes read and, a classic text's own, its paragraphs written (a widget's as the widget says), once;
+        // the pieces are then read together with neither.
         const picture = (p: SoPicture) => {
           const listed = p.id ? attachments.get(p.id) : undefined;
           const src = listed?.src || p.url;
           return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
         };
-        const html = (part: string) => (blocks ? part : prose(part));
-        const written = opts;
-        const asHtml = (w: Parameters<typeof widgetHtml>[0]) => widgetHtml(w, picture, autop);
+        const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks);
+        const written = { ...opts, autop: false, shortcodes: false };
+        const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false);
         if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map(asHtml).join('\n'))).join('\n'), written, report);
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
@@ -436,9 +437,12 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           let noted = false;
           const flush = (last = false) => {
             if (!pending.trim()) return;
-            const here = !noted && (last || /<sup\b[^<>]*\bdata-fn=|<!--\s*wp:footnotes\b/i.test(pending));
+            const here = !noted && (last || /<sup\b[^<>]*\bdata-fn\s*=|<!--\s*wp:footnotes\b/i.test(pending));
             if (here) noted = true;
+            // What the text that shows them says of its footnotes stands: no other piece's reading changes it.
+            const { footnotes, lostFootnotes } = report;
             body.push(...htmlToRichText(pending, here ? written : { ...written, wordpress: { footnotes: [] } }, report));
+            if (!here) Object.assign(report, { footnotes, lostFootnotes });
             pending = '';
           };
           const reader = {
@@ -461,11 +465,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
                 continue;
               }
               flush();
-              widgets.push({ at: body.length, sections, fallback: htmlToRichText(asHtml(w), { ...written, wordpress: { footnotes: [] } }, emptyReport()) });
+              const aside = emptyReport();
+              widgets.push({ at: body.length, sections, fallback: htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside) });
             }
           }
           flush(true);
         }
+        if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more'))) layoutNotes.push(`Its Page Builder layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
         const unsupported = unsupportedWidgets(parts).map((n) => `“${widgetName(n)}”`);
         if (unsupported.length) layoutNotes.push(`${unsupported.length === 1 ? 'A Page Builder widget' : 'Page Builder widgets'} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`);
         if (parts.some((p) => 'widgets' in p && p.damaged)) {

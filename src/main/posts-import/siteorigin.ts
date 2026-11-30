@@ -40,8 +40,11 @@ export function phpUnserialize(text: string): Value | undefined {
   // With each line break's lost `\r` put back first: the lengths of text that lost them can still land on a `";` in a
   // later value, while text that never had them can't be read with them. Then as written; then, line endings mixed, by
   // the nearest end that fits.
-  const bare = /(^|[^\r])\n/.test(text);
-  return (bare ? unserialize(text.replace(/\r?\n/g, '\r\n'), false) : undefined) ?? unserialize(text, false) ?? unserialize(text, true);
+  // When both read whole but say different things, which it is can't be told: none is taken.
+  const restored = /(^|[^\r])\n/.test(text) ? unserialize(text.replace(/\r?\n/g, '\r\n'), false) : undefined;
+  const written = unserialize(text, false);
+  if (restored !== undefined && written !== undefined) return JSON.stringify(restored).replace(/\\r\\n/g, '\\n') === JSON.stringify(written) ? written : undefined;
+  return restored ?? written ?? unserialize(text, true);
 }
 
 function unserialize(text: string, lenient: boolean): Value | undefined {
@@ -216,7 +219,9 @@ export type SoWidget =
   | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean }
   | { kind: 'video'; title: string; url: string; file: string }
   /** A widget the import can't bring: its class, as WordPress named it. */
-  | { kind: 'unsupported'; name: string };
+  | { kind: 'unsupported'; name: string }
+  /** Where the widgets past the most a layout brings were left out. */
+  | { kind: 'more' };
 
 const picture = (id: unknown, url: unknown, alt: unknown = ''): SoPicture | null => {
   const a = attachment(id);
@@ -340,10 +345,12 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     case 'SiteOrigin_Widget_Video_Widget': {
       const v = obj(w.video);
       // Its own file: the first of its sources, as the widget now keeps them, or the one it kept before.
-      const source = obj(list(v.self_sources).find((x) => attachment(obj(x).self_video) || plain(obj(x).self_video_fallback)));
+      // Its own file: the first its sources name, as the widget now keeps them, or the one it kept before; and the first
+      // address of one, which plays whether or not the export lists the file.
+      const sources = list(v.self_sources).map(obj);
       const external = plain(w.external_video ?? v.external_video ?? w.video_external);
-      const file = attachment(source.self_video ?? w.self_video ?? v.self_video ?? w.video_self_hosted);
-      const fallback = plain(source.self_video_fallback ?? w.self_video_fallback ?? v.self_video_fallback);
+      const file = sources.map((x) => attachment(x.self_video)).find(Boolean) || attachment(w.self_video ?? v.self_video ?? w.video_self_hosted);
+      const fallback = sources.map((x) => plain(x.self_video_fallback)).find(Boolean) || plain(w.self_video_fallback ?? v.self_video_fallback);
       const self = (w.host_type ?? v.host_type) === 'self';
       const url = self ? fallback : external || fallback;
       return url || file ? { kind: 'video', title: plain(w.title), url, file: self || !url ? file : '' } : null;
@@ -364,7 +371,8 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
 
 /** Every widget of a layout's `panels_data`, in the order it shows them: row by row, column by column. */
 export function layoutWidgets(data: unknown, depth = 0): SoWidget[] {
-  const widgets = list(obj(data).widgets).slice(0, MAX_LAYOUT_WIDGETS * 4);
+  const all = list(obj(data).widgets);
+  const widgets = all.slice(0, MAX_LAYOUT_WIDGETS * 4);
   const place = (v: unknown) => {
     const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,9}$/.test(v.trim()) ? Number(v) : 0;
     return Number.isFinite(n) ? n : 0;
@@ -375,18 +383,28 @@ export function layoutWidgets(data: unknown, depth = 0): SoWidget[] {
   });
   placed.sort((a, b) => a.grid - b.grid || a.cell - b.cell || a.i - b.i);
   const out: SoWidget[] = [];
+  let cut = all.length > widgets.length;
   for (const { w, info } of placed) {
-    if (out.length >= MAX_LAYOUT_WIDGETS) break;
+    if (out.length >= MAX_LAYOUT_WIDGETS) {
+      cut = true;
+      break;
+    }
     const name = typeof info.class === 'string' ? className(info.class) : '';
     if (!name) continue;
     // A layout inside a layout (Page Builder's own Layout Builder widget) brings its widgets in its place.
     if (name === 'SiteOrigin_Panels_Widgets_Layout' || name === 'SiteOrigin_Widget_Layout_Builder_Widget') {
-      if (depth < MAX_LAYOUT_DEPTH) out.push(...layoutWidgets(layoutData(w.panels_data), depth + 1).slice(0, MAX_LAYOUT_WIDGETS - out.length));
+      if (depth < MAX_LAYOUT_DEPTH) {
+        const inner = layoutWidgets(layoutData(w.panels_data), depth + 1).filter((x) => x.kind !== 'more' || ((cut = true), false));
+        if (inner.length > MAX_LAYOUT_WIDGETS - out.length) cut = true;
+        out.push(...inner.slice(0, MAX_LAYOUT_WIDGETS - out.length));
+      } else cut = true;
       continue;
     }
     const widget = readWidget(name, w);
     if (widget) out.push(widget);
   }
+  // Said in the import's notes, never left out without a word.
+  if (cut) out.push({ kind: 'more' });
   return out;
 }
 
@@ -399,7 +417,8 @@ function layoutData(v: unknown): unknown {
   try {
     return JSON.parse(v) as unknown;
   } catch {
-    return null;
+    // Unlike JSON's own null: a layout that can't be read.
+    return undefined;
   }
 }
 
@@ -496,7 +515,7 @@ export function shortcodeParts(content: string): SoPart[] | null {
     const cls = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]);
     const name = decodeEntities(cls?.[1] ?? cls?.[2] ?? '', true);
     // Its settings' attribute never holds a `<`, so each tag is read no further than the next one.
-    const input = /<input\b[^<>]*?\bvalue\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/i.exec(m[2]);
+    const input = /<input\b[^<>]*?\svalue\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/i.exec(m[2]);
     let settings: Obj | null = null;
     try {
       const data = input ? (JSON.parse(decodeEntities(input[1] ?? input[2] ?? '', true)) as unknown) : null;
@@ -596,6 +615,7 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
       return url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
     }
     case 'unsupported':
+    case 'more':
       return '';
   }
 }

@@ -1744,7 +1744,7 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
 interface WidgetPlacer {
   place: (w: SourceWidget, record: boolean) => Array<Omit<PlannedWidget, 'at'>> | null;
   /** Updating page `here`: whether it still has the sections the import made of `w`, widget by widget in order. */
-  keep: (w: SourceWidget) => boolean;
+  keep: (w: SourceWidget) => 'kept' | 'text' | 'over';
   /** Says in `notes` how many of their pictures were left out. */
   noted: (notes: string[]) => void;
 }
@@ -1801,12 +1801,14 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
   // its sections were removed: its words come as text.
   let made = 0;
-  const keep = (w: SourceWidget) => {
+  // One past the most sections a page is given was left out then, and is again (see planPageText).
+  const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
     const would = place(w, false);
-    if (!would) return false;
+    if (!would) return 'text';
+    if (made + would.length > MAX_PAGE_WIDGETS) return 'over';
     const ids = would.map((_, i) => importedWidgetNodeId(made + i));
     made += would.length;
-    return !!here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id));
+    return here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id)) ? 'kept' : 'text';
   };
   return { place, keep, noted };
 }
@@ -1944,6 +1946,8 @@ function planPageText(
   // Page Builder widgets left as they are on a page already here, and those that went into its text instead (#2154).
   let leftAsIs = 0;
   let asText = 0;
+  // Updating: sections past the most a page is given, left out again.
+  let overAgain = 0;
   // Its text between its pictures and its widgets' sections, and the pictures found: pictures one after another go in
   // one gallery.
   const runs: Array<{ pictures: ImageBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
@@ -1978,10 +1982,12 @@ function planPageText(
         // A section the import made that the page still has is left as it is, and still parts the text, as it did
         // when the page was made, so each text section takes its own text. One it doesn't have (the widget went into
         // the text then, or the author removed it) comes as text.
-        if (place?.keep(w)) {
+        const kept = place ? place.keep(w) : 'text';
+        if (kept === 'kept') {
           leftAsIs++;
           runs.push({ widgets: [] });
-        } else w.fallback.forEach(take);
+        } else if (kept === 'over') overAgain += w.sections.length;
+        else w.fallback.forEach(take);
         continue;
       }
       const filled = place ? place.place(w, true) : null;
@@ -2086,10 +2092,9 @@ function planPageText(
   };
   run: for (const r of laid) {
     if ('widgets' in r) {
-      for (const w of r.widgets) {
-        if (filled.length < MAX_PAGE_WIDGETS) filled.push({ at: sections.length, ...w });
-        else unfilled++;
-      }
+      // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes.
+      if (filled.length + r.widgets.length <= MAX_PAGE_WIDGETS) filled.push(...r.widgets.map((w) => ({ at: sections.length, ...w })));
+      else unfilled += r.widgets.length;
       continue;
     }
     if ('galleries' in r) {
@@ -2138,6 +2143,7 @@ function planPageText(
   }
   if (over && !updating) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
+  unfilled += overAgain;
   if (unfilled) notes.push(`${unfilled === 1 ? 'A Page Builder section' : `${unfilled} Page Builder sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`);
   return { sections, gaps, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0, widgets: filled };
 }
