@@ -36,12 +36,25 @@ function blog(theme: string): ProjectState {
 
 const named = (s: ProjectState, name: string) => Object.values(s.collections.posts.settings.template.nodes).find((n) => n.name === name) as GraphNode;
 
-/** The author's own layout: the Next link moved out of its nav, to the top of the reading column. */
+const NOTE = 'More posts on the studio journal page.';
+const CARD = 'Read the next post';
+
+/**
+ * The author's own layout: the Next link moved out of its nav, to the top of the reading column; a note of their own
+ * in the nav beside the Previous link; and a card of their own to the next post at the end of the column.
+ */
 function moved(theme: string): ProjectState {
   const s = structuredClone(blog(theme));
+  const nodes = s.collections.posts.settings.template.nodes;
   const next = named(s, 'Next entry');
-  for (const n of Object.values(s.collections.posts.settings.template.nodes)) if (n.kind === 'element') n.children = n.children.filter((id) => id !== next.id);
-  (named(s, 'Reading column') as ElementNode).children.unshift(next.id);
+  for (const n of Object.values(nodes)) if (n.kind === 'element') n.children = n.children.filter((id) => id !== next.id);
+  const column = named(s, 'Reading column') as ElementNode;
+  column.children.unshift(next.id);
+  nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: NOTE };
+  (named(s, 'Previous and next') as ElementNode).children.push('n_note');
+  nodes.n_card_text = { id: 'n_card_text', kind: 'text', tag: 'p', text: CARD };
+  nodes.n_card = { id: 'n_card', kind: 'element', tag: 'div', link: { $entry: 'nextEntry' }, children: ['n_card_text'] } as ElementNode;
+  column.children.push('n_card');
   return s;
 }
 
@@ -101,12 +114,19 @@ describe.runIf(CAN_PRINT)('printing an entry’s previous and next links in chro
     }
   }, 60_000);
 
-  it('leaves a Next link out of print wherever the author moved it', async () => {
+  it('leaves the links and a card to the next post out of print wherever the author put them, keeping a note of theirs in the nav', async () => {
     const page = await open(await entryPage(moved('foundation'), 'entry-nav-print-moved-'));
     try {
+      const own = () =>
+        page.evaluate<Record<string, boolean>>(`(() => {
+          const seen = (text) => [...document.querySelectorAll('p')].some((p) => p.textContent.trim() === text && p.checkVisibility({ visibilityProperty: true }) && p.getBoundingClientRect().height > 0);
+          return { note: seen(${JSON.stringify(NOTE)}), card: seen(${JSON.stringify(CARD)}) };
+        })()`);
       expect(await shown(page)).toEqual({ prev: true, next: true, nav: true });
+      expect(await own()).toEqual({ note: true, card: true });
       await page.emulateMedia({ media: 'print' });
-      expect(await shown(page)).toEqual({ prev: false, next: false, nav: false });
+      expect(await shown(page)).toEqual({ prev: false, next: false, nav: true });
+      expect(await own()).toEqual({ note: true, card: false });
       expect(await page.evaluate(`document.body.innerText`)).toContain(BODY);
     } finally {
       await page.close();

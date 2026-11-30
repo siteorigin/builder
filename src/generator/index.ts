@@ -5714,22 +5714,32 @@ function articleBodyIds(collection: { settings: { template?: unknown } }): Set<s
 }
 
 /**
- * The class of an entry page's links to the entries listed beside it, and of the nav its layout names for them: ways
- * around the site that a theme can leave out of print.
+ * The class of an entry page's links to the entries listed beside it, and of a nav holding nothing else: ways around
+ * the site that a theme can leave out of print.
  */
 const ENTRY_NAV_CLASS = 'so-entry-nav';
 
 /**
- * The nodes of a collection's layout that take ENTRY_NAV_CLASS, by node ID: links to the previous or next entry
- * (`{ $entry: 'prevEntry' }`, `{ $entry: 'nextEntry' }`), wherever the author put them, and an element named for them
- * (`ariaLabel: { $entry: 'entryNavLabel' }`).
+ * The nodes of a collection's layout that take ENTRY_NAV_CLASS, by node ID: links and cards to the previous or next
+ * entry (`{ $entry: 'prevEntry' }`, `{ $entry: 'nextEntry' }`), wherever the author put them, and an element named for
+ * them (`ariaLabel: { $entry: 'entryNavLabel' }`) while everything in it is one of those. A note or link of the
+ * author's own inside that element keeps it, and only the entry links in it take the class.
  */
 function entryNavIds(collection: { settings: { template?: unknown } }): Set<string> {
-  const nodes = (collection.settings.template as { nodes?: Record<string, GraphNode> } | undefined)?.nodes;
+  const raw = (collection.settings.template as { nodes?: Record<string, GraphNode> } | undefined)?.nodes;
+  const nodes = raw && typeof raw === 'object' ? raw : {};
   const ids = new Set<string>();
   const bound = (v: unknown, fields: readonly string[]) => isEntryBinding(v) && fields.includes(v.$entry);
-  for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {}))
-    if ((n?.kind === 'link' && bound(n.link, ['prevEntry', 'nextEntry'])) || (n?.kind === 'element' && bound(n.ariaLabel, ['entryNavLabel']))) ids.add(n.id);
+  for (const n of Object.values(nodes)) if ((n?.kind === 'link' || n?.kind === 'element') && bound(n.link, ['prevEntry', 'nextEntry'])) ids.add(n.id);
+  // Only entry links, directly or in elements of nothing else (a layout's row); `seen` stops a malformed cycle.
+  const only = (id: string, seen: Set<string>): boolean => {
+    if (ids.has(id)) return true;
+    const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    if (n?.kind !== 'element' || seen.has(id) || !Array.isArray(n.children) || !n.children.length) return false;
+    seen.add(id);
+    return n.children.every((c) => only(c, seen));
+  };
+  for (const n of Object.values(nodes)) if (n?.kind === 'element' && bound(n.ariaLabel, ['entryNavLabel']) && only(n.id, new Set())) ids.add(n.id);
   return ids;
 }
 
