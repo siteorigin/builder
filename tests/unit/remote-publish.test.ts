@@ -643,20 +643,22 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    // Each publish is prepared (the website staged and committed) before its push starts: seconds on a slow runner.
+    const PREPARED = { timeout: 30_000, interval: 50 };
     let running = publish();
-    await vi.waitFor(() => expect(pushed).toEqual(['refs/heads/main']));
+    await vi.waitFor(() => expect(pushed).toEqual(['refs/heads/main']), PREPARED);
     expect(await publish(), 'one at a time').toMatchObject({ ok: false, code: 'busy' });
     c.gitRemoteCancel();
     expect(await running).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' });
     after = 'outcome-unknown';
     running = publish();
-    await vi.waitFor(() => expect(pushed).toHaveLength(2));
+    await vi.waitFor(() => expect(pushed).toHaveLength(2), PREPARED);
     c.gitRemoteCancel();
     expect(await running).toMatchObject({ ok: false, code: 'outcome-unknown' });
     // The project closing stops it too, said as closed.
     after = 'cancelled';
     running = publish();
-    await vi.waitFor(() => expect(pushed).toHaveLength(3));
+    await vi.waitFor(() => expect(pushed).toHaveLength(3), PREPARED);
     c.cancelSiteExports();
     expect(await running).toMatchObject({ ok: false, code: 'closed' });
   });
