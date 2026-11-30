@@ -11,7 +11,9 @@ describe('namedList', () => {
     expect(namedList(['A'])).toBe('A');
     expect(namedList(['A', 'B'])).toBe('A and B');
     expect(namedList(['A', 'B', 'C', 'D'])).toBe('A, B, C and D');
+    expect(namedList(['A', 'B', 'C', 'D', 'E'])).toBe('A, B, C and 2 more');
     expect(namedList(['A', 'B', 'C', 'D', 'E', 'F'])).toBe('A, B, C and 3 more');
+    expect(namedList(['A', 'B', 'C'], 2)).toBe('A and 2 more');
   });
 });
 
@@ -24,7 +26,16 @@ describe('unexportedSentences', () => {
         shared: [{ kind: 'header' }]
       })
     );
-    expect(said).toEqual({ changed: 'Changed since then: “Home”, “Opening hours” and the header.', removed: 'Taken off the website: “Spring sale”.' });
+    expect(said).toEqual({ changed: 'Changed since then: “Home”, “Opening hours” and the header.', removed: 'Removed since then: “Spring sale”.' });
+  });
+
+  it('says only what was removed when nothing else changed, entries among them', () => {
+    const said = unexportedSentences(changes({ pages: [{ id: 'pg_sale', title: 'Spring sale', removed: true }], entries: [{ id: 'en_old', title: 'Old news', collectionId: 'posts', removed: true }] }));
+    expect(said).toEqual({ changed: null, removed: 'Removed since then: “Spring sale” and “Old news”.' });
+  });
+
+  it('names the footer and the site settings', () => {
+    expect(unexportedSentences(changes({ shared: [{ kind: 'footer' }, { kind: 'site' }] })).changed).toBe('Changed since then: the footer and site settings.');
   });
 
   it('names a component and a collection’s settings, and says nothing of what did not happen', () => {

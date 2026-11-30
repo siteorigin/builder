@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { publishedState } from '@generator/index';
 import type { UnexportedChanges } from '@shared/api';
-import type { ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 
 /**
  * What a website is built from, as visitors get it, in parts that can each be said to have changed: every published
@@ -45,6 +45,29 @@ function digest(value: unknown): string {
   return h;
 }
 
+/** Digests of a document as projected for its part, by the document and the projection. */
+const projections = new WeakMap<(doc: never) => unknown, WeakMap<object, string>>();
+
+/** The digest of `doc` as `project` makes it, worked out once for each document. */
+function digestOf<T extends object>(doc: T, project: (doc: T) => unknown): string {
+  let known = projections.get(project as (doc: never) => unknown);
+  if (!known) projections.set(project as (doc: never) => unknown, (known = new WeakMap()));
+  const had = known.get(doc);
+  if (had) return had;
+  const h = digest(JSON.stringify(project(doc)));
+  known.set(doc, h);
+  return h;
+}
+
+/**
+ * A component as its part: an authored component's code apart from its settings, so one read back from its files (its
+ * code added last) reads as the one made in the editor (its code first).
+ */
+const componentPart = ({ source, ...own }: ComponentDefinition) => [own, source];
+
+/** A library file as its part: without the copies made of it after it was added, which follow its file and content. */
+const assetPart = ({ variants: _variants, copiesPending: _pending, ...own }: AssetRecord) => (void [_variants, _pending], own);
+
 const prints = new WeakMap<ProjectState, WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
@@ -63,7 +86,7 @@ export function websitePrint(state: ProjectState): WebsitePrint {
     print[`collection:${cid}`] = { h: digest(settings), n: settings?.name || cid };
     for (const [eid, entry] of Object.entries(entries ?? {})) print[`entry:${eid}`] = { h: digest(entry), n: typeof entry?.title === 'string' ? entry.title : eid, c: cid };
   }
-  for (const [id, component] of Object.entries(live.components)) print[`component:${id}`] = { h: digest(component), n: component?.name || id };
+  for (const [id, component] of Object.entries(live.components)) if (component && typeof component === 'object') print[`component:${id}`] = { h: digestOf(component, componentPart), n: component.name || id };
   // The old addresses as the site keeps them, which the website's redirects and archive pages are worked out from:
   // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
   // change how the same ones read.
@@ -77,9 +100,7 @@ export function websitePrint(state: ProjectState): WebsitePrint {
   print.library = { h: digest(JSON.stringify(library)) };
   for (const [id, asset] of Object.entries(assets)) {
     if (!asset || typeof asset !== 'object') continue;
-    const { variants: _variants, copiesPending: _pending, ...own } = asset;
-    void [_variants, _pending];
-    print[`asset:${id}`] = { h: digest(JSON.stringify(own)), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
+    print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
   prints.set(state, print);
   return print;

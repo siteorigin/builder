@@ -1410,6 +1410,7 @@ export class Session {
       opening: probe?.opening ?? null,
       revision: probe?.revision ?? null,
       newestExport: probe?.exports.newest ?? null,
+      takenAt: new Date().toISOString(),
       exportReport: probe?.exportView?.kept ?? null,
       pageErrors: this.pageErrorCount
     };

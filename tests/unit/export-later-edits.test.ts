@@ -187,9 +187,14 @@ describe('website changes not exported yet (#2137)', () => {
     const homeTitle = c.snapshot()!.state.pages[home.pageId].title;
     expect(c.snapshot()!.unexported).toMatchObject({ path: delivered, format: 'folder', pages: [{ id: home.pageId, title: homeTitle }], entries: [], shared: [] });
 
+    const summary = { exportedAt: c.snapshot()!.recentExports[0].exportedAt, path: delivered, format: 'folder', pages: [{ id: home.pageId, title: homeTitle }], entries: [], shared: [] };
+    expect(c.snapshot()!.unexported).toEqual(summary);
+
     // A draft page, the brief and the to-do list are no part of the website.
     expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' }, { type: 'page.update', pageId: 'pg_soon0001', draft: true }] })).ok).toBe(true);
-    expect(c.snapshot()!.unexported?.pages.map((p) => p.id)).toEqual([home.pageId]);
+    expect((await c.apply({ operations: [{ type: 'brief.update', notes: 'Call the printer on Monday.' }, { type: 'task.add', taskId: 'task_print001', title: 'Call the printer' }] })).ok).toBe(true);
+    expect(c.snapshot()!.state.tasks?.items).toHaveLength(1);
+    expect(c.snapshot()!.unexported).toEqual(summary);
 
     // Closed and opened again by another run of the app: the export is listed, without its preview, and the edit is still not exported.
     const dir = c.session!.dir;
@@ -204,12 +209,17 @@ describe('website changes not exported yet (#2137)', () => {
     const first = again.snapshot()!;
     expect(first.recentExports).toEqual([expect.objectContaining({ kind: 'site', path: delivered, exportedAt })]);
     expect(first.recentExports[0].previewUrl).toBeUndefined();
-    expect(first.unexported).toMatchObject({ path: delivered, exportedAt, pages: [{ id: home.pageId }] });
+    expect(first.unexported).toEqual(summary);
 
     // Undone back to what was exported, nothing is left to export; the export stays listed.
     expect((await again.undo())?.ok).toBe(true);
-    expect(again.snapshot()!.unexported?.pages.map((p) => p.id)).toEqual([home.pageId]);
+    expect(again.snapshot()!.state.tasks).toBeUndefined();
+    expect(again.snapshot()!.unexported).toEqual(summary);
     expect((await again.undo())?.ok).toBe(true);
+    expect(again.snapshot()!.state.pages.pg_soon0001).toBeUndefined();
+    expect(again.snapshot()!.unexported).toEqual(summary);
+    expect((await again.undo())?.ok).toBe(true);
+    expect(homeHeading(again.snapshot()!.state).text).toBe(home.text);
     expect(again.snapshot()!.unexported).toBeNull();
     expect(again.snapshot()!.recentExports.map((e) => e.path)).toEqual([delivered]);
   });
@@ -230,12 +240,24 @@ describe('website changes not exported yet (#2137)', () => {
 
   it('says nothing before the website’s first export, and an editable-project export is not one', async () => {
     const c = await openProject();
-    expect(c.snapshot()!.unexported).toBeUndefined();
+    expect('unexported' in c.snapshot()!).toBe(false);
     env.pick = async () => temp('source');
     const r = await c.exportSource('folder');
     expect(r.ok, r.message).toBe(true);
     expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
-    expect(c.snapshot()!.unexported).toBeUndefined();
+    expect('unexported' in c.snapshot()!).toBe(false);
+
+    // After a website export, an editable-project export leaves what the website is missing as it was.
+    const out = temp('out');
+    env.pick = async () => out;
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop' }] })).ok).toBe(true);
+    const missing = c.snapshot()!.unexported;
+    expect(missing?.path).toBe(join(out, readdirSync(out)[0]));
+    env.pick = async () => temp('source-2');
+    expect((await c.exportSource('folder')).ok).toBe(true);
+    expect(c.snapshot()!.recentExports[0].kind).toBe('source');
+    expect(c.snapshot()!.unexported).toEqual(missing);
   });
 });
 
@@ -258,7 +280,9 @@ describe('laterWebsiteEdits', () => {
     expect(laterWebsiteEdits(s, { ...s, brief: { schemaVersion: 1, purpose: 'Sell books', audience: 'Readers' } as ProjectState['brief'] })).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, manifest: { ...s.manifest, workingCopyName: 'Trial' } })).toBe(false);
     // The private to-do list (#2137).
-    expect(laterWebsiteEdits(s, { ...s, tasks: { schemaVersion: 1, items: [{ id: 'tk_1', title: 'Call the printer', done: false }] } as unknown as ProjectState['tasks'] })).toBe(false);
+    const { state: tasked } = applyOperations(s, [{ type: 'task.add', taskId: 'task_print001', title: 'Call the printer' }]);
+    expect(tasked.tasks?.items).toHaveLength(1);
+    expect(laterWebsiteEdits(s, tasked)).toBe(false);
     // An image's copies, made after it was added.
     const { copiesPending: _pending, ...shop } = s.assets.assets.a_shop;
     void _pending;
@@ -281,6 +305,16 @@ describe('laterWebsiteEdits', () => {
     const font = { id: 'a_serif', name: 'Serif Bold', file: 'static/assets/serif-bold.woff2', mime: 'font/woff2', bytes: 3, hash: 'h4', kind: 'font', createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Serif', weight: '700', style: 'normal' } };
     expect(laterWebsiteEdits(s, withAsset(s, 'a_serif', font))).toBe(true);
     expect(laterWebsiteEdits(withAsset(s, 'a_serif', font), s)).toBe(true);
+  });
+
+  it('reads a code component the same when its code comes back last, as it does from its files (#2137)', () => {
+    const s = base();
+    const made = { schemaVersion: 1, id: 'cmp_hours', componentId: 'project.hours', kind: 'code', owner: 'project', name: 'Hours', source: '<p>9 to 5</p>', sourcePath: 'src/lib/siteorigin/custom/Hours.svelte', properties: [] } as unknown as ProjectState['components'][string];
+    const { source, ...rest } = made as unknown as Record<string, unknown>;
+    const reloaded = { ...rest, source } as unknown as ProjectState['components'][string];
+    const withComponent = (c: ProjectState['components'][string]): ProjectState => ({ ...s, components: { ...s.components, cmp_hours: c } });
+    expect(laterWebsiteEdits(withComponent(made), withComponent(reloaded))).toBe(false);
+    expect(laterWebsiteEdits(withComponent(made), withComponent({ ...reloaded, source: '<p>9 to 6</p>' } as typeof made))).toBe(true);
   });
 
   it('takes a field set to nothing as one left out', () => {

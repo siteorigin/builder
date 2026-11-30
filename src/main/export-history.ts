@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import type { ExportFormat, RecentExport } from '@shared/api';
+import type { ExportFormat, ExportNote, RecentExport } from '@shared/api';
 import type { WebsitePrint } from './later-edits';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, toJson } from './project/fsutil';
@@ -39,7 +39,23 @@ export interface ExportHistory {
 const ISO = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)));
 const PATH = z.string().min(1).max(4096);
 const FORMAT = z.enum(['folder', 'zip']);
-const NOTE = z.object({ message: z.string().max(20_000), destination: z.object({ kind: z.string() }).passthrough().optional() }).strict();
+/** The most notes an export keeps: past what any export says, so a file of more is not one this app wrote. */
+const KEPT_NOTES = 500;
+const ID = z.string().min(1).max(200);
+const OWNER = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: ID }).strict();
+const FIELD = z.string().min(1).max(100);
+/** Where a note's fix is, as the editor follows it (EditorDestination): each kind with what it needs to be followed. */
+const DESTINATION = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('form'), owner: OWNER, nodeId: ID, setting: z.enum(['connection', 'fieldKeys', 'fieldChoices', 'formName']), itemId: ID.optional() }).strict(),
+  z.object({ kind: z.literal('site'), field: FIELD }).strict(),
+  z.object({ kind: z.literal('pageSeo'), pageId: ID, field: FIELD }).strict(),
+  z.object({ kind: z.literal('entry'), collectionId: ID, entryId: ID, field: FIELD, picture: z.number().int().nonnegative().optional() }).strict(),
+  z.object({ kind: z.literal('element'), owner: OWNER, nodeId: ID, entryId: ID.optional() }).strict(),
+  z.object({ kind: z.literal('colors'), scheme: z.enum(['light', 'dark']), token: ID.optional() }).strict(),
+  z.object({ kind: z.literal('prop'), owner: OWNER, nodeId: ID, prop: ID, itemId: ID.optional(), field: ID.optional(), control: z.enum(['alt', 'text']).optional() }).strict(),
+  z.object({ kind: z.literal('style'), owner: OWNER, nodeId: ID, partId: ID.optional(), prop: z.enum(['color', 'background']).optional(), scope: z.enum(['base', 'phone', 'tablet', 'desktop']).optional() }).strict()
+]);
+const NOTE = z.object({ message: z.string().max(20_000), destination: z.unknown().optional() });
 const EXPORT = z
   .object({
     kind: z.enum(['site', 'source']),
@@ -47,18 +63,27 @@ const EXPORT = z
     path: PATH,
     revision: z.number().int().nonnegative(),
     exportedAt: ISO,
-    notes: z.array(NOTE).max(500).optional(),
+    notes: z.array(z.unknown()).optional(),
     netlifyForms: z.boolean().optional(),
     laterEdits: z.literal(true).optional()
   })
   .strict();
 const PART = z.object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() }).strict();
-const FILE_SCHEMA = z
-  .object({
-    exports: z.array(EXPORT).max(KEPT_EXPORTS),
-    website: z.object({ exportedAt: ISO, path: PATH, format: FORMAT, revision: z.number().int().nonnegative(), print: z.record(z.string().max(400), PART) }).strict().optional()
-  })
-  .strict();
+const WEBSITE = z.object({ exportedAt: ISO, path: PATH, format: FORMAT, revision: z.number().int().nonnegative(), print: z.record(z.string().max(400), PART) }).strict();
+const FILE_SCHEMA = z.object({ exports: z.array(z.unknown()).max(KEPT_EXPORTS), website: z.unknown().optional() }).strict();
+
+/**
+ * The notes an export kept, as the editor can show them: the first few, each with its words, and with where to fix it
+ * only when that is a place the editor can follow. A note this app did not write is left out, never the export.
+ */
+function readNotes(notes: readonly unknown[]): ExportNote[] {
+  return notes.slice(0, KEPT_NOTES).flatMap((n): ExportNote[] => {
+    const note = NOTE.safeParse(n);
+    if (!note.success) return [];
+    const destination = note.data.destination === undefined ? null : DESTINATION.safeParse(note.data.destination);
+    return [{ message: note.data.message, ...(destination?.success ? { destination: destination.data as ExportNote['destination'] } : {}) }];
+  });
+}
 
 const EMPTY: ExportHistory = { exports: [] };
 
@@ -87,11 +112,18 @@ export async function readExportHistory(path: string): Promise<{ history: Export
     return { history: EMPTY };
   }
   if (!read.success) return { history: EMPTY };
-  const { exports, website } = read.data;
+  // Each export, and the last website export, read on its own: one this app did not write leaves out only itself.
+  const exports = read.data.exports.flatMap((e): RecentExport[] => {
+    const one = EXPORT.safeParse(e);
+    if (!one.success) return [];
+    const { notes, ...rest } = one.data;
+    return [{ ...rest, ...(notes ? { notes: readNotes(notes) } : {}) }];
+  });
+  const website = read.data.website === undefined ? null : WEBSITE.safeParse(read.data.website);
   // A part named `__proto__` is no part of a print this app writes: the print is left out, as one never made.
   const print = (raw as { website?: { print?: object } }).website?.print;
-  if (print && Object.hasOwn(print, '__proto__')) return { history: { exports: exports as RecentExport[] } };
-  return { history: { exports: exports as RecentExport[], ...(website ? { website: website as WebsiteBaseline } : {}) } };
+  if (!website?.success || (print && Object.hasOwn(print, '__proto__'))) return { history: { exports } };
+  return { history: { exports, website: website.data as WebsiteBaseline } };
 }
 
 /** Write `history` whole at `path`, in place of what was there. Resolves with whether it was written. */
@@ -103,8 +135,8 @@ export async function writeExportHistory(path: string, history: ExportHistory): 
 
 /** The exports as they are kept: the newest few, without the opening's preview or the browser check it reruns. */
 export function keptExports(exports: readonly RecentExport[]): RecentExport[] {
-  return exports.slice(0, KEPT_EXPORTS).map(({ previewUrl: _preview, browserCheck: _check, ...kept }) => {
+  return exports.slice(0, KEPT_EXPORTS).map(({ previewUrl: _preview, browserCheck: _check, notes, ...kept }) => {
     void [_preview, _check];
-    return kept;
+    return { ...kept, ...(notes ? { notes: notes.slice(0, KEPT_NOTES) } : {}) };
   });
 }

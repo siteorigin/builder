@@ -23,7 +23,7 @@ const quoted = (title: string) => `“${title.trim() || 'Untitled'}”`;
 
 /**
  * What changed in the website since its last export (#2137), as the Export dialog says it: what changed or is new, and
- * what was taken off the website, each as a sentence, or null when there is nothing of that kind.
+ * what was removed from it, each as a sentence, or null when there is nothing of that kind.
  */
 export function unexportedSentences(c: UnexportedChanges): { changed: string | null; removed: string | null } {
   const changed: string[] = [];
@@ -32,6 +32,6 @@ export function unexportedSentences(c: UnexportedChanges): { changed: string | n
   for (const part of c.shared) changed.push(part.kind === 'component' ? `the ${quoted(part.name)} component` : part.kind === 'collection' ? `the ${quoted(part.name)} settings` : SHARED[part.kind]);
   return {
     changed: changed.length ? `Changed since then: ${namedList(changed)}.` : null,
-    removed: removed.length ? `Taken off the website: ${namedList(removed)}.` : null
+    removed: removed.length ? `Removed since then: ${namedList(removed)}.` : null
   };
 }

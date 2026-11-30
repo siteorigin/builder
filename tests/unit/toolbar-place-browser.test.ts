@@ -138,6 +138,9 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       w.set({ snapshot: { ...w.current(), unexported: null } });
     });
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
+    expect(await button.getAttribute('data-unexported')).toBeNull();
+    expect(await button.getAttribute('aria-description')).toBeNull();
+    expect(await button.getAttribute('title')).toMatch(/^Export your website/);
   });
 
   it('names what covers a layout: the SEO view, a post previewed, or a component edited everywhere', async () => {

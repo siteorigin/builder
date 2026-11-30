@@ -125,7 +125,7 @@ function openDraftLink(l: DraftLink) {
  * The website changes its last export from this computer left out (#2137): when and where that export went, and what
  * changed since. Information, not a fault: Saved says the project is saved, this says the website files are older.
  */
-function UnexportedNote({ changes }: { changes: UnexportedChanges }) {
+function UnexportedNote({ changes, again }: { changes: UnexportedChanges; again: boolean }) {
   const { changed, removed } = unexportedSentences(changes);
   return (
     <div className="scope-note info export-unexported" data-testid="export-unexported">
@@ -139,7 +139,7 @@ function UnexportedNote({ changes }: { changes: UnexportedChanges }) {
         <ExportPath path={changes.path} compact />
         {changed && <span data-testid="export-unexported-changed">{changed}</span>}
         {removed && <span data-testid="export-unexported-removed">{removed}</span>}
-        <span>Export the website again and upload the new files to publish them.</span>
+        {again && <span>Export the website again to include them.</span>}
       </span>
     </div>
   );
@@ -156,7 +156,10 @@ function exportedOn(iso: string): string {
 function finishedAt(iso: string): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return time;
+  // An export kept from an earlier year says which (#2137).
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`;
 }
 
 /**
@@ -1081,7 +1084,8 @@ export function ExportModal() {
                 <span>
                   <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
                   {e.privateNotes && ' · includes private notes'}
-                  {e.kind === 'site' && unexported && e.path === unexported.path && e.exportedAt === unexported.exportedAt ? ' · newer changes not exported' : e.laterEdits && ' · later edits missing'}
+                  {/* Said of the website as it is now, never of what happened while an export was built: Undo can clear it. */}
+                  {e.kind === 'site' && unexported && e.path === unexported.path && e.exportedAt === unexported.exportedAt && ' · newer changes not exported'}
                 </span>
               </div>
               <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
@@ -1369,11 +1373,15 @@ export function ExportModal() {
           </div>
         )}
         {succeeded ? (
-          history
+          <>
+            {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
+            {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={!readOnly} />}
+            {history}
+          </>
         ) : (
           <>
             {!shown && !busy && <p className="export-intro">Host it anywhere or hand it to a developer. It runs without SiteOrigin Builder.</p>}
-            {unexported && <UnexportedNote changes={unexported} />}
+            {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
             {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
             {readOnly ? (
               <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />

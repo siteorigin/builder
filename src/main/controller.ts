@@ -3968,6 +3968,8 @@ export class Controller {
       await this.dropEarly(s);
       await liveEnded;
       await checksEnded;
+      // Its export history is written in full while this app still holds the folder (#2137).
+      await this.exportHistoryWrites;
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
@@ -8984,7 +8986,8 @@ export class Controller {
       // Its pages are no longer the ones there to check.
       if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
     }
-    this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
+    // Newest first by when each was delivered, so one whose preview was slow to start never goes ahead of a later one (#2137).
+    this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)].sort((a, b) => Date.parse(b.exportedAt) - Date.parse(a.exportedAt));
     this.saveExportHistory(s);
     this.broadcast();
     return true;

@@ -21,22 +21,31 @@ const local = () => {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 const site = (n: number, more: Partial<RecentExport> = {}): RecentExport => ({ kind: 'site', format: 'folder', path: `/exports/site-${n}`, revision: n, exportedAt: `2026-09-${String(n).padStart(2, '0')}T10:42:00.000Z`, ...more });
-const website = { exportedAt: '2026-09-14T10:42:00.000Z', path: '/exports/site-1', format: 'folder' as const, revision: 4, print: { 'page:pg_home': { h: 'abc', n: 'Home' }, header: { h: 'def' }, 'asset:a_font': { h: 'ghi', n: 'Serif', f: true as const } } };
+const website = { exportedAt: '2026-09-01T10:42:00.000Z', path: '/exports/site-1', format: 'folder' as const, revision: 1, print: { 'page:pg_home': { h: 'abc', n: 'Home' }, header: { h: 'def' }, 'asset:a_font': { h: 'ghi', n: 'Serif', f: true as const } } };
 
 describe('the export history file', () => {
   it('keeps the exports and the last website export, without the opening’s preview or browser check', async () => {
     const path = local();
     const check = { id: 'bc1', total: 2, basePath: '', unchecked: [], failed: [] };
-    expect(await writeExportHistory(path, { exports: [site(2, { previewUrl: 'http://127.0.0.1:5000/', browserCheck: check, notes: [{ message: 'Saved.' }], laterEdits: true }), site(1)], website })).toBe(true);
+    const notes = [{ message: 'Add a public URL.', destination: { kind: 'site' as const, field: 'baseUrl' as const } }];
+    // An editable project exported after the website, which stays the last website export.
+    const source = site(2, { kind: 'source', path: '/exports/source-2' });
+    expect(await writeExportHistory(path, { exports: [source, site(1, { previewUrl: 'http://127.0.0.1:5000/', browserCheck: check, notes, laterEdits: true })], website })).toBe(true);
+    const written = JSON.parse(readFileSync(path, 'utf8'));
+    expect(JSON.stringify(written)).not.toMatch(/previewUrl|browserCheck|127\.0\.0\.1/);
     const { history, unread } = await readExportHistory(path);
     expect(unread).toBeUndefined();
-    expect(history.exports).toEqual([site(2, { notes: [{ message: 'Saved.' }], laterEdits: true }), site(1)]);
+    expect(history.exports).toEqual([source, site(1, { notes, laterEdits: true })]);
     expect(history.website).toEqual(website);
   });
 
-  it('keeps the newest exports only', () => {
-    const many = Array.from({ length: KEPT_EXPORTS + 3 }, (_, i) => site(i + 1));
-    expect(keptExports(many).map((e) => e.revision)).toEqual(many.slice(0, KEPT_EXPORTS).map((e) => e.revision));
+  it('keeps the newest ten exports only, and the first notes of each', () => {
+    expect(KEPT_EXPORTS).toBe(10);
+    // Newest first, as Recent exports lists them.
+    const many = Array.from({ length: 13 }, (_, i) => site(13 - i));
+    expect(keptExports(many).map((e) => e.revision)).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+    const noisy = site(1, { notes: Array.from({ length: 600 }, (_, i) => ({ message: `Note ${i}` })) });
+    expect(keptExports([noisy])[0].notes).toHaveLength(500);
   });
 
   it('reads none where there is no file, or one this app did not write', async () => {
@@ -46,8 +55,20 @@ describe('the export history file', () => {
     expect(await readExportHistory(path)).toEqual({ history: { exports: [] } });
     writeFileSync(path, JSON.stringify({ exports: [{ ...site(1), kind: 'other' }] }));
     expect(await readExportHistory(path)).toEqual({ history: { exports: [] } });
-    writeFileSync(path, JSON.stringify({ exports: [], website: { ...website, print: JSON.parse('{"__proto__": {"h": "x"}}') } }));
-    expect((await readExportHistory(path)).history.website).toBeUndefined();
+    // A print with a part this app never names leaves out the print, and keeps the exports.
+    writeFileSync(path, `{"exports": ${JSON.stringify([site(1)])}, "website": ${JSON.stringify({ ...website, print: {} }).replace('"print":{}', '"print":{"__proto__":{"h":"x"}}')}}`);
+    expect(await readExportHistory(path)).toEqual({ history: { exports: [site(1)] } });
+    // One export this app did not write leaves out only itself, and keeps the last website export.
+    writeFileSync(path, JSON.stringify({ exports: [site(2), { ...site(1), kind: 'other' }], website }));
+    expect(await readExportHistory(path)).toEqual({ history: { exports: [site(2)], website } });
+  });
+
+  it('keeps a note whose way to its fix the editor could not follow, without that way', async () => {
+    const path = local();
+    const broken = { message: 'A form sends nowhere.', destination: { kind: 'form', nodeId: 'n1', setting: 'connection' } };
+    const fine = { message: 'Name the site.', destination: { kind: 'site', field: 'name' } };
+    writeFileSync(path, JSON.stringify({ exports: [{ ...site(1), notes: [broken, fine, { nothing: true }] }] }));
+    expect((await readExportHistory(path)).history.exports[0].notes).toEqual([{ message: 'A form sends nowhere.' }, fine]);
   });
 
   it('reads a link as none, and never writes where the local folder is not a folder', async () => {
@@ -58,6 +79,10 @@ describe('the export history file', () => {
     expect(await readExportHistory(path)).toEqual({ history: { exports: [] } });
     const missing = join(dirs[0], 'gone', 'export-history.json');
     expect(await writeExportHistory(missing, { exports: [site(1)] })).toBe(false);
+    // A file where the local folder should be is no folder to write in, nor read from.
+    writeFileSync(join(dirs[0], 'plain'), 'not a folder');
+    expect(await writeExportHistory(join(dirs[0], 'plain', 'export-history.json'), { exports: [site(1)] })).toBe(false);
+    expect((await readExportHistory(join(dirs[0], 'plain', 'export-history.json'))).unread).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says a file it cannot read now is unread, so it is never written over', async () => {
