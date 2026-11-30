@@ -3,8 +3,8 @@ import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, To
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens } from '@generator/index';
-import { colorAtStrength, linkOf } from '@shared/styles';
-import { allTrees } from './tree';
+import { colorAtStrength, linkOf, tokenVar } from '@shared/styles';
+import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
 import { buttonStyleIds } from '@shared/button-styles';
@@ -156,6 +156,82 @@ export function tokenUsageCounts(state: ProjectState): Record<string, number> {
   const out: Record<string, number> = {};
   forEachTokenRef(state, (id) => (out[id] = (out[id] ?? 0) + 1));
   return out;
+}
+
+/** Places CSS text names a token's variable: code component sources and literal style or token values. */
+export function literalTokenUses(state: ProjectState, tokenId: string): string[] {
+  // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
+  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}\\s*[,)]`);
+  const out = new Set<string>();
+  for (const d of Object.values(state.components)) if (d.owner === 'project' && d.kind === 'code' && d.source && re.test(d.source)) out.add(`the source of "${d.name}"`);
+  for (const t of allTrees(state)) {
+    if (t.owner.kind === 'component' && state.components[t.owner.id]?.owner !== 'project') continue;
+    const hit = (rs: unknown) => Object.values((rs ?? {}) as Record<string, Record<string, unknown>>).some((sc) => Object.values(sc ?? {}).some((x) => typeof x === 'string' && re.test(x)));
+    for (const n of Object.values(t.tree.nodes)) if (hit(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(hit)) || itemStyleRecords(n).some(hit)) out.add(t.label);
+  }
+  const label = (id: string) => declaredTokens(state).find((t) => t.id === id)?.label ?? id;
+  for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
+    if (id !== tokenId && typeof v === 'string' && re.test(v)) out.add(`the site style "${label(id)}"`);
+  // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
+  for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) if (id !== tokenId && typeof v === 'string' && re.test(v)) out.add(`the dark palette's "${label(id)}"`);
+  if (state.site.globalCss && re.test(state.site.globalCss)) out.add("the site's custom CSS");
+  return [...out];
+}
+
+/** Where the project links to one site style, by stable ids, as Site styles names it. */
+export interface TokenUsePlaces {
+  /** Pages, by page id. */
+  pages: Map<string, string>;
+  /** The header, the footer, and collections' entry and archive layouts, by owner. */
+  shared: Map<string, string>;
+  /** Components, by definition id. */
+  components: Map<string, string>;
+  /** Colours whose dark-palette value follows it, by token id (kept while the dark palette is off too). */
+  dark: Map<string, string>;
+}
+
+/**
+ * Where the project links to each site style: the same links `tokenUsageCounts` counts, grouped by where they are, so
+ * every counted use can be named. The project's own components count whether or not they are placed (their
+ * definitions are project data); a theme's component counts where it is placed, for the styles its design sets.
+ * Links between light-palette styles are not here: Site styles reads them from the styles themselves.
+ */
+export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces> {
+  const uses = new Map<string, TokenUsePlaces>();
+  const at = (id: string) => uses.get(id) ?? uses.set(id, { pages: new Map(), shared: new Map(), components: new Map(), dark: new Map() }).get(id)!;
+  const markFor = (owner: OwnerRef, label: string) => (id: string) => {
+    if (owner.kind === 'page') at(id).pages.set(owner.id, label);
+    else if (owner.kind === 'component') at(id).components.set(owner.id, label);
+    else at(id).shared.set(`${owner.kind}:${owner.id}`, label);
+  };
+  const scan = (styles: unknown, mark: (id: string) => void) => {
+    for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>)) for (const v of Object.values(scope ?? {})) {
+      const ref = refOf(v);
+      if (ref) mark(ref);
+    }
+  };
+  for (const t of allTrees(state)) {
+    const mark = markFor(t.owner, t.label);
+    if (t.owner.kind === 'component') {
+      const def = state.components[t.owner.id];
+      if (!def || (def.owner !== 'project' && !instancesOf(state, def.id).length)) continue;
+      for (const { option: v } of variantOptions(def)) for (const st of Object.values(v.styles ?? {})) scan(st, mark);
+    }
+    for (const n of Object.values(t.tree.nodes)) {
+      scan(n.styles, mark);
+      if (n.kind === 'instance') for (const o of [...Object.values(n.overrides ?? {}), ...itemStyleRecords(n)]) scan(o, mark);
+    }
+  }
+  // A placement's token property (an accent colour, a spacing step) uses the style it chooses, as does a default.
+  forEachTokenPropRef(state, (id, site) => markFor(site.owner, site.label)(id));
+  const dark = state.tokens.darkOverrides;
+  const labels = new Map(declaredTokens(state).map((t) => [t.id, t.label]));
+  if (dark && typeof dark === 'object')
+    for (const id of Object.keys(dark)) {
+      const ref = refOf(dark[id]);
+      if (ref) at(ref).dark.set(id, labels.get(id) ?? id);
+    }
+  return uses;
 }
 
 /** Theme tokens plus the project's custom tokens, without overrides applied. */

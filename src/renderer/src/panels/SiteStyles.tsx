@@ -1,4 +1,3 @@
-import { variantOptions } from '@shared/variants';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { EntityKind, ProjectState, SiteIdentity, TextStyleValue, TokenDef } from '@shared/types';
@@ -13,8 +12,7 @@ import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { installedFonts } from '@catalogue/fonts';
 import { activePairing, activeTypeScale, availablePairings, pairingOps, scaleRoles, sizeAtWidth, typeScale, typeScaleOps, TYPE_SCALE_CHOICES, type TypeScaleChoice } from '@shared/type-scale';
-import { allTrees, instancesOf } from '@engine/tree';
-import { forEachTokenPropRef, tokenResetOrder } from '@engine/tokens';
+import { tokenResetOrder, tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
 import { api, applyOps, claimRefusals, commitOps, dismissToast, getState, setState, shownAt, toast, undoAction, undoAvailable, useStore } from '../store';
 import { openSiteStyles } from '../lib/actions';
 import { afterEditsSettle } from '../lib/pending';
@@ -47,7 +45,6 @@ import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScop
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
-import { itemStyleRecords } from '@shared/item-styles';
 import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
@@ -163,49 +160,6 @@ const CASES: Array<[string, string]> = [
 ];
 /** A text style's metric with the engine's defaults filled in, so "no case" and "none" compare equal. */
 const metricOf = (v: TextStyleValue | undefined, k: TextMetric) => (v?.[k] ?? (k === 'transform' ? 'none' : undefined));
-
-interface TokenUse {
-  pages: Map<string, string>;
-  components: Map<string, string>;
-  shared: Set<string>;
-}
-
-/**
- * Where this project uses each site style, keyed by stable ids: pages, components (only those placed
- * somewhere) and the shared header/footer that are set to it.
- */
-function tokenUses(state: ProjectState): Map<string, TokenUse> {
-  const uses = new Map<string, TokenUse>();
-  const at = (id: string) => uses.get(id) ?? uses.set(id, { pages: new Map(), components: new Map(), shared: new Set() }).get(id)!;
-  const scan = (styles: unknown, mark: (u: TokenUse) => void) => {
-    for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>))
-      for (const v of Object.values(scope ?? {})) if (v && typeof v === 'object' && 'token' in (v as object)) mark(at(String((v as { token: string }).token)));
-  };
-  for (const t of allTrees(state)) {
-    const mark =
-      t.owner.kind === 'page'
-        ? (u: TokenUse) => u.pages.set(t.owner.id, t.label)
-        : t.owner.kind === 'shell' || t.owner.kind === 'template'
-          ? (u: TokenUse) => u.shared.add(t.label)
-          : (u: TokenUse) => u.components.set(t.owner.id, t.label);
-    if (t.owner.kind === 'component') {
-      const def = state.components[t.owner.id];
-      if (!def || !instancesOf(state, def.id).length) continue;
-      for (const { option: v } of variantOptions(def)) for (const st of Object.values(v.styles ?? {})) scan(st, mark);
-    }
-    for (const n of Object.values(t.tree.nodes)) {
-      scan(n.styles, mark);
-      if (n.kind === 'instance') for (const o of [...Object.values(n.overrides ?? {}), ...itemStyleRecords(n)]) scan(o, mark);
-    }
-  }
-  // A placement's token property (an accent colour, a spacing step) uses the style it chooses.
-  forEachTokenPropRef(state, (id, site) => {
-    if (site.owner.kind === 'page') at(id).pages.set(site.owner.id, site.label);
-    else if (site.owner.kind === 'shell' || site.owner.kind === 'template') at(id).shared.add(site.label);
-    else if (instancesOf(state, site.owner.id).length) at(id).components.set(site.owner.id, site.label);
-  });
-  return uses;
-}
 
 /** The widths the type specimen shows each text style at: a phone, and a desktop window. */
 const SPECIMEN_WIDTHS = [
@@ -1207,7 +1161,7 @@ export function SiteStyles() {
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const uses = useMemo(() => (snap ? tokenUses(snap.state) : new Map<string, TokenUse>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uses = useMemo(() => (snap ? tokenUsePlaces(snap.state) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned
@@ -1364,9 +1318,10 @@ export function SiteStyles() {
     const linked = tokens.filter((x) => refOf(x.value) === id || refOf((x.value as TextStyleValue | undefined)?.family) === id).map((x) => x.label);
     const lines: Array<[string, string[]]> = [
       ['Pages', [...(u?.pages.values() ?? [])]],
-      ['Shared', [...(u?.shared ?? [])]],
+      ['Shared', [...(u?.shared.values() ?? [])]],
       ['Components', [...(u?.components.values() ?? [])]],
-      ['Styles', linked]
+      ['Styles', linked],
+      ['Dark colors', [...(u?.dark.values() ?? [])]]
     ];
     const filled = lines.filter(([, names]) => names.length);
     return { count: filled.reduce((n, [, names]) => n + names.length, 0), lines: filled };
@@ -2337,7 +2292,7 @@ export function SiteStyles() {
       </Section>
 
       <Section title="Your styles" id="tok-custom" defaultOpen={st.tokens.custom.length > 0} scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}>
-        <CustomTokens state={st} say={say} whereUsed={(id) => usesOf(id).lines.flatMap(([, names]) => names)} onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))} />
+        <CustomTokens state={st} say={say} whereUsed={(id) => usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))} onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))} />
       </Section>
 
       <Section title="Site details" id="site-settings" defaultOpen={false} keepMounted scope={siteDetailsScope(site)}>

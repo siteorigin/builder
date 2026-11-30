@@ -103,7 +103,7 @@ import { clone, definitionHash, freshListIds, installComponent, makeInstance, pl
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
-import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
+import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
 import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
 import { formDefaults, settleFormKeys } from './form-keys';
@@ -3671,24 +3671,6 @@ function tokenCreate(state: ProjectState, op: Op<'token.create'>): OpResult {
 }
 
 /** A token's value with references followed, for turning its uses into explicit values. */
-/** Places CSS text names a token's variable: code component sources and literal style or token values. */
-function literalTokenUses(state: ProjectState, tokenId: string): string[] {
-  // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
-  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}\\s*[,)]`);
-  const out = new Set<string>();
-  for (const d of Object.values(state.components)) if (d.owner === 'project' && d.kind === 'code' && d.source && re.test(d.source)) out.add(`the source of "${d.name}"`);
-  for (const t of allTrees(state)) {
-    if (t.owner.kind === 'component' && state.components[t.owner.id]?.owner !== 'project') continue;
-    const hit = (rs: unknown) => Object.values((rs ?? {}) as Record<string, Record<string, unknown>>).some((sc) => Object.values(sc ?? {}).some((x) => typeof x === 'string' && re.test(x)));
-    for (const n of Object.values(t.tree.nodes)) if (hit(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(hit)) || itemStyleRecords(n).some(hit)) out.add(t.label);
-  }
-  for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
-    if (id !== tokenId && typeof v === 'string' && re.test(v)) out.add(`the site style "${id}"`);
-  // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
-  for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) if (id !== tokenId && typeof v === 'string' && re.test(v)) out.add(`the dark palette's "${id}"`);
-  return [...out];
-}
-
 function resolvedTokenValue(state: ProjectState, tokenId: string, scheme: 'light' | 'dark' = 'light'): TokenValue | undefined {
   const tokens = effectiveTokens(state, scheme);
   let v = tokens.find((t) => t.id === tokenId)?.value;
