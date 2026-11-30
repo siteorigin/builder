@@ -846,12 +846,16 @@ function CopyListFields({ state, owner, node, def, lists }: { state: ProjectStat
                 <FieldHome part={`prop:${prop}`} alive={propAlive(owner, node.id, prop)}>
                   {fields.map((field) => {
                     const f = schema.fields[field];
+                    const value = Object.hasOwn(item, field) ? item[field] : f.default;
+                    // A picture is replaced from the library, never added: an item without one has none to change.
+                    const id = f.type === 'image' ? (value as ImageValue | null)?.assetId : undefined;
+                    if (f.type === 'image' && !(typeof id === 'string' && Object.hasOwn(state.assets.assets, id))) return null;
                     const at = { itemId: item.id, field };
                     const set = (value: unknown, edit?: PendingEdit) => claim(prop, at, () => applyListOp(owner, node.id, prop, { kind: 'field', itemId: item.id, field, value, edit }, fieldLabel(state, schema.label, here), `${node.id}:${prop}:${item.id}:${field}`));
                     return (
                       <div key={field} data-field={field}>
                         <FieldHome part={`item:${item.id}:${field}`} alive={rowAlive(owner, node.id, prop, item.id, field)}>
-                          <ScalarField schema={f} value={Object.hasOwn(item, field) ? item[field] : f.default} state={state} onChange={set} copyOnly {...(refused(prop)(at) ? { error: refused(prop)(at) } : {})} />
+                          <ScalarField schema={f} value={value} state={state} onChange={set} copyOnly {...(refused(prop)(at) ? { error: refused(prop)(at) } : {})} />
                         </FieldHome>
                       </div>
                     );

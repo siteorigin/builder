@@ -18,7 +18,10 @@ import { sameValue } from '@shared/same';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
+import { contactMismatch } from '@shared/contact-links';
+import { keptField } from './business-details';
 import { placedItemIndex } from './install';
+import { itemLinkPairs } from './tree';
 import { bindingSites, type BindingSite } from './schema';
 import { shippedAsIs, shippedCopyListed } from './shipped-copy';
 import { shownOnceIn } from './slots';
@@ -197,7 +200,7 @@ function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectSta
 type Leaf =
   | { kind: 'text'; rich: boolean }
   | { kind: 'prop'; prop: string; type: Kind; schema: PropSchema }
-  | { kind: 'item'; prop: string; itemId: string; field: string; type: Kind; list: Extract<PropSchema, { type: 'list' }> };
+  | { kind: 'item'; prop: string; itemId: string; field: string; type: Kind; list: Extract<PropSchema, { type: 'list' }>; /** The item fields whose words show where a link field goes. */ links: readonly { text: string; link: string }[] };
 
 const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -230,6 +233,8 @@ function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, 
       if (leaf) {
         const problem = valueProblem(leaf.type, shown(a, k), shown(b, k), before);
         if (problem) return problem;
+        // Words that show an address or number are where their link goes: they may not come to show another (#2191).
+        for (const { link } of leaf.links.filter((l) => l.text === k)) if (contactMismatch(shown(b, k), shown(b, link)) && !contactMismatch(shown(a, k), shown(a, link))) return 'A copy editor rewords an item’s text but does not change where it links.';
       } else if (!sameValue(shown(a, k), shown(b, k))) return fieldOf(k)?.type === 'link' ? 'A copy editor rewords an item’s text but does not change where it links.' : COPY_ONLY;
     }
   }
@@ -246,7 +251,13 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
   if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText')) return COPY_ONLY;
   // Text kept through a site rename (a brand property of the header or footer) stops following it once it is reworded.
   const kept = new Set(now.keepsText);
-  for (const prop of was.keepsText ?? []) if (!kept.has(prop) && !leaves.some((l) => (l.kind === 'prop' || l.kind === 'item') && l.prop === prop)) return COPY_ONLY;
+  // A kept value of a list's item (detail:…:items[id].value) goes with an edit of that item's field.
+  const edits = (key: string) => {
+    const at = keptField(key);
+    if (!at) return leaves.some((l) => (l.kind === 'prop' || l.kind === 'item') && l.prop === key);
+    return leaves.some((l) => l.prop === at.prop && (l.kind === 'prop' || (l.kind === 'item' && l.itemId === at.itemId && l.field === at.field)));
+  };
+  for (const prop of was.keepsText ?? []) if (!kept.has(prop) && !edits(prop)) return COPY_ONLY;
   if ([...kept].some((prop) => !was.keepsText?.includes(prop))) return COPY_ONLY;
   const props = new Set([...Object.keys(was.props), ...Object.keys(now.props)]);
   for (const prop of props) {
@@ -337,7 +348,7 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       const rows = Array.isArray(placed) ? placed : Array.isArray(list.default) ? list.default : [];
       const at = placedItemIndex(rows as ListItem[], op.owner, node.id, op.itemId);
       if (at < 0 || !isRow(rows[at])) return refuse('A copy editor changes only what is already on the site’s pages, header and footer.');
-      leaf = { kind: 'item', prop: op.prop, itemId: (rows[at] as ListItem).id, field: op.field, type, list };
+      leaf = { kind: 'item', prop: op.prop, itemId: (rows[at] as ListItem).id, field: op.field, type, list, links: itemLinkPairs(def!, op.prop) };
     } else {
       const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;

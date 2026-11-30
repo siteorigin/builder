@@ -738,6 +738,28 @@ describe('the copy of Foundation’s own sections', () => {
     // The address shown is the one its link opens, so changing it would change where the link goes.
     const moved = copyEdit(state, [setField(owner, nodeId, 'items', email.id, 'value', 'someone@evil.example')]);
     expect(moved.problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
+    // Nor in two steps: words first, so the link no longer follows, then another address it does not open.
+    const worded = copyEdit(state, [setField(owner, nodeId, 'items', email.id, 'value', 'Email reception')]);
+    expect(worded.problem).toBeNull();
+    expect(copyEdit(worded.after, [setField(owner, nodeId, 'items', email.id, 'value', 'someone@evil.example')]).problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
+    // An address it opens already is the same place.
+    expect(copyEdit(worded.after, [setField(owner, nodeId, 'items', email.id, 'value', String((email.link as { target: string }).target))]).problem).toBeNull();
+  });
+
+  it('lets an item’s reworded field stop following the site’s details, as the host’s edit would', () => {
+    const { state: start, owner } = shipped();
+    const { state: placed, nodeId, items } = placedList(start, owner, 'contact.details', 'items');
+    const row = items.find((it) => (it.link as { type?: string } | undefined)?.type !== 'email' && (it.link as { type?: string } | undefined)?.type !== 'phone')!;
+    expect(row).toBeDefined();
+    const marker = `detail:address:items[${row.id}].value`;
+    const state = withNode(placed, owner, nodeId, { ...node<InstanceNode>(placed, owner, nodeId), keepsText: [marker] });
+    const { problem, after } = copyEdit(state, [setField(owner, nodeId, 'items', row.id, 'value', 'By appointment only')]);
+    expect(node<InstanceNode>(after, owner, nodeId).keepsText ?? []).not.toContain(marker);
+    expect(problem).toBeNull();
+    // Another item's edit leaves it kept, and the host refuses a batch that drops it all the same.
+    const other = items.find((it) => it.id !== row.id)!;
+    const dropped = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), keepsText: undefined });
+    expect(copyEditorBatchProblem(state, dropped, [setField(owner, nodeId, 'items', other.id, 'label', 'Visit')])).not.toBeNull();
   });
 
   it('replaces an item’s picture from the library, and leaves a list shown from a collection to the host', () => {
@@ -746,7 +768,7 @@ describe('the copy of Foundation’s own sections', () => {
     const pictured = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), props: { ...node<InstanceNode>(state, owner, nodeId).props, items: items.map((it, i) => (i === 0 ? { ...it, portrait: { assetId: 'pic1', alt: 'Ana' } } : it)) } });
     expect(copyEdit(pictured, [setField(owner, nodeId, 'items', items[0].id, 'portrait', { assetId: 'pic2', alt: 'Ana, smiling' })]).problem).toBeNull();
     expect(copyEdit(pictured, [setField(owner, nodeId, 'items', items[0].id, 'portrait', { assetId: 'pic2', alt: '' })]).problem).toMatchObject({ message: expect.stringMatching(/description/) });
-    const connected = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), listSources: { items: { query: { collection: 'people' }, fields: { quote: 'excerpt' } } } as InstanceNode['listSources'] });
+    const connected = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), listSources: { items: { query: { collectionId: 'people' }, fields: { quote: 'excerpt' } } } });
     expect(copyEdit(connected, [setField(owner, nodeId, 'items', items[0].id, 'quote', 'Lovely work.')]).problem).toEqual({ operationIndex: 0, message: 'A copy editor cannot change content that comes from elsewhere.' });
   });
 
@@ -1011,7 +1033,7 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'items', itemId: items[0].id, field: 'link' })).toBe(false);
     expect(copyEditableCode(state, grant, { owner, nodeId: grid, prop: 'headingLevel' })).toBe(false);
     // A list shown from a collection is the collection's to change.
-    const connected = withNode(state, owner, grid, { ...node<InstanceNode>(state, owner, grid), listSources: { items: { query: { collection: 'services' }, fields: { title: 'title' } } } });
+    const connected = withNode(state, owner, grid, { ...node<InstanceNode>(state, owner, grid), listSources: { items: { query: { collectionId: 'services' }, fields: { title: 'title' } } } });
     expect(copyEditableListsOf(connected, grant, at(owner, grid))).toEqual([]);
     expect(copyBatchProblem(connected, grant, [title])).not.toBeNull();
   });
