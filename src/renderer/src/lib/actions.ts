@@ -1993,17 +1993,18 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
   if (getState().postOpening) return toast('A new entry is still opening. Try again once it has.', 'info');
   noteContentChoice();
   const choice = contentChoiceCount();
-  const where = () => {
-    const s = getState();
-    return JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.pageId, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
-  };
-  const from = where();
+  const start = getState();
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  const from = view(start);
+  // Another page chosen, not one that stands in for a page removed meanwhile.
+  const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
   // The menu itself may still be on screen, closing; any other dialog (the writer's own picture dialog) is in the way.
-  const still = () => where() === from && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
-  if (!entryId) return openCollectionList(collectionId, still);
-  const saved = getState().post?.entryId === entryId || (await saveOpenPost());
+  const still = () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
+  // Everything held, then the text once more: what was typed while a field saved is not covered by the first.
+  const saved = (entryId !== undefined && start.post?.entryId === entryId) || ((await saveOpenPost()) && (await flushOpenPost()));
   if (!still()) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  if (!entryId) return openCollectionList(collectionId, still);
   // One started while that save ran takes its place.
   if (getState().postOpening) return;
   const ref = { collectionId, entryId };

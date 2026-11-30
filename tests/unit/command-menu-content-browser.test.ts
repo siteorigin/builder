@@ -29,10 +29,13 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, post: s.post, postView: s.postView, leftTab: s.leftTab, contentCollection: s.contentCollection }; };',
-  "window.__reopen = (post = null) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, post, postView: 'write', leftTab: 'pages', contentCollection: null, toasts: [] }));",
+  "window.__reopen = (post = null) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, mode: 'edit', post, postView: 'write', leftTab: 'pages', contentCollection: null, toasts: [] }));",
   'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
   // A writer holding an entry whose fields can, or cannot, be saved.
-  'window.__writer = (saves) => { window.__unregister?.(); window.__unregister = setOpenWriter(async () => true, async () => saves); };',
+  'window.__writer = (saves, text = true) => { window.__unregister?.(); window.__unregister = setOpenWriter(async () => text, async () => saves); };',
+  // A writer whose save waits to be let go, with Preview chosen or not meanwhile.
+  'window.__slowWriter = () => { window.__unregister?.(); const wait = new Promise((r) => (window.__finish = () => r(true))); window.__unregister = setOpenWriter(async () => true, () => wait); };',
+  "window.__preview = () => useStore.setState({ mode: 'preview' });",
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'cmdk' ? h(CommandMenu) : null; }",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
 ].join('\n');
@@ -84,7 +87,7 @@ function withContent(state: ProjectState): ProjectState {
     bulk: collection({ id: 'bulk', name: 'Bulk', route: '/bulk/' }, Array.from({ length: 130 }, (_, i) => entry(`en_bulk${i}`, `item-${i}`, `Item ${i}`, 1))),
     kana: collection({ id: 'kana', name: 'Kana', route: '/kana/' }, [...Array.from({ length: 9 }, (_, i) => entry(`en_ka${i}`, ['ははは', 'ばはは', 'はばは', 'ははば', 'ぱはは', 'はぱは', 'ははぱ', 'ばばは', 'ばはば'][i], 'Kana', 2)), entry('en_papapa', 'ぱぱぱ', 'Kana', 1)]),
     // A route it keeps from when it had pages claims nothing.
-    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1), { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string }])
+    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1), { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' }])
   };
   return state;
 }
@@ -231,14 +234,35 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
     const stayed = { post: ada, leftTab: 'pages', contentCollection: null };
     expect(await enter()).toMatchObject(stayed);
+    expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
     await type('Council Ordinances', ada);
     await expect.poll(() => first().textContent()).toContain('Council Ordinances');
     expect(await enter()).toMatchObject(stayed);
     expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
+    // Text typed while a field saved, and refused, keeps the entry too.
+    await page.evaluate('window.__writer(true, false)');
+    await type('ord-2026-42', ada);
+    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+    expect(await enter()).toMatchObject(stayed);
     await page.evaluate('window.__writer(true)');
     await type('ord-2026-42', ada);
     await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
     expect((await enter()).post).toEqual(cycling);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens after a slow save, unless the author has gone elsewhere meanwhile', async () => {
+    const ada = { collectionId: 'people', entryId: 'en_ada1' };
+    for (const elsewhere of [false, true]) {
+      await page.evaluate('window.__slowWriter()');
+      await type('ord-2026-42', ada);
+      await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+      expect((await enter()).post).toEqual(ada);
+      if (elsewhere) await page.evaluate('window.__preview()');
+      await page.evaluate('window.__finish()');
+      await settle();
+      expect(((await page.evaluate('window.__store()')) as Seen).post).toEqual(elsewhere ? ada : cycling);
+    }
     expect(errors).toEqual([]);
   });
 });
