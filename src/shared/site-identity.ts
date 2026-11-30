@@ -6,6 +6,7 @@
  */
 import type { EntityKind, SiteDoc, SiteIdentity } from './types';
 import { dialString } from './contact-links';
+import { readPastedPlace } from './map';
 
 export const ENTITY_KINDS: readonly EntityKind[] = ['Organization', 'LocalBusiness', 'Person'];
 export const ENTITY_KIND_LABELS: Record<EntityKind, string> = { Organization: 'Organization', LocalBusiness: 'Local business', Person: 'Person' };
@@ -362,10 +363,20 @@ export function openingHoursText(periods: readonly string[], language = 'en'): s
   return out.join('; ');
 }
 
-/** A map position typed as “latitude, longitude” (“-33.92, 18.42”). Empty text is none. */
+/**
+ * A map position typed as “latitude, longitude” (“-33.92, 18.42”), or pasted as a link to the place on a map or a
+ * map's embed snippet (shared/map.ts). Empty text is none.
+ */
 export function checkCoordinates(input: string): Checked<{ latitude: number; longitude: number } | null> {
   const text = input.trim();
   if (!text) return ok(null);
+  const pasted = readPastedPlace(text);
+  if (pasted.status === 'refused') return no(pasted.message);
+  if (pasted.status === 'place') {
+    const { latitude, longitude } = pasted.place;
+    if (latitude === undefined || longitude === undefined) return no('This map link names the place but not its position. Copy the link while the map shows the place, or enter the latitude and longitude, such as -33.92, 18.42.');
+    return checkGeo({ latitude, longitude });
+  }
   const parts = text.split(/\s*[,;]\s*|\s+/).filter(Boolean);
   if (parts.length !== 2 || parts.some((p) => !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(p))) return no('Enter the latitude and the longitude as two numbers, such as -33.92, 18.42.');
   return checkGeo({ latitude: Number(parts[0]), longitude: Number(parts[1]) });

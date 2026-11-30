@@ -452,6 +452,108 @@ describe('the site’s business details on its pages', () => {
   });
 });
 
+describe('maps that show the site’s place (#2124)', () => {
+  const PLACE = { ...FLORIST, geo: { latitude: -33.9205, longitude: 18.4185 } };
+  const insertMap = (s: ProjectState, componentId: 'media.map' | 'block.map', props?: Record<string, unknown>) => {
+    const page = contactPage(s).id;
+    const next = apply(s, { type: 'node.insert', owner: { kind: 'page', id: page }, componentId, ...(props ? { props } : {}) } as EditOperation);
+    return { s: next, map: (t: ProjectState) => placed(t, page, componentId) };
+  };
+  const place = (n: InstanceNode) => [n.props.address, n.props.latitude, n.props.longitude];
+
+  it('places a Map section or a Compact map at the site’s address and position', () => {
+    const s = apply(business(), identity(PLACE));
+    for (const id of ['media.map', 'block.map'] as const) {
+      const { s: t, map } = insertMap(s, id);
+      expect(place(map(t))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+    }
+  });
+
+  it('places a map at the address alone while the site has no position, and leaves a place an insert gives', () => {
+    const s = apply(business(), identity(FLORIST));
+    const bare = insertMap(s, 'media.map');
+    expect(place(bare.map(bare.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
+    const given = insertMap(apply(s, identity({ geo: { latitude: -33.9205, longitude: 18.4185 } })), 'media.map', { latitude: '51.4545', longitude: '-2.5879' });
+    expect(place(given.map(given.s))).toEqual(['', '51.4545', '-2.5879']);
+  });
+
+  it('moves a map that shows the site’s place when the address or position changes, and fills one placed empty', () => {
+    const empty = insertMap(business(), 'block.map');
+    let s = apply(empty.s, identity(PLACE));
+    expect(place(empty.map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+    s = apply(s, identity({ geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(empty.map(s))).toEqual(['4 Bree Street, Cape Town', '-33.92', '18.42']);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town' }));
+    expect(place(empty.map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
+    // Clearing the position leaves the map where it is.
+    s = apply(s, identity({ geo: null }));
+    expect(place(empty.map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
+  });
+
+  it('keeps the whole place of a map given one of its own', () => {
+    const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    // Its own position: the address it shares with the site stays too, so the map never says two places.
+    let s = apply(placedMap, { type: 'instance.setProp', owner: { kind: 'page', id: contactPage(placedMap).id }, nodeId: map(placedMap).id, prop: 'latitude', value: '-33.95' } as EditOperation);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.95', '18.4185']);
+  });
+
+  it('keeps a map’s own place that the site’s comes to match, until the author edits it', () => {
+    const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    const page = contactPage(shop).id;
+    const warehouse = { address: '1 Dock Road, Cape Town', geo: { latitude: -33.9, longitude: 18.43 } };
+    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    let s = apply(shop, set('address', warehouse.address), set('latitude', '-33.9'), set('longitude', '18.43'));
+    // The site moves to the warehouse the map already shows, then on to an office: the map stays at the warehouse.
+    s = apply(s, identity(warehouse));
+    expect(detailPlaces(s, { owner: { kind: 'page', id: page }, node: map(s) })[0]?.kept).toBe(true);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['1 Dock Road, Cape Town', '-33.9', '18.43']);
+    // Kept only while it matches: back at the warehouse and edited, it is the author's choice again, and follows.
+    s = apply(s, identity(warehouse));
+    s = apply(s, { type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(s).id, prop: 'latitude', value: '-33.90' } as EditOperation);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
+  });
+
+  it('leaves every map where it is when part of the site’s place is cleared, even as the rest changes', () => {
+    const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    const s = apply(placedMap, identity({ address: '9 Long Street, Cape Town', geo: null }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+  });
+
+  it('leaves maps where they are when the site’s position goes past the edge of a web map, as when it is cleared', () => {
+    const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    let s = apply(placedMap, identity({ address: '1 Pole Road', geo: { latitude: 86, longitude: 18 } }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+    // From then on the map's place is its own: correcting the site's position leaves it.
+    s = apply(s, identity({ geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+    const fresh = insertMap(apply(business(), identity({ ...PLACE, geo: { latitude: 86, longitude: 18 } })), 'block.map');
+    expect(place(fresh.map(fresh.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
+  });
+
+  it('keeps both a map’s own place and a text of its own that the site’s new address comes to match', () => {
+    const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'block.map');
+    const page = contactPage(shop).id;
+    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    const B = '1 Dock Road, Cape Town';
+    let s = apply(shop, set('address', B), set('latitude', '-33.9'), set('longitude', '18.43'), set('caption', B));
+    s = apply(s, identity({ address: B, geo: { latitude: -33.9, longitude: 18.43 } }));
+    expect([...(map(s).keepsText ?? [])].sort()).toEqual(['detail:address:address', 'detail:address:caption', 'detail:address:latitude', 'detail:address:longitude']);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect([...place(map(s)), map(s).props.caption]).toEqual([B, '-33.9', '18.43', B]);
+  });
+
+  it('names the map with the address’s places, and counts a position change in what a preview reaches', () => {
+    const { s, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    expect(detailPlaces(s, { owner: { kind: 'page', id: contactPage(s).id }, node: map(s) }).map((p) => [p.prop, p.detail, p.shows])).toEqual([['address', 'address', 'site']]);
+    const moved = visibleReach([identity({ geo: { latitude: -33.92, longitude: 18.42 } })], s);
+    expect([...moved.pages]).toEqual([contactPage(s).id]);
+    expect(visibleReach([identity({ geo: { latitude: -33.92, longitude: 18.42 } })], apply(business(), identity(PLACE))).pages.size).toBe(0);
+  });
+});
+
 describe('what the editor says about where a detail shows', () => {
   it('names the places beside each Site details field, and the samples still to replace', () => {
     const s0 = business();
