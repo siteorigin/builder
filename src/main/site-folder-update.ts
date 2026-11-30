@@ -98,9 +98,8 @@ async function readRecords(userData: string, setAside = false): Promise<Record<s
 /** The identity of the folder at `folder` (not following a link), or null when it is not a folder. */
 export async function folderIdentity(folder: string): Promise<string | null> {
   const st = await fs.lstat(folder, { bigint: true }).catch(() => null);
-  // A disk that gives no file numbers cannot tell one folder from another. When it was made tells a folder that took a
-  // deleted one's number apart from it.
-  return st?.isDirectory() && st.ino !== 0n ? `${st.dev}:${st.ino}:${st.birthtimeNs}` : null;
+  // A disk that gives no file numbers cannot tell one folder from another.
+  return st?.isDirectory() && st.ino !== 0n ? `${st.dev}:${st.ino}` : null;
 }
 
 /** The record of `folder` when it is a website folder this app exported (from any project); else null. */

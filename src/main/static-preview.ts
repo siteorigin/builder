@@ -49,6 +49,8 @@ export class StaticPreviews {
    * site's base path when it is published in a sub-folder.
    */
   async serve(root: string, base = '', only?: ReadonlySet<string>): Promise<string> {
+    // Compared without case: a disk that folds it can name a delivered file with the spelling of a folder already there.
+    const delivered = only && new Set([...only].map((p) => p.toLowerCase()));
     const generation = this.generation;
     // The folder this export was written to. Whatever is at the path later (the folder moved away and another export,
     // or anything else, put there) is not this proof, and is never served under its address.
@@ -102,7 +104,7 @@ export class StaticPreviews {
         const stat = await fs.stat(real);
         if (!stat.isFile()) throw new Error('not a file');
         // `only`: the files the export delivered, by forward-slash path; anything else in the folder is not the website.
-        if (only && !only.has(relative(realRoot, real).split(sep).join('/'))) throw new Error('not delivered');
+        if (delivered && !delivered.has(relative(realRoot, real).split(sep).join('/').toLowerCase())) throw new Error('not delivered');
         const size = stat.size;
         // Ranges are a GET's alone; one that asks for them only if the file is unchanged (If-Range) gets all of it, as
         // there is no validator here to say it is.

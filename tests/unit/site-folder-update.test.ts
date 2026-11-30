@@ -291,6 +291,10 @@ describe('the preview of a website folder', () => {
       const url = await previews.serve(site, '', new Set(['index.html']));
       expect(await (await fetch(new URL('/', url))).text()).toBe('home');
       expect((await fetch(new URL('/credentials.json', url))).status).toBe(404);
+      // A delivered file whose folder kept another spelling on disk is still the website's.
+      const other = tree({ 'About/index.html': 'about' });
+      const url2 = await previews.serve(other, '', new Set(['about/index.html']));
+      expect(await (await fetch(new URL('/About/', url2))).text()).toBe('about');
     } finally {
       previews.stopAll();
     }
