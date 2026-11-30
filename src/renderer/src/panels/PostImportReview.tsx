@@ -792,7 +792,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       {!blocked && !nothing && (offered > 0 || downloadFailed > 0 || downloaded > 0) && (
         <section className="import-review-group post-import-download" aria-labelledby="post-import-download" data-testid="post-import-download">
           <ReviewHeading id="post-import-download">
-            <Download aria-hidden="true" /> {offered > 0 ? `${plural(offered, 'missing picture', 'missing pictures')} may still be on the old site` : 'Downloading from the old site'}
+            <Download aria-hidden="true" /> {offered > 0 ? `${plural(offered, 'missing picture', 'missing pictures')} may still be on the old site` : 'Pictures from the old site'}
           </ReviewHeading>
           {(downloaded > 0 || downloadFailed > 0) && (
             <p className="post-import-download-result" ref={(el) => void (downloadedRef.current = el)} tabIndex={-1} data-testid="post-import-download-result">

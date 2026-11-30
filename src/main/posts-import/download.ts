@@ -133,36 +133,43 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
   const fetchImage = opts.fetchImage ?? platformFetchImage;
   const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
   const queue = [...new Set(urls)].filter((u) => !store.outcomes.has(u)).slice(0, MAX_DOWNLOADS);
-  const deadline = Date.now() + (opts.deadlineMs ?? DOWNLOAD_DEADLINE_MS);
+  const deadlineMs = opts.deadlineMs ?? DOWNLOAD_DEADLINE_MS;
+  const deadline = Date.now() + deadlineMs;
+  // Stopped by the author, or past the deadline: a fetch still under way is let go, and its picture offered again.
+  const ended = AbortSignal.any([opts.signal, AbortSignal.timeout(Math.max(0, deadlineMs))]);
   // Bytes kept, and the most the pictures being fetched may still bring: a picture is asked for only while a whole
   // picture's worth of the budget is left, so the fetches at once never bring more than it.
   let bytes = 0;
   let reserved = 0;
   let stalls = 0;
-  const stopped = () => opts.signal.aborted || stalls >= DOWNLOAD_STALLS || Date.now() >= deadline || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
-  /** Settles when the download is stopped: a fetch still finding its host's address is not waited for. */
-  const stop = new Promise<null>((resolve) => {
-    if (opts.signal.aborted) resolve(null);
-    else opts.signal.addEventListener('abort', () => resolve(null), { once: true });
-  });
+  const stopped = () => ended.aborted || Date.now() >= deadline || stalls >= DOWNLOAD_STALLS || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
 
-  /** The bytes and type of the very address offered, or why it has none; null when the download was stopped. */
+  /** The bytes and type of the very address offered, or why it has none; null when the download ended first. */
   const fetchOne = async (url: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean } | null> => {
     const timer = AbortSignal.timeout(timeoutMs);
-    const signal = AbortSignal.any([opts.signal, timer]);
+    const signal = AbortSignal.any([ended, timer]);
     reserved += MAX_PICTURE_BYTES;
+    // Settles when the picture's time is up or the download ends, so a fetch still finding its host's address is not
+    // waited for. Its own, and let go of once the fetch is done, so nothing keeps a picture's bytes after.
+    let onAbort: (() => void) | undefined;
+    const gaveUp = new Promise<'gave up'>((resolve) => {
+      if (signal.aborted) return resolve('gave up');
+      onAbort = () => resolve('gave up');
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
     try {
-      const got = await Promise.race([fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem), stop]);
-      if (!got) return null;
+      const got = await Promise.race([fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem), gaveUp]);
+      if (got === 'gave up') return ended.aborted ? null : failure(url, null, true);
       if (!got.bytes) return { problem: `${hostOf(url)} did not send it`, stalled: false };
       bytes += got.bytes.byteLength;
       return { bytes: got.bytes, mime: got.mime };
     } catch (e) {
-      // Stopped by the author: nothing is said of it, and it is offered again.
-      if (opts.signal.aborted) return null;
+      // Stopped, or past the deadline: nothing is said of it, and it is offered again.
+      if (ended.aborted) return null;
       return failure(url, e, timer.aborted);
     } finally {
       reserved -= MAX_PICTURE_BYTES;
+      if (onAbort) signal.removeEventListener('abort', onAbort);
     }
   };
 
