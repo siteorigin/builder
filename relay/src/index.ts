@@ -415,7 +415,7 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 </section>
 <p class="host-note" id="host-note" hidden></p>
 <main class="stage" id="stage" hidden>
-  <p class="point-hint" id="point-hint" hidden><span id="point-hint-text">Click anything on the site to point it out to the host.</span> <kbd>Esc</kbd> cancels.</p>
+  <p class="point-hint" id="point-hint" hidden><span id="point-hint-text">Click anything on the site to point it out to the host.</span> <kbd>Esc</kbd> cancels. <button type="button" class="point-cancel" id="point-cancel">Cancel</button></p>
   <div class="frame" id="frame"></div>
   <div class="veil" id="veil" hidden>
     <div class="notice"><span class="glyph" id="veil-glyph" aria-hidden="true"></span><h2 id="veil-title" tabindex="-1"></h2><p id="veil-text"></p><p class="veil-time" id="veil-time" hidden></p><button type="button" class="btn btn-primary" id="veil-action" hidden>Try again</button></div>

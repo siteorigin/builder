@@ -744,7 +744,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
 
   it('names where each note is and its width, keeps resolved notes folded away, and pins a note to what the guest clicks (#2188)', async () => {
     const marked = (title: string, ctx: string) =>
-      `<!doctype html><html><head><title>${title}</title></head><body style="margin:0"><h1>${title}</h1><nav><a href="/">Home</a> <a id="to-about" href="/about/">About</a></nav><section data-so-ctx="${ctx}" data-so-node="n_title"><a id="go" href="/elsewhere/" style="display:block;height:40px">Section</a></section></body></html>`;
+      `<!doctype html><html><head><title>${title}</title></head><body style="margin:0"><h1>${title}</h1><nav><a href="/">Home</a> <a id="to-about" href="/about/">About</a></nav><section data-so-ctx="${ctx}" data-so-node="n_title"><a id="go" href="/elsewhere/" style="display:block;height:40px">Section</a></section><div data-so-ctx="template:tp_post" data-so-node="n_body"><p id="tpl">A collection’s layout</p></div></body></html>`;
     const s = await scene({ site: new Map([['/', marked('Home', 'page:pg_home|n_card')], ['/about/', marked('About', 'page:pg_about|n_card')]]) });
     try {
       const guestId = await ask(s);
@@ -782,6 +782,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
 
       // The guest pins a note to what it clicks: the notes step aside, the click does nothing else, and they come back.
       await s.tab.fill('#note-text', 'Make this bigger');
+      // Something of a collection's layout, not this page's own, is no pin.
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#tpl');
+      await poll(async () => !!(await s.tab.textContent('#note-error'))?.includes('can’t be pinned'), 'the guest told it can’t be pinned');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
       await s.tab.click('#note-pin');
       expect(await s.tab.isVisible('#notes')).toBe(false);
       expect(await s.tab.textContent('#point-hint-text')).toBe('Click the part of the page your note is about.');
@@ -792,6 +798,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(new URL(frame.url()).pathname).toBe('/');
       expect(await s.tab.textContent('#note-pin')).toBe('Pin somewhere else');
       expect(s.host.has('spotlight:pointed')).toBe(false);
+      // Widened before it is sent, the note keeps the width it was begun at: the layout it is about.
+      await s.tab.click('[data-viewport="desktop"]');
+      // A click outside put the notes away; they open again with the note and its pin as they were.
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
       await s.tab.click('#note-send');
       const add = await s.host.next('rpc:request');
       expect(add).toMatchObject({ method: 'notes.add', args: [{ text: 'Make this bigger', previewPath: '/', target: hero, viewportWidth: 390 }] });
@@ -800,6 +812,15 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
 
+      await s.tab.click('[data-viewport="mobile"]');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      // The hint's Cancel, for a screen with no Escape key, stops picking too.
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await s.tab.click('#point-cancel');
+      await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
+      await frame.waitForSelector('html:not([data-siteorigin-pointing])', { state: 'attached' });
       // Escape stops picking: the notes come back, with nothing pinned.
       await s.tab.fill('#note-text', 'Second thought');
       await s.tab.click('#note-pin');
@@ -834,6 +855,31 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/about/)');
       // Removed, the pin goes and the note is on the page as a whole.
       await s.tab.click('#note-unpin');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('stops picking what to pin a note to when the site’s own router moves to another page (#2188)', async () => {
+    const s = await scene({ site: routedSite() });
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true, places: {} });
+      await s.tab.uncheck('#follow');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true, places: {} });
+      await s.tab.waitForSelector('#note-pin:not([disabled])');
+      await s.tab.fill('#note-text', 'On the home page');
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      // The router moves on: the pick stops there, the notes come back, and the next click is the site's own.
+      await frame.evaluate(`go('/about/')`);
+      await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
+      await frame.waitForSelector('html:not([data-siteorigin-pointing])', { state: 'attached' });
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/)');
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
     } finally {
       await s.done();

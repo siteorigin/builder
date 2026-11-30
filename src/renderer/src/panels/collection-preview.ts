@@ -33,7 +33,7 @@ function holds(): () => boolean {
 }
 
 /** Show a collection's index in the preview, as visitors get it. */
-export function viewIndex(route: string, name: string) {
+export function viewIndex(route: string, name: string, width?: number) {
   jumps++;
   // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
   leaveStudio();
@@ -51,6 +51,8 @@ export function viewIndex(route: string, name: string) {
       toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
       return;
     }
+    // A note's width (#2188), once the index can open.
+    showNoteWidth({ viewportWidth: width });
     if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
   })());
 }
@@ -86,8 +88,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
   if (note.entryId === undefined) {
     if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
     uncover();
-    showNoteWidth(note);
-    viewIndex(collection.settings.route, collection.settings.name);
+    viewIndex(collection.settings.route, collection.settings.name, note.viewportWidth);
     return;
   }
   const ref = { collectionId: collection.settings.id, entryId: note.entryId };

@@ -8,6 +8,7 @@ import { archivePages } from '@shared/archives';
 import { siteEntries } from '@shared/collections';
 import { utf8Length } from '@shared/live/messages';
 import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft, type NotePlace } from '@shared/live/notes';
+import { noteTargetShown } from '../../renderer/src/lib/noteHandoff';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 
@@ -222,14 +223,16 @@ export function notePlace(state: ProjectState, draft: NoteDraft): NotePlace | st
     const at = draft.previewPath !== undefined ? placeAtPath(state, draft.previewPath) : undefined;
     if (!at) return 'Notes can be left on the site’s pages, and this is not one of them.';
     if ('collectionId' in at) return target ? 'A note on a collection’s page cannot be pinned to something on it.' : at;
-    return pinned(at.pageId, target);
+    return pinned(state, at.pageId, target);
   }
   if (!Object.hasOwn(state.pages, draft.pageId)) return 'That page is no longer in the project.';
-  return pinned(draft.pageId, target);
+  return pinned(state, draft.pageId, target);
 }
 
-function pinned(pageId: string, target: ElementRef | null): NotePlace | string {
+function pinned(state: ProjectState, pageId: string, target: ElementRef | null): NotePlace | string {
   if (target && !(target.owner.kind === 'page' && target.owner.id === pageId) && target.owner.kind !== 'shell') return 'A note can be pinned to something on its page, or in the header or footer.';
+  // Pinned only to what the page shows now: a guest's preview may be older than the project (#2188).
+  if (target && !noteTargetShown(state, { pageId, target })) return 'What the note is pinned to is no longer on that page. Pin it again, or leave it on the page.';
   return { pageId, target };
 }
 

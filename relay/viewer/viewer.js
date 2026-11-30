@@ -40,6 +40,7 @@ const ui = {
   point: /** @type {HTMLButtonElement} */ ($('point')),
   pointHint: $('point-hint'),
   pointHintText: $('point-hint-text'),
+  pointCancel: /** @type {HTMLButtonElement} */ ($('point-cancel')),
   viewports: /** @type {HTMLButtonElement[]} */ ([...root.querySelectorAll('[data-viewport]')]),
   openInBuilder: $('copy-invite'),
   handoff: $('handoff'),
@@ -257,10 +258,12 @@ let notesLoading = null;
 let notesAgain = false;
 /** @type {string | null} */
 let notePath = null;
+/** The frame's width when the note being written was begun (#2188): the layout it is about, whatever the width later. */
+let noteBeganWidth = /** @type {number | undefined} */ (undefined);
 /**
- * What the note being written is pinned to on its page (#2188), as the frame's bridge named what the guest clicked, and
- * the frame's width then: kept until it is sent or the guest removes it, wherever the frame goes meanwhile.
- * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>>; width: number } | null}
+ * What the note being written is pinned to on its page (#2188), as the frame's bridge named what the guest clicked:
+ * kept until it is sent or the guest removes it, wherever the frame goes meanwhile.
+ * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>> } | null}
  */
 let notePin = null;
 let noteSending = false;
@@ -600,7 +603,7 @@ function endAccess() {
   notePlaces = {};
   notesAgain = false;
   guestNotes = true;
-  notePath = null;
+  setNotePath(null);
   notePin = null;
   ui.noteText.value = '';
   ui.noteList.replaceChildren();
@@ -823,6 +826,7 @@ window.addEventListener('message', (event) => {
     render();
   }
   else if (data.type === BRIDGE_MESSAGES.ready && isFramePath(data.path)) {
+    const moved = shownPath !== data.path;
     framePath = data.path;
     shownPath = data.path;
     const first = !bridgeReady;
@@ -836,9 +840,11 @@ window.addEventListener('message', (event) => {
       else if (first) postPageAsk();
     }
     // A note begun before any page was confirmed is for the first page the frame says it shows, wherever it goes next.
-    else if (!notePath && ui.noteText.value.trim()) notePath = data.path;
+    else if (!notePath && ui.noteText.value.trim()) setNotePath(data.path);
     frameReady();
     if (stale && previewReady && hostConnected && !reconnecting) catchUp();
+    // Picking what to pin a note to is for the page it began on: another page stops it, and the notes come back.
+    if (pinning && moved) setPointing(false);
     if (!ui.notes.hidden) renderNotes();
     // A page the site's own router moved to keeps its bridge: still pointing, it is told so again.
     if (pointing) iframe.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: true, id: pointSeq }, config.previewOrigin);
@@ -1498,11 +1504,35 @@ function noteWidth() {
   return px >= 200 && px <= 8192 ? px : undefined;
 }
 
-/** Pin the note being written to what the guest clicked (#2188): on its own page only, and only something the page names. */
+/** The page a note is for, whatever its query: the host finds the page by its address alone. */
+function samePage(/** @type {string} */ a, /** @type {string} */ b) {
+  try {
+    const page = (/** @type {string} */ p) => new URL(p, 'http://preview.invalid').pathname.replace(/\/?$/, '/');
+    return page(a) === page(b);
+  } catch {
+    return a === b;
+  }
+}
+
+/** The note being written is for `path` (null: for none yet), begun at the frame's width now if it was not begun already. */
+function setNotePath(/** @type {string | null} */ path) {
+  notePath = path;
+  noteBeganWidth = path === null ? undefined : (noteBeganWidth ?? noteWidth());
+}
+
+/**
+ * Pin the note being written to what the guest clicked (#2188): on its own page only, and only something of that page
+ * or its header or footer. A collection's page has no elements of its own a note can be pinned to.
+ */
 function takePin(/** @type {any} */ data) {
   const path = isSpotlightPath(data.path) ? data.path : null;
   const target = targetOf(data.target);
-  const error = !path || !target ? 'That can’t be pinned. Click a section or another part of the page the host made.' : notePath && notePath !== path ? `This note is for ${notePath}. Go back to that page to pin it to something there.` : '';
+  const error =
+    !path || !target || (target.owner.kind !== 'page' && target.owner.kind !== 'shell')
+      ? 'That can’t be pinned. Click a section or another part of the page the host made.'
+      : notePath && !samePage(notePath, path)
+        ? `This note is for ${notePath}. Go back to that page to pin it to something there.`
+        : '';
   if (!ui.notes.hidden) {
     ui.noteError.textContent = error;
     ui.noteError.hidden = !error;
@@ -1512,9 +1542,8 @@ function takePin(/** @type {any} */ data) {
     renderNotes();
     return;
   }
-  const width = noteWidth();
-  notePin = { path, target, width: width ?? VIEWPORTS.desktop };
-  notePath = path;
+  setNotePath(notePath ?? path);
+  notePin = { path: /** @type {string} */ (notePath), target };
   announce('Your note is pinned to what you clicked.');
   renderNotes();
   if (!ui.notes.hidden) ui.noteText.focus({ preventScroll: true });
@@ -1563,7 +1592,7 @@ function endPageAsk() {
 /** The bridge answered, or never will: a note already begun is for the page the frame last said it shows. */
 function settlePage() {
   endPageAsk();
-  if (!notePath && ui.noteText.value.trim()) notePath = shownPath;
+  if (!notePath && ui.noteText.value.trim()) setNotePath(shownPath);
   renderNotes();
 }
 
@@ -1648,12 +1677,13 @@ async function sendNote() {
   noteSending = true;
   renderNotes();
   const pin = notePin?.path === page ? notePin : null;
-  const width = pin ? pin.width : noteWidth();
+  // The width the note was begun at: what it is about was laid out at that width.
+  const width = noteBeganWidth ?? noteWidth();
   const answer = await callHost('notes.add', [{ text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }]);
   noteSending = false;
   if (answer.ok) {
     ui.noteText.value = '';
-    notePath = null;
+    setNotePath(null);
     notePin = null;
     announce('Note sent to the host.');
     void loadNotes();
@@ -1732,7 +1762,13 @@ ui.cancel.addEventListener('click', () => {
   setPhase('name');
 });
 
-ui.point.addEventListener('click', () => setPointing(!pointing));
+ui.point.addEventListener('click', () => {
+  // Picking what to pin a note to gives way to pointing out.
+  if (pinning) setPointing(false);
+  setPointing(!pointing);
+});
+// The hint's own Cancel, for a screen with no Escape key.
+ui.pointCancel.addEventListener('click', () => stopPointingByGuest());
 
 ui.follow.addEventListener('change', () => {
   follow = ui.follow.checked;
@@ -1779,7 +1815,7 @@ ui.notePin.addEventListener('click', () => {
 ui.noteUnpin.addEventListener('click', () => {
   notePin = null;
   // The note stays on the page it was begun on; empty, it is for the page shown when writing begins again.
-  if (!ui.noteText.value.trim()) notePath = null;
+  if (!ui.noteText.value.trim()) setNotePath(null);
   announce('Pin removed. The note is on the page as a whole.');
   renderNotes();
   ui.notePin.focus({ preventScroll: true });
@@ -1788,7 +1824,7 @@ ui.notesClose.addEventListener('click', () => closeNotes());
 ui.noteText.addEventListener('input', () => {
   // The note is pinned to the page shown when writing began, even if the frame follows the host elsewhere meanwhile;
   // begun before the frame confirmed its page, it is pinned when it does.
-  notePath = notePin ? notePin.path : ui.noteText.value.trim() ? notePage() : null;
+  setNotePath(notePin ? notePin.path : ui.noteText.value.trim() ? notePage() : null);
   if (!ui.noteError.hidden) ui.noteError.hidden = true;
   renderNotes();
 });

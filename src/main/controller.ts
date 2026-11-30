@@ -1437,7 +1437,8 @@ export class Controller {
   private async guestNotes(key: string): Promise<GuestNotes | null> {
     const held = this.notesIn(key);
     const notes = await this.listNotes(key);
-    if (!notes || !held) return null;
+    // Named from the project the notes were read from, while it is still the one open.
+    if (!notes || !held || !this.notesHeld(key, held)) return null;
     const state = held.session.state;
     const places: Record<string, string> = {};
     for (const note of notes.notes) places[note.id] = fitNotePlace(notePlaceLabel(state, note));

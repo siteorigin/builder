@@ -187,13 +187,23 @@ describe('where a note is', () => {
   });
 
   it('keeps an element only on the note’s page or in the shared header and footer', () => {
-    const { state, home, about } = project();
-    const onAbout = { owner: { kind: 'page' as const, id: about }, instancePath: [], nodeId: 'n1' };
-    const header = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: 'n2' };
+    // A starter with elements on its pages and in its header.
+    const state = createStarterState('business', 'Acme', false);
+    const home = state.site.homePageId;
+    const about = 'p_about';
+    state.pages[about] = { ...structuredClone(state.pages[home]), id: about, title: 'About', route: '/about-us/' };
+    const onAbout = { owner: { kind: 'page' as const, id: about }, instancePath: [], nodeId: Object.keys(state.pages[about].nodes)[0] };
+    const header = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: Object.keys(state.site.shell.header!.nodes)[0] };
     expect(notePlace(state, { text: 'x', pageId: about, target: onAbout })).toEqual({ pageId: about, target: onAbout });
     expect(notePlace(state, { text: 'x', pageId: home, target: header })).toEqual({ pageId: home, target: header });
+    expect(notePlace(state, { text: 'x', previewPath: '/about-us/', target: onAbout })).toEqual({ pageId: about, target: onAbout });
     expect(typeof notePlace(state, { text: 'x', pageId: home, target: onAbout })).toBe('string');
     expect(typeof notePlace(state, { text: 'x', pageId: home, target: { owner: { kind: 'component', id: 'c1' }, instancePath: [], nodeId: 'n' } })).toBe('string');
+    // Only what the page shows now (#2188): an element since removed, or a header the page no longer shows, is no pin.
+    expect(notePlace(state, { text: 'x', pageId: about, target: { ...onAbout, nodeId: 'n_gone' } })).toMatch(/no longer on that page/);
+    state.pages[about].showHeader = false;
+    expect(notePlace(state, { text: 'x', previewPath: '/about-us/', target: header })).toMatch(/no longer on that page/);
+    expect(notePlace(state, { text: 'x', pageId: home, target: header })).toEqual({ pageId: home, target: header });
   });
 
   it('makes a note of normalized text, stamped by its keeper', () => {

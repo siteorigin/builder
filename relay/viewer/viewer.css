@@ -1247,6 +1247,21 @@ label[for='name'] {
   pointer-events: none;
 }
 
+.point-hint .point-cancel {
+  margin-left: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  /* The hint lets clicks through to the site; its Cancel takes them. */
+  pointer-events: auto;
+}
+
 .point-hint kbd {
   font: inherit;
   font-weight: 600;

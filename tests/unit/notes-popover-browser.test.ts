@@ -171,7 +171,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   it('opens the post a guest left a note on in the preview, and the collection’s index for a note on it (#2186)', async () => {
     await open();
     const name = state.collections.posts.settings.name;
-    const guestNote = (id: string, text: string, place: Record<string, string>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
+    const guestNote = (id: string, text: string, place: Record<string, string | number>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
     const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 834 }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts', viewportWidth: 390 })];
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
     await page.click('.notes-btn');
