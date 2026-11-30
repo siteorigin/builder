@@ -2592,7 +2592,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
     start: 'A collection of records, a .csv or .json file of rows',
     routes: ['item:Posts:Import from a spreadsheet or JSON file…', 'item:Posts:Reading…', 'item:Posts:Export as a spreadsheet (.csv)…'],
-    outcome: 'The review reads the file column by column and imports it as one change of drafts and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, and reads back as the same records',
+    outcome: 'The review reads the file column by column, groupings, status, dates and author included, and imports it as one change of new entries (drafts, or published as their status or the author chooses), new terms and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, with its terms and publishing details, and reads back as the same records',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },

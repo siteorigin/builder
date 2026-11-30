@@ -110,7 +110,7 @@ describe('reading a file of records', () => {
 describe('mapping a file’s columns', () => {
   it('offers the title, slug, excerpt and every field a file can fill, and names those it can’t', () => {
     const c = courses().collections.courses;
-    expect(recordTargets(c)).toEqual(['title', 'slug', 'excerpt', 'field:code', 'field:duration', 'field:tuition', 'field:online', 'field:level', 'field:starts', 'field:site', 'field:summary', 'field:room']);
+    expect(recordTargets(c)).toEqual(['title', 'slug', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'field:code', 'field:duration', 'field:tuition', 'field:online', 'field:level', 'field:starts', 'field:site', 'field:summary', 'field:room']);
     expect(fieldsLeftOut(c)).toEqual(['Photo']);
     const more = applyOperations(courses(), [{ type: 'collection.update', collectionId: 'courses', fields: { ...c.settings.fields, lead: { type: 'reference', label: 'Lead', collection: 'courses', default: '' }, shots: { type: 'gallery', label: 'Shots', default: [] } } }] as EditOperation[]).state.collections.courses;
     expect(fieldsLeftOut(more)).toEqual(['Photo', 'Lead', 'Shots']);
@@ -345,14 +345,15 @@ describe('a collection as a spreadsheet', () => {
     ]));
     s = applyOperations(s, [{ type: 'entry.update', collectionId: 'courses', entryId: Object.values(s.collections.courses.entries).find((e) => e.slug === 'botany')!.id, values: { site: { type: 'page', target: s.site.homePageId } } }] as EditOperation[]).state;
     const sheet = collectionSheet(s, 'courses');
-    expect(sheet[0]).toEqual(['slug', 'title', 'excerpt', 'code', 'duration', 'tuition', 'online', 'level', 'starts', 'site', 'summary', 'room']);
+    expect(sheet[0]).toEqual(['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'code', 'duration', 'tuition', 'online', 'level', 'starts', 'site', 'summary', 'room']);
+    const day = (slug: string) => bySlug(s, slug).publishedAt;
     // In the collection's own order: newest first, here.
     expect(sheet.slice(1).map((r) => r[0])).toEqual(orderedEntries(s.collections.courses).map((e) => e.slug));
     expect(sheet.slice(1).map((r) => r[0]).sort()).toEqual(['botany', 'soil', 'summer']);
-    expect(sheet.find((r) => r[0] === 'soil')).toEqual(['soil', 'Soil science', 'Dig in, "deeply"', 'SOIL-101', '', '1200', 'true', 'adv', '2027-01-10', 'https://example.com/soil', 'Learn **soils**.\n\n- Loam\n- Clay', '']);
-    expect(sheet.find((r) => r[0] === 'botany')![9]).toBe('/');
+    expect(sheet.find((r) => r[0] === 'soil')).toEqual(['soil', 'Soil science', 'Dig in, "deeply"', 'draft', day('soil'), '', '', 'SOIL-101', '', '1200', 'true', 'adv', '2027-01-10', 'https://example.com/soil', 'Learn **soils**.\n\n- Loam\n- Clay', '']);
+    expect(sheet.find((r) => r[0] === 'botany')![13]).toBe('/');
     // Summer's own blank room is written blank, as its other fields with no value of their own are.
-    expect(sheet.find((r) => r[0] === 'summer')).toEqual(['summer', 'Summer', '', '', '', '900', '', '', '', '', '', '']);
+    expect(sheet.find((r) => r[0] === 'summer')).toEqual(['summer', 'Summer', '', 'published', day('summer'), '', '', '', '', '900', '', '', '', '', '', '']);
     const back = plan(s, sheet.map((r) => [...r]), 'update');
     expect(back.problems).toEqual([]);
     expect([back.creates, back.updates, back.unchanged, back.existing]).toEqual([0, 0, 3, 3]);
@@ -365,14 +366,14 @@ describe('a collection as a spreadsheet', () => {
     ] as EditOperation[]).state;
     const sheet = collectionSheet(s, 'courses');
     const row = sheet.find((r) => r[0] === 'summer')!;
-    expect([row[1], row[2], row[3], row[5], row[6]]).toEqual(['Studio  A', `'=HYPERLINK("x")`, "'-5", '-3', 'false']);
+    expect([row[1], row[2], row[7], row[9], row[10]]).toEqual(['Studio  A', `'=HYPERLINK("x")`, "'-5", '-3', 'false']);
     expect(sheet.find((r) => r[0] === 'home-study')![1]).toBe("'@home");
     const back = plan(s, sheet.map((r) => [...r]), 'update');
     expect([back.problems, back.unchanged, back.records.length]).toEqual([[], 2, 0]);
     // A value starting with that apostrophe itself reads back with it.
     const quoted = applyOperations(s, [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: "'=x" } }] as EditOperation[]).state;
     const sheetQuoted = collectionSheet(quoted, 'courses');
-    expect(sheetQuoted.find((r) => r[0] === 'summer')![3]).toBe("''=x");
+    expect(sheetQuoted.find((r) => r[0] === 'summer')![7]).toBe("''=x");
     expect(plan(quoted, sheetQuoted.map((r) => [...r]), 'update')).toMatchObject({ unchanged: 2, records: [] });
     // Changed in the spreadsheet, the apostrophe is still not part of the value.
     const edited = apply(s, plan(s, [['slug', 'code'], ['summer', "'+64 9 555"]], 'update'));
@@ -387,7 +388,246 @@ describe('a collection as a spreadsheet', () => {
     expect(suggestMapping(s.collections.courses, header)[header.indexOf('title')]).toBe('title');
     const all = applyOperations(courses(), [{ type: 'collection.update', collectionId: 'courses', fields: { slug: { type: 'string', label: 'Old slug', default: '' }, excerpt: { type: 'string', label: 'Blurb', default: '' } } }] as EditOperation[]).state;
     const named = collectionSheet(all, 'courses')[0];
-    expect(named).toEqual(['slug', 'title', 'excerpt', 'field.slug', 'field.excerpt']);
-    expect(suggestMapping(all.collections.courses, named)).toEqual(['slug', 'title', 'excerpt', 'field:slug', 'field:excerpt']);
+    expect(named).toEqual(['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'field.slug', 'field.excerpt']);
+    expect(suggestMapping(all.collections.courses, named)).toEqual(['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'field:slug', 'field:excerpt']);
+  });
+});
+
+describe('groupings, dates, authors and status (#2129)', () => {
+  /** Courses filed under categories (Pottery at "clay", Clay at "ceramics", a name with a comma, one written as a formula) and tags. */
+  function filed(): ProjectState {
+    const s = applyOperations(courses(), [
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Pottery', termId: 'clay' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Clay', termId: 'ceramics' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Arts', termId: 'arts' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: '-Featured', termId: 'featured' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Other', termId: 'new-work' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'tags', label: 'Evening' }
+    ] as EditOperation[]).state;
+    // A name with a comma of its own, as a grouping's settings may still hold one, and another term named as its ID.
+    s.collections.courses.settings.taxonomies.categories.terms.arts.label = 'Art, Design';
+    s.collections.courses.settings.taxonomies.categories.terms.hobby = { label: 'arts' };
+    // A grouping of the collection's own.
+    s.collections.courses.settings.taxonomies.audience = { label: 'Audience', terms: { adults: { label: 'Adults' } } };
+    return s;
+  }
+  const json = (s: ProjectState, text: string, mapping: RecordMapping, existing: 'skip' | 'update' = 'skip') => planRecordImport(s, 'courses', readJsonTable('c.json', text), mapping, existing);
+
+  it('offers each grouping and the publishing details, and suggests them by the names other spreadsheets use', () => {
+    const c = filed().collections.courses;
+    expect(recordTargets(c).slice(0, 10)).toEqual(['title', 'slug', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'terms:categories', 'terms:tags', 'terms:audience']);
+    expect(suggestMapping(c, ['Category', 'Tags', 'Published', 'Date', 'Last updated', 'Author', 'audience'])).toEqual(['terms:categories', 'terms:tags', 'status', 'publishedAt', 'updatedAt', 'author', 'terms:audience']);
+    expect(suggestMapping(c, ['terms.categories', 'Publication date', 'Revision date', 'terms.audience'])).toEqual(['terms:categories', 'publishedAt', 'updatedAt', 'terms:audience']);
+    expect(suggestMapping(c, ['title', 'isPublished'])).toEqual(['title', 'status']);
+    expect(suggestMapping(c, ['title', 'is_draft'])).toEqual(['title', 'status']);
+  });
+
+  it('names a grouping of the collection’s own apart from every other column, even one called as a status', () => {
+    const s = filed();
+    s.collections.courses.settings.taxonomies.draft = { label: 'Draft stage', terms: {} };
+    s.collections.courses.settings.fields = { ...s.collections.courses.settings.fields, categories: { type: 'string', label: 'Old categories', default: '' } };
+    const header = collectionSheet(s, 'courses')[0];
+    expect(header.slice(7, 11)).toEqual(['categories', 'tags', 'terms.audience', 'terms.draft']);
+    expect(header).toContain('field.categories');
+    // The status column stays the status, with the grouping's column beside it.
+    const mapped = suggestMapping(s.collections.courses, header);
+    expect([mapped[header.indexOf('status')], mapped[header.indexOf('terms.draft')], mapped[header.indexOf('field.categories')]]).toEqual(['status', 'terms:draft', 'field:categories']);
+    // Once the grouping is gone, its column is no one's, and the status column still is.
+    delete s.collections.courses.settings.taxonomies.draft;
+    const without = suggestMapping(s.collections.courses, header);
+    expect([without[header.indexOf('status')], without[header.indexOf('terms.draft')]]).toEqual(['status', null]);
+    // Nor is it taken for a field whose name reads alike.
+    s.collections.courses.settings.fields = { ...s.collections.courses.settings.fields, termsDraft: { type: 'string', label: 'Terms draft', default: '' } };
+    expect(suggestMapping(s.collections.courses, ['terms.draft', 'termsDraft'])).toEqual([null, 'field:termsDraft']);
+    // Another tool's file names a grouping by its bare ID.
+    s.collections.courses.settings.taxonomies.workflow = { label: 'Stage', terms: {} };
+    s.collections.courses.settings.taxonomies['work-flow'] = { label: 'Flow', terms: {} };
+    expect(suggestMapping(s.collections.courses, ['workflow', 'work-flow'])).toEqual(['terms:workflow', 'terms:work-flow']);
+  });
+
+  it('reads a quoted name whole only when its quote closes it, and every other name as written', () => {
+    const s = filed();
+    const terms = (cell: string) => {
+      const p = plan(s, [['slug', 'categories'], ['summer', cell]], 'update');
+      expect(p.problems).toEqual([]);
+      return [(p.records.at(-1)?.op as { terms?: Record<string, string[]> } | undefined)?.terms?.categories, p.records.filter((r) => r.op.type === 'collection.createTerm').map((r) => (r.op as { label: string }).label)];
+    };
+    // Any space before a quoted name, a no-break space too, and a quote of its own doubled.
+    expect(terms('Clay,\u00a0"Art, Design" , "He said ""hi"""')).toEqual([['ceramics', 'arts', 'he-said-hi'], ['He said "hi"']]);
+    // An unclosed quote, or text after the closing one, is part of the name: never a different term, nor none.
+    expect(terms('"Clay')[1]).toEqual(['"Clay']);
+    expect(terms('"Clay"ware')[1]).toEqual(['"Clay"ware']);
+    expect(terms('"')[1]).toEqual(['"']);
+  });
+
+  it('counts a term named twice once, and refuses more new terms than a grouping can hold', () => {
+    const s = filed();
+    const many = Array.from({ length: 26 }, (_, i) => `Topic ${i}`);
+    const named = applyOperations(s, many.map((label) => ({ type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'tags', label })) as EditOperation[]).state;
+    const both = plan(named, [['title', 'tags'], ['A', [...many, ...many.map((_, i) => `topic-${i}`)].join(', ')]]);
+    expect(both.problems).toEqual([]);
+    expect((both.records[0].op as { terms: Record<string, string[]> }).terms.tags).toHaveLength(26);
+    // Two hundred terms is the most a grouping has (Tags has one): a file naming more new ones is refused at each record's first too many.
+    const rows = [['title', 'tags'], ...Array.from({ length: 6 }, (_, r) => [`R${r}`, Array.from({ length: 50 }, (_, i) => `n${r * 50 + i}`).join(', ')])];
+    const started = Date.now();
+    const p = plan(s, rows);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(p.problems).toEqual(['Row 5, tags: “n199” would be a new term, and Tags can have at most 200 terms.', 'Row 6, tags: “n200” would be a new term, and Tags can have at most 200 terms.', 'Row 7, tags: “n250” would be a new term, and Tags can have at most 200 terms.']);
+    // Across groupings too, one import adds two hundred new terms at most, and the same name in other cases counts once.
+    const spread = plan(s, [['title', 'categories', 'tags'], ...Array.from({ length: 3 }, (_, r) => [`S${r}`, Array.from({ length: 40 }, (_, i) => `c${r * 40 + i}`).join(', '), Array.from({ length: 40 }, (_, i) => `t${r * 40 + i}`).join(', ')])]);
+    expect(spread.problems).toEqual(['Row 4, tags: “t80” would be a new term, and one import can add at most 200: import the rest in another file.']);
+    const cases = Array.from({ length: 101 }, (_, i) => [...'abcdefg'].map((ch, k) => ((i >> k) & 1 ? ch.toUpperCase() : ch)).join(''));
+    const once = json(s, JSON.stringify([{ title: 'A', tags: cases }]), ['title', 'terms:tags']);
+    expect(once.problems).toEqual([]);
+    expect(once.newTerms).toBe(1);
+  });
+
+  it('writes the groupings and publishing details, and reads them back changing nothing (the counterexample)', () => {
+    let s = filed();
+    s = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', publishedAt: '2025-06-01', updatedAt: '2025-07-02', author: '=Ana', terms: { categories: ['featured', 'ceramics', 'arts', 'hobby'], tags: ['evening'], audience: ['adults'] } }
+    ] as EditOperation[]).state;
+    const sheet = collectionSheet(s, 'courses');
+    expect(sheet[0].slice(0, 10)).toEqual(['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author', 'categories', 'tags', 'terms.audience']);
+    // Clay by its name (never the term at "clay"), a name with a comma in quotes, and the whole cell kept from running as a formula.
+    expect(sheet[1].slice(3, 10)).toEqual(['published', '2025-06-01', '2025-07-02', "'=Ana", `'-Featured, Clay, "Art, Design", arts`, 'Evening', 'Adults']);
+    const back = plan(s, sheet.map((r) => [...r]), 'update');
+    expect([back.problems, back.unchanged, back.records]).toEqual([[], 1, []]);
+  });
+
+  it('matches terms by name then ID in any case, and adds a name no term has once, at a free ID, before the entries', () => {
+    const s = filed();
+    const p = plan(s, [
+      ['title', 'categories', 'tags'],
+      ['A', 'New Work, pottery, CLAY, Weekend', ''],
+      // The new term again in other cases and by the ID it is made with, and a quoted name.
+      ['B', ' new work ,FEATURED, NEW WORK, new-work-2, " Art, Design"', 'evening, Weekend']
+    ]);
+    expect(p.problems).toEqual([]);
+    expect([p.creates, p.newTerms]).toEqual([2, 3]);
+    expect(p.records.slice(0, 3).map((r) => r.op)).toEqual([
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'New Work', termId: 'new-work-2' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Weekend', termId: 'weekend' },
+      { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'tags', label: 'Weekend', termId: 'weekend' }
+    ]);
+    const after = apply(s, p);
+    expect(bySlug(after, 'a').terms).toEqual({ categories: ['new-work-2', 'clay', 'ceramics', 'weekend'] });
+    expect(bySlug(after, 'b').terms).toEqual({ categories: ['new-work-2', 'featured', 'arts'], tags: ['evening', 'weekend'] });
+    expect(after.collections.courses.settings.taxonomies.categories.terms['new-work-2']).toEqual({ label: 'New Work' });
+  });
+
+  it('imports new records as drafts or published, as their status says or else as chosen', () => {
+    const s = filed();
+    const rows = [
+      ['title', 'status', 'publishedAt', 'updatedAt', 'author'],
+      ['A', 'Published', '2025-02-03T10:00:00Z', '2025-03-04', ' Ana '],
+      ['B', 'draft', '', '', ''],
+      ['C', '', '', '', '']
+    ];
+    const drafts = plan(s, rows);
+    expect([drafts.problems, drafts.creates, drafts.published]).toEqual([[], 3, 1]);
+    const t = csv(rows);
+    const published = planRecordImport(s, 'courses', t, suggestMapping(s.collections.courses, t.columns), 'skip', { newStatus: 'published' });
+    expect([published.problems, published.creates, published.published]).toEqual([[], 3, 2]);
+    const after = apply(s, published);
+    expect(bySlug(after, 'a')).toMatchObject({ draft: false, publishedAt: '2025-02-03', updatedAt: '2025-03-04', author: 'Ana' });
+    expect(bySlug(after, 'b').draft).toBe(true);
+    expect(bySlug(after, 'c').draft).toBe(false);
+    expect(bySlug(after, 'c').author).toBeUndefined();
+    // A yes or no says as much under a column named for what it says.
+    expect(apply(s, plan(s, [['title', 'Draft'], ['D', 'yes'], ['E', 'no']])).collections.courses.entries).toSatisfy((e: object) => {
+      const all = Object.values(e) as Array<{ slug: string; draft: boolean }>;
+      return all.find((x) => x.slug === 'd')!.draft && !all.find((x) => x.slug === 'e')!.draft;
+    });
+    expect(bySlug(apply(s, plan(s, [['title', 'Published'], ['F', 'no']])), 'f').draft).toBe(true);
+    expect(bySlug(apply(s, plan(s, [['title', 'isDraft'], ['G', 'true']])), 'g').draft).toBe(true);
+  });
+
+  it('imports records published when chosen with no status column at all', () => {
+    const s = filed();
+    const t = csv([['title'], ['G'], ['H']]);
+    const p = planRecordImport(s, 'courses', t, ['title'], 'skip', { newStatus: 'published' });
+    expect([p.problems, p.creates, p.published, p.defaulted]).toEqual([[], 2, 2, 2]);
+    expect(p.records.map((r) => (r.op as { draft?: boolean }).draft)).toEqual([false, false]);
+    expect(planRecordImport(s, 'courses', t, ['title'], 'skip').records.map((r) => (r.op as { draft?: boolean }).draft)).toEqual([undefined, undefined]);
+    // A record whose status says it takes nothing from the choice.
+    expect(plan(s, [['title', 'status'], ['I', 'draft']]).defaulted).toBe(0);
+  });
+
+  it('refuses a cell naming more terms than an entry can have, before looking any up', () => {
+    const s = filed();
+    const names = Array.from({ length: 5000 }, (_, i) => `t${i}`);
+    const started = Date.now();
+    const p = json(s, JSON.stringify([{ title: 'A', categories: names }]), ['title', 'terms:categories']);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(p.problems).toEqual(['Record 1, categories: it names more than 50 terms, the most an entry can have in Categories.']);
+    expect(p.newTerms).toBe(0);
+  });
+
+  it('names a status, date, author or term it can’t take, by row and column', () => {
+    const s = filed();
+    const p = plan(s, [
+      ['title', 'status', 'publishedAt', 'updatedAt', 'author', 'categories'],
+      ['A', 'maybe', '03/02/2025', '2025-02-30', 'x'.repeat(81), 'y'.repeat(81)],
+      ['B', 'yes', '', '', '', '']
+    ]);
+    expect(p.problems).toEqual([
+      'Row 2, status: “maybe” is not published or draft.',
+      'Row 2, publishedAt: “03/02/2025” is not a date written YYYY-MM-DD, such as 2026-11-18.',
+      'Row 2, updatedAt: “2025-02-30” is not a date written YYYY-MM-DD, such as 2026-11-18.',
+      'Row 2, author: the author is longer than 80 characters.',
+      `Row 2, categories: “${'y'.repeat(40)}…” is longer than 80 characters, the most a term’s name can have.`,
+      'Row 3, status: “yes” is not published or draft.'
+    ]);
+    expect(p.records).toEqual([]);
+  });
+
+  it('leaves an entry’s status and date for a blank cell, and clears its author, revision date and terms', () => {
+    const s = applyOperations(filed(), [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', publishedAt: '2025-06-01', updatedAt: '2025-07-02', author: 'Ana', terms: { categories: ['clay'] } }] as EditOperation[]).state;
+    const p = plan(s, [['slug', 'status', 'publishedAt', 'updatedAt', 'author', 'categories'], ['summer', '', '', '', '', '']], 'update');
+    expect(p.records.map((r) => r.op)).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', updatedAt: null, author: null, terms: { categories: [] } }]);
+    const after = apply(s, p).collections.courses.entries.en_summer01;
+    expect(after).toMatchObject({ draft: false, publishedAt: '2025-06-01' });
+    expect([after.updatedAt, after.author, after.terms]).toEqual([undefined, undefined, {}]);
+    const unpublish = plan(s, [['slug', 'status'], ['summer', 'draft']], 'update');
+    expect(unpublish.records.map((r) => r.op)).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', draft: true }]);
+    expect([unpublish.publishing, unpublish.unpublishing]).toEqual([0, 1]);
+  });
+
+  it('publishes a draft here and changes its date, author and terms as its record says', () => {
+    const s = applyOperations(filed(), [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_autumn01', title: 'Autumn', slug: 'autumn', publishedAt: '2020-01-01', author: 'Ana', terms: { categories: ['clay'] } }] as EditOperation[]).state;
+    const p = plan(s, [['slug', 'status', 'publishedAt', 'updatedAt', 'author', 'categories'], ['autumn', 'published', '2024-01-02', '2024-02-03', 'Bo', 'Clay, arts']], 'update');
+    expect([p.problems, p.updates, p.publishing, p.unpublishing]).toEqual([[], 1, 1, 0]);
+    expect(p.records.map((r) => r.op)).toEqual([
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', draft: false, publishedAt: '2024-01-02', updatedAt: '2024-02-03', author: 'Bo', terms: { categories: ['ceramics', 'hobby'] } }
+    ]);
+    // An entry still filed under an ID no term has any more is cleared of it by a blank cell.
+    const stale = applyOperations(s, [] as EditOperation[]).state;
+    stale.collections.courses.entries.en_autumn01.terms = { categories: ['gone'] };
+    expect(plan(stale, [['slug', 'categories'], ['autumn', '']], 'update').records.map((r) => r.op)).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', terms: { categories: [] } }]);
+  });
+
+  it('reads a JSON file’s terms as a list of names, and refuses one that lists anything else', () => {
+    const s = filed();
+    const p = json(s, '[{"title":"A","categories":["Clay","Glaze"],"published":true},{"title":"B","categories":[1]},{"title":"C","categories":["a, b"]}]', ['title', 'terms:categories', 'status']);
+    expect(p.problems).toEqual([
+      'Record 2, categories: it lists something other than names, where Categories takes the names of its terms.',
+      'Record 3, categories: “a, b” has a comma in it, which a term’s name can’t have.'
+    ]);
+    const ok = json(s, '[{"title":"A","categories":["Clay","Glaze"],"published":true,"date":"2024-05-06","updated":"2024-06-07","author":"Bo"}]', ['title', 'terms:categories', 'status', 'publishedAt', 'updatedAt', 'author']);
+    expect(ok.problems).toEqual([]);
+    expect(bySlug(apply(s, ok), 'a')).toMatchObject({ draft: false, publishedAt: '2024-05-06', updatedAt: '2024-06-07', author: 'Bo', terms: { categories: ['ceramics', 'glaze'] } });
+    expect(apply(s, ok).collections.courses.settings.taxonomies.categories.terms.glaze).toEqual({ label: 'Glaze' });
+  });
+
+  it('names the record a new term is for when Content mode keeps the groupings as they are', () => {
+    const s = filed();
+    s.manifest.editingMode = 'content';
+    const existing = plan(s, [['title', 'categories'], ['A', 'Clay']]);
+    expect(existing.problems).toEqual([]);
+    expect(existing.records.map((r) => r.op)).toMatchObject([{ type: 'entry.create', terms: { categories: ['ceramics'] } }]);
+    const p = plan(s, [['title', 'categories'], ['A', 'Clay'], ['B', 'Glaze']]);
+    expect(p.problems).toHaveLength(1);
+    expect(p.problems[0]).toMatch(/^Row 3: “Glaze” is no term of Categories yet\. .*unlock design editing/);
   });
 });
