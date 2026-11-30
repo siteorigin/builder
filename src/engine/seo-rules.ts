@@ -782,7 +782,7 @@ const localBusinessDetails: SeoAuditRule = {
         code: 'SEO_LOCAL_BUSINESS_DETAILS_MISSING',
         message: `The site is published by a local business with ${missing}.`,
         site: 'identity.local',
-        explanation: 'Search engines and maps show a local business to people nearby by its address, or by the areas it serves when it has no premises to visit, and say how to reach it by its telephone number or opening hours. Without them the site’s structured data names a business no one can find.',
+        explanation: 'The site’s structured data tells search engines and maps where a local business is, by its address or, for one that works at its customers’ homes, the areas it serves, and how to reach it, by its telephone number or opening hours. Without them it names a business no one can find. Some rich results, such as Google’s business details, still need a street address.',
         aiFixable: false,
         destination: { kind: 'site', field: 'identity' }
       })
