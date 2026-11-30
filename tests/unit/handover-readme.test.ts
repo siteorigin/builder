@@ -1,0 +1,176 @@
+/**
+ * The handover section of an editable export's README (#2134): the services and accounts a site depends on outside its
+ * folder, named without any secret value, and kept out of the way of `isGeneratedReadme`.
+ */
+import { describe, expect, it } from 'vitest';
+import type { OwnerRef, ProjectState, SourceDoc } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { isGeneratedReadme, projectReadme } from '../../src/main/export';
+import { HANDOVER_HEADING, projectHandover } from '../../src/main/handover';
+
+const apply = (s: ProjectState, ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
+const trees = (s: ProjectState) =>
+  s.site.pageOrder.map((id) => ({
+    tree: s.pages[id],
+    label: s.pages[id].title
+  }));
+
+function handoverSite(): ProjectState {
+  const s = createStarterState('business', 'Harbour Studio', false);
+  const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
+  const source: SourceDoc = {
+    schemaVersion: 1,
+    id: 'news',
+    name: 'Press feed',
+    adapter: 'rest',
+    collectionId: 'posts',
+    config: {
+      url: 'https://api.example.com/items?token=SHOULD-NOT-APPEAR',
+      headers: { Authorization: 'Bearer ${secret:news-token}' }
+    }
+  };
+  const next = apply(s, [
+    {
+      type: 'node.insert',
+      newNodeId: 'n_form',
+      owner,
+      parentId: null,
+      componentId: 'contact.form'
+    },
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_form',
+      prop: 'provider',
+      value: 'netlify'
+    },
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_form',
+      prop: 'formName',
+      value: 'enquiries'
+    },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_form2',
+      owner,
+      parentId: null,
+      componentId: 'contact.form'
+    },
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_form2',
+      prop: 'provider',
+      value: 'web3forms'
+    },
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_form2',
+      prop: 'accessKey',
+      value: 'KEY-SHOULD-NOT-APPEAR'
+    },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_video',
+      owner,
+      parentId: null,
+      componentId: 'media.video'
+    },
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_video',
+      prop: 'url',
+      value: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+    }
+  ]);
+  return {
+    ...next,
+    sources: { news: source },
+    site: {
+      ...next.site,
+      baseUrl: 'https://harbour.example',
+      integrations: { plausible: { site: 'harbour.example' } },
+      verification: { google: 'abc123' }
+    }
+  };
+}
+
+describe('the handover section of an exported README', () => {
+  it('names the site’s outside services and never a secret value', () => {
+    const text = projectHandover(handoverSite(), trees(handoverSite()));
+    expect(text).toContain(HANDOVER_HEADING);
+    expect(text).toContain('Open Project');
+    expect(text).toContain('`https://harbour.example`');
+    expect(text).toMatch(/static website/);
+    expect(text).toMatch(/Home[^\n]*Netlify Forms, form `enquiries`/);
+    expect(text).toMatch(/Home[^\n]*Web3Forms/);
+    expect(text).toContain('Plausible');
+    expect(text).toContain('Google Search Console');
+    expect(text).toMatch(/Home[^\n]*YouTube/);
+    expect(text).toContain('Press feed');
+    expect(text).toContain('`api.example.com`');
+    expect(text).toContain('`NEWS_TOKEN`');
+    expect(text).not.toContain('SHOULD-NOT-APPEAR');
+    expect(text).not.toContain('abc123');
+  });
+
+  it('says plainly when there is nothing outside to hand over', () => {
+    const s = createStarterState('business', 'Plain', false);
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('not set yet');
+    expect(text).toContain('No analytics or search engine verification');
+    expect(text).toContain('None: the site’s content is all in this folder.');
+  });
+
+  it('goes into the README before the notices and leaves it one the app wrote', () => {
+    const s = handoverSite();
+    const readme = projectReadme('Harbour Studio', false, undefined, false, 'cloudflare', true, null, false, false, projectHandover(s, trees(s)));
+    expect(readme.indexOf(HANDOVER_HEADING)).toBeGreaterThan(0);
+    expect(readme.indexOf(HANDOVER_HEADING)).toBeLessThan(readme.indexOf('## Notices'));
+    expect(isGeneratedReadme(readme)).toBe(true);
+    // Another project's handover is as much the app's; the owner's own change to the rest is not.
+    expect(isGeneratedReadme(readme.replace('npm run dev', 'npm run dev -- --host'))).toBe(false);
+    expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, 'cloudflare', true));
+  });
+
+  it('leaks no credential from an address, a token or a name, and survives odd settings', () => {
+    const base = handoverSite();
+    const owner: OwnerRef = { kind: 'page', id: base.site.homePageId };
+    const s = apply(base, [
+      { type: 'node.insert', newNodeId: 'n_form3', owner, parentId: null, componentId: 'contact.form' },
+      { type: 'instance.setProp', owner, nodeId: 'n_form3', prop: 'endpoint', value: '//user:PASSWORD@forms.example/f/1?k=SECRET' },
+      { type: 'node.insert', newNodeId: 'n_video2', owner, parentId: null, componentId: 'media.video' },
+      { type: 'instance.setProp', owner, nodeId: 'n_video2', prop: 'url', value: { url: 'https://cdn.example.com/clip.mp4?sig=SECRET' } }
+    ]);
+    s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
+    s.pages[s.site.homePageId].title = 'Home [click](https://evil.example)';
+    (s.pages[s.site.homePageId].nodes.n_form2 as unknown as { props: Record<string, unknown> }).props.provider = { toString: null };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('`forms.example`');
+    expect(text).toContain('video files from `cdn.example.com`');
+    expect(text).toContain('Cloudflare Web Analytics');
+    expect(text).toContain('Home \\[click\\]\\(https://evil.example\\)');
+    for (const leak of ['PASSWORD', 'SECRET', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
+  });
+
+  it('marks a draft page’s services, refuses odd local paths, and leaves an owner’s own handover heading alone', () => {
+    const base = handoverSite();
+    const owner: OwnerRef = { kind: 'page', id: 'pg_draft' };
+    const s = apply(base, [
+      { type: 'page.create', pageId: 'pg_draft', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft', draft: true },
+      { type: 'node.insert', newNodeId: 'n_dform', owner, parentId: null, componentId: 'contact.form' },
+      { type: 'instance.setProp', owner, nodeId: 'n_dform', prop: 'endpoint', value: '/\\user:PASSWORD@forms.example/submit' }
+    ]);
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('Soon \\(draft\\)');
+    expect(text).not.toContain('PASSWORD');
+    const ownersOwn = projectReadme('Mine').replace('## Notices', `${HANDOVER_HEADING}\n\nCall Sam for the keys.\n\n## Notices`);
+    expect(isGeneratedReadme(ownersOwn)).toBe(false);
+  });
+});

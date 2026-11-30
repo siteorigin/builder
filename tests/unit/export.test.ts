@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/** A README without its handover section (#2134), which is written from the project itself. */
+const withoutHandoverSection = (text: string): string => text.replace(/\n## Handover: services and accounts\n[\s\S]*?(?=\n## )/, '');
 import { chmodSync, linkSync, mkdtempSync, mkdirSync, promises as fsPromises, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -1045,7 +1048,7 @@ describe('source export helpers', () => {
     const notice = join(temp(), 'NOTICE.md');
     writeFileSync(notice, 'sample images');
     await finishExportedSource(dest, state, notice);
-    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(projectReadme('New Name'));
+    expect(withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'))).toBe(projectReadme('New Name'));
     expect(readFileSync(join(dest, 'NOTICE.md'), 'utf8')).toBe('sample images');
   });
 
@@ -1174,7 +1177,7 @@ describe('source export helpers', () => {
       write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
       write(dest, 'static/font-licenses.txt', 'served fonts');
       await finishExportedSource(dest, state, join(dest, 'missing.md'));
-      expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(projectReadme('Old', false, undefined, false, host));
+      expect(withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'))).toBe(projectReadme('Old', false, undefined, false, host));
     }
   });
 
