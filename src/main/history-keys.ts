@@ -24,6 +24,8 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     matchesShortcut(k, askAi, mac) ||
     // Wrap in Stack and Ungroup; with Alt it is another key (AltGr on some layouts).
     (mod && !k.alt && key === 'g') ||
+    // Settings (the menu's accelerator): the page swallows it while the preview frame has focus (#2240).
+    (mod && !k.alt && !k.shift && key === ',') ||
     (!mod && ['delete', 'backspace', 'escape'].includes(key)) ||
     // Back and Forward through a visitor's journey in Preview.
     !!visitorStepKey(k, mac)
