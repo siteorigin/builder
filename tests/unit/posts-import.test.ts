@@ -2967,12 +2967,12 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         { image: { assetId: assetOf(after, 'm1'), alt: 'Shop front' }, caption: 'Our shop' },
         { image: { assetId: assetOf(after, 'm2'), alt: 'Oven' }, caption: '' }
       ]);
-      // As many pictures as a gallery holds, then a gallery more.
-      expect(work.sections.map((x) => x.length)).toEqual([24, 1]);
+      // More pictures than a gallery holds: shared out evenly between as few as hold them.
+      expect(work.sections.map((x) => x.length)).toEqual([13, 12]);
       expect(pageAt(after, '/work/').map((x) => [x.componentId, Array.isArray(x.props.images) ? x.props.images.length : null])).toEqual([
         ['intro.page', null],
-        ['media.gallery', 24],
-        ['media.gallery', 1]
+        ['media.gallery', 13],
+        ['media.gallery', 12]
       ]);
       expect(plan.media.length).toBe(27);
       expect(postImportPreview('r', plan).pictures).toBe(27);
@@ -3047,13 +3047,19 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg']);
       const plan = planPostImport(s, await read(file, s), '2026-11-24', { check: false });
       expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([[['Hi.']], ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'], [], null]);
-      // Nor one made to need several pictures: a picture alone would stop the whole import.
+      // A gallery made to show at least two: a picture alone is left out, and two together go in one. Its shorter
+      // captions are kept to: neither would let the import go ahead.
       const t = site();
       const theirs = catalogueComponent(t.site.themeId, 'media.gallery')!;
       const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
-      t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min: 2 } } };
-      const many = planPostImport(t, await read(file, t), '2026-11-24');
-      expect([many.problems, many.pageGallery, many.pages[0].notes]).toEqual([[], null, ['2 pictures in its text were left out: the site’s design has no gallery to show them in.']]);
+      t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min: 2, fields: { ...images.fields, caption: { type: 'string', label: 'Caption', default: '', maxLength: 5 } } } } };
+      const pair = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Mid.</p><figure><img src="${upload('b.jpg')}" alt="B"><figcaption>Our shop</figcaption></figure><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg', 'b.jpg']);
+      const { plan: two, after } = commit(t, await read(pair, t));
+      expect([two.pages[0].sections.map((x) => text(x)), two.pages[0].notes]).toEqual([
+        [['Hi.', 'Mid.'], ['[m2]', '[m1]']],
+        ['A picture in its text was left out: the site’s gallery shows at least 2 pictures together.', 'A picture’s caption was shortened to the 5 characters the site’s gallery takes.']
+      ]);
+      expect(pageAt(after, '/visit/')[2].props.images).toMatchObject([{ caption: 'Our…' }, { caption: '' }]);
     });
 
     it('cuts text past the most text sections a page holds when it comes after galleries', async () => {

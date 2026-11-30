@@ -156,10 +156,10 @@ export interface PostImportPlan {
   /** The words of the text section each page's text goes in, left empty (see pageTextProps). */
   pageText: Record<string, unknown>;
   /**
-   * The words of the gallery a page's pictures go in, left empty, and the longest caption its pictures take (0: none);
-   * null when the design has none (see pageGalleryProps).
+   * The words of the gallery a page's pictures go in, left empty, the longest caption its pictures take (0: none) and
+   * the fewest pictures it shows; null when the design has none (see pageGalleryProps).
    */
-  pageGallery: { props: Record<string, unknown>; captions: number } | null;
+  pageGallery: { props: Record<string, unknown>; captions: number; min: number } | null;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key). */
@@ -692,7 +692,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
     const notes: string[] = [];
     const linked = pageLinksOf(p.body);
-    const text = planPageText(p, pageIds, notes, gallerySection ? { media, missing, max: gallerySection.max } : null);
+    const text = planPageText(p, pageIds, notes, gallerySection ? { media, missing, ...gallerySection } : null);
     if (opts.consume) (p as { body: RichText }).body = [];
     return { ...text, notes, linked };
   });
@@ -1213,7 +1213,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     posts,
     pages,
     pageText: textSection ?? {},
-    pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions } : null,
+    pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),
     missing,
     skipped,
@@ -1531,13 +1531,16 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
   const def = catalogueComponent(state.site.themeId, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
-  // A gallery made to need several pictures can't show a picture alone.
-  if (!props || images?.type !== 'list' || images.fields.image?.type !== 'image' || (images.min ?? 0) > 1) return null;
+  if (!props || images?.type !== 'list' || images.fields.image?.type !== 'image') return null;
   const caption = images.fields.caption;
+  const max = Math.max(1, images.max ?? 24);
+  const min = Math.max(1, images.min ?? 1);
+  if (min > max) return null;
   return {
     props: Object.fromEntries(['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])),
     captions: caption?.type === 'string' ? Math.min(MAX_CAPTION, caption.maxLength ?? MAX_CAPTION) : 0,
-    max: Math.max(1, images.max ?? 24)
+    min,
+    max
   };
 }
 
@@ -1574,7 +1577,7 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
  * chosen folder go between them (#2230), each run of them in a gallery of its own (as many as `gallery.max` a gallery),
  * or are left out where the design has no gallery. Past the most sections a page is given, the rest is cut, and said.
  */
-function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string[], gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number } | null): { sections: RichText[]; cut: boolean } {
+function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string[], gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null): { sections: RichText[]; cut: boolean } {
   const relink = pageRelinker(pageIds, notes);
   const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing) : null;
   let unplaced = 0;
@@ -1629,19 +1632,45 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
   if (renumbered) notes.push(`${renumbered === 1 ? 'A numbered list' : `${renumbered} numbered lists`} longer than a text section holds ${renumbered === 1 ? 'was' : 'were'} parted, so ${renumbered === 1 ? 'its' : 'their'} numbers start again in the next section.`);
   const total = parts.reduce((n, r) => n + ('text' in r ? r.text.length : r.pictures.length), 0);
   const withPictures = parts.some((r) => 'pictures' in r);
+  // Each run of pictures in as few galleries as hold it, shared out evenly; one with fewer than the gallery shows is left out.
+  let few = 0;
+  let captioned = 0;
+  const shares = parts.map((r) => {
+    if (!('pictures' in r)) return [];
+    const pics = r.pictures.map((b) => {
+      if (!b.caption || b.caption.length <= gallery!.captions) return b;
+      captioned++;
+      const { caption, ...rest } = b;
+      return gallery!.captions ? { ...rest, caption: clip(caption, gallery!.captions).text } : rest;
+    });
+    const size = Math.ceil(pics.length / Math.ceil(pics.length / gallery!.max));
+    const out: ImageBlock[][] = [];
+    for (let i = 0; i < pics.length; i += size) out.push(pics.slice(i, i + size));
+    return out.filter((x) => x.length >= gallery!.min || ((few += x.length), false));
+  });
+  if (few) notes.push(`${few === 1 ? 'A picture in its text was' : `${few} pictures in its text were`} left out: the site’s gallery shows at least ${gallery!.min} pictures together.`);
+  if (captioned) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
+  // The text either side of pictures left out goes on as one.
+  const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] }> = [];
+  for (const [at, r] of parts.entries()) {
+    const last = laid[laid.length - 1];
+    if ('pictures' in r) {
+      if (shares[at].length) laid.push({ galleries: shares[at] });
+    } else if (last && 'text' in last) last.text.push(...r.text);
+    else laid.push({ text: [...r.text] });
+  }
   const sections: RichText[] = [];
   let texts = 0;
   let galleries = 0;
   let kept = 0;
   let cut = false;
-  run: for (const r of parts) {
-    if ('pictures' in r) {
-      for (let i = 0; i < r.pictures.length; i += gallery!.max) {
+  run: for (const r of laid) {
+    if ('galleries' in r) {
+      for (const shown of r.galleries) {
         if (galleries >= MAX_PAGE_GALLERIES) {
           cut = true;
           break run;
         }
-        const shown = r.pictures.slice(i, i + gallery!.max);
         sections.push(shown);
         galleries++;
         kept += shown.length;
@@ -1794,7 +1823,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       const gallery = plan.pageGallery;
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
-        return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: clip(b.caption, gallery.captions).text } : {}) }] : [];
+        return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}) }] : [];
       });
       if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
     }
