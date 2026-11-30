@@ -156,6 +156,23 @@ describe('the uses of an SVG shown as an icon', () => {
     expect(imageUseRows(def.state, 'a_mark').some((r) => r.definitionId === def.results[0].definitionId)).toBe(true);
   });
 
+  it('counts an SVG a text or choice property starts with when the design shows that property as an icon', () => {
+    const { s: start, home } = site();
+    const { s, id } = insert(start, home, { primitive: 'icon' });
+    const made = apply(s, [{ type: 'component.createFromNode', owner: home, nodeId: id, name: 'Mark' }]);
+    const defId = made.results[0].definitionId as string;
+    const bound = structuredClone(made.state);
+    const def = bound.components[defId];
+    def.properties.label = { type: 'string', label: 'Label', default: MARK };
+    def.properties.caption = { type: 'string', label: 'Caption', default: 'asset:a_other' };
+    (Object.values(def.tree!.nodes).find((n) => n.kind === 'icon') as IconNode).icon = { $prop: 'label' } as unknown as string;
+    // The label feeds the icon; the caption, shown nowhere as one, is text.
+    expect(assetUsages(bound).a_mark).toBe(1);
+    expect(assetUsages(bound).a_other ?? 0).toBe(0);
+    expect(imageUseRows(bound, 'a_mark').map((r) => r.prop)).toEqual(['label']);
+    expect(() => apply(bound, [{ type: 'asset.remove', assetId: 'a_mark' }])).toThrow(/used 1 time/);
+  });
+
   it('is not removed, nor relinked to a picture that is no SVG, while it is an icon', () => {
     const { s } = marked();
     expect(() => apply(s, [{ type: 'asset.remove', assetId: 'a_mark' }])).toThrow(/used 2 times/);
@@ -294,6 +311,10 @@ describe('publishing an SVG icon', () => {
       const kept = Object.keys((await libraryAsShipped(dir, coded)).assets.assets);
       expect(kept).toContain('a_other');
       expect(kept).not.toContain('a_mark');
+      // Words that mention one name nothing.
+      const { s: start, home } = site();
+      const prose = insert(start, home, { primitive: 'heading', text: 'Our mark is asset:a_mark here' }).s;
+      expect(Object.keys((await libraryAsShipped(dir, prose)).assets.assets)).not.toContain('a_mark');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

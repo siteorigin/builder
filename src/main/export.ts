@@ -576,8 +576,8 @@ const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.v
 
 /** The icon module the generator writes, whose list of library SVGs (#2112) is every one anything may show as an icon. */
 const ICONS_MODULE = `${RUNTIME_DIR}/icons.js`;
-/** A library SVG named as an icon (`asset:<id>`), wherever it is written. */
-const SVG_ICON = /asset:([A-Za-z0-9][A-Za-z0-9_-]{0,60})(?![A-Za-z0-9_-])/g;
+/** A library SVG named as an icon: `asset:<id>` as a whole string, in any quotes (prose that mentions one names nothing). */
+const SVG_ICON = /(["'`])asset:([A-Za-z0-9][A-Za-z0-9_-]{0,60})\1/g;
 
 /**
  * A file's text as it names library SVGs shown as icons (#2112): the icon module's list of them names none of their
@@ -589,7 +589,7 @@ function withSvgIconNames(text: string, rel: string, icons: ReadonlyMap<string, 
   if (!icons.size || !own.includes('asset:')) return own;
   const files = new Set<string>();
   for (const m of own.matchAll(SVG_ICON)) {
-    const file = icons.get(m[1]);
+    const file = icons.get(m[2]);
     if (file) files.add(file);
   }
   return files.size ? `${own}\n${[...files].join('\n')}` : own;

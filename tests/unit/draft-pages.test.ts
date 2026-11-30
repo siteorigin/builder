@@ -434,6 +434,9 @@ describe('a staged copy without its drafts', () => {
       writeFileSync(join(dir, 'static/assets/winter-mark-1a2b3c4d.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
       return dir;
     };
+    // A published page that only mentions it in words ships nothing either.
+    const about = byTitle(s, 'About').id;
+    s = applyOperations(s, [{ type: 'page.update', pageId: about, title: 'About asset:a_wmark01 marks' }]).state;
     const dir = stage(s);
     await leaveOutDrafts(dir, s);
     // The icon module lists every SVG a component may show; that alone ships none.
@@ -441,7 +444,7 @@ describe('a staged copy without its drafts', () => {
     expect((await pruneWebsiteAssets(dir, s)).map((a) => a.id)).toEqual(['a_wmark01']);
     expect(existsSync(join(dir, 'static/assets/winter-mark-1a2b3c4d.svg'))).toBe(false);
     // Placed on a published page too, the component is part of the website, and so is its SVG.
-    const shared = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: byTitle(s, 'About').id }, parentId: null, index: 0, definitionId: id }]).state;
+    const shared = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: id }]).state;
     const again = stage(shared);
     await leaveOutDrafts(again, shared);
     expect(await pruneWebsiteAssets(again, shared)).toEqual([]);

@@ -86,7 +86,7 @@ import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
 import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
-import { chosenUses, iconTokenPlaces, imageUses, schemaIconTokens, variantBackgrounds } from './image-uses';
+import { chosenUses, definitionIconTokens, iconTokenPlaces, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
 import { pageLinkUses, type PageLinkUse } from './page-links';
@@ -954,8 +954,8 @@ function componentUses(state: ProjectState): Map<string, number> {
   const out = new Map<string, number>();
   for (const d of Object.values(state.components)) {
     valueUses(d.properties, out);
-    // Each library SVG a property's default (or an option of one) names as its icon (#2112).
-    for (const schema of Object.values(d.properties ?? {})) schemaIconTokens(schema, (id) => out.set(id, (out.get(id) ?? 0) + 1));
+    // Each library SVG a property starts with as an icon (#2112).
+    definitionIconTokens(state, d, (id) => out.set(id, (out.get(id) ?? 0) + 1));
   }
   for (const v of variantBackgrounds(state)) countUse(out, v.value);
   return out;

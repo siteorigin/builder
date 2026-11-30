@@ -1,6 +1,6 @@
-import type { BackgroundImageValue, GraphNode, ImageUseTarget, ImageValue, OwnerRef, ProjectState, PropSchema, ValuePlace } from '@shared/types';
+import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageUseTarget, ImageValue, OwnerRef, ProjectState, PropSchema, ValuePlace } from '@shared/types';
 import { parseAssetIcon } from '@shared/asset-icons';
-import { allTrees } from './tree';
+import { allTrees, subtreeIds } from './tree';
 import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
 
@@ -61,19 +61,60 @@ export function iconTokens(v: unknown, visit: (assetId: string, holder: Record<s
 type IconVisit = (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void;
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-/** The icon fields of a list or object property, by name. */
-const iconFieldNames = (schema: PropSchema | undefined): string[] =>
-  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (fs?.type === 'icon' ? [f] : [])) : [];
+
+/**
+ * What of a component's properties its design passes on to an icon (#2112), whatever their own type: a design may
+ * show a text or choice property, or a list item's text field, as an icon. By property, then (`fields`) by the field of a
+ * list or object property: a node's icon bound to it, or a nested placement's icon property given it.
+ */
+interface IconFed {
+  props: Set<string>;
+  fields: Map<string, Set<string>>;
+}
+
+function iconFed(state: ProjectState, def: ComponentDefinition | undefined): IconFed {
+  const out: IconFed = { props: new Set(), fields: new Map() };
+  const nodes = def?.tree?.nodes;
+  if (!nodes) return out;
+  const add = (prop: unknown, field?: unknown) => {
+    if (typeof prop !== 'string') return;
+    if (typeof field !== 'string') out.props.add(prop);
+    else (out.fields.get(prop) ?? out.fields.set(prop, new Set()).get(prop)!).add(field);
+  };
+  // The list property each node inside a repeat shows an item of.
+  const itemOf = new Map<string, string>();
+  for (const n of Object.values(nodes)) if (n?.kind === 'repeat' && typeof n.list === 'string') for (const id of subtreeIds(def!.tree!, n.id)) if (id !== n.id) itemOf.set(id, n.list);
+  const fed = (v: unknown, at: string) => {
+    if (!record(v)) return;
+    if (typeof v.$prop === 'string') add(v.$prop, v.field);
+    else if (typeof v.$item === 'string') add(itemOf.get(at), v.$item);
+  };
+  for (const n of Object.values(nodes)) {
+    if (!n) continue;
+    fed((n as { icon?: unknown }).icon, n.id);
+    if (n.kind !== 'instance' || !record(n.props)) continue;
+    const nested = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    for (const [k, v] of Object.entries(n.props)) if (nested && Object.hasOwn(nested.properties, k) && nested.properties[k]?.type === 'icon') fed(v, n.id);
+  }
+  return out;
+}
+
+/** The fields of a list or object property that are icons, of their own type or as its design shows them. */
+const iconFieldNames = (schema: PropSchema | undefined, fed?: ReadonlySet<string>): string[] =>
+  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (fs?.type === 'icon' || fed?.has(f) ? [f] : [])) : [];
+
+/** Whether a property is an icon, of its own type or as its design shows it. */
+const isIconProp = (schema: PropSchema | undefined, prop: string, fed: IconFed) => !!schema && (schema.type === 'icon' || ((schema.type === 'string' || schema.type === 'enum') && fed.props.has(prop)));
 
 /** Each library SVG a property's value shows as an icon: the value of an icon property, or of a list item's or an object's icon field. */
-function valueIconTokens(schema: PropSchema | undefined, holder: Record<string, unknown> | unknown[], key: string | number, visit: IconVisit): void {
+function valueIconTokens(schema: PropSchema | undefined, prop: string, fed: IconFed, holder: Record<string, unknown> | unknown[], key: string | number, visit: IconVisit): void {
   const v = (holder as Record<string | number, unknown>)[key];
-  if (schema?.type === 'icon') {
+  if (isIconProp(schema, prop, fed)) {
     const id = parseAssetIcon(v);
     if (id !== undefined) visit(id, holder, key);
     return;
   }
-  const fields = iconFieldNames(schema);
+  const fields = iconFieldNames(schema, fed.fields.get(prop));
   if (!fields.length) return;
   const one = (o: unknown) => {
     if (!record(o)) return;
@@ -87,20 +128,27 @@ function valueIconTokens(schema: PropSchema | undefined, holder: Record<string, 
 }
 
 /** Each library SVG a component's property starts with as an icon (#2112): its default, and its icon fields' defaults. */
-export function schemaIconTokens(schema: PropSchema | undefined, visit: IconVisit): void {
+export function schemaIconTokens(state: ProjectState, def: ComponentDefinition, prop: string, visit: IconVisit, fed: IconFed = iconFed(state, def)): void {
+  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (!schema) return;
-  valueIconTokens(schema, schema as unknown as Record<string, unknown>, 'default', visit);
-  for (const f of iconFieldNames(schema)) {
+  valueIconTokens(schema, prop, fed, schema as unknown as Record<string, unknown>, 'default', visit);
+  for (const f of iconFieldNames(schema, fed.fields.get(prop))) {
     const fs = (schema as unknown as { fields: Record<string, Record<string, unknown>> }).fields[f];
     const id = parseAssetIcon(fs.default);
     if (id !== undefined) visit(id, fs, 'default');
   }
 }
 
+/** Each library SVG a component's properties start with as icons (schemaIconTokens). */
+export function definitionIconTokens(state: ProjectState, def: ComponentDefinition, visit: IconVisit): void {
+  const fed = iconFed(state, def);
+  for (const prop of Object.keys(def.properties ?? {})) schemaIconTokens(state, def, prop, visit, fed);
+}
+
 /**
  * The library SVGs a node shows as icons (#2112): its own icon (an icon, a button, a divider), and the values a
- * placement gives its component's icon fields. Text that happens to read alike is no icon. Without `state`, any value
- * a placement is given that reads as one, for a package, which carries what its components name whatever they are.
+ * placement gives its component's icons. Text that happens to read alike is no icon. Without `state`, any value a
+ * placement is given that reads as one, for a package, which carries what its components name whatever they are.
  */
 export function iconTokenPlaces(n: GraphNode, visit: IconVisit, state?: ProjectState): void {
   const own = parseAssetIcon((n as { icon?: unknown }).icon);
@@ -108,27 +156,32 @@ export function iconTokenPlaces(n: GraphNode, visit: IconVisit, state?: ProjectS
   if (n.kind !== 'instance' || !record(n.props)) return;
   if (!state) return iconTokens(n.props, visit);
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  for (const prop of Object.keys(n.props)) valueIconTokens(def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined, n.props, prop, visit);
+  const fed = iconFed(state, def);
+  for (const prop of Object.keys(n.props)) valueIconTokens(def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined, prop, fed, n.props, prop, visit);
 }
 
-/** Whether a placement's value at `path` (['props', prop, …]) is one of its component's icon fields. */
-function iconFieldAt(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>): boolean {
+/** Whether a placement's value at `path` (['props', prop, …]) is one of its component's icons. */
+function iconFieldAt(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
   if (node.kind !== 'instance' || path[0] !== 'props' || typeof path[1] !== 'string') return false;
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const schema = def && Object.hasOwn(def.properties, path[1]) ? def.properties[path[1]] : undefined;
-  if (path.length === 2) return schema?.type === 'icon';
-  if (schema?.type === 'list') return path.length === 4 && iconFieldNames(schema).includes(String(path[3]));
-  return schema?.type === 'object' && path.length === 3 && iconFieldNames(schema).includes(String(path[2]));
+  const fed = fedOf(def);
+  if (path.length === 2) return isIconProp(schema, path[1], fed);
+  const fields = iconFieldNames(schema, fed.fields.get(path[1]));
+  if (schema?.type === 'list') return path.length === 4 && fields.includes(String(path[3]));
+  return schema?.type === 'object' && path.length === 3 && fields.includes(String(path[2]));
 }
 
 /** Whether a path within a component's property ([prop, …]) is where an icon starts (schemaIconTokens). */
-function iconDefaultAt(state: ProjectState, definitionId: string, path: ReadonlyArray<string | number>): boolean {
+function iconDefaultAt(state: ProjectState, definitionId: string, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
-  const schema = def && typeof path[0] === 'string' && Object.hasOwn(def.properties, path[0]) ? def.properties[path[0]] : undefined;
+  const prop = typeof path[0] === 'string' ? path[0] : '';
+  const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (!schema) return false;
+  const fed = fedOf(def);
   const rest = path.slice(1);
-  if (rest.length === 1 && rest[0] === 'default') return schema.type === 'icon';
-  const fields = iconFieldNames(schema);
+  if (rest.length === 1 && rest[0] === 'default') return isIconProp(schema, prop, fed);
+  const fields = iconFieldNames(schema, fed.fields.get(prop));
   if (rest.length === 3 && rest[0] === 'fields' && rest[2] === 'default') return fields.includes(String(rest[1]));
   if (schema.type === 'list') return rest.length === 3 && rest[0] === 'default' && fields.includes(String(rest[2]));
   return schema.type === 'object' && rest.length === 2 && rest[0] === 'default' && fields.includes(String(rest[1]));
@@ -179,10 +232,13 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   const out: ImageUse[] = [];
   const idOf = (x: unknown) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined);
   const token = `asset:${assetId}`;
+  // What each component's design passes on to an icon, worked out once per component for this look.
+  const fed = new Map<ComponentDefinition | undefined, IconFed>();
+  const fedOf = (def: ComponentDefinition | undefined) => fed.get(def) ?? fed.set(def, iconFed(state, def)).get(def)!;
   // An SVG shown as an icon (#2112): a string in a place an icon comes from, which is the use's own value.
   const iconAt = (x: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, parent: Record<string, unknown> | unknown[], key: string | number) => {
     if (x !== token) return false;
-    if ('node' in at ? !((path.length === 1 && path[0] === 'icon') || iconFieldAt(state, at.node, path)) : !iconDefaultAt(state, at.definitionId, path)) return true;
+    if ('node' in at ? !((path.length === 1 && path[0] === 'icon') || iconFieldAt(state, at.node, path, fedOf)) : !iconDefaultAt(state, at.definitionId, path, fedOf)) return true;
     const where = 'node' in at ? { owner: at.owner, nodeId: at.nodeId } : at;
     const place: ValuePlace = { ...where, path };
     out.push({ place, target: targetOf(place), icon: { in: parent, key } });
