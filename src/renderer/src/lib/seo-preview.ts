@@ -15,7 +15,7 @@ import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
 import { isArticleDate } from '@shared/articles';
 import { entryStructuredDataFinding, pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
-import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
+import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
 import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
 import { graphScriptText } from '@generator/seo-graph';
@@ -258,6 +258,9 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   // An override names another address even while the site has no public URL of its own to compare it with.
   const elsewhere = !!meta.canonical && !sameAddress(meta.canonical, meta.url);
   const copy = 'No: its canonical URL names another address, so this copy is left out';
+  // A closed path keeps every crawler off the page, so the lists that send crawlers there leave it out.
+  const closed = 'No: a closed path in Crawlers keeps crawlers off it';
+  const unlisted = routeClosed(state, meta.route) ? (elsewhere ? `${closed}, and its canonical URL names another address` : closed) : copy;
   const llms = agentDiscovery(state.site).llmsTxt;
   const offSite = meta.draft ? 'Not while it is a draft' : 'Not on the website';
   /** Why it is not in an output that lists what search engines may list; `last` when nothing else stands in the way. */
@@ -270,12 +273,12 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
       on: !!meta.canonical && !elsewhere
     },
     { id: 'search', label: 'Search engines', value: !v.website ? (meta.draft ? 'Not while it is a draft: the export leaves drafts out' : offSite) : meta.noindex ? 'Asked not to list it' : 'May list it', on: v.indexable },
-    { id: 'sitemap', label: 'Sitemap', value: v.sitemap ? 'Listed' : why(copy), on: v.sitemap },
+    { id: 'sitemap', label: 'Sitemap', value: v.sitemap ? 'Listed' : why(unlisted), on: v.sitemap },
     { id: 'structured', label: 'Structured data', value: v.jsonLd ? 'Written into its page' : why('No'), on: v.jsonLd },
     {
       id: 'llms',
       label: `AI agents (${LLMS_TXT_FILE})`,
-      value: !llms ? `The site writes no ${LLMS_TXT_FILE}` : v.llms ? 'Listed' : !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : copy,
+      value: !llms ? `The site writes no ${LLMS_TXT_FILE}` : v.llms ? 'Listed' : !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : unlisted,
       on: llms && v.llms
     },
     {

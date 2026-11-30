@@ -128,7 +128,7 @@ import { MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { crawlerRules, NOAI_META, siteMount, siteRobotsTxt } from '@shared/crawler-policy';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived, isTracked, type GenerationCache } from './cache';
-import { createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from './seo-metadata';
+import { createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from './seo-metadata';
 import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
@@ -5486,14 +5486,15 @@ function distinctVersions<T extends { language: string }>(members: T[]): T[] {
 /**
  * The versions a page's alternate-language links name, in its head and in the sitemap alike: the published versions
  * that search engines may list, each naming the same set (itself among them), then `x-default` naming the version in
- * the site's language when that one is among them. A version hidden from search engines or a copy of another address
- * is named by none, and a page that is one lists none, so a set left with one version has no links, and a set whose
+ * the site's language when that one is among them. A version hidden from search engines, a copy of another address,
+ * or one under a path robots.txt closes to every crawler is named by none, and a page that is one lists none, so a set left with one version has no links, and a set whose
  * listed versions clash on language has none either.
  */
 export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   const searchable = (id: string) => {
     const meta = pageMetadata(state, id);
-    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url));
+    // A version under a path robots.txt closes is one no crawler may fetch, so no other version points crawlers to it.
+    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
   };
   if (!searchable(page.id)) return [];
   const members = distinctVersions(publishedVersions(state, page).filter((m) => searchable(m.pageId)));
@@ -5957,7 +5958,7 @@ export function generateSitemap(state: ProjectState): string | null {
   }
   // Then each collection's index and category archives, every page of each.
   for (const archive of siteArchives(state)) {
-    if (archiveNoindex(state, archive)) continue;
+    if (archiveNoindex(state, archive) || routeClosed(state, archive.route)) continue;
     const { route } = archive;
     urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc></url>`);
   }

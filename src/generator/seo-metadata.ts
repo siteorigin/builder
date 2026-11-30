@@ -15,6 +15,7 @@ import { pageSharing } from '@shared/sharing';
 import { libraryAlt } from '@shared/asset-alt';
 import { featuredPicture } from '@shared/entry-fields';
 import { publicUrl } from '@shared/public-url';
+import { crawlerPathClosed, crawlerRules } from '@shared/crawler-policy';
 import { routeUrl } from '@shared/routes';
 import { pageLanguage, siteLanguage } from '@shared/languages';
 import { isArticleDate, pageArticle } from '@shared/articles';
@@ -45,6 +46,12 @@ const fileUrl = (base: string, asset: AssetRecord) => (typeof asset.file === 'st
 
 /** A document's public URL, written as its generated page writes it (its canonical link and og:url). */
 const urlOf = (base: string | null, route: string) => (base ? base + routeUrl(route) : null);
+
+/**
+ * Whether robots.txt closes an address to every crawler (a path Crawlers closes matches it). The sitemap and the files
+ * for AI agents leave what is there out, rather than send crawlers where robots.txt forbids them to go (#2322).
+ */
+export const routeClosed = (state: ProjectState, route: string) => crawlerPathClosed(crawlerRules(state.site), routeUrl(route));
 
 /**
  * Whether two absolute URLs name the same page of the site: the same origin and query, and the same path once escapes
@@ -205,7 +212,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     noindex,
     searchHidden: false,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive.
-    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex, siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: false, news: false }
+    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: false, news: false }
   };
 }
 
@@ -224,6 +231,7 @@ function website(state: ProjectState) {
 
 export function createSeoResolver(state: ProjectState): SeoResolver {
   const base = publicUrl(state.site) ?? null;
+  const rules = crawlerRules(state.site);
   let live: ReturnType<typeof website> | undefined;
   const onSite = () => (live ??= website(state));
   const cache = new Map<string, EffectiveSeo | null>();
@@ -236,7 +244,9 @@ export function createSeoResolver(state: ProjectState): SeoResolver {
     // A copy whose canonical URL names another address leaves the sitemap to that one, as search engines ask, and
     // AI agents are told of that one too.
     const own = sameAddress(meta.canonical, meta.url);
-    return { website: on, indexable, sitemap: listed && own, siteSearch: on && !meta.searchHidden, jsonLd: listed, llms: indexable && own, news: on && news };
+    // robots.txt keeps every crawler off a closed path, so neither the sitemap nor the files for AI agents send them there.
+    const open = !crawlerPathClosed(rules, routeUrl(meta.route));
+    return { website: on, indexable, sitemap: listed && own && open, siteSearch: on && !meta.searchHidden, jsonLd: listed, llms: indexable && own && open, news: on && news };
   };
 
   const resolvePage = (pageId: string): EffectiveSeo | null => {
