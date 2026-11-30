@@ -7,7 +7,7 @@ import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
-import { AskAiShortcut } from './ShortcutSettings';
+import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
@@ -132,12 +132,13 @@ export function SettingsModal() {
   // Opened straight to a section (from chat, say), focus starts on that section's tab rather than the first one.
   const loaded = !!settings;
   // Asked for one setting (Developer mode, from a chat turn that needed it), focus lands on its switch instead (#1329).
-  const focusTarget = modal?.kind === 'settings' && modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : null;
+  // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), on the heading above them (#2267).
+  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
     if (target) {
-      target.scrollIntoView({ block: 'center' });
+      target.scrollIntoView({ block: focusTarget === SHORTCUT_REFERENCE_HEADING ? 'start' : 'center' });
       target.focus();
     } else document.getElementById(`settings-tab-${tab}`)?.focus();
     // Only when the dialog first has content: later tab changes move focus themselves.
@@ -799,10 +800,13 @@ export function SettingsModal() {
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
                   </div>
-                  <div className="settings-group-title">Keyboard shortcuts</div>
+                  <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
+                    Keyboard shortcuts
+                  </h3>
                   <div className="settings-group">
                     <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
                   </div>
+                  <ShortcutReference askAi={settings.shortcuts.askAi} />
                   <div className="settings-aside">
                     <History aria-hidden="true" />
                     <span>Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer and is never exported.</span>

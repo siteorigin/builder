@@ -31,6 +31,17 @@
   .settings-shortcut-value { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; height: 26px; padding: 0 8px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--font); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
   .settings-shortcut-value.recording { min-width: 92px; background: transparent; box-shadow: none; border: 1px dashed var(--border-control); font-weight: 500; letter-spacing: 0; color: var(--text-2); }
   .settings-row:has(.settings-shortcut) .settings-row-text > :is(.field-hint, .field-error) { min-height: 2lh; }
+  /* The read-only reference under the recorder: a quiet table per place the keys work, the action on the left and its
+     keys right-aligned in small wells. The heading above takes focus when Settings opens for it, with no ring of its own. */
+  .settings-group-title[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+  .settings-shortcut-reference { display: flex; flex-direction: column; gap: 12px; }
+  .settings-shortcut-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); font-size: 12px; }
+  .settings-shortcut-table caption { caption-side: top; text-align: left; padding: 0 2px 6px; font-weight: 600; color: var(--text-2); }
+  .settings-shortcut-table :is(th, td) { padding: 7px 14px; vertical-align: middle; }
+  .settings-shortcut-table tr + tr :is(th, td) { border-top: 1px solid var(--border); }
+  .settings-shortcut-table th[scope="row"] { text-align: left; font-weight: 400; color: var(--text); }
+  .settings-shortcut-table td { text-align: right; white-space: nowrap; color: var(--text-2); }
+  .settings-shortcut-key { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--font); font-size: 11px; font-weight: 600; text-align: center; color: var(--text); }
   .settings-row-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
   .settings-row-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
   .settings-row-head:has(> :nth-child(2)) { min-height: 26px; }

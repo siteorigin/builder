@@ -2840,6 +2840,22 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, and Hide the right panel from the command menu, are never used by a test', owner: 'settings' }]
   },
   {
+    id: 'settings.keyboard',
+    area: 'settings',
+    intent: 'Move between the editor’s panes from the keyboard, and look up its keyboard shortcuts',
+    start: 'A project open',
+    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'dialog:Settings › General › Keyboard shortcuts'],
+    outcome: 'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
+    scenario: 'Editor landmarks · none',
+    proof: [
+      { test: 'tests/unit/pane-cycle-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/keyboard-shortcuts-reference.test.ts', kind: 'unit' },
+      { test: 'tests/unit/settings-shortcut-reference-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script presses F6 or Cmd/Ctrl+/ in the built app', owner: 'settings' }]
+  },
+  {
     id: 'settings.layout',
     area: 'settings',
     intent: 'Work in a small window, and make panels wider or narrower',

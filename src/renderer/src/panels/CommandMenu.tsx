@@ -3,10 +3,10 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
+import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
@@ -300,7 +300,8 @@ export function CommandMenu() {
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
           ]),
-      { id: 'settings', label: 'Settings…', keywords: 'preferences shortcuts keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
+      { id: 'keyboard-shortcuts', kbd: platformKeys('⌘/'), label: 'Keyboard shortcuts', keywords: 'keys keybindings hotkeys reference cheat sheet help', action: 'Show every keyboard shortcut in Settings', group: 'Project', icon: <Keyboard />, run: () => setState({ modal: KEYBOARD_SHORTCUTS }) },
+      { id: 'settings', label: 'Settings…', keywords: 'preferences keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
       { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
       { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open Settings at AI', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
       { id: 'save-version', label: 'Saved versions…', keywords: 'save a version of the site restore snapshots snapshot git rollback', action: 'Open Saved versions in History', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
