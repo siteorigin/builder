@@ -232,6 +232,84 @@ describe('saved versions', () => {
     expect(describeReview(review!)).toEqual(['Removes 1 entry it doesn’t have: “After V1”']);
   });
 
+  both('reviews an external source a restore changes, never with an empty list (#2281)', async () => {
+    const { s } = await make();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+            { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: {} }
+          ] as EditOperation[]
+        },
+        { label: 'Add the team source' }
+      )
+    );
+    const saved = await ok(s.saveVersion('With the source'));
+    await ok(s.apply({ operations: [{ type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }] as EditOperation[] }, { label: 'Rename source' }));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review).toMatchObject({ unchanged: false, sources: { back: [], gone: [], changed: ['People API'] }, components: 0 });
+    expect(describeReview(review!)).toEqual(['Changes 1 external data source: “People API”']);
+    await ok(s.apply({ operations: [{ type: 'source.remove', sourceId: 'people' }] as EditOperation[] }, { label: 'Remove source' }));
+    const gone = (await ok(s.reviewVersion(saved.id!))).review!;
+    expect(gone.sources).toEqual({ back: ['People API'], gone: [], changed: [] });
+    expect(describeReview(gone)).toEqual(['Brings back 1 external data source: “People API”']);
+  });
+
+  both('names a source once when only its converter changes, and no component with it (#2281)', async () => {
+    const { s } = await make();
+    const upsert = (converter: string) =>
+      ({ type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: {}, converter }) as EditOperation;
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+            { type: 'component.createCode', name: 'Badge', source: '<p>One</p>\n' },
+            upsert('export default (records) => records;\n')
+          ] as EditOperation[]
+        },
+        { label: 'Add the source' }
+      )
+    );
+    const saved = await ok(s.saveVersion('With the converter'));
+    await ok(s.apply({ operations: [upsert('export default (records) => records.slice(1);\n')] }, { label: 'Edit converter' }));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review).toMatchObject({ unchanged: false, components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
+    expect(describeReview(review!)).toEqual(['Changes 1 external data source: “People API”']);
+  });
+
+  both('reviews a version whose only difference is the theme lock, never with an empty list (#2281)', async () => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Before the lock changed'));
+    await s.close();
+    const LOCK = join(dir, 'siteorigin/theme-lock.json');
+    const lock = JSON.parse(readFileSync(LOCK, 'utf8'));
+    // The lock's record of one theme component, as a newer copy of the theme would have it: nothing else differs.
+    const [first] = Object.keys(lock.components);
+    lock.components[first] = { ...lock.components[first], version: '0.0.1' };
+    writeFileSync(LOCK, JSON.stringify(lock, null, 2) + '\n');
+    const again = await reopen(dir);
+    const { review } = await ok(again.reviewVersion(saved.id!));
+    expect(review).toMatchObject({ unchanged: false, styles: true, site: false, components: 0 });
+    expect(describeReview(review!)).toEqual(['Changes site styles: colors, fonts and spacing']);
+  });
+
+  both('counts a component as changed only when its saved files differ, its document or its code (#2281)', async () => {
+    const { s } = await make();
+    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: '<p>One</p>\n' }] }, { label: 'Add badge' }));
+    const badge = Object.values(s.state.components).find((d) => d.name === 'Badge')!;
+    // Reviewed before any reopen: the definition made by the edit is the very one the version holds, key order aside.
+    const saved = await ok(s.saveVersion('With the badge'));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review).toMatchObject({ unchanged: true, components: 0 });
+    expect(describeReview(review!)).toEqual([]);
+    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>Two</p>\n' }] }, { label: 'Edit badge' }));
+    const edited = (await ok(s.reviewVersion(saved.id!))).review!;
+    expect(edited).toMatchObject({ unchanged: false, components: 1, other: false });
+    expect(describeReview(edited)).toEqual(['Changes 1 component']);
+  });
+
   both('puts back a file changed in place outside the app, and the version saved before restoring holds the changed one', async (mode) => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
@@ -1927,7 +2005,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
 });
 
 describe('the saved version wording', () => {
-  const base: VersionReview = { revision: 1, pages: { back: [], gone: [], changed: [] }, entries: { back: [], gone: [], changed: [] }, collections: { back: [], gone: [], changed: [] }, site: false, styles: false, components: 0, library: false, tasks: false, documents: false, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+  const base: VersionReview = { revision: 1, pages: { back: [], gone: [], changed: [] }, entries: { back: [], gone: [], changed: [] }, collections: { back: [], gone: [], changed: [] }, sources: { back: [], gone: [], changed: [] }, site: false, styles: false, components: 0, library: false, tasks: false, other: false, documents: false, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
 
   it('names pages first, at most four a line, then what else changes', () => {
     const lines = describeReview({
@@ -1964,6 +2042,21 @@ describe('the saved version wording', () => {
       'Brings back 1 collection: “Docs”',
       'Removes 1 collection it doesn’t have: “Team”',
       'Changes the settings of 1 collection: “Posts”'
+    ]);
+  });
+
+  it('names external sources, and a change no other line names, so the list is never empty (#2281)', () => {
+    expect(describeReview({ ...base, documents: true, sources: { back: ['People API'], gone: ['Shop', 'Feed'], changed: ['Events'] } })).toEqual([
+      'Brings back 1 external data source: “People API”',
+      'Removes 2 external data sources it doesn’t have: “Shop” and “Feed”',
+      'Changes 1 external data source: “Events”'
+    ]);
+    expect(describeReview({ ...base, documents: true, other: true })).toEqual(['Changes other project settings']);
+    // Named beside the other lines too, so a change none of them covers is never hidden by them.
+    expect(describeReview({ ...base, documents: true, site: true, other: true, others: ['src/routes/extra/+page.svelte'] })).toEqual([
+      'Changes site settings: the name, header, footer or page order',
+      'Changes other project settings',
+      'Doesn’t copy 1 other file from it, which stays as it is now, or as Builder generates it (removed if it no longer does): src/routes/extra/+page.svelte'
     ]);
   });
 

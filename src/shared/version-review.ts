@@ -34,11 +34,16 @@ export function describeReview(r: VersionReview): string[] {
   if (c.back.length) lines.push(`Brings back ${plural(c.back.length, 'collection', 'collections')}: ${titles(c.back)}`);
   if (c.gone.length) lines.push(`Removes ${plural(c.gone.length, 'collection', 'collections')} it doesn’t have: ${titles(c.gone)}`);
   if (c.changed.length) lines.push(`Changes the settings of ${plural(c.changed.length, 'collection', 'collections')}: ${titles(c.changed)}`);
+  const d = r.sources;
+  if (d.back.length) lines.push(`Brings back ${plural(d.back.length, 'external data source', 'external data sources')}: ${titles(d.back)}`);
+  if (d.gone.length) lines.push(`Removes ${plural(d.gone.length, 'external data source', 'external data sources')} it doesn’t have: ${titles(d.gone)}`);
+  if (d.changed.length) lines.push(`Changes ${plural(d.changed.length, 'external data source', 'external data sources')}: ${titles(d.changed)}`);
   if (r.site) lines.push('Changes site settings: the name, header, footer or page order');
   if (r.styles) lines.push('Changes site styles: colors, fonts and spacing');
   if (r.components) lines.push(`Changes ${plural(r.components, 'component', 'components')}`);
   if (r.library) lines.push('Changes the images and fonts in the library');
   if (r.tasks) lines.push('Replaces the project’s to-do list with the one it saved');
+  if (r.other) lines.push('Changes other project settings');
   const missing = r.files.length - r.replaced.length;
   if (missing) lines.push(`Puts back ${plural(missing, 'file', 'files')} the site uses`);
   if (r.replaced.length) lines.push(`Replaces ${plural(r.replaced.length, 'file', 'files')} changed since it was saved: ${r.replaced.map(fileName).join(', ')}`);

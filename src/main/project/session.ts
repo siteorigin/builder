@@ -67,7 +67,7 @@ import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } fro
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
+import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
@@ -5765,11 +5765,13 @@ export class ProjectSession extends EventEmitter {
         pages: { back: [], gone: [], changed: [] },
         entries: { back: [], gone: [], changed: [] },
         collections: { back: [], gone: [], changed: [] },
+        sources: { back: [], gone: [], changed: [] },
         site: false,
         styles: false,
         components: 0,
         library: false,
         tasks: false,
+        other: false,
         documents: false,
         files: [],
         replaced: [],
@@ -5781,12 +5783,27 @@ export class ProjectSession extends EventEmitter {
       const plan = await this.restorePlan(v);
       if (!plan.ok) return { ok: true, review: { ...review, problem: plan.message } };
       const title = (s: ProjectState, pageId: string) => s.pages[pageId]?.title?.trim() || 'Untitled page';
+      // A component is its document and, for authored code, its source file: it changes when either does, compared as
+      // the files restore writes, never as the definitions in memory, whose keys can come in another order (#2281).
+      const componentPaths = new Map<string, string>();
+      for (const s of [plan.state, this.state])
+        for (const def of Object.values(s.components)) {
+          componentPaths.set(componentDocPath(def.id), def.id);
+          if (def.sourcePath) componentPaths.set(def.sourcePath, def.id);
+        }
+      const components = new Set<string>();
+      // A source is its settings and its converter: named once however many of its files change.
+      const sources = new Set<string>();
       let differs = false;
       for (const p of new Set([...plan.docs.keys(), ...this.docs.keys()])) {
         if (plan.docs.get(p) === this.docs.get(p)) continue;
         differs = true;
+        const component = componentPaths.get(p);
+        const source = sourcePathOf(p) ?? converterPathOf(p);
         const pageId = p.match(PAGE_DOC)?.[1];
-        if (pageId) {
+        if (component !== undefined) components.add(component);
+        else if (source !== null) sources.add(source);
+        else if (pageId) {
           if (!this.docs.has(p)) review.pages.back.push(title(plan.state, pageId));
           else if (!plan.docs.has(p)) review.pages.gone.push(title(this.state, pageId));
           else review.pages.changed.push(title(plan.state, pageId));
@@ -5804,12 +5821,20 @@ export class ProjectSession extends EventEmitter {
           else if (!plan.docs.has(p)) review.entries.gone.push(entry(this.state));
           else review.entries.changed.push(entry(plan.state));
         } else if (p === `${DOC_DIR}/site.json`) review.site = true;
-        else if (p === `${DOC_DIR}/tokens.json`) review.styles = true;
+        else if (p === `${DOC_DIR}/tokens.json` || p === `${DOC_DIR}/theme-lock.json`) review.styles = true;
         else if (p === ASSETS_DOC) review.library = true;
         else if (p === TASKS_FILE) review.tasks = true;
+        // Any other document still changes, and the review says so rather than list nothing (#2281).
+        else review.other = true;
       }
-      const ids = new Set([...Object.keys(plan.state.components), ...Object.keys(this.state.components)]);
-      review.components = [...ids].filter((c) => JSON.stringify(plan.state.components[c] ?? null) !== JSON.stringify(this.state.components[c] ?? null)).length;
+      const sourceName = (s: ProjectState, id: string) => s.sources?.[id]?.name?.trim() || id;
+      for (const id of [...sources].sort()) {
+        const doc = sourceDocPath(id);
+        if (!this.docs.has(doc)) review.sources.back.push(sourceName(plan.state, id));
+        else if (!plan.docs.has(doc)) review.sources.gone.push(sourceName(this.state, id));
+        else review.sources.changed.push(sourceName(plan.state, id));
+      }
+      review.components = components.size;
       review.files = plan.files.map((f) => f.path);
       review.replaced = plan.files.filter((f) => f.replaces).map((f) => f.path);
       review.left = plan.left;
