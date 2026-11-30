@@ -223,9 +223,15 @@ describe('a page that asks for plain HTML', () => {
     // The editor's preview runs the header's own script.
     expect(files.dev.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
 
-    // A header with a submenu keeps the page's scripts, so the page needs no dismissal of its own.
+    // A header with a submenu is plain HTML too, and its page carries the same dismissal (#2256).
     files = generated(withSubmenu(shown), cache);
-    expect(staticHeaderPageIds(withSubmenu(shown))).toEqual([]);
+    expect(staticHeaderPageIds(withSubmenu(shown))).toEqual([LANDING]);
+    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get('src/routes/+layout.svelte')).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
+    // A notice on the sticky header keeps the page's scripts, so the page needs no dismissal of its own.
+    const noticed = withHeader(shown, (n) => (n.props.notice = 'Closed for the holidays.'));
+    files = generated(noticed, cache);
+    expect(staticHeaderPageIds(noticed)).toEqual([]);
     expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
 
     // The header placed in the page's own content, the shared one hidden, gets it too: inside a component of the
@@ -248,7 +254,7 @@ describe('a page that asks for plain HTML', () => {
     expect(staticHeaderPageIds(after)).toEqual([LANDING, 'pg_two']);
   }, 60_000);
 
-  it('keeps its scripts, and the preference, while the header shows a submenu, and is plain again once it does not', () => {
+  it('stays plain HTML while the header shows a submenu, which opens without scripts (#2256)', () => {
     const cache = new GenerationCache();
     let s = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
     const flat = s;
@@ -258,14 +264,11 @@ describe('a page that asks for plain HTML', () => {
 
     s = withSubmenu(s);
     expect(s.pages[LANDING].preferStaticHtml).toBe(true);
-    const v = blocked(s)!;
-    expect(v).toMatchObject({ blocker: 'submenu', part: 'header', name: 'Header' });
-    expect(staticHtmlReason(v)).toBe('‘Header’ in the shared header needs JavaScript to open its submenus.');
+    expect(blocked(s)).toBeNull();
     files = generated(s, cache);
-    expect(files.clean.has(module)).toBe(false);
-    expect(files.dev.has(module)).toBe(false);
+    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
 
-    // Hidden on the page, its submenu is not the page's, and nor is the menu to close.
+    // Hidden on the page, the menu to close is not the page's.
     s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false });
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
@@ -335,47 +338,24 @@ describe('what keeps a page’s scripts', () => {
     }
   });
 
-  it('passes the shared header by what its placement’s links show: a submenu, or links it cannot read, keep the scripts', async () => {
+  it('passes the shared header whatever its links show, submenus included (#2256), while its code is the theme’s', async () => {
     const shown = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
     expect(blocked(shown)).toBeNull();
     const links = headerNode(shown).props.links as Array<Record<string, unknown>>;
     expect(links.length).toBeGreaterThan(1);
-    expect(blocked(withSubmenu(shown))).toMatchObject({ blocker: 'submenu', part: 'header' });
-    // The header shows a first link at the top, whatever it says.
-    expect(blocked(withHeader(shown, (n) => (n.props.links = links.map((l, i) => (i === 0 ? { ...l, sub: true } : { ...l, sub: false })))))).toBeNull();
-    // No links of its own: the property's default, a link with no `sub` taking the field's.
+    expect(blocked(withSubmenu(shown))).toBeNull();
     const def = shown.components[headerNode(shown).definitionId];
     expect(blocked(withHeader(shown, (n) => delete n.props.links))).toBeNull();
-    const defaults = (change: (d: ComponentDefinition) => void) => {
-      const d = structuredClone(def);
-      change(d);
-      return { ...shown, components: { ...shown.components, [d.id]: d } };
-    };
-    // The starter's links say nothing of `sub`, so they take the field's default.
-    expect(links.some((l) => Object.hasOwn(l, 'sub'))).toBe(false);
-    const subByDefault = (d: ComponentDefinition) => ((d.properties.links as { fields: Record<string, { default: unknown }> }).fields.sub.default = true);
-    expect(blocked(defaults(subByDefault))).toMatchObject({ blocker: 'submenu' });
-    const said = withHeader(shown, (n) => (n.props.links = links.map((l) => ({ ...l, sub: false }))));
-    expect(blocked(said)).toBeNull();
-    expect(blocked({ ...said, components: defaults(subByDefault).components })).toBeNull();
-    expect(blocked({ ...withHeader(shown, (n) => delete n.props.links), components: defaults((d) => ((d.properties.links as { default: unknown }).default = [...links, { id: 'x', label: 'X', link: { type: 'none', target: '' }, sub: true }])).components })).toMatchObject({ blocker: 'submenu' });
-    // Links it cannot read as stored rows: bound, connected to a collection, damaged.
-    expect(blocked(withHeader(shown, (n) => (n.props.links = { $prop: 'links' })))).toMatchObject({ blocker: 'unknown', part: 'header' });
-    expect(blocked(withHeader(shown, (n) => (n.listSources = { links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } } } as unknown as InstanceNode['listSources'])))).toMatchObject({ blocker: 'unknown' });
-    expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, 'Team'])))).toMatchObject({ blocker: 'unknown' });
-    expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, { id: 'x', label: 'X', sub: 'yes' }])))).toMatchObject({ blocker: 'unknown' });
-    // A row reads what it takes from the page it links to as the website shows it, whatever it stores.
-    const about = shown.site.pageOrder[1];
-    const teased = defaults((d) => ((d.properties.links as { pageTeaser?: unknown }).pageTeaser = { link: 'link', title: 'sub' }));
-    const fromPage = { ...teased, pages: { ...teased.pages, [about]: { ...teased.pages[about], title: true as unknown as string } } };
-    expect(blocked(withHeader(fromPage, (n) => (n.props.links = [...links, { id: 'x', label: 'X', link: { type: 'page', target: about }, sub: null }])))).toMatchObject({ blocker: 'submenu' });
+    const subByDefault = structuredClone(def);
+    (subByDefault.properties.links as { fields: Record<string, { default: unknown }> }).fields.sub.default = true;
+    expect(blocked({ ...shown, components: { ...shown.components, [def.id]: subByDefault } })).toBeNull();
     // Edited, it is code it cannot vouch for; as both exports read it, without the editor's markers, it is the theme's.
     const withSource = (source: string) => ({ ...shown, components: { ...shown.components, [def.id]: { ...def, source } } });
     expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', part: 'header' });
     const unmarked = await withoutCodeMarkers(def.source!);
     expect(unmarked).not.toBe(def.source);
     expect(blocked(withSource(unmarked))).toBeNull();
-    expect(blocked(withSubmenu(withSource(unmarked)))).toMatchObject({ blocker: 'submenu' });
+    expect(blocked(withSubmenu(withSource(unmarked)))).toBeNull();
   });
 
   it('keeps the scripts while the sticky header shows a notice, which only its script lets scroll away (#1839)', () => {
@@ -432,21 +412,21 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(unstuck({ root: { base: { position: 'absolute', customCss: 'background-position: top' }, phone: { position: 'static' } } }))).toBeNull();
     expect(blocked(unstuck({ root: { base: { position: 'relative', paddingBlock: '1rem' } }, brand: { base: { position: 'sticky' } } }))).toBeNull();
     expect(blocked(unstuck({ root: 'sticky' }))).toMatchObject({ blocker: 'unknown' });
-    // A submenu is found first, as the header lists its links before anything else it checks.
-    expect(blocked(withSubmenu(noticed))).toMatchObject({ blocker: 'submenu' });
+    // A submenu changes nothing: the notice is what keeps the scripts.
+    expect(blocked(withSubmenu(noticed))).toMatchObject({ blocker: 'notice' });
   });
 
-  it('judges each placement of the header by its own links, whichever page is looked at first', () => {
+  it('judges each placement of the header by its own notice, whichever page is looked at first', () => {
     const s0 = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
     const def = headerNode(s0).definitionId;
     const s = run(s0, { type: 'page.create', pageId: 'pg_menu', title: 'Menu', route: '/menu/' }, { type: 'page.update', pageId: 'pg_menu', showHeader: false, preferStaticHtml: true });
     // The header placed in the page's own content (the editor never inserts one, but a document can hold it).
     const placed = structuredClone(headerNode(s));
     placed.id = 'n_menu';
-    placed.props.links = [...(placed.props.links as unknown[]), { id: 'i9', label: 'Team', link: { type: 'none', target: '' }, sub: true }];
+    placed.props.notice = 'Closed for the holidays.';
     s.pages.pg_menu = { ...s.pages.pg_menu, rootIds: ['n_menu'], nodes: { n_menu: placed } };
     expect(placed.definitionId).toBe(def);
-    expect(blocked(s, 'pg_menu')).toMatchObject({ blocker: 'submenu', name: 'Header' });
+    expect(blocked(s, 'pg_menu')).toMatchObject({ blocker: 'notice', name: 'Header' });
     expect(staticPageIds(s)).toEqual([LANDING]);
     const reversed = { ...s, site: { ...s.site, pageOrder: ['pg_menu', ...s.site.pageOrder.filter((id) => id !== 'pg_menu')] } };
     expect(staticPageIds(reversed)).toEqual([LANDING]);
