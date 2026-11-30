@@ -176,6 +176,25 @@ describe('planning a sync', () => {
   });
 });
 
+describe('a record’s terms and search settings (#2169)', () => {
+  it('writes them with the record, and a record that stops giving them takes them away', () => {
+    const s = applyOperations(project(), [{ type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' }, syd: { label: 'Sydney' } } } } }] as EditOperation[]).state;
+    const seo = { title: 'Meet Ana', description: 'Ana makes things.', canonical: 'https://old.example/ana', noindex: true };
+    const id = syncedEntryId('people', '1', () => false);
+    const { next } = sync(s, [rec('1', { terms: { office: ['syd', 'cpt'] }, seo })]);
+    expect(next.collections.team.entries[id]).toMatchObject({ terms: { office: ['syd', 'cpt'] }, seo });
+    expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
+    // The same again changes nothing.
+    expect(planIsEmpty(planSourceSync(next, next.sources!.people, [rec('1', { terms: { office: ['syd', 'cpt'] }, seo })], LATER))).toBe(true);
+    const { next: after } = sync(next, [rec('1')], LATER);
+    expect(after.collections.team.entries[id].terms.office ?? []).toEqual([]);
+    expect(after.collections.team.entries[id].seo).toBeUndefined();
+    // Only its search settings changed: the entry is written again.
+    const { plan } = sync(after, [rec('1', { seo: { noindex: true } })], LATER);
+    expect(plan.updates.map((u) => u.entryId)).toEqual([id]);
+  });
+});
+
 describe('the order of a synced collection (#2245)', () => {
   const titles = (s: ProjectState) => orderedEntries(s.collections.team).map((e) => e.title);
   const undated = (id: string, title: string) => rec(id, { title, publishedAt: '2026-01-01' });

@@ -1,0 +1,146 @@
+/**
+ * The Connect dialog's "Detail by detail" mapping (#2169), in a real browser: a collection's groupings and an entry's
+ * search settings each get a box, its text can be read as Portable Text or Strapi Blocks, and a reference or gallery
+ * field, which a sync never fills, says so before anything is typed rather than after a Test.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import type { ProjectState } from '@shared/types';
+import { run } from './fixtures/seo-site';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://source-mapping-fields.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SourceDialog } from ${renderer('panels/SourceDialog')};`,
+  `import { useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(SourceDialog, { collectionId: 'projects', onClose: () => {} })));"
+].join('\n');
+
+/** The preload bridge: a Test answers with `window.__results`, one per call, and every other call answers nothing. */
+const BRIDGE = `
+  window.__results = [];
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'on' ? () => {} : undefined)
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'source-mapping-fields',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The source dialog did not bundle');
+  return chunk.code;
+}
+
+/** A projects collection with a text field, a reference, a gallery and two groupings; `mapping` saved for its source. */
+function project(mapping?: Record<string, unknown>): ProjectState {
+  let s = run(
+    createStarterState('blank', 'Test Studio', false),
+    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' },
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      name: 'Projects',
+      kind: 'structured',
+      fields: { client: { type: 'string', label: 'Client' }, lead: { type: 'reference', label: 'Lead', collection: 'team' }, photos: { type: 'gallery', label: 'Photos' } },
+      taxonomies: { sector: { label: 'Sector', terms: { civic: { label: 'Civic' }, homes: { label: 'Homes' } } }, region: { label: 'Region', terms: {} } }
+    }
+  );
+  if (mapping) s = run(s, { type: 'source.upsert', sourceId: 'projects', name: 'Projects source', adapter: 'rest', collectionId: 'projects', config: { url: 'https://api.example.com/projects' }, mapping });
+  return s;
+}
+
+describe.skipIf(!browserInstalled)('the mapping of groupings, search settings and fields a sync never fills (#2169)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script = '';
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const open = async (state: ProjectState): Promise<{ page: Page; errors: string[] }> => {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.setDefaultTimeout(5_000);
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    return { page, errors };
+  };
+
+  it('offers a box for each grouping and search setting, the new text formats, and says which fields a sync never fills', async () => {
+    const { page, errors } = await open(project());
+    for (const name of ['Sector', 'Region', 'Search title', 'Search description', 'Canonical address', 'Hidden from search engines', 'Client']) expect(await page.getByLabel(name, { exact: true }).isEnabled()).toBe(true);
+    const formats = await page.getByLabel('Text is written in').locator('option').allTextContents();
+    expect(formats).toEqual(expect.arrayContaining(['Sanity Portable Text', 'Strapi Blocks']));
+    // Never offered as a box to type in: what a sync does with it is said beside it.
+    const lead = page.getByLabel('Lead', { exact: true });
+    expect(await lead.isDisabled()).toBe(true);
+    expect(await lead.getAttribute('placeholder')).toBe('Not synced');
+    expect(await page.locator(`[id="${await lead.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t fill in links to other entries.');
+    expect(await page.getByLabel('Photos', { exact: true }).isDisabled()).toBe(true);
+    // Typed into, a grouping and a search setting are part of what is saved, and the Test shows what they read.
+    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
+    await page.getByLabel('Sector', { exact: true }).fill('sectors');
+    await page.getByLabel('Hidden from search engines', { exact: true }).fill('hidden');
+    await page.evaluate(
+      (r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]),
+      { ok: true, raw: [{ id: 1, title: 'Library', sectors: ['Civic'], hidden: false }], records: [{ externalId: '1', title: 'Library', terms: { sector: ['civic'] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
+    );
+    await page.getByTestId('source-test').click();
+    const row = (name: string) => page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+    await expect.poll(() => row('Sector').count()).toBe(1);
+    expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
+    expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('keeps a path saved for a field that became one a sync never fills, so it can be cleared', async () => {
+    // Saved while Client held text; its kind changed since: the box keeps what was saved, and says to clear it.
+    const changed = project({ externalId: 'id', title: 'title', values: { client: 'client' } });
+    changed.collections.projects.settings.fields!.client = { type: 'gallery', label: 'Client', default: [] } as never;
+    const { page, errors } = await open(changed);
+    const client = page.getByLabel('Client', { exact: true });
+    expect(await client.isEnabled()).toBe(true);
+    expect(await client.inputValue()).toBe('client');
+    expect(await page.locator(`[id="${await client.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t bring a gallery’s photos in. Clear it.');
+    await client.fill('');
+    expect(await client.isDisabled()).toBe(true);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+});
