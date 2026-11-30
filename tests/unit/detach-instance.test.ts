@@ -386,7 +386,7 @@ describe('component.detachInstance (#373)', () => {
     const page = home(s);
     page.nodes.n_holder = { id: 'n_holder', kind: 'instance', definitionId: 'proj.holder-aa1aa', props: {}, slots: { main: ['n_target'] } } as InstanceNode;
     page.rootIds = page.rootIds.map((id) => (id === 'n_target' ? 'n_holder' : id));
-    expect(() => detach(s)).toThrow(/takes custom components, not a container\. Detaching “Our showcase” there/);
+    expect(() => detach(s)).toThrow(/takes your own components, not a container\. Detaching “Our showcase” there/);
   });
 
   it('copies slot content the design shows more than once, and refuses to drop content it does not show', () => {

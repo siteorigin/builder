@@ -161,7 +161,7 @@ describe('Delete a placement in a slot with a contract', () => {
   it('refuses what the slot does not take, says what to do, and changes nothing', () => {
     const s = limited({ primitives: ['link', 'element'], categories: ['custom', 'hero'] });
     const before = JSON.stringify(s);
-    expect(() => lift(s, 'n_split')).toThrow('The “Content” slot of “Section” takes custom or hero components, buttons and containers, not text. Delete “Split” with what it holds instead, or move that content out of it first.');
+    expect(() => lift(s, 'n_split')).toThrow('The “Content” slot of “Section” takes your own or hero components, buttons and containers, not text. Delete “Split” with what it holds instead, or move that content out of it first.');
     expect(JSON.stringify(s)).toBe(before);
   });
 
@@ -238,7 +238,7 @@ describe('Delete a container and keep what it holds', () => {
     // The first new Section takes its heading and card; the one after the hero would get a button.
     sectionDef.slots!.content = { ...sectionDef.slots!.content, primitives: ['text'], categories: ['custom'] };
     const before = JSON.stringify(placed);
-    expect(() => lift(placed, 'n_split')).toThrow('The “Content” slot of “Section” takes custom components and text, not a button. Delete “Split” with what it holds instead, or move that content out of it first.');
+    expect(() => lift(placed, 'n_split')).toThrow('The “Content” slot of “Section” takes your own components and text, not a button. Delete “Split” with what it holds instead, or move that content out of it first.');
     expect(JSON.stringify(placed)).toBe(before);
   });
 });

@@ -782,6 +782,7 @@ export function SlotsSection({ def, node, level }: { def: ComponentDefinition; n
 }
 
 function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefinition; name: string; decl: SlotDef; placedIn?: string; filledIn: string[] }) {
+  const state = useStore((s) => s.snapshot?.state);
   const [editing, setEditing] = useState(false);
   const pencil = useRef<HTMLButtonElement>(null);
   // Closing the form (Save, Cancel or Escape) puts focus back on the button that opened it.
@@ -823,7 +824,7 @@ function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefi
           <strong className="slot-name">{decl.label}</strong>
           {decl.description && <span className="contract-meta">{decl.description}</span>}
           <span className="contract-meta" data-slot-accepts>
-            Takes {slotAccepts(decl)} · {slotLimitWords(decl)}
+            {decl.max === 0 ? slotLimitWords(decl) : `Takes ${slotAccepts(decl, state)} · ${slotLimitWords(decl)}`}
           </span>
           <span className="contract-meta">
             {shown} · {filled}
@@ -930,7 +931,7 @@ function SlotForm({ def, name, decl, onDone }: { def: ComponentDefinition; name:
         <>
           {kindBox<ComponentCategory>('Components', SLOT_CATEGORIES, SLOT_CATEGORY_LABELS, draft.categories, 'categories')}
           {kindBox<SlotPrimitive>('Elements', SLOT_PRIMITIVES, SLOT_PRIMITIVE_LABELS, draft.primitives, 'primitives')}
-          {!draft.categories.length && !draft.primitives.length && <p className="insp-note muted">Nothing checked: the slot takes nothing.</p>}
+          {!draft.categories.length && !draft.primitives.length && !draft.componentIds.length && <p className="insp-note muted">Nothing checked: the slot takes nothing.</p>}
         </>
       )}
       <Field label="Holds at most" hint="Blank for no limit. 0 keeps it empty." error={tried && problem && draft.label.trim() ? problem : undefined}>
