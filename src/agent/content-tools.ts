@@ -111,7 +111,7 @@ export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host
  * change never keeps one it may from being replaced.
  */
 function reachProbe(f: ContentField): EditOperation | null {
-  if (f.setting?.kind === 'identity') return { type: 'site.update', identity: { [f.setting.field]: f.setting.field === 'openingHours' ? [f.value] : f.value } } as EditOperation;
+  if (f.setting?.kind === 'identity') return { type: 'site.update', identity: { [f.setting.field]: f.setting.field === 'openingHours' ? String(f.value).split('\n') : f.value } } as EditOperation;
   if (f.setting) return f.setting.kind === 'site' ? ({ type: 'site.update', [f.setting.field]: f.value } as EditOperation) : ({ type: 'page.update', pageId: f.setting.pageId, [f.setting.field]: f.value } as EditOperation);
   if (f.entry) return { type: 'entry.update', collectionId: f.entry.collectionId, entryId: f.entry.entryId, title: 'x' } as EditOperation;
   const s = f.source;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { sitePublisher } from '@shared/site-identity';
 import { contentTarget, findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
 
 const PHONE = '+47 22 55 01 90';
@@ -17,6 +18,8 @@ function business(): ProjectState {
   ]).state;
 }
 
+/** Every telephone link the pages and the shared header and footer hold, as stored. */
+const telLinks = (s: ProjectState) => [...JSON.stringify({ pages: s.pages, shell: s.site.shell }).matchAll(/"type":"tel","target":"([^"]*)"/g)].map((m) => m[1]);
 const publishedBy = (ms: ContentMatch[]) => ms.filter((m) => m.field.setting?.kind === 'identity');
 const replaced = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
   const plan = planReplace(s, ms, replacement);
@@ -46,7 +49,19 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(plan.operations[0]).toMatchObject({ type: 'site.update', identity: { telephone: '+47 21 00 00 00' } });
     expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toContainEqual(['Telephone', PHONE, '+47 21 00 00 00']);
     expect(after.site.identity?.telephone).toBe('+47 21 00 00 00');
+    expect(sitePublisher(after.site, () => true).telephone).toBe('+47 21 00 00 00');
     expect(findContent(after, PHONE)).toEqual([]);
+    // The links beside the numbers replaced dial the new one, as the change to Published by carries them, not the old.
+    expect(telLinks(s)).toContain('+4722550190');
+    expect(telLinks(after).length).toBe(telLinks(s).length);
+    expect(new Set(telLinks(after))).toEqual(new Set(['+4721000000']));
+  });
+
+  it('keeps the old links beside the numbers replaced when Published by is left out, as a link moves only when chosen', () => {
+    const s = business();
+    const { after } = replaced(s, findContent(s, PHONE).filter((m) => !m.field.setting), '+47 21 00 00 00');
+    expect(after.site.identity?.telephone).toBe(PHONE);
+    expect(new Set(telLinks(after))).toEqual(new Set(['+4722550190']));
   });
 
   it('changes one opening period and keeps the others, and the address, email and name in one edit', () => {
@@ -54,10 +69,22 @@ describe('Find and replace in Published by (#2172)', () => {
     const { plan, after } = replaced(s, publishedBy(findContent(s, '17:00')), '18:00');
     expect(plan.operations).toEqual([{ type: 'site.update', identity: { openingHours: ['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00'] } }]);
     expect(after.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00']);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([['Opening hours', 'Mo-Fr 09:00-17:00 Sa 10:00-14:00', 'Mo-Fr 09:00-18:00 Sa 10:00-14:00']]);
     const both = replaced(s, publishedBy(findContent(s, 'Quill', { matchCase: true })), 'Tide');
     expect(both.after.site.identity).toMatchObject({ name: 'Tide Harbour AS', email: 'post@quill.example' });
     const words = replaced(s, publishedBy(findContent(s, 'quill', { matchCase: true })), 'tide');
     expect(words.after.site.identity?.email).toBe('post@tide.example');
+  });
+
+  it('removes an opening period replaced with nothing, reviewed as a change of the hours, and one written as another is kept once', () => {
+    const s = business();
+    const removed = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), '');
+    expect(removed.after.site.identity?.openingHours).toEqual(['Sa 10:00-14:00']);
+    expect(removed.plan.changes.filter((c) => c.field.setting?.kind === 'identity').map((c) => [c.before, c.after])).toEqual([['Mo-Fr 09:00-17:00 Sa 10:00-14:00', 'Sa 10:00-14:00']]);
+    const merged = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), 'Sa 10:00-14:00');
+    expect(merged.after.site.identity?.openingHours).toEqual(['Sa 10:00-14:00']);
+    // Spaced as Published by would not keep it, the number reads back as stored: nothing to change.
+    expect(planReplace(s, publishedBy(findContent(s, PHONE)), ` ${PHONE} `).operations).toEqual([]);
   });
 
   it('refuses a replacement Published by would refuse, before anything changes', () => {
