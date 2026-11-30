@@ -155,6 +155,52 @@
     true
   );
   for (const type of ['keyup', 'keypress']) window.addEventListener(type, swallow, true);
+
+  // Holding (#2185): while the host is away, no other page of the site can load, and a site's own router (SvelteKit's)
+  // shows its error page in place of this one when the page it asks for fails. So while the viewer asks, following a
+  // link to another of the site's pages, or sending a form, does nothing and the viewer says why; the page on screen
+  // stays as it is, to read and scroll, and a jump to a place on it still moves there.
+  let holding = false;
+  /** The link a click follows, when it would load another page of the site in this frame. */
+  const leavingBy = (event) => {
+    const link = event.composedPath().find((el) => el instanceof Element && (el.localName === 'a' || el.localName === 'area') && el.hasAttribute('href'));
+    if (!link || link.hasAttribute('download')) return null;
+    const target = (link.getAttribute('target') || '').toLowerCase();
+    // A new window or tab is the browser's own, and the relay tells it the host isn't connected.
+    if (target && target !== '_self') return null;
+    let url;
+    try {
+      url = new URL(link.getAttribute('href'), document.baseURI);
+    } catch {
+      return null;
+    }
+    if (url.origin !== location.origin) return null;
+    if (url.pathname === location.pathname && url.search === location.search && url.hash) return null;
+    return link;
+  };
+  const hold = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.parent.postMessage({ type: 'siteorigin-live:held' }, viewer);
+  };
+  window.addEventListener(
+    'click',
+    (event) => {
+      if (!holding || pointing || event.defaultPrevented || event.button !== 0) return;
+      if (leavingBy(event)) hold(event);
+    },
+    true
+  );
+  window.addEventListener(
+    'submit',
+    (event) => {
+      if (!holding || pointing) return;
+      const form = event.target;
+      const method = (event.submitter?.getAttribute('formmethod') || (form instanceof HTMLFormElement ? form.getAttribute('method') : '') || '').toLowerCase();
+      if (method !== 'dialog') hold(event);
+    },
+    true
+  );
   // The page is going (a link the site followed, a reload): the viewer stops pointing until the next page's bridge is there.
   window.addEventListener('pagehide', () => {
     stopPointing();
@@ -163,6 +209,10 @@
 
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== viewer || !event.data) return;
+    if (event.data.type === 'siteorigin-live:hold') {
+      holding = event.data.on === true;
+      return;
+    }
     if (event.data.type === 'siteorigin-live:point') {
       if (event.data.on === true) startPointing();
       else stopPointing();

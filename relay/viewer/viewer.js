@@ -170,6 +170,8 @@ let framePath = '/';
 let pointing = false;
 /** Whether the page in the frame has said its bridge is there, so pointing can work on it: a page without one cannot point. */
 let bridgeReady = false;
+/** Whether the frame's bridge was last told to hold the site's links (#2185), or null when this page's bridge has not been told. */
+let holdSent = /** @type {boolean | null} */ (null);
 /** When this page last sent a spotlight (performance.now()), so the next waits POINT_GAP_MS. */
 let pointedAt = -Infinity;
 /** @type {string | null} */
@@ -798,6 +800,9 @@ window.addEventListener('message', (event) => {
     shownPath = data.path;
     const first = !bridgeReady;
     bridgeReady = true;
+    // A page that has just loaded has a bridge of its own, which has been told nothing yet.
+    if (first) holdSent = null;
+    tellHold();
     if (pageAsk) {
       if (data.id === pageAsk.id) settlePage();
       // A new page replaced the one asked, which can no longer answer: this one is asked instead.
@@ -822,6 +827,7 @@ window.addEventListener('message', (event) => {
     send({ type: 'spotlight:point', spotlight });
     flashPointed();
   }
+  else if (data.type === BRIDGE_MESSAGES.held) announce('The host isn’t connected. Other pages open once they’re back.');
   else if (data.type === BRIDGE_MESSAGES.pointCancelled && pointing) {
     setPointing(false);
     ui.point.focus({ preventScroll: true });
@@ -849,6 +855,17 @@ function targetOf(t) {
   if (!t || typeof t !== 'object' || !t.owner || !['page', 'shell', 'component', 'template', 'archive'].includes(t.owner.kind) || !id(t.owner.id) || !ids(t.instancePath) || !id(t.nodeId)) return null;
   if (t.itemPath !== undefined && !ids(t.itemPath)) return null;
   return { owner: { kind: t.owner.kind, id: t.owner.id }, instancePath: [...t.instancePath], nodeId: t.nodeId, ...(t.itemPath?.length ? { itemPath: [...t.itemPath] } : {}) };
+}
+
+/**
+ * While the host is away, no other page of the site can load: the frame's bridge holds the site's links and forms,
+ * so the page on screen stays rather than becoming the site's error page (#2185). Told again to each new page's bridge.
+ */
+function tellHold() {
+  const on = roomState() === 'host-away';
+  if (!iframe?.contentWindow || !bridgeReady || holdSent === on) return;
+  holdSent = on;
+  iframe.contentWindow.postMessage({ type: BRIDGE_MESSAGES.hold, on }, config.previewOrigin);
 }
 
 /** Whether the guest can point now: let in, the site on screen, and the host there to see it. */
@@ -1262,7 +1279,8 @@ function renderRoom() {
   if (pointing && !canPoint()) setPointing(false);
   renderTime();
   ui.hostNote.hidden = state !== 'host-away';
-  ui.hostNote.textContent = 'The host’s connection dropped. The site will update when they’re back.';
+  ui.hostNote.textContent = 'The host’s connection dropped. Other pages open, and the site updates, once they’re back.';
+  tellHold();
   // Focus inside a notice that is going away goes to the site's name, so it is never left on nothing.
   const focusWasInVeil = !ui.veil.hidden && ui.veil.contains(document.activeElement);
   ui.veil.hidden = !veil;
