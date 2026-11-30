@@ -515,6 +515,17 @@ export function tableRowNameEdit(operations: EditOperation[], base: unknown[], c
 }
 
 /**
+ * Whether a typed edit's fields changed only in which publisher the site has (readField's `publisher`): each identity
+ * field it writes still holds what it held when typing began. A publisher the author chose themselves meanwhile (#2156)
+ * is then no conflict.
+ */
+export function publisherOnlyChange(operations: EditOperation[], base: unknown[], current: unknown[]): boolean {
+  if (!operations.length || operations.some((op) => op.type !== 'site.update' || !op.identity)) return false;
+  const rest = (v: unknown) => (v && typeof v === 'object' ? { ...(v as Record<string, unknown>), publisher: undefined } : v);
+  return current.some((v, i) => !sameValue(v, base[i])) && current.every((v, i) => sameValue(rest(v), rest(base[i])));
+}
+
+/**
  * Whether the author's own save of a row's first cell (`saved`, the text they typed) is what `rowName` (tableRowNameEdit)
  * found there: the text read as the project reads a cell (`/about` is the page at /about/), compared as spans.
  */

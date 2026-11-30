@@ -1619,3 +1619,104 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     expect(applyCalls - calls).toBe(3);
   });
 });
+
+describe('fields typed just after choosing who publishes the site (#2156)', () => {
+  const identity = (patch: Record<string, unknown>): EditOperation => ({ type: 'site.update', identity: patch }) as EditOperation;
+  const identityOf = (session: ProjectSession) => session.state.site.identity as Record<string, unknown> | undefined;
+
+  it.each([
+    ['LocalBusiness', { telephone: '+27 21 555 0134' }],
+    ['Person', { email: 'owner@example.com' }],
+    ['LocalBusiness', { sameAs: ['https://example.com/profile'] }],
+    ['Person', { address: '1 Main Road, Cape Town' }],
+    ['LocalBusiness', { name: 'Corner Bakery' }]
+  ])('saves a field typed while choosing %s was still saving, and holds nothing', async (kind, patch) => {
+    const { session } = await setup([]);
+    expect(identityOf(session)?.kind).toBeUndefined();
+    // The author starts typing before the window hears of the kind they chose a moment ago.
+    const base = store.getState().snapshot;
+    const toastsBefore = store.getState().toasts.length;
+    const chosen = store.applyOps([identity({ kind })], 'Update site settings');
+    const [field] = Object.keys(patch);
+    const value = (patch as Record<string, unknown>)[field];
+    const typed = typeAndCommit(identity(patch), 'Update site settings', Array.isArray(value) ? value.join('\n') : String(value), base);
+    await Promise.all([chosen, typed]);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(identityOf(session)).toMatchObject({ kind, ...patch });
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('saves two fields typed from the same revision as the kind was chosen', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    const chosen = store.applyOps([identity({ kind: 'LocalBusiness' })], 'Update site settings');
+    await Promise.all([
+      chosen,
+      typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base),
+      typeAndCommit(identity({ email: 'owner@example.com' }), 'Update site settings', 'owner@example.com', base)
+    ]);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(identityOf(session)).toMatchObject({ kind: 'LocalBusiness', telephone: '+27 21 555 0134', email: 'owner@example.com' });
+  });
+
+  it('waits for the choice’s answer when the window hears of its project first', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    // The kind lands and the window's copy follows before main's answer to the choice reaches it.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let release!: () => void;
+    const answer = new Promise<void>((r) => (release = r));
+    bridge.apply = async (...a: unknown[]) => {
+      bridge.apply = was;
+      const r = await was(...a);
+      store.setState({ snapshot: snapshot() });
+      await answer;
+      return r;
+    };
+    try {
+      const chosen = store.applyOps([identity({ kind: 'Person' })], 'Update site settings');
+      await until(() => store.getState().snapshot!.revision > base!.revision, 'the kind to reach the window');
+      const typed = typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(store.getState().heldEdits).toEqual([]);
+      release();
+      await Promise.all([chosen, typed]);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(identityOf(session)).toMatchObject({ kind: 'Person', telephone: '+27 21 555 0134' });
+  });
+
+  it('still holds a field when another editor changed the publisher before the author’s own choice landed', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    // Someone else makes the site a person's, then the author's own choice of Person lands on top of it.
+    await session.apply({ operations: [identity({ kind: 'Person', name: 'Someone else' })] }, { label: 'Elsewhere', source: 'user' });
+    expect(await store.applyOps([identity({ kind: 'Person' })], 'Update site settings')).not.toBeNull();
+    await typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+    expect(identityOf(session)?.telephone).toBeUndefined();
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', cause: 'elsewhere' })]);
+  });
+
+  it('still holds a field whose publisher was changed somewhere else', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    await session.apply({ operations: [identity({ kind: 'Person' })] }, { label: 'Elsewhere', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+    expect(identityOf(session)?.telephone).toBeUndefined();
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', cause: 'elsewhere' })]);
+  });
+
+  it('saves a field typed after the kind landed but before this window heard of it', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    expect(await store.applyOps([identity({ kind: 'Person' })], 'Update site settings')).not.toBeNull();
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(identityOf(session)).toMatchObject({ kind: 'Person', telephone: '+27 21 555 0134' });
+  });
+});
