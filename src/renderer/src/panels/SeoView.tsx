@@ -332,7 +332,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </tbody>
         </table>
       ) : (
-        <p className="seo-ov-empty">{!all.length ? 'The site has no pages yet.' : problemsOnly && excluded ? 'No pages or posts need a fix. Those kept out of search are left out of this list.' : 'Nothing to fix: every page and post reads well in search results and when shared.'}</p>
+        <p className="seo-ov-empty">{!all.length ? 'The site has no pages yet.' : problemsOnly && excluded ? 'No pages or posts need a fix. Those kept out of search are left out of this list.' : siteNoindex(state.site) ? 'No pages or posts need a fix. Site visibility hides the whole site from search engines until it is turned off.' : 'Nothing to fix: every page and post reads well in search results and when shared.'}</p>
       )}
     </div>
   );
@@ -579,7 +579,8 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const findings = row ? docFindings(row) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a tag archive asked to be left out) isn't "clear", it is left out.
-  const clear = !!row && row.listed && !findings.length && !noAddress;
+  // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
+  const clear = !!row && row.listed && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   /** Bring the description into view and put the cursor in it, as a finding's link does. */
   const goToDescription = () => {

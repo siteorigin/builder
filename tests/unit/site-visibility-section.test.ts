@@ -5,10 +5,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { SiteDoc } from '@shared/types';
+import type { ProjectState, SiteDoc } from '@shared/types';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const PATH = '../../src/renderer/src/panels/SiteVisibility';
+const AGENTS_PATH = '../../src/renderer/src/panels/AgentDiscovery';
 type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown };
 let siteVisibilityScope: (site: SiteDoc) => string | undefined;
 let SiteVisibilityFields: FunctionComponent<Props>;
@@ -40,5 +41,17 @@ describe('Site visibility', () => {
     expect(html).toContain('a Node.js server needs that header set at the server or proxy');
     // Said the same while the site is hidden.
     expect(shown({ noindex: true })).toContain('Anyone with its address can still open it.');
+  });
+
+  it('keeps the AI agents’ index summary editable while the site is hidden, without a file to preview', async () => {
+    const { AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as { AgentDiscoveryFields: FunctionComponent<{ state: ProjectState; onChange: () => unknown }> };
+    const { createStarterState } = await import('@catalogue/starters');
+    const state = createStarterState('blank', 'Hidden studio', false);
+    const html = (noindex: boolean) => renderToStaticMarkup(createElement(AgentDiscoveryFields, { state: { ...state, site: { ...state.site, llmsTxt: true, ...(noindex ? { noindex: true } : {}) } }, onChange: () => {} }));
+    expect(html(false)).toContain('Index summary');
+    expect(html(false)).toContain('The file as written');
+    expect(html(true)).toContain('Index summary');
+    expect(html(true)).not.toContain('The file as written');
+    expect(html(true)).toContain('data-testid="agents-site-hidden"');
   });
 });

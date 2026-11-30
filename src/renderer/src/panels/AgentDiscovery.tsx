@@ -69,11 +69,13 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
           infoLabel="Page index for AI tools"
           info={settings.llmsTxt ? 'Lists the pages and posts search engines may list, each with its description.' : 'Lists the pages and posts search engines may list. Turn it on to write its summary and see the file.'}
         />
-        {preview !== null && (
+        {settings.llmsTxt && (
           <div className="agents-sub">
             <Field label="Index summary" hint={summaryHint}>
               <DraftInput multiline rows={2} limit={TEXT_LIMITS.siteDescription} keep="site:llmsSummary" value={own} placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'} onDirty={shown} onCommit={(v) => onChange({ llmsSummary: v })} />
             </Field>
+            {/* No file while Site visibility hides the site: the summary stays editable for when it is written. */}
+            {preview !== null && (
             <div className="agents-file">
               <div className="agents-file-head">
                 <button type="button" className="disclosure-trigger agents-file-toggle" aria-expanded={showFile} aria-controls="site-llms-preview" onClick={() => setShowFile(!showFile)}>
@@ -93,6 +95,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
       </div>
