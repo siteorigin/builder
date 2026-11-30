@@ -1145,9 +1145,16 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   ...DEFINITION_TOOLS
 ]);
 
-/** What a Content mode refusal of a batch tells the model: the reason, that no wider scope allows it, and what it can do instead. */
-export const contentModeMessage = (reason: string): string =>
-  `${reason} The site’s owner has turned on Content mode, so no request or scope can change the design. Nothing in this batch was applied: send the content changes on their own, and tell the user the design is protected.`;
+/**
+ * A Content mode refusal of a batch (#2407), as the model is told it: the reason, that no wider scope allows it, and
+ * what it can do instead. Recoverable only when some of the batch is content, which can be sent again on its own: a
+ * batch of nothing but design changes is never tried again.
+ */
+export function contentModeBatchRefusal(state: ProjectState, operations: readonly EditOperation[], reason: string): { message: string; recoverable: boolean } {
+  const content = operations.some((o) => contentModeRefusal(state, [o]) === null);
+  const next = content ? 'send the content changes on their own, and tell the user the design is protected.' : 'do not send it again: tell the user the design is protected and offer a content-only alternative.';
+  return { message: `${reason} The site’s owner has turned on Content mode, so no request or scope can change the design. Nothing in this batch was applied: ${next}`, recoverable: content };
+}
 
 /**
  * Marks a Content mode refusal (#2407): the design stays as it is however often it is asked for, so a refusal is the
@@ -2466,7 +2473,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const ops = a.operations as unknown as EditOperation[];
       // Content mode (#2407) names the design change first, before any guidance toward a tool it withholds.
       const locked = contentModeRefusal(state, ops);
-      if (locked) return toolError('SCOPE_MISMATCH', contentModeMessage(locked.message), { details: CONTENT_MODE_DETAILS });
+      if (locked) {
+        const r = contentModeBatchRefusal(state, ops, locked.message);
+        return toolError('SCOPE_MISMATCH', r.message, { recoverable: r.recoverable, details: CONTENT_MODE_DETAILS });
+      }
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
       // Node IDs too: the result of each node.insert names the node it made.

@@ -40,6 +40,7 @@ class FakeAdapter implements AgentModelAdapter {
 }
 
 const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
+const calls = (...list: Array<[string, string, unknown]>): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) })) });
 const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
 
 /** A picture in the library, to swap into a section. */
@@ -186,6 +187,9 @@ describe('a whole-site AI request in Content mode', () => {
       expect(r.text, id).toMatch(/SCOPE_MISMATCH/);
       expect(r.text, id).toMatch(/Content mode/);
     }
+    // Nothing in any of them is content, so the model is told not to try again; a tool is named in its refusal.
+    for (const [i, [id]] of attempts.entries()) expect(resultOf(adapter.requests[i + 1], id).text, id).toMatch(/"recoverable":false/);
+    expect(resultOf(adapter.requests[1], 'c1').text).toMatch(/update_site_brand changes or runs the site’s design/);
     // theme.refresh names Content mode, not the update tool it is withheld from.
     expect(resultOf(adapter.requests[3], 'c3').text).not.toMatch(/update_theme_component/);
     expect(session.revision).toBe(revision);
@@ -207,6 +211,7 @@ describe('a whole-site AI request in Content mode', () => {
     const r = resultOf(adapter.requests[1], 'm1');
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/send the content changes on their own/);
+    expect(r.text).toMatch(/"recoverable":true/);
     expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe(heading);
   });
 
@@ -230,6 +235,20 @@ describe('a whole-site AI request in Content mode', () => {
     const result = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
     expect(JSON.stringify(result)).not.toMatch(/Stopped because the same step failed/);
     expect(JSON.stringify(result)).not.toMatch(/Pricing/);
+  });
+
+  it('owes no page skipped beside a change in the same response', async () => {
+    let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
+    const { session, adapter, run } = await setup([
+      () => [calls(['p1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Book a visit' }] }], ['p2', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing', route: '/pricing/' }] }])],
+      () => finish('Changed the heading. A new page is a design change, which Content mode protects.')
+    ]);
+    cta = placed(session.state, 'foundation.cta.banner');
+    await run('Change the heading and add a pricing page');
+    expect(resultOf(adapter.requests[1], 'p2').text).toMatch(/ONE_CHANGE_PER_TURN/);
+    // The run ends on the model's answer: it is never sent back to build the page Content mode refuses.
+    expect(adapter.requests).toHaveLength(2);
+    expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe('Book a visit');
   });
 
   it('refuses a selected placement’s design property through the selection tool, before its scope', async () => {
