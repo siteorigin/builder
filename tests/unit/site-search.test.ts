@@ -870,10 +870,10 @@ describe('collection landing pages in site search (#1842)', () => {
     s = apply(s, [{ type: 'site.update', description: 'A trust that watches the river.' } as EditOperation]);
     const index = buildSearchIndex(s);
     expect(index.filter((e) => e.route.startsWith('/observations/')).map((e) => e.route)).toEqual(['/observations/', '/observations/rarest-shorebird-this-season/']);
-    expect(index.find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', description: 'Counts from the mudflats.', text: '' });
+    expect(index.find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', language: 'en', dir: 'ltr', description: 'Counts from the mudflats.', text: '' });
     // Without a description of its own it has none: the site's, which its search engine listing borrows, is not its words.
     const plain = apply(s, [{ type: 'collection.update', collectionId: 'observations', description: '' } as EditOperation]);
-    expect(buildSearchIndex(plain).find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', text: '' });
+    expect(buildSearchIndex(plain).find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', language: 'en', dir: 'ltr', text: '' });
   });
 
   it('follows the collection’s address, keeps an empty index and leaves out a collection without one', () => {

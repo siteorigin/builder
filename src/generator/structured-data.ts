@@ -18,7 +18,7 @@ import { isBindingRef } from '@shared/types';
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
 import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
-import { isHomeVersion, pageLanguage } from '@shared/languages';
+import { isHomeVersion, languageKey, pageLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { pageShell } from '@engine/tree';
 import { seoText } from '@shared/seo';
 import { inspectEntryStructuredData, PUBLISHER_ROLES } from '@shared/entry-structured-data';
@@ -267,14 +267,14 @@ function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached =
 }
 
 /**
- * The page the website's search runs on when it is sent words in the address (`…/search/?q=pots`): the first page in
- * site order that shows a search reading them, in its content or the shared header or footer it shows, preferring one
- * search engines may list. None when no page on the website shows one.
+ * The pages the website's search runs on when it is sent words in the address (`…/search/?q=pots`), in site order: each
+ * page that shows a search reading them, in its content or the shared header or footer it shows. None when no page on
+ * the website shows one.
  */
-function searchPage(state: ProjectState, resolver: SeoResolver): EffectiveSeo | null {
+function searchPages(state: ProjectState, resolver: SeoResolver): EffectiveSeo[] {
   // Nothing installed searches, or leads to code that does: no page can.
   const reached = new Map<string, boolean>();
-  if (!Object.values(state.components).some((d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached))))) return null;
+  if (!Object.values(state.components).some((d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached))))) return [];
   // The shared header and footer, each version read once for every page that shows it: in the page's language
   // (shared/shell-languages.ts).
   const shell = new Map<string, boolean>();
@@ -282,28 +282,96 @@ function searchPage(state: ProjectState, resolver: SeoResolver): EffectiveSeo | 
     const key = `${part}|${pageLanguage(state.site, page).toLowerCase()}`;
     return shell.get(key) ?? shell.set(key, treeSearches(state, pageShell(state, page, part), reached)).get(key)!;
   };
-  let fallback: EffectiveSeo | null = null;
+  const out: EffectiveSeo[] = [];
   for (const doc of resolver.published()) {
     if (doc.subject.kind !== 'page') continue;
     const page = state.pages[doc.subject.pageId];
-    if (!treeSearches(state, page, reached) && !partsShown(page).some((part) => shellSearches(page, part))) continue;
-    if (doc.visibility.indexable) return doc;
-    fallback ??= doc;
+    if (treeSearches(state, page, reached) || partsShown(page).some((part) => shellSearches(page, part))) out.push(doc);
   }
-  return fallback;
+  return out;
 }
 
-/** The search page's public URL (searchPage), for the website's SearchAction: none without a public URL. */
-export function searchPageUrl(state: ProjectState, resolver: SeoResolver): string | null {
-  return searchPage(state, resolver)?.url ?? null;
+/** The first of some search pages, preferring one search engines may list. */
+const firstListed = (docs: readonly EffectiveSeo[]): EffectiveSeo | null => docs.find((d) => d.visibility.indexable) ?? docs[0] ?? null;
+
+/**
+ * The search page for visitors reading a language (#2211): the site's search page (the first in site order, preferring
+ * one search engines may list) in that language, where it has a version there that searches too; else the first search
+ * page in that language, chosen the same way; else the site's search page, in whatever language it is. Without a
+ * language, the site's search page.
+ */
+function searchPageIn(state: ProjectState, pages: readonly EffectiveSeo[], language?: string): EffectiveSeo | null {
+  const main = firstListed(pages);
+  if (!main || language === undefined) return main;
+  const key = languageKey(language);
+  const inLanguage = pages.filter((d) => d.subject.kind === 'page' && languageKey(pageLanguage(state.site, state.pages[d.subject.pageId])) === key);
+  const group = main.subject.kind === 'page' ? translationGroup(state.pages[main.subject.pageId]) : undefined;
+  const version = group && inLanguage.find((d) => d.subject.kind === 'page' && translationGroup(state.pages[d.subject.pageId]) === group);
+  return version || firstListed(inLanguage) || main;
+}
+
+/** The website's search pages, read once for each resolver: every document of its graph asks for one. */
+const searchPagesOf = new WeakMap<SeoResolver, EffectiveSeo[]>();
+const resolverSearchPages = (state: ProjectState, resolver: SeoResolver): EffectiveSeo[] => {
+  let pages = searchPagesOf.get(resolver);
+  if (!pages) searchPagesOf.set(resolver, (pages = searchPages(state, resolver)));
+  return pages;
+};
+
+/**
+ * The search page's public URL (searchPageIn), for the SearchAction of a document in `language`: none without a public
+ * URL.
+ */
+export function searchPageUrl(state: ProjectState, resolver: SeoResolver, language?: string): string | null {
+  return searchPageIn(state, resolverSearchPages(state, resolver), language)?.url ?? null;
+}
+
+/** Where the site's search pages are, by the language of the visitors they are for (searchPageRoutes). */
+export interface SearchPageRoutes {
+  /** The site's search page: the first in site order, preferring one search engines may list. Null while none. */
+  route: string | null;
+  /**
+   * Each language the site's pages are in whose visitors search somewhere else, by lower-case code, as the site's
+   * layout names a page's language: the search page in that language (searchPageIn).
+   */
+  languages: Record<string, string>;
 }
 
 /**
- * The search page's address on the site ("/search/"), whether or not the site has a public URL yet: where the shared
- * header's search link leads. Null when no page on the website shows a search that reads the words in its address.
+ * The website's search pages by language, whether or not the site has a public URL yet: where the shared header's
+ * search link and the not-found page's search box send a visitor reading each language.
  */
-export function searchPageRoute(state: ProjectState): string | null {
-  return derived(state, 'search-page-route', (t) => searchPage(t, resolverFor(t))?.route ?? null, { opaque: true });
+export function searchPageRoutes(state: ProjectState): SearchPageRoutes {
+  return derived(
+    state,
+    'search-page-routes',
+    (t) => {
+      const pages = searchPages(t, resolverFor(t));
+      const route = firstListed(pages)?.route ?? null;
+      const languages: Record<string, string> = {};
+      if (route) {
+        const codes = new Set([siteLanguage(t.site), ...t.site.pageOrder.filter((id) => Object.hasOwn(t.pages, id)).map((id) => pageLanguage(t.site, t.pages[id]))].map((c) => c.toLowerCase()));
+        for (const code of [...codes].sort()) {
+          const there = searchPageIn(t, pages, code)?.route;
+          if (there && there !== route) languages[code] = there;
+        }
+      }
+      return { route, languages };
+    },
+    { opaque: true }
+  );
+}
+
+/**
+ * The search page's address on the site ("/search/") for visitors reading `language` (the site's search page without
+ * one), whether or not the site has a public URL yet. Null when no page on the website shows a search that reads the
+ * words in its address.
+ */
+export function searchPageRoute(state: ProjectState, language?: string): string | null {
+  const { route, languages } = searchPageRoutes(state);
+  if (language === undefined) return route;
+  const code = language.toLowerCase();
+  return Object.hasOwn(languages, code) ? languages[code] : route;
 }
 
 /** The Svelte context a document hands its trail from Home to the sections that show it (see breadcrumbContext). */
@@ -370,13 +438,9 @@ export function archiveTrail(state: ProjectState, collectionId: string, route: s
   );
 }
 
-/** The search page each resolver's project has, worked out once for all the documents it resolves. */
-const searchPages = new WeakMap<SeoResolver, string | null>();
-
-/** The website says how to search it, on the page that runs the search. */
-const siteSearch: GraphContributor = ({ state, resolver, ids }) => {
-  if (!searchPages.has(resolver)) searchPages.set(resolver, searchPageUrl(state, resolver));
-  const at = searchPages.get(resolver)!;
+/** The website says how to search it, on the page that runs the search: in the language of the document it is on. */
+const siteSearch: GraphContributor = ({ state, resolver, meta, ids }) => {
+  const at = searchPageUrl(state, resolver, meta.language);
   if (!at) return null;
   return {
     extend: [

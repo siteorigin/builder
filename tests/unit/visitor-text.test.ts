@@ -986,6 +986,26 @@ describe('the not-found page in each language section (issue #1910)', () => {
       site = translatedHomeSite();
       // The author's own Urdu heading; Urdu has no built-in wording for the rest.
       site.s = apply(site.s, { type: 'site.update', visitorText: { language: 'ur', text: { notFoundHeading: 'صفحہ نہیں ملا' } } });
+      // A search page and a Visit page, each with an Arabic version, and the not-found page's ways on to them (#2211).
+      site.s = apply(
+        site.s,
+        { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
+        { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 },
+        { type: 'page.create', pageId: 'pg_ar_search', title: 'بحث', route: '/ar/search/' },
+        { type: 'page.update', pageId: 'pg_ar_search', language: 'ar', linkTranslationTo: 'pg_search' },
+        { type: 'node.insert', owner: { kind: 'page', id: 'pg_ar_search' }, componentId: 'site.search', index: 0 },
+        { type: 'page.create', pageId: 'pg_visit', title: 'Visit', route: '/visit/' },
+        { type: 'page.create', pageId: 'pg_ar_visit', title: 'زورونا', route: '/ar/visit/' },
+        { type: 'page.update', pageId: 'pg_ar_visit', language: 'ar', linkTranslationTo: 'pg_visit' },
+        {
+          type: 'site.update',
+          notFoundSearch: true,
+          notFoundLinks: [
+            { label: 'Visit', link: { type: 'page', target: 'pg_visit' } },
+            { label: 'Plan a visit', link: { type: 'page', target: 'pg_visit' } }
+          ]
+        }
+      );
       site.files = generateProject(site.s);
       // As 404.html starts at a missing address: no route, the not-found page inside the layout, until the visitor
       // moves on to a page.
@@ -1060,6 +1080,46 @@ describe('the not-found page in each language section (issue #1910)', () => {
         link: `en:ltr:${NOT_FOUND_DEFAULTS.linkLabel}`,
         href: '/exchange/ur/',
         brand: '/exchange/ur/'
+      });
+    });
+
+    it('#2211: sends its search and recovery links to the section’s language, marking a label in another', async () => {
+      const ways = async (path: string, lang: string) => {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        try {
+          await page.route('https://site.test/**', (route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"></head><body><div id="app"></div></body></html>' }));
+          await page.goto(`https://site.test${path}`);
+          await page.addScriptTag({ content: script });
+          await page.waitForFunction(`document.documentElement.lang === ${JSON.stringify(lang)} && !!document.querySelector('.so-not-found__links')`);
+          return await page.evaluate(`({
+            search: document.querySelector('.so-not-found__search').getAttribute('action'),
+            links: [...document.querySelectorAll('.so-not-found__links a')].map((a) => [a.getAttribute('href'), a.textContent, a.querySelector('span')?.getAttribute('lang') ?? null, a.querySelector('span')?.getAttribute('dir') ?? null, a.attributes.length])
+          })`);
+        } finally {
+          await page.close();
+        }
+      };
+      expect(await ways('/exchange/ar/sessions/missing', 'ar')).toEqual({
+        search: '/exchange/ar/search/',
+        links: [
+          ['/exchange/ar/visit/', 'زورونا', null, null, 1],
+          ['/exchange/ar/visit/', 'Plan a visit', 'en', 'ltr', 1]
+        ]
+      });
+      // Urdu has no version of either page, and no search page of its own.
+      expect(await ways('/exchange/ur/sessions/missing', 'ur')).toEqual({
+        search: '/exchange/search/',
+        links: [
+          ['/exchange/visit/', 'Visit', 'en', 'ltr', 1],
+          ['/exchange/visit/', 'Plan a visit', 'en', 'ltr', 1]
+        ]
+      });
+      expect(await ways('/exchange/sessions/missing', 'en')).toEqual({
+        search: '/exchange/search/',
+        links: [
+          ['/exchange/visit/', 'Visit', null, null, 1],
+          ['/exchange/visit/', 'Plan a visit', null, null, 1]
+        ]
       });
     });
 

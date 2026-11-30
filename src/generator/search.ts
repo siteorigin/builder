@@ -7,9 +7,9 @@
  *
  * The index lists the site's pages in page order, then each collection's landing page (the first page of its index),
  * then its published collection entries (blog posts and the like), less drafts and those the author hides from site
- * search, each with its current address, its title, the browser title the author gave it, its description, and the
- * words it shows: the content the page itself renders (never the shared header and footer, which every page has), or
- * an entry's excerpt and text. A landing page is found by its heading and the collection's own description alone: what
+ * search, each with its current address, its title, its language and the way that runs, the browser title the author
+ * gave it, its description, and the words it shows: the content the page itself renders (never the shared header and
+ * footer, which every page has), or an entry's excerpt and text. A landing page is found by its heading and the collection's own description alone: what
  * it lists is the entries', each found, or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
@@ -27,6 +27,7 @@ import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
+import { pageDirection, pageLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
 import { entryTermLabels } from '@shared/entry-fields';
 
 /** The search code, imported by the Site search component from the runtime folder. */
@@ -38,6 +39,9 @@ export const SEARCH_INDEX_FILE = 'search-index.js';
 export interface SearchEntry {
   route: string;
   title: string;
+  /** The language it is written in, as a code, and the way its text runs: a search finds the pages in its own first. */
+  language: string;
+  dir: TextDirection;
   /** The browser title the author gave the page, when it says something other than its title. */
   alias?: string;
   description?: string;
@@ -331,7 +335,7 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     const alias = oneLine(page.seo?.title);
     // A result is a link named by its title: a page with none is named by its browser title, else its address.
     const title = oneLine(page.title) || alias || page.route;
-    const entry: SearchEntry = { route: page.route, title, text: pageText(state, page) };
+    const entry: SearchEntry = { route: page.route, title, language: pageLanguage(state.site, page), dir: pageDirection(state.site, page), text: pageText(state, page) };
     if (alias && alias !== title) entry.alias = alias;
     const description = oneLine(page.seo?.description);
     if (description) entry.description = description;
@@ -339,11 +343,13 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   }
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is found where it is.
   const live = publishedState(state);
+  // Collections, and their entries, are written in the site's language.
+  const site = { language: siteLanguage(state.site), dir: siteDirection(state.site) };
   for (const [collectionId, route] of Object.entries(collectionIndexRoutes(live))) {
     // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
     // its absence is the site's, which would find every collection by the same words.
     const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
-    const found: SearchEntry = { route, title, text: '' };
+    const found: SearchEntry = { route, title, ...site, text: '' };
     const description = oneLine(live.collections[collectionId].settings.description);
     if (description) found.description = description;
     out.push(found);
@@ -352,7 +358,7 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     if (entrySearchHidden(entry)) continue;
     const alias = oneLine(entry.seo?.title);
     const title = oneLine(entry.title) || alias || route;
-    const found: SearchEntry = { route, title, text: entryText(live, collection, entry) };
+    const found: SearchEntry = { route, title, ...site, text: entryText(live, collection, entry) };
     if (alias && alias !== title) found.alias = alias;
     const description = oneLine(entry.seo?.description) || oneLine(entry.excerpt);
     if (description) found.description = description;
@@ -684,11 +690,16 @@ function excerpt(page, p, words, phrase) {
 	return key ? passage(page[key], words, -1) : [];
 }
 
+/** Whether a page is written in a language, as the site's layout names it (any case). */
+const writtenIn = (page, language) => typeof page.language === 'string' && page.language.toLowerCase() === language;
+
 /**
  * Search the pages. Returns how many pages matched and the first \`limit\` of them, best first, each with its
- * address, its title and a passage of its text, as parts to show with the words searched for marked.
+ * address, its title and a passage of its text, as parts to show with the words searched for marked. Searched from a
+ * page in \`language\`, only the pages in that language are found while any of them match; when none does, the pages in
+ * other languages are, each with its language and the way its text runs (\`lang\` and \`dir\`) to show it in.
  */
-export function searchPages(pages, query, limit = SHOWN) {
+export function searchPages(pages, query, limit = SHOWN, language) {
 	const words = searchWords(query);
 	if (!words.length || !Array.isArray(pages)) return { total: 0, results: [] };
 	const phrase = words.join(' ');
@@ -715,15 +726,26 @@ export function searchPages(pages, query, limit = SHOWN) {
 		for (const w of marks) if (p.title.includes(w) || p.alias.includes(w)) score += 10;
 		found.push({ page, p, marks: [...marks], split, score, order });
 	});
+	const code = typeof language === 'string' && language ? language.toLowerCase() : null;
+	const own = code ? found.filter(({ page }) => writtenIn(page, code)) : found;
+	const shown = own.length ? own : found;
 	// A page that has every word as typed comes before one that only has the words within one.
-	found.sort((a, b) => Number(a.split) - Number(b.split) || b.score - a.score || a.order - b.order);
+	shown.sort((a, b) => Number(a.split) - Number(b.split) || b.score - a.score || a.order - b.order);
 	return {
-		total: found.length,
-		results: found.slice(0, Math.max(0, limit)).map(({ page, p, marks }) => ({
-			route: page.route,
-			title: typeof page.title === 'string' ? highlight(page.title, marks) : [],
-			excerpt: excerpt(page, p, marks, phrase)
-		}))
+		total: shown.length,
+		results: shown.slice(0, Math.max(0, limit)).map(({ page, p, marks }) => {
+			const result = {
+				route: page.route,
+				title: typeof page.title === 'string' ? highlight(page.title, marks) : [],
+				excerpt: excerpt(page, p, marks, phrase)
+			};
+			// A page in another language than the one searched from says which, so it reads in its own.
+			if (code && typeof page.language === 'string' && !writtenIn(page, code)) {
+				result.lang = page.language;
+				if (page.dir === 'ltr' || page.dir === 'rtl') result.dir = page.dir;
+			}
+			return result;
+		})
 	};
 }
 
@@ -856,13 +878,14 @@ async function askService(query, signal, limit) {
  * Returns how many pages matched and the first \`limit\` of them, best first, each with its address on the site
  * (\`route\`), what follows that address in its link (\`hash\`, none for the site's own index), whether the link loads
  * its page afresh (\`reload\`: the browser then scrolls to the words in \`hash\`), and its title and a passage as parts
- * to show. \`signal\` stops a request to the service no longer wanted.
+ * to show. \`signal\` stops a request to the service no longer wanted. \`language\`, the language of the page searched
+ * from, keeps the results to the pages in it while any match (searchPages); the search service is asked as it is.
  */
-export async function searchSite(query, { signal, limit = SHOWN } = {}) {
+export async function searchSite(query, { signal, limit = SHOWN, language } = {}) {
 	const most = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : SHOWN;
 	if (SERVICE) return askService(query, signal, most);
 	const pages = await loadPages();
-	return searchPages(pages, query, most);
+	return searchPages(pages, query, most, language);
 }
 `;
 
