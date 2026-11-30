@@ -81,7 +81,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   pages: [],
   pageAddresses: { kept: 0, pending: 0, lost: 0 },
   problems: [],
-  update: { posts: posts.filter((p) => p.existing).length, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
+  update: { posts: posts.filter((p) => p.existing).length, pages: (over.pages ?? []).filter((p) => p.existing).length, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
   ...over
 });
 
@@ -233,9 +233,12 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
     await page.getByRole('heading', { name: '1 other page comes in as it is' }).waitFor();
     await page.getByText('1 page is already in the project, so it will be left as it is').waitFor();
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('1 post and 1 page are already in the project, so they will be left as they are.');
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages');
     await page.getByTestId('post-import-update').check();
-    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages, and update 1 post');
+    // The page already here is updated with the post (#2276).
+    await page.getByText('1 page is already in the project, so it will be updated from the export').waitFor();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages, and update 1 post and 1 page');
     await page.getByLabel('Skip them').check();
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');
@@ -257,5 +260,25 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(preview([], { pages: [wpPage('Contact', { existing: true })], update: undefined }), 'post-import-pages-count');
     await page.getByRole('heading', { name: 'This page is already in the project' }).waitFor();
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+  });
+
+  it('issue 2276: offers to update the pages already here, showing each as the chosen way leaves it', async () => {
+    const p = preview([], { pages: [wpPage('Contact', { existing: true, draft: true, draftHere: false, draftReason: 'it was private' })] });
+    await open(p);
+    // Skipped by default: nothing to do, and the page shows as it is now.
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('1 page is already in the project, so it will be left as it is.');
+    expect(await page.getByRole('radiogroup').getAttribute('aria-label')).toBe('What to do with the pages already in the project');
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    await page.getByText('1 page is already in the project, so it will be left as it is', { exact: true }).click();
+    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual(['Contact/contact/']);
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 1 page');
+    // Updating makes it a draft, and says why.
+    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual(['ContactDraft/contact/Kept as a draft: it was private.']);
+    await page.evaluate('window.__result = { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 1 }');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
+    expect(await page.evaluate('window.__toasts')).toEqual(['Updated 1 page.']);
   });
 });
