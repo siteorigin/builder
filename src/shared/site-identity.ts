@@ -540,8 +540,8 @@ export function patchIdentity(current: unknown, patch: IdentityPatch | null, isI
   if (next.kind === 'LocalBusiness' && !isFoodBusiness(next.businessType)) {
     const given = FOOD_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
     if (given.length) return no('A cuisine, a menu and reservations are said of a food or drink business: choose a type such as Restaurant or Cafe first.');
-    // Choosing a type that serves no food clears them.
-    for (const key of FOOD_FIELDS) delete next[key];
+    // Choosing a type that serves no food clears them; a patch of something else leaves what is stored alone.
+    if (Object.hasOwn(patch, 'businessType') || next.kind !== was) for (const key of FOOD_FIELDS) delete next[key];
   }
   return ok(Object.keys(next).length ? (next as SiteIdentity) : undefined);
 }

@@ -317,6 +317,9 @@ describe('the publisher in the connected graph', () => {
     expect(publisher(dentist)).toMatchObject({ '@type': 'Dentist' });
     expect(publisher(dentist)).not.toHaveProperty('hasMenu');
     expect(refusal(dentist, { type: 'site.update', identity: { servesCuisine: ['Italian'] } })).toMatch(/food or drink/);
+    // A hand-edited menu on a plain business stays through an unrelated save.
+    const loose = { ...s, site: { ...s.site, identity: { ...s.site.identity, hasMenu: 'https://example.com/menu' } } } as unknown as ProjectState;
+    expect(run(loose, { type: 'site.update', identity: { name: 'Other' } }).site.identity).toHaveProperty('hasMenu');
     // Another kind clears the subtype; a type nobody offers is refused.
     expect(run(eatery, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).not.toHaveProperty('businessType');
     expect(refusal(s, { type: 'site.update', identity: { businessType: 'Spaceport' as never } })).toBeTruthy();

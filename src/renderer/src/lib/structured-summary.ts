@@ -125,9 +125,11 @@ function publisherSection(node: GraphNode, text: Text): Section {
   const name = text(g.take('name'));
   g.row('Name', name);
   g.say('Home page', 'url');
-  g.row(type === 'Person' ? 'Photo' : 'Logo', addressOf(g.take(type === 'Person' ? 'image' : 'logo'), text));
-  const picture = type === 'Person' ? undefined : addressOf(g.take('image'), text);
-  if (picture && !g.rows.some((r) => r.label === 'Logo')) g.row('Image', picture);
+  const logo = addressOf(g.take(type === 'Person' ? 'image' : 'logo'), text);
+  g.row(type === 'Person' ? 'Photo' : 'Logo', logo);
+  // A local business's image is its logo again unless the site's sharing image stands in for one.
+  const picture = type === 'Person' ? '' : addressOf(g.take('image'), text);
+  if (picture && picture !== logo) g.row('Image', picture);
   const profiles = many(g.take('sameAs')).map(text);
   if (profiles.length) g.lists.push({ label: 'Profiles elsewhere', ordered: false, items: profiles.map((p) => ({ text: p })) });
   g.say('Address', 'address');
