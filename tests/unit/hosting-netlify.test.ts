@@ -26,7 +26,7 @@ interface Req {
   bytes: Buffer | null;
 }
 
-type Reply = { status: number; json?: unknown; headers?: Record<string, string> } | 'lost' | 'hang';
+type Reply = { status: number; json?: unknown; headers?: Record<string, string> } | 'lost' | 'hang' | 'cut-off';
 
 /**
  * A Netlify API in memory: two teams, sites, and deployments that need the contents it does not have yet. `intercept`
@@ -83,8 +83,10 @@ function fakeNetlify() {
           if (signal.aborted) reject(signal.reason);
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         });
-      const reply = custom && custom !== 'lost' ? custom : handle(req);
+      const reply = custom && custom !== 'lost' && custom !== 'cut-off' ? custom : handle(req);
       if (custom === 'lost') throw new TypeError('fetch failed');
+      // Taken, and its answer's headers arrived, but its body was cut off on the way.
+      if (custom === 'cut-off') return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
       return new Response(reply.json === undefined ? null : JSON.stringify(reply.json), { status: reply.status, headers: reply.headers });
     }
   };
@@ -172,7 +174,7 @@ function fakeNetlify() {
     if (req.method === 'POST' && cancel) {
       const d = deploys.get(cancel[1]!);
       if (!d) return { status: 404 };
-      if (net.cancelReply && net.cancelReply !== 'lost' && net.cancelReply !== 'hang') return net.cancelReply;
+      if (net.cancelReply && typeof net.cancelReply === 'object') return net.cancelReply;
       if (d.state !== 'ready') d.state = 'error';
       return { status: 201, json: { ...deployJson(d), error_message: 'Canceled build' } };
     }
@@ -231,7 +233,7 @@ const website = {
   _redirects: '/old /new 301\n',
   _headers: '/*\n  X-Frame-Options: DENY\n',
   'about/index.html': '<!doctype html><title>About</title>',
-  'images/a copy #1?.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]),
+  'images/a copy (1) 100%.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]),
   'images/café.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'twin/one.css': 'body{color:red}',
   'twin/two.css': 'body{color:red}'
@@ -285,16 +287,17 @@ describe('Netlify: sites', () => {
     const listed = await a.listSites(TOKEN);
     expect(listed.accounts).toEqual([{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }]);
     expect(listed.sites).toHaveLength(101);
-    expect(listed.sites[0]).toEqual({ id: 'site_1', name: 'bookshop', accountId: 'acc_books', url: 'https://books.example' });
+    // Addresses as the app keeps them, so the editor shows them.
+    expect(listed.sites[0]).toEqual({ id: 'site_1', name: 'bookshop', accountId: 'acc_books', url: 'https://books.example/' });
     // Joined by the team's slug when the site does not name the team's ID.
-    expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', url: 'https://site-101.netlify.app' });
+    expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', url: 'https://site-101.netlify.app/' });
     expect(net.requests.filter((r) => r.path.startsWith('/sites?')).map((r) => r.path)).toEqual(['/sites?filter=all&page=1&per_page=100', '/sites?filter=all&page=2&per_page=100']);
   });
 
   it('makes a site in the team by its current slug, named or named by Netlify', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', url: 'https://my-shop.netlify.app' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', url: 'https://my-shop.netlify.app/' });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites', json: { name: 'my-shop' } });
     expect(await a.createSite(TOKEN, { accountId: 'acc_empty' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites', json: {} });
@@ -304,22 +307,25 @@ describe('Netlify: sites', () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'My Shop!' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/lowercase letters, numbers and hyphens/) });
+    // A letter that lower-cases into a plain one is no plain letter: the Kelvin sign is not k.
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toHaveLength(0);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
     net.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'admin' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/keeps the name admin/) });
     net.intercept = null;
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_gone', name: 'shop' }))).toMatchObject({ code: 'not-found' });
-    // A lost answer is not tried again: the site may have been made.
+    // A lost answer is not tried again, and the author is told to look first: the site may have been made.
     const before = net.requests.length;
     net.intercept = (r) => (r.method === 'POST' ? 'lost' : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'another' }))).toMatchObject({ code: 'failed' });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
     expect(net.requests.slice(before).filter((r) => r.method === 'POST')).toHaveLength(1);
+    expect(net.sites.at(-1)).toMatchObject({ name: expect.stringMatching(/^quiet-river-/) });
   });
 });
 
 describe('Netlify: deploying', () => {
-  it('sends every SHA1, uploads only the files whose content Netlify needs, and returns the live address', async () => {
+  it('sends every SHA1, uploads one file for each content Netlify needs, and returns the live address', async () => {
     const net = fakeNetlify();
     const { files, reads } = filesOf(website);
     // Netlify already has the about page and the 404 page from an earlier deployment.
@@ -327,22 +333,24 @@ describe('Netlify: deploying', () => {
     const { a } = adapter(net);
     const req = request(files);
     const outcome = await a.deployFiles(TOKEN, req);
-    expect(outcome).toEqual({ deployId: 'dpl_1', url: 'https://books.example' });
+    expect(outcome).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
 
     const create = net.requests.find((r) => r.method === 'POST')!;
     expect(create.path).toBe('/sites/site_1/deploys');
     expect(create.json).toEqual({ files: Object.fromEntries(files.map((f) => [`/${f.path}`, f.sha1])), draft: false, async: false });
-    // _redirects, _headers and the form's markup go as they were built; the two copies of one content both go.
+    // _redirects, _headers and the form's markup go as they were built; of two copies of one content, one goes.
     const uploaded = Object.fromEntries(net.uploads.map((u) => [u.path, u.bytes.toString('latin1')]));
-    expect(Object.keys(uploaded).sort()).toEqual(['_headers', '_redirects', 'images/a copy #1?.png', 'images/café.svg', 'index.html', 'twin/one.css', 'twin/two.css']);
+    expect(Object.keys(uploaded).sort()).toEqual(['_headers', '_redirects', 'images/a copy (1) 100%.png', 'images/café.svg', 'index.html', 'twin/one.css']);
     for (const [path, bytes] of Object.entries(uploaded)) expect(bytes).toBe(Buffer.from(website[path as keyof typeof website]).toString('latin1'));
     expect(reads.sort()).toEqual(Object.keys(uploaded).sort());
-    expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain('/deploys/dpl_1/files/images/a%20copy%20%231%3F.png');
+    expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain('/deploys/dpl_1/files/images/a%20copy%20(1)%20100%25.png');
     expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain('/deploys/dpl_1/files/images/caf%C3%A9.svg');
-    // Counted from what Netlify had, to every file.
+    // Counted from what Netlify had, to every file: the copy counts with the file uploaded for it.
     expect(req.progress[0]).toEqual([2, 9]);
     expect(req.progress.at(-1)).toEqual([9, 9]);
-    expect(req.progress.map(([d]) => d)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(req.progress).toHaveLength(7);
+    expect(req.progress.every(([d], i) => i === 0 || d > req.progress[i - 1]![0])).toBe(true);
+    expect(net.deploys.get('dpl_1')!.state).toBe('ready');
     expect(net.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
   });
 
@@ -354,7 +362,7 @@ describe('Netlify: deploying', () => {
     net.has.add(sha1('<p>0</p>'));
     const { files } = filesOf(entries);
     const { a } = adapter(net);
-    expect(await a.deployFiles(TOKEN, request(files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example' });
+    expect(await a.deployFiles(TOKEN, request(files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
     expect(net.requests.find((r) => r.method === 'POST')!.json).toMatchObject({ async: true });
     // The first answer's empty list was not taken as Netlify needing nothing.
     expect(net.uploads).toHaveLength(100);
@@ -368,7 +376,7 @@ describe('Netlify: deploying', () => {
     net.processPolls = 3;
     const { a } = adapter(net);
     const req = request(files);
-    expect(await a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_1', url: 'https://books.example' });
+    expect(await a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
     expect(net.uploads).toEqual([]);
     expect(reads).toEqual([]);
     expect(req.progress).toEqual([[1, 1]]);
@@ -379,7 +387,7 @@ describe('Netlify: deploying', () => {
     const net = fakeNetlify();
     net.publishLate = 3;
     const { a } = adapter(net);
-    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'late' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example' });
+    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'late' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
     expect(net.requests.filter((r) => r.path === '/sites/site_1').length).toBeGreaterThanOrEqual(3);
 
     const locked = fakeNetlify();
@@ -390,11 +398,32 @@ describe('Netlify: deploying', () => {
     expect(locked.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
   });
 
-  it('says what Netlify said of a deployment that failed', async () => {
+  it('says what Netlify said of a deployment that failed, never with the token', async () => {
     const net = fakeNetlify();
     net.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1/deploys/dpl_1' ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: 'Deploy directory has a file that is too large' } } : undefined);
     const { a } = adapter(net);
     expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not publish the new version\. It said: Deploy directory has a file that is too large/) });
+    // Said back by Netlify where the quote is cut short: none of it is kept.
+    const echoed = fakeNetlify();
+    echoed.intercept = (r) => (r.method === 'GET' && r.path.includes('/deploys/') ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: `${'x'.repeat(260)} Authorization: Bearer ${TOKEN}` } } : undefined);
+    const err = await failing(adapter(echoed).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)));
+    expect(err.message).not.toContain(TOKEN.slice(0, 12));
+  });
+
+  it('refuses a file Netlify cannot take by its name before asking for anything', async () => {
+    const net = fakeNetlify();
+    const err = await failing(adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x', 'notes/what?.txt': 'y' }).files)));
+    expect(err).toMatchObject({ code: 'failed', message: expect.stringMatching(/cannot publish notes\/what\?\.txt: a file’s name may not have # or \?/) });
+    expect(net.requests).toEqual([]);
+  });
+
+  it('keeps an upload Netlify took when its answer is cut off', async () => {
+    const net = fakeNetlify();
+    net.intercept = (r) => (r.method === 'PUT' ? 'cut-off' : undefined);
+    const { a } = adapter(net);
+    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    expect(net.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+    expect(net.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
   });
 
   it('refuses outright, without the token, a revoked token, a site gone and a deployment limit', async () => {
@@ -417,8 +446,12 @@ describe('Netlify: deploying', () => {
     expect(again.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
     const long = fakeNetlify();
     long.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 3600) } } : undefined);
-    expect(await failing(adapter(long).a.deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/limiting requests/) });
+    // A day's limit says how long it is until it lifts.
+    expect(await failing(adapter(long).a.deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/Try again in about 60 minutes/) });
     expect(long.requests).toHaveLength(1);
+    const day = fakeNetlify();
+    day.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'Retry-After': new Date(Date.now() + 5 * 3600_000).toUTCString() } } : undefined);
+    expect(await failing(adapter(day).a.deployFiles(TOKEN, request(files)))).toMatchObject({ message: expect.stringMatching(/about 5 hours/) });
   });
 
   it('never asks again for a deployment whose answer was lost: it may be live', async () => {
@@ -460,6 +493,27 @@ describe('Netlify: deploying', () => {
     const calledOff = fakeNetlify();
     calledOff.intercept = (r) => (r.method === 'PUT' ? 'lost' : undefined);
     expect(await failing(adapter(calledOff).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be reached/) });
+  });
+
+  it('calls off while waiting to ask again after a refusal: the deployment was never taken', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    net.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'Retry-After': '5' } } : undefined);
+    const { a } = adapter(net, { sleep: (ms, signal) => (ms === 5000 && stop.abort(), quickSleep!(ms, signal)) });
+    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(net.requests).toHaveLength(1);
+  });
+
+  it('keeps a deployment Netlify confirmed live, however it is stopped meanwhile', async () => {
+    // Live in the very answer to asking for it: called off as the count is said, still returned, never called off.
+    for (const sslUrl of ['https://books.example', null]) {
+      const net = fakeNetlify();
+      const stop = new AbortController();
+      net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 200, json: { id: 'dpl_7', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z', ssl_url: sslUrl } } : undefined);
+      const req = request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal, onProgress: () => stop.abort() });
+      expect(await adapter(net).a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_7', url: 'https://books.example/' });
+      expect(net.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
+    }
   });
 
   it('calls off before anything is sent, and mid-upload once every read under way ends', async () => {
@@ -528,7 +582,7 @@ describe('Netlify: deploying', () => {
     const run3 = adapter(live).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop3.signal }));
     await new Promise((r) => setTimeout(r, 20));
     stop3.abort();
-    expect(await run3).toEqual({ deployId: 'dpl_1', url: 'https://books.example' });
+    expect(await run3).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
   });
 
   it('calls off a deployment that takes too long, and says so', async () => {
@@ -537,6 +591,11 @@ describe('Netlify: deploying', () => {
     const err = await failing(adapter(net, { deployMs: 40 }).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)));
     expect(err).toMatchObject({ code: 'failed', message: expect.stringMatching(/took too long/) });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/deploys/dpl_1/cancel' });
+    // Netlify would not call it off: it may yet go live.
+    const stuck = fakeNetlify();
+    stuck.processPolls = 100_000;
+    stuck.cancelReply = { status: 500 };
+    expect((await failing(adapter(stuck, { deployMs: 40 }).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).code).toBe('outcome-unknown');
   });
 });
 
@@ -567,7 +626,7 @@ describe('Netlify: a built website published end to end', () => {
     });
     expect(result).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 9 });
     expect(Object.keys((net.requests.find((r) => r.method === 'POST')!.json as { files: object }).files).sort()).toEqual(Object.keys(website).map((p) => `/${p}`).sort());
-    expect(net.uploads.map((u) => u.path).sort()).toEqual(Object.keys(website).sort());
+    expect(net.uploads.map((u) => u.path).sort()).toEqual(Object.keys(website).filter((p) => p !== 'twin/two.css').sort());
     expect(stages.at(-1)).toEqual(['upload', 9, 9]);
   });
 });
