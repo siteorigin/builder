@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { ElementNode, ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema, TableValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { FONT_LIBRARY } from '@catalogue/font-library';
+import { projectFontStack } from '@shared/fonts';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
@@ -1055,7 +1057,88 @@ describe('update_site_brand', () => {
       { family: 'Brand Sans', faces: [{ assetId: 'reg', weight: '400', style: 'normal' }, { assetId: 'bold', weight: '700', style: 'normal' }], used: true, usedByTokens: ['font.display'] },
       { family: 'Idle Serif', faces: [{ assetId: 'idle', weight: '400', style: 'normal' }], used: false }
     ]);
-    expect(adapter.requests[0].system).toMatch(/only these font families are installed: [^.]*Brand Sans, Idle Serif/);
+    expect(adapter.requests[0].system).toMatch(/these font families are installed: [^.]*Brand Sans, Idle Serif \(Brand Sans, Idle Serif imported into Assets/);
+  });
+
+  describe('the font library’s families (#2284)', () => {
+    const NOTICE = 'Copyright The Authors\n\nSIL Open Font License, Version 1.1';
+    /** The main process's import, as a run reaches it: each family's file lands as one of the run's own changes. */
+    const fontLibrary = (session: ProjectSession, added: string[]) => ({
+      fontLibrary: () => ({
+        add: async (runId: string, id: string) => {
+          added.push(id);
+          const f = FONT_LIBRARY.find((x) => x.id === id)!;
+          const asset = { id: `font_${id.replace(/-/g, '_')}`, name: f.name, file: `static/assets/${id}-latin-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category }, fontSource: { package: f.package, license: 'OFL-1.1', notice: NOTICE } };
+          const op: EditOperation = { type: 'asset.add', asset };
+          const r = await session.apply({ operations: [op] }, { label: `Add ${f.name}`, source: 'ai', runId, history: false, fontLibrary: true });
+          return r.ok ? { ok: true, family: f.name, stack: projectFontStack(session.state, f.name), ops: [op] } : { ok: false, message: r.error?.message };
+        }
+      })
+    });
+    const holder: { session?: ProjectSession } = {};
+    const withLibrary = (added: string[]) => ({ fontLibrary: () => fontLibrary(holder.session!, added).fontLibrary() });
+
+    it('offers the shipped families as brand fonts, adds the ones chosen, and sets the fonts to them, undone in one step', async () => {
+      const added: string[] = [];
+      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Cormorant Garamond', bodyFont: 'work sans' })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      holder.session = session;
+      await run('Use Cormorant Garamond for headings and Work Sans for body text');
+      const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[] }> };
+      expect(schema.properties.headingFont.enum).toEqual(expect.arrayContaining(FONT_LIBRARY.map((f) => f.name)));
+      expect(adapter.requests[0].system).toContain('The font library also ships these families, which choosing adds to the project with their files and licence: JetBrains Mono (monospace)');
+      expect(adapter.requests[0].system).toContain('Noto Naskh Arabic (serif)');
+      expect(added).toEqual(['cormorant-garamond', 'work-sans']);
+      expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['Cormorant Garamond', 'Work Sans'] });
+      const s = session.state;
+      expect(s.tokens.overrides['font.display']).toBe("'Cormorant Garamond', Georgia, 'Times New Roman', serif");
+      expect(s.tokens.overrides['font.body']).toBe("'Work Sans', system-ui, sans-serif");
+      expect(s.assets.assets.font_cormorant_garamond.fontSource?.package).toBe('@fontsource-variable/cormorant-garamond@5.3.0');
+      // Once added, a family is the project's own and no longer offered to add.
+      expect(adapter.requests[1].system).not.toContain('Work Sans (sans-serif)');
+      await session.undo();
+      expect(session.state.tokens.overrides).toEqual({});
+      expect(session.state.assets.assets.font_cormorant_garamond).toBeUndefined();
+    });
+
+    it('adds nothing when anything else in the call is refused', async () => {
+      const added: string[] = [];
+      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Outfit', brandColor: 'blue' })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      holder.session = session;
+      await run('Outfit headings, blue brand');
+      expect(lastResult(adapter.requests[1]).error.details.fields.map((f: { field: string }) => f.field)).toEqual(['brandColor']);
+      expect(added).toEqual([]);
+      expect(Object.values(session.state.assets.assets).some((a) => a.kind === 'font')).toBe(false);
+    });
+
+    it('refuses a shipped family, naming the font picker, when the request cannot add fonts', async () => {
+      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Outfit' })], () => finish()]);
+      await run('Outfit headings');
+      const r = lastResult(adapter.requests[1]);
+      expect(r.error.details.fields).toEqual([{ field: 'headingFont', message: expect.stringMatching(/Outfit is in the font library but not in this project yet, and this request cannot add fonts/) }]);
+      expect(session.state.tokens.overrides).toEqual({});
+    });
+
+    it('adds the shipped families a font style’s stack names, fallbacks too, before the batch applies on the revision it was sent on', async () => {
+      const added: string[] = [];
+      const holderRev: { at?: number } = {};
+      const { session, adapter, run } = await setup(
+        [
+          () => [call('a1', 'apply_operations', { expectedRevision: holderRev.at, operations: [{ type: 'token.set', tokenId: 'font.body', value: "'JetBrains Mono', ui-monospace, monospace" }, { type: 'token.create', group: 'font', label: 'Arabic', value: "system-ui, 'Noto Naskh Arabic', serif" }] })],
+          () => finish()
+        ],
+        {},
+        'business',
+        undefined,
+        withLibrary(added)
+      );
+      holder.session = session;
+      holderRev.at = session.revision;
+      await run('Use JetBrains Mono for body text and add an Arabic font style');
+      expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['JetBrains Mono', 'Noto Naskh Arabic'] });
+      expect(added).toEqual(['jetbrains-mono', 'noto-naskh-arabic']);
+      expect(session.state.tokens.overrides['font.body']).toBe("'JetBrains Mono', ui-monospace, monospace");
+      expect(Object.values(session.state.assets.assets).filter((a) => a.kind === 'font').map((a) => a.font!.family).sort()).toEqual(['JetBrains Mono', 'Noto Naskh Arabic']);
+    });
   });
 
   it("keeps the fallback an author chose for an imported font the brand names again (#1490)", async () => {
