@@ -23,7 +23,7 @@ import { CUSTOM_DIR, defFile, defKey, effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { directDependencies } from './definitions';
 import { codeImports } from './code-imports';
-import { childLists, fail, getTree, instancesOf, subtreeIds } from './tree';
+import { childLists, fail, getTree, instancesOf } from './tree';
 import { FORM_DESTINATIONS, sendsFormMessages } from '@shared/form-contract';
 import { clone, installComponent } from './install';
 import { replaceDefinition } from './upsert';
@@ -686,74 +686,57 @@ function tokenShapeOk(t: PackageToken): boolean {
   return t.id.startsWith(`${t.group}.`) && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }
 
-/** A form's settings that say how its messages are sent: the service, and each service's own setting. */
-const FORM_SERVICE_KEYS = ['provider', 'endpoint', 'accessKey', 'formName'];
-
 /**
- * What the author chose here for the component an import updates (#2204), carried into its new version `next`: how each
- * contact form in its design sends messages, for a form placed in the same place of both versions, taken exactly as it
- * is here (the service and every service's setting, set or not, literal or passed on), never the package's; and the
+ * What the author chose here for the component an import updates (#2204), carried into its new version `next`: the
  * components of an earlier import of the package that placements hold in a slot, which the slot still takes beside the
- * ones this import brings.
+ * ones this import brings, so the content stays where it is.
  */
-function keepLocalChoices(state: ProjectState, was: ComponentDefinition, next: ComponentDefinition, ids: ReadonlyMap<string, string>, destinations: ReadonlyMap<string, Set<string>>) {
+function keepSlotChoices(state: ProjectState, was: ComponentDefinition, next: ComponentDefinition, ids: ReadonlyMap<string, string>) {
   const origin = (id: string) => own(state.components, id)?.provenance?.importedFrom;
   const from = new Map([...ids].map(([source, to]) => [to, source]));
-  // The same component: the same one, a copy of the same packaged one, or (from its own export) the one it was.
-  const sameComponent = (before: string, after: string) => before === after || from.get(after) === before || (!!origin(before) && origin(before) === from.get(after));
-  for (const n of Object.values(next.tree?.nodes ?? {})) {
-    if (n.kind !== 'instance' || !destinations.get(n.definitionId)?.size) continue;
-    const before = own(was.tree?.nodes ?? {}, n.id);
-    if (!before || before.kind !== 'instance' || !sameComponent(before.definitionId, n.definitionId)) continue;
-    const props: Record<string, unknown> = { ...n.props };
-    for (const k of FORM_SERVICE_KEYS) {
-      if (own(before.props, k) === undefined) delete props[k];
-      else props[k] = clone(own(before.props, k));
-    }
-    n.props = props;
-  }
   for (const [slot, decl] of Object.entries(next.slots ?? {})) {
     const earlier = own(was.slots ?? {}, slot)?.componentIds;
     if (!Array.isArray(decl.componentIds) || !Array.isArray(earlier)) continue;
     const sources = new Set(decl.componentIds.map((c) => from.get(c) ?? c));
     const used = placedInSlot(state, was.id, slot);
+    // Named by the package as the component it was, or (from the component's own export) as the one it is here.
     const kept = earlier.filter((c) => !decl.componentIds!.includes(c) && used.has(c) && (sources.has(c) || sources.has(origin(c) ?? '')));
     if (kept.length) decl.componentIds = [...decl.componentIds, ...kept];
   }
 }
 
-/** The components placed in `slot` of each placement of `defId`, at any depth of the content there. */
+/** The components placed directly in `slot` of each placement of `defId`. */
 function placedInSlot(state: ProjectState, defId: string, slot: string): Set<string> {
   const out = new Set<string>();
   for (const { node, owner } of instancesOf(state, defId)) {
-    const tree = getTree(state, owner);
-    for (const id of node.slots?.[slot] ?? [])
-      for (const inner of subtreeIds(tree, id)) {
-        const child = own(tree.nodes, inner);
-        if (child?.kind === 'instance') out.add(child.definitionId);
-      }
+    const nodes = getTree(state, owner).nodes;
+    for (const id of node.slots?.[slot] ?? []) {
+      const child = own(nodes, id);
+      if (child?.kind === 'instance') out.add(child.definitionId);
+    }
   }
   return out;
 }
 
-/**
- * The properties of `def`, a component the project has, that decide where a contact form in its design sends messages:
- * those it passes on to a form's own setting, or to such a property of a component it places, however deep.
- */
-function destinationProps(state: ProjectState, def: ComponentDefinition, seen = new Set<string>()): Set<string> {
-  if (sendsFormMessages(def)) return new Set(FORM_DESTINATIONS);
-  const out = new Set<string>();
-  if (seen.has(def.id)) return out;
+/** Whether a design places a contact form, however deep, among the definitions `lookup` finds. */
+function placesForm(def: ComponentDefinition, lookup: (id: string) => ComponentDefinition | undefined, seen = new Set<string>()): boolean {
+  if (sendsFormMessages(def)) return true;
+  if (seen.has(def.id)) return false;
   seen.add(def.id);
-  for (const n of Object.values(def.tree?.nodes ?? {})) {
-    const inner = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
-    if (!inner || n.kind !== 'instance') continue;
-    for (const k of destinationProps(state, inner, seen)) {
-      const v = own(n.props, k);
-      if (isRecord(v) && typeof v.$prop === 'string') out.add(v.$prop);
-    }
-  }
-  return out;
+  return Object.values(def.tree?.nodes ?? {}).some((n) => {
+    const inner = n.kind === 'instance' ? lookup(n.definitionId) : undefined;
+    return !!inner && placesForm(inner, lookup, seen);
+  });
+}
+
+/**
+ * Whether an update would touch a contact form: where a form sends visitors' messages is the author's to set here, and a
+ * package never brings it, so a component either version of which places a form is imported as a copy, never updated.
+ */
+function updateTouchesForm(state: ProjectState, target: ComponentDefinition, pkg: Pick<ComponentPackage, 'rootId' | 'definitions'>): boolean {
+  const packaged = new Map(pkg.definitions.map((d) => [d.id, d]));
+  const root = packaged.get(pkg.rootId);
+  return placesForm(target, (id) => own(state.components, id)) || (!!root && placesForm(root, (id) => packaged.get(id) ?? own(state.components, id)));
 }
 
 /** A packaged definition's name as two names are told apart: case and spacing aside. */
@@ -771,9 +754,10 @@ export function updatableComponent(state: ProjectState, pkg: Pick<ComponentPacka
   const candidates = Object.values(state.components).filter((d) => d.owner === 'project' && d.kind === 'managed' && !!d.tree && d.category !== 'shell');
   const same = candidates.filter((d) => d.id === pkg.rootId || d.provenance?.importedFrom === pkg.rootId);
   const named = same.length ? same : candidates.filter((d) => nameKey(d.name) === nameKey(root.name));
-  if (!named.length) return undefined;
+  const eligible = named.filter((d) => !updateTouchesForm(state, d, pkg));
+  if (!eligible.length) return undefined;
   const uses = (d: ComponentDefinition) => instancesOf(state, d.id).length;
-  return [...named].sort((a, b) => uses(b) - uses(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+  return [...eligible].sort((a, b) => uses(b) - uses(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
 }
 
 /**
@@ -799,6 +783,7 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     const root = defs.find((d) => d.id === pkg.rootId);
     if (!target || target.owner !== 'project' || target.kind !== 'managed' || !target.tree || target.category === 'shell') fail('The component to update is no longer in this project. Import the package again.');
     if (!root || root.kind !== 'managed' || reused.has(root.id)) fail(`${quoted(root?.name ?? 'The component')} isn’t a design of a project’s own, so it can’t update ${quoted(target!.name)}. Import it as a separate copy.`);
+    if (updateTouchesForm(state, target!, pkg)) fail(`${quoted(target!.name)} or its new version places a contact form, whose messages only this project decides where to send, so it can't be updated in place. Import it as a separate copy.`);
   }
   const ids = new Map<string, string>();
   const keys = new Map<string, string>();
@@ -1097,16 +1082,7 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     }
   }
   const updated = target ? landed.find((d) => d.id === target.id) : undefined;
-  if (target && updated) {
-    keepLocalChoices(state, target, updated, ids, destinations);
-    // A property the new version first sends a form's messages by must not take a value placements hold for another use.
-    const sent = destinationProps(state, target);
-    for (const k of destinations.get(target.id) ?? []) {
-      if (sent.has(k)) continue;
-      const holder = instancesOf(state, target.id).find(({ node }) => { const v = own(node.props, k); return v !== undefined && v !== ''; });
-      if (holder) fail(`${holder.label}: the new version of ${quoted(target.name)} sends contact form messages to what its ${quoted(updated.properties[k]?.label ?? k)} property holds, which this placement already sets for something else. Clear it first, or import the component as a separate copy.`);
-    }
-  }
+  if (target && updated) keepSlotChoices(state, target, updated, ids);
   for (const def of installs) {
     const installed = installComponent(state, def.componentId);
     if (installed !== def.id) fail(`${quoted(def.name)} could not be installed from the theme.`);

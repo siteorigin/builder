@@ -1344,26 +1344,21 @@ describe('updating a component from a newer package (#2204)', () => {
     expect(client.state.components[copy].provenance?.importedFrom).toBeUndefined();
   });
 
-  it('keeps where a form in the design sends messages, and the earlier copy a slot took, across an update', async () => {
+  it('keeps the earlier copy a slot took across an update', async () => {
     const studio = await blank('Studio');
-    const owner = home(studio);
     const badge = ok(await studio.apply({ operations: [{ type: 'component.upsert', name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'New' }] } as never] }, { label: 'Badge' })).results![0].definitionId as string;
-    // The theme's contact form, installed by placing it once.
-    const section = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const placedForm = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form' }] }, { label: 'Form' })).results![0].nodeId as string;
-    const formDef = (studio.state.pages[owner.id].nodes[placedForm] as InstanceNode).definitionId;
     const band = ok(
       await studio.apply(
         {
           operations: [
             {
               type: 'component.upsert',
-              name: 'Contact band',
+              name: 'Offer band',
               insertAs: 'element',
               properties: {},
               nodes: [
-                { kind: 'element', id: 'root', children: ['form', 'extras'] },
-                { kind: 'instance', id: 'form', definitionId: formDef, props: { provider: 'endpoint', endpoint: 'https://studio.example.com/f' } },
+                { kind: 'element', id: 'root', children: ['t', 'extras'] },
+                { kind: 'text', id: 't', tag: 'p', text: 'Offers' },
                 { kind: 'slot', id: 'extras', slot: 'extras' }
               ],
               slots: { extras: { label: 'Extras', componentIds: [badge] } }
@@ -1373,81 +1368,61 @@ describe('updating a component from a newer package (#2204)', () => {
         { label: 'Band' }
       )
     ).results![0].definitionId as string;
-    const hasSlot = true;
-    const v1 = await exportTo(studio, band);
-
     const client = await blank('Client');
-    const ids = ok(await importInto(client, v1.path)).results!.at(-1)!;
-    const defId = ids.definitionId as string;
-    const formNode = () => Object.values(client.state.components[defId].tree!.nodes).find((n) => n.kind === 'instance' && client.state.components[n.definitionId]?.name === studio.state.components[formDef].name) as InstanceNode;
-    expect(formNode().props.endpoint).toBeUndefined();
-    ok(await client.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'component', id: defId }, nodeId: formNode().id, prop: 'endpoint', value: 'https://client.example.com/f' }] }, { label: 'Connect' }));
+    const defId = ok(await importInto(client, (await exportTo(studio, band)).path)).results!.at(-1)!.definitionId as string;
     const cOwner = home(client);
     const cSection = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
     const placed = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: cSection, slot: 'content', definitionId: defId }] }, { label: 'Place' })).results![0].nodeId as string;
     const oldBadge = Object.values(client.state.components).find((d) => d.name === 'Badge')!.id;
-    if (hasSlot) ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: placed, slot: 'extras', definitionId: oldBadge }] }, { label: 'Fill' }));
+    ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: placed, slot: 'extras', definitionId: oldBadge }] }, { label: 'Fill' }));
 
-    // The studio's next version, imported over it.
+    // The studio's next version, imported over it: the slot takes the new copy of Badge and still the one placed in it.
     const r = ok(await importInto(client, (await exportTo(studio, band)).path, { replace: defId }));
     expect(r.results!.at(-1)).toMatchObject({ definitionId: defId, updated: true });
-    expect(formNode().props.endpoint).toBe('https://client.example.com/f');
-    expect(JSON.stringify(client.state.components[defId])).not.toContain('studio.example.com');
-
-    // Switched to another service since, its old endpoint kept for a switch back: the service chosen here stays, so the
-    // package's own choice of an endpoint never puts the old one back into use.
-    ok(
-      await client.apply(
-        {
-          operations: [
-            { type: 'instance.setProp', owner: { kind: 'component', id: defId }, nodeId: formNode().id, prop: 'provider', value: 'web3forms' },
-            { type: 'instance.setProp', owner: { kind: 'component', id: defId }, nodeId: formNode().id, prop: 'accessKey', value: 'client-key' }
-          ]
-        },
-        { label: 'Switch' }
-      )
-    );
-    ok(await importInto(client, (await exportTo(studio, band)).path, { replace: defId }));
-    expect(formNode().props).toMatchObject({ provider: 'web3forms', accessKey: 'client-key', endpoint: 'https://client.example.com/f' });
-    if (hasSlot) {
-      expect(client.state.components[defId].slots!.extras.componentIds).toContain(oldBadge);
-      expect((client.state.pages[cOwner.id].nodes[placed] as InstanceNode).slots?.extras).toHaveLength(1);
-    }
+    const allowed = client.state.components[defId].slots!.extras.componentIds!;
+    expect(allowed).toContain(oldBadge);
+    expect(allowed).toHaveLength(2);
+    expect((client.state.pages[cOwner.id].nodes[placed] as InstanceNode).slots?.extras).toHaveLength(1);
+    // From its own export, naming the copy it holds as it is here, the same.
+    ok(await importInto(client, (await exportTo(client, defId)).path, { replace: defId }));
+    expect(client.state.components[defId].slots!.extras.componentIds).toContain(oldBadge);
   });
 
-  it('refuses an update that would send form messages to what a placement holds for something else', async () => {
+  it('never updates a component with a contact form in place: where it sends messages is this project’s to set', async () => {
     const studio = await blank('Studio');
     const owner = home(studio);
     const section = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
     const placedForm = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form' }] }, { label: 'Form' })).results![0].nodeId as string;
     const formDef = (studio.state.pages[owner.id].nodes[placedForm] as InstanceNode).definitionId;
-    const band = (definitionId: string | undefined, bound: boolean) =>
+    const band = (definitionId: string | undefined, form: boolean) =>
       ({
         type: 'component.upsert',
         ...(definitionId ? { definitionId } : {}),
         name: 'Contact band',
         insertAs: 'element',
-        properties: { link: { type: 'string', label: 'Link', default: '' } },
-        nodes: [
-          { kind: 'element', id: 'root', children: ['t', 'form'] },
-          { kind: 'text', id: 't', tag: 'p', text: { $prop: 'link' } },
-          { kind: 'instance', id: 'form', definitionId: formDef, props: bound ? { provider: 'endpoint', endpoint: { $prop: 'link' } } : { provider: 'endpoint' } }
-        ]
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', children: form ? ['t', 'form'] : ['t'] }, { kind: 'text', id: 't', tag: 'p', text: 'Write to us' }, ...(form ? [{ kind: 'instance', id: 'form', definitionId: formDef, props: { provider: 'endpoint' } }] : [])]
       }) as never;
     const bandId = ok(await studio.apply({ operations: [band(undefined, false)] }, { label: 'Band' })).results![0].definitionId as string;
-    const v1 = await exportTo(studio, bandId);
     const client = await blank('Client');
-    const defId = ok(await importInto(client, v1.path)).results!.at(-1)!.definitionId as string;
-    const cOwner = home(client);
-    const cSection = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const placed = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: cSection, slot: 'content', definitionId: defId }] }, { label: 'Place' })).results![0].nodeId as string;
-    ok(await client.apply({ operations: [{ type: 'instance.setProp', owner: cOwner, nodeId: placed, prop: 'link', value: 'https://client.example.com/brochure' }] }, { label: 'Fill' }));
-    ok(await studio.apply({ operations: [band(bandId, true)] }, { label: 'Rebuild' }));
+    const defId = ok(await importInto(client, (await exportTo(studio, bandId)).path)).results!.at(-1)!.definitionId as string;
+    // Its new version gains a form: offered only as a copy, and refused as an update.
+    ok(await studio.apply({ operations: [band(bandId, true)] }, { label: 'Add form' }));
+    const withForm = await exportTo(studio, bandId);
+    expect(updatableComponent(client.state, await readComponentPackage(withForm.path))).toBeUndefined();
     const revision = client.revision;
-    const r = await importInto(client, (await exportTo(studio, bandId)).path, { replace: defId });
+    const r = await importInto(client, withForm.path, { replace: defId });
     expect(r.ok).toBe(false);
-    expect(r.error?.message).toMatch(/sends contact form messages to what its “Link” property holds/);
+    expect(r.error?.message).toMatch(/places a contact form/);
     expect(client.revision).toBe(revision);
+    // One here with a form, whatever the new version is, is never offered either.
+    const formed = ok(await importInto(client, withForm.path)).results!.at(-1)!.definitionId as string;
+    ok(await studio.apply({ operations: [band(bandId, false)] }, { label: 'Drop form' }));
+    const plain = await readComponentPackage((await exportTo(studio, bandId)).path);
+    expect(updatableComponent(client.state, plain)?.id).toBe(defId);
+    ok(await client.apply({ operations: [{ type: 'component.remove', definitionId: defId }] }, { label: 'Remove' }));
+    expect(updatableComponent(client.state, plain)).toBeUndefined();
+    expect(client.state.components[formed]).toBeDefined();
   });
 
   it('keeps the component an update from its own export was imported from', async () => {
