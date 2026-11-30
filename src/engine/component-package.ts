@@ -718,14 +718,16 @@ function placedInSlot(state: ProjectState, defId: string, slot: string): Set<str
   return out;
 }
 
-/** Whether a design places a contact form, however deep, among the definitions `lookup` finds. */
+/** Whether a component renders a contact form, however deep, among the definitions `lookup` finds. */
 function placesForm(def: ComponentDefinition, lookup: (id: string) => ComponentDefinition | undefined, seen = new Set<string>()): boolean {
   if (sendsFormMessages(def)) return true;
   if (seen.has(def.id)) return false;
   seen.add(def.id);
-  return Object.values(def.tree?.nodes ?? {}).some((n) => {
-    const inner = n.kind === 'instance' ? lookup(n.definitionId) : undefined;
-    return !!inner && placesForm(inner, lookup, seen);
+  // What its design places, and what its code imports.
+  const inner = [...Object.values(def.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])), ...(def.dependencies ?? [])];
+  return inner.some((id) => {
+    const d = lookup(id);
+    return !!d && placesForm(d, lookup, seen);
   });
 }
 
