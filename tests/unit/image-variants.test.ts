@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleVariantRequest, isOpaque, isReadable, keepsAvif, renderVariants, renderWebCopy } from '../../src/main/project/image-variants';
-import { cleanPhoto, creditText, textCreditsAsTiff } from '../../src/main/project/photo-metadata';
+import { cleanPhoto, copyColourProfile, creditText, textCreditsAsTiff } from '../../src/main/project/photo-metadata';
 import { createVariantClient, webCopySize, type VariantReply, type VariantRequest, type WorkerHandle } from '../../src/main/project/media-client';
 
 const u32 = (n: number) => {
@@ -71,10 +71,11 @@ async function photo(width: number, height: number, format: 'jpeg' | 'png' | 'we
 
 describe('responsive copies', () => {
   it('makes each copy from pixels decoded once per width, byte for byte as a pipeline of its own makes it (#979)', async () => {
-    // A turned JPEG in a wide colour profile, and a PNG with see-through pixels.
-    const p3 = await sharp(await photo(2400, 1600)).withIccProfile('p3').withMetadata({ orientation: 6 }).jpeg({ quality: 90 }).toBuffer();
+    // A turned JPEG in sRGB, one in a wide colour profile (whose copies keep it), and a PNG with see-through pixels.
+    const turned = await sharp(await photo(2400, 1600)).withMetadata({ orientation: 6 }).jpeg({ quality: 90 }).toBuffer();
+    const p3 = await sharp(await photo(2400, 1600)).withMetadata({ orientation: 6 }).withIccProfile('p3').jpeg({ quality: 90 }).toBuffer();
     const clear = await sharp(await photo(1800, 1200, 'png')).ensureAlpha(0.6).png().toBuffer();
-    for (const [buf, mime, width] of [[p3, 'image/jpeg', 1600], [clear, 'image/png', 1800]] as const) {
+    for (const [buf, mime, width] of [[turned, 'image/jpeg', 1600], [p3, 'image/jpeg', 1600], [clear, 'image/png', 1800]] as const) {
       const shared = await renderVariants(buf, mime, width);
       // The whole set: its own format, WebP and AVIF (this photo is one AVIF saves well on).
       expect(pairs(shared).filter((p) => p.endsWith('avif'))).toEqual(pairs(shared).filter((p) => p.endsWith('webp')).map((p) => p.replace('webp', 'avif')));
@@ -854,12 +855,13 @@ describe('web-sized copies', () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-tiff-'));
     try {
       // As sips leaves a HEIC photo: its pixels as stored, turned by its orientation, with a wide-gamut profile.
-      const tiff = await sharp(await halves(3000, 2000, 'png')).withIccProfile('p3').withMetadata({ orientation: 6 }).tiff().toBuffer();
+      const tiff = await sharp(await halves(3000, 2000, 'png')).withMetadata({ orientation: 6 }).withIccProfile('p3').tiff().toBuffer();
       const path = join(dir, 'photo.tiff');
       writeFileSync(path, tiff);
       const fromBytes = await renderWebCopy(tiff, 2560);
       const fromFile = await renderWebCopy(path, 2560);
       expect([fromFile.width, fromFile.height, fromFile.mime]).toEqual([fromBytes.width, fromBytes.height, fromBytes.mime]);
+      expect((await sharp(fromFile.data).metadata()).icc?.equals(copyColourProfile((await sharp(tiff).metadata()).icc!)!)).toBe(true);
       expect(fromFile.data.equals(fromBytes.data)).toBe(true);
       expect(await isReadable(path, 'image/tiff')).toBe(true);
       const r = await handleVariantRequest({ id: 3, kind: 'web', path, data: new Uint8Array(0), mime: '', width: 0, maxEdge: 2560, stats: true });

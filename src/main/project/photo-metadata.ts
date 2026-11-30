@@ -735,7 +735,7 @@ function clearIccHeader(p: Buffer) {
 }
 
 /** Descriptions that name a standard colour space, which say nothing about who or what made the picture. */
-const STANDARD_DESC = /^(sRGB( IEC61966-2[.-]1)?|sRGB built-in|Display P3|DCI-P3|DCI\(P3\) RGB|P3-D65|Adobe RGB \(1998\)|ProPhoto RGB|ROMM-RGB|Generic (RGB|Gray|CMYK) Profile|Generic Gray Gamma 2\.2 Profile|Gray Gamma 2\.2|Dot Gain \d{1,2}%|Linear (RGB|Gray|sRGB)|(ITU-R )?(BT\.|Rec\.? ?)(709|2020|2100)( [\w-]+)?|Apple RGB|ColorMatch RGB|eciRGB v2|scRGB|ACES( ?CG)?|uRGB|c2|Wide Gamut RGB|Coated FOGRA39 \(ISO 12647-2:2004\)|U\.S\. Web Coated \(SWOP\) v2|Japan Color 2001 Coated)$/i;
+const STANDARD_DESC = /^(ICC profile|sRGB( IEC61966-2[.-]1)?|sRGB built-in|Display P3|DCI-P3|DCI\(P3\) RGB|P3-D65|Adobe RGB \(1998\)|ProPhoto RGB|ROMM-RGB|Generic (RGB|Gray|CMYK) Profile|Generic Gray Gamma 2\.2 Profile|Gray Gamma 2\.2|Dot Gain \d{1,2}%|Linear (RGB|Gray|sRGB)|(ITU-R )?(BT\.|Rec\.? ?)(709|2020|2100)( [\w-]+)?|Apple RGB|ColorMatch RGB|eciRGB v2|scRGB|ACES( ?CG)?|uRGB|c2|Wide Gamut RGB|Coated FOGRA39 \(ISO 12647-2:2004\)|U\.S\. Web Coated \(SWOP\) v2|Japan Color 2001 Coated)$/i;
 
 /** Every text a profile description holds (one per language), or null when it cannot be read. */
 function iccDescTexts(d: Buffer): string[] | null {
@@ -759,9 +759,8 @@ function iccDescTexts(d: Buffer): string[] | null {
   return null;
 }
 
-/** A description reading only "ICC profile", in the type the original used. */
-function neutralDesc(type: string): Buffer {
-  const text = 'ICC profile';
+/** A description reading only `text`, by default "ICC profile", in the type the original used. */
+function neutralDesc(type: string, text = 'ICC profile'): Buffer {
   if (type === 'mluc') {
     const utf16 = Buffer.from(text, 'utf16le').swap16();
     const head = Buffer.alloc(28);
@@ -859,6 +858,84 @@ function cleanIcc(p: Buffer, found: PhotoMetadata): Buffer | null {
   });
   for (const b of layout) b.data.copy(out, b.dst);
   return out;
+}
+
+/**
+ * The tags of a matrix profile that take part in converting or reading colour, each with the type it must have and
+ * the length its own contents give it, so nothing can ride along after them.
+ */
+const ICC_COLOUR: Record<string, { types: string[]; length: (d: Buffer) => number }> = {
+  wtpt: { types: ['XYZ '], length: () => 20 },
+  chad: { types: ['sf32'], length: () => 44 },
+  rXYZ: { types: ['XYZ '], length: () => 20 },
+  gXYZ: { types: ['XYZ '], length: () => 20 },
+  bXYZ: { types: ['XYZ '], length: () => 20 },
+  rTRC: { types: ['curv', 'para'], length: curveLength },
+  gTRC: { types: ['curv', 'para'], length: curveLength },
+  bTRC: { types: ['curv', 'para'], length: curveLength },
+  cicp: { types: ['cicp'], length: () => 12 }
+};
+const ICC_REQUIRED = ['desc', 'wtpt', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'];
+/** Tags holding lookup tables, which a colour engine would use in place of the matrix and curves. */
+const ICC_TABLES = /^(A2B|B2A|D2B|B2D)\d$/;
+/** Names of sRGB itself, its compact forms included. */
+const SRGB_DESC = /^(sRGB\b.*|uRGB|c2)$/i;
+
+function curveLength(d: Buffer): number {
+  if (d.length < 12) return Infinity;
+  if (d.toString('latin1', 0, 4) === 'curv') return 12 + 2 * d.readUInt32BE(8);
+  const params = [1, 3, 4, 5, 7][d.readUInt16BE(8)];
+  return params ? 12 + 4 * params : Infinity;
+}
+
+/**
+ * The colour profile a copy made from a picture's pixels carries, rebuilt from the picture's own: its header without
+ * a date or any identity, the tags that convert colour, its name when that is a standard colour space's, and no
+ * other text. Only an RGB matrix profile (Display P3, Adobe RGB, ProPhoto and their like) is carried. Null for any
+ * other, for a damaged one and for sRGB, whose pictures are copied by converting them to sRGB.
+ */
+export function copyColourProfile(profile: Buffer): Buffer | null {
+  const icc = parseIcc(profile);
+  if (!icc || !['mntr', 'spac', 'scnr'].includes(profile.toString('latin1', 12, 16)) || profile.toString('latin1', 16, 24) !== 'RGB XYZ ') return null;
+  if (icc.tags.some((t) => ICC_TABLES.test(t.sig))) return null;
+  const tags = new Map<string, Buffer>();
+  for (const t of icc.tags) if (!tags.has(t.sig)) tags.set(t.sig, profile.subarray(t.off, t.off + t.len));
+  if (!ICC_REQUIRED.every((sig) => tags.has(sig))) return null;
+  const desc = tags.get('desc')!;
+  const names = iccDescTexts(desc)?.map((t) => t.trim());
+  if (!names || names.some((t) => SRGB_DESC.test(t))) return null;
+  const v4 = profile[8] >= 4;
+  const descType = desc.toString('latin1', 0, 4);
+  const kept: Array<[string, Buffer]> = [
+    ['desc', neutralDesc(descType, names.every((t) => STANDARD_DESC.test(t)) ? names[0] : undefined)],
+    // A profile must state its rights; the maker's own statement can name them, so it says there are none.
+    ['cprt', v4 ? neutralDesc('mluc', 'No copyright') : Buffer.from('text\0\0\0\0No copyright\0', 'latin1')]
+  ];
+  for (const [sig, { types, length }] of Object.entries(ICC_COLOUR)) {
+    const d = tags.get(sig);
+    if (!d) continue;
+    const n = types.includes(d.toString('latin1', 0, 4)) ? length(d) : Infinity;
+    if (n > d.length) return null;
+    kept.push([sig, d.subarray(0, n)]);
+  }
+  const table = Buffer.alloc(4 + kept.length * 12);
+  table.writeUInt32BE(kept.length, 0);
+  const blocks: Buffer[] = [];
+  let at = 128 + table.length;
+  kept.forEach(([sig, d], k) => {
+    table.write(sig, 4 + k * 12, 'latin1');
+    table.writeUInt32BE(at, 8 + k * 12);
+    table.writeUInt32BE(d.length, 12 + k * 12);
+    const block = Buffer.alloc((d.length + 3) & ~3);
+    d.copy(block);
+    blocks.push(block);
+    at += block.length;
+  });
+  // Of the header, only the version, the colour spaces, the signature, the rendering intent and the illuminant.
+  const header = Buffer.alloc(128);
+  for (const [a, b] of [[8, 24], [36, 40], [64, 80]]) profile.copy(header, a, a, b);
+  header.writeUInt32BE(at, 0);
+  return Buffer.concat([header, table, ...blocks]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1169,6 +1246,22 @@ function pngChunk(type: string, data: Buffer): Buffer {
   const crc = Buffer.alloc(4);
   crc.writeUInt32BE(crc32(data, crc32(head.subarray(4))));
   return Buffer.concat([head, data, crc]);
+}
+
+/** A PNG with `profile` as its one colour profile, in place of any it had. Null when it is not a whole PNG. */
+export function pngWithProfile(png: Buffer, profile: Buffer): Buffer | null {
+  if (!startsWith(png, PNG_SIGNATURE)) return null;
+  const out: Buffer[] = [PNG_SIGNATURE];
+  for (let p = 8; p + 12 <= png.length; ) {
+    const end = p + 12 + png.readUInt32BE(p);
+    if (end > png.length) return null;
+    const type = png.toString('latin1', p + 4, p + 8);
+    if (type !== 'iCCP' && type !== 'sRGB') out.push(png.subarray(p, end));
+    if (type === 'IHDR') out.push(pngChunk('iCCP', Buffer.concat([Buffer.from(`${ICC_PNG_NAME}\0\0`, 'latin1'), deflateSync(profile)])));
+    if (type === 'IEND') return Buffer.concat(out);
+    p = end;
+  }
+  return null;
 }
 
 function cleanPng(buf: Buffer): Omit<CleanedPhoto, 'changed'> | null {
