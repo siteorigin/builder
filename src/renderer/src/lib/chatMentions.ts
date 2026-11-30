@@ -1,6 +1,6 @@
 import type { ChatMention } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
+import { maskMentions, mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { displayName } from '@engine/tree';
 import { attachableRef } from './chatDrafts';
@@ -18,13 +18,29 @@ export interface MentionQuery {
   query: string;
 }
 
-/** The longest query the menu follows: past it, the `@` was not the start of a name. */
-const MAX_QUERY = 40;
+/** The longest query the menu follows, as long as an entry's title can be: past it, the `@` was not the start of a name. */
+const MAX_QUERY = 200;
+
+/** Whether the words close a bracket left open before their `@`, as in "(see @Pricing)": the name ended before it. */
+function closesOuter(before: string, query: string): boolean {
+  let outer = 0;
+  for (const c of maskMentions(before.slice(before.lastIndexOf('\n') + 1))) {
+    if (c === '(') outer++;
+    else if (c === ')' && outer > 0) outer--;
+  }
+  if (!outer) return false;
+  let own = 0;
+  for (const c of query) {
+    if (c === '(') own++;
+    else if (c === ')' && --own < 0) return true;
+  }
+  return false;
+}
 
 /**
  * The `@` the caret is typing a name after, or null. It starts the text or follows a space or an opening bracket, so
- * an email address is never one; the words after it stay on one line, can hold spaces but never start with one, and
- * never reach into a token already written.
+ * an email address is never one; the words after it stay on one line, can hold spaces and parentheses but never start
+ * with a space, end at a ")" that closes a bracket the `@` sits inside, and never reach into a token already written.
  */
 export function mentionQuery(text: string, caret: number | null): MentionQuery | null {
   if (caret === null || caret < 1 || caret > text.length) return null;
@@ -33,7 +49,7 @@ export function mentionQuery(text: string, caret: number | null): MentionQuery |
   if (at < from) return null;
   if (at > 0 && !/[\s([{"'“‘]/.test(text[at - 1])) return null;
   const query = text.slice(at + 1, caret);
-  if (/[\n@[\]()]/.test(query) || /^\s/.test(query)) return null;
+  if (/[\n@[\]]/.test(query) || /^\s/.test(query) || closesOuter(text.slice(0, at), query)) return null;
   if (mentionSpans(text).some((s) => caret > s.start && caret <= s.end)) return null;
   return { start: at, end: caret, query };
 }
@@ -56,17 +72,20 @@ const PER_GROUP_BROWSING = 4;
 /** Room for every group's best matches, so an exact name in the last group is never cut. */
 const MAX_OPTIONS = PER_GROUP * 6;
 
-const words = (q: string) => q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+/** Text as it is compared: a decomposed accent, as macOS names files, reads the same as a composed one. */
+const fold = (s: string) => s.normalize('NFKC').toLowerCase();
+
+const words = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 
 /** How well a row matches: 0 for its name starting with the query, 1 for a word of it starting so, 2 for anything else, null for no match. */
 function rank(q: string[], label: string, detail: string): number | null {
   if (!q.length) return 2;
-  const name = label.toLowerCase();
-  const hay = `${name} ${detail.toLowerCase()}`;
+  const name = fold(label);
+  const hay = `${name} ${fold(detail)}`;
   if (!q.every((w) => hay.includes(w))) return null;
   const phrase = q.join(' ');
   if (name.startsWith(phrase)) return 0;
-  return name.split(/[\s\-_/.,:·]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
+  return name.split(/[\s\-_/.,:·()]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
 }
 
 /**
@@ -75,10 +94,10 @@ function rank(q: string[], label: string, detail: string): number | null {
  */
 function withTwinIds(rows: Array<Omit<MentionOption, 'group'>>, field: 'definitionId' | 'assetId'): Array<Omit<MentionOption, 'group'>> {
   const counts = new Map<string, number>();
-  for (const r of rows) counts.set(r.label.toLowerCase(), (counts.get(r.label.toLowerCase()) ?? 0) + 1);
+  for (const r of rows) counts.set(fold(r.label), (counts.get(fold(r.label)) ?? 0) + 1);
   return rows.map((row) => {
     const id = (row.mention as Record<string, unknown>)[field];
-    return (counts.get(row.label.toLowerCase()) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail} · ${id}` } : row;
+    return (counts.get(fold(row.label)) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail} · ${id}` } : row;
   });
 }
 

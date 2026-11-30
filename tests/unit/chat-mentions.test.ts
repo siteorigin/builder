@@ -149,12 +149,42 @@ describe('the @ being typed', () => {
     expect(mentionQuery('greg@example', 12)).toBeNull();
     expect(mentionQuery('@solar\nnext', 11)).toBeNull();
     expect(mentionQuery('@ solar', 7)).toBeNull();
-    expect(mentionQuery(`@${'x'.repeat(41)}`, 42)).toBeNull();
+    expect(mentionQuery(`@${'x'.repeat(201 + 40)}`, 242)).toBeNull();
     const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing' });
     expect(mentionQuery(`See ${token}`, 4 + token.length)).toBeNull();
     expect(mentionQuery(`See ${token}`, 8)).toBeNull();
     expect(mentionQuery('anything', null)).toBeNull();
     expect(mentionQuery('', 0)).toBeNull();
+  });
+
+  it('follows parentheses in a name, and a title as long as an entry can have', () => {
+    for (const typed of ['@Pricing (', '@Pricing (2026)', '@hero (1).jpg', '@1) Intro']) expect(mentionQuery(typed, typed.length)?.query).toBe(typed.slice(1));
+    const long = 'A very long journal entry title about choosing solar panels '.repeat(4).slice(0, 200);
+    expect(mentionQuery(`@${long}`, long.length + 1)?.query).toBe(long);
+  });
+
+  it('ends at the bracket that closes the one the @ sits inside', () => {
+    expect(mentionQuery('(see @Pricing)', 14)).toBeNull();
+    expect(mentionQuery('(see @Pricing) and', 18)).toBeNull();
+    expect(mentionQuery('(see @Pricing (2026)', 20)?.query).toBe('Pricing (2026)');
+    expect(mentionQuery('(a) then @1) Intro', 18)?.query).toBe('1) Intro');
+    const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing (2026)' });
+    expect(mentionQuery(`${token} (`, token.length + 2)).toBeNull();
+  });
+
+  it('finds names however their accents are composed', () => {
+    const state = project();
+    const nfd = 'Zu\u0308rich Medical Lab';
+    state.assets.assets.a_menu = asset('a_menu', 'Cafe\u0301-menu.pdf', 'document', 'application/pdf');
+    state.assets.assets.a_nfd = asset('a_nfd', nfd, 'image', 'image/jpeg');
+    state.assets.assets.a_nfc = asset('a_nfc', nfd.normalize('NFC'), 'image', 'image/jpeg');
+    const rows = mentionOptions(state, 'Z\u00fcrich');
+    expect(rows.map((r) => r.mention)).toMatchObject([{ assetId: 'a_nfd', label: nfd }, { assetId: 'a_nfc' }]);
+    // The two look the same, so each carries its ID.
+    expect(rows.map((r) => r.detail)).toEqual(['Image · a_nfd', 'Image · a_nfc']);
+    expect(mentionOptions(state, 'Caf\u00e9-menu').map((r) => r.key)).toEqual(['asset:a_menu']);
+    // And the other way round: decomposed words typed against composed names.
+    expect(mentionOptions(state, 'Zu\u0308rich').map((r) => r.key)).toEqual(['asset:a_nfd', 'asset:a_nfc']);
   });
 
   it('writes the chosen item in its place with a space after it, and puts the caret after that', () => {
