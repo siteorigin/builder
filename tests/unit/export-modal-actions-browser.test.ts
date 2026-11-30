@@ -410,7 +410,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
-    expect(await page.evaluate(() => [(window as any).__modal, (window as any).__rightTab])).toEqual([null, 'project']);
+    expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
   });
 
   it('shows no task reminder once every task is done (#2315)', async () => {
