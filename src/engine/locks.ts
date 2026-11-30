@@ -211,7 +211,8 @@ function lockOrder(tree: NodeTree | undefined): string[] {
     if (!tree || seen.has(id) || !Object.hasOwn(tree.nodes, id)) return;
     seen.add(id);
     if (tree.nodes[id].locked === true) out.push(id);
-    for (const cl of childLists(tree.nodes[id])) cl.ids.forEach(walk);
+    // A placement's slots by name: the order its document happens to list them in says nothing.
+    for (const cl of childLists(tree.nodes[id]).sort((a, b) => (a.slot ?? '').localeCompare(b.slot ?? ''))) cl.ids.forEach(walk);
   };
   tree?.rootIds.forEach(walk);
   return out;

@@ -178,11 +178,16 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     const s = createStarterState('business', 'Locks', false);
     const header: OwnerRef = { kind: 'shell', id: 'header' };
     const locked = lock(s, s.site.shell.header.rootIds[0], true, header);
-    // A new page added to the menu would change the locked header's links.
-    expect(() => run(locked, { type: 'page.create', title: 'Prices', addToNavigation: true })).toThrow(/would change “.*”, which is locked/);
-    expect(() => run(s, { type: 'page.create', title: 'Prices', addToNavigation: true })).not.toThrow();
-    // Left out of the menu, the page is made.
-    expect(Object.keys(run(locked, { type: 'page.create', title: 'Prices' }).pages)).toHaveLength(Object.keys(s.pages).length + 1);
+    // A locked menu takes no new page's link, as a full one takes none: the page is made, the header left as it was.
+    const made = applyOperations(locked, [{ type: 'page.create', title: 'Prices', addToNavigation: true }]);
+    expect(made.results[0].addedToNavigation).toBe(false);
+    expect(made.state.site.shell.header).toEqual(locked.site.shell.header);
+    expect(applyOperations(s, [{ type: 'page.create', title: 'Prices', addToNavigation: true }]).results[0].addedToNavigation).toBe(true);
+    // A menu that follows the pages would reorder the locked header's links: reordering the pages is refused.
+    const follows = run(locked, { type: 'site.update', headerMenuOrder: 'follow' });
+    const order = [...follows.site.pageOrder].reverse();
+    expect(() => run(follows, { type: 'page.reorder', pageIds: order })).toThrow(/would change “.*”, which is locked. Unlock it first./);
+    expect(() => run(lock(follows, follows.site.shell.header.rootIds[0], false, header), { type: 'page.reorder', pageIds: order })).not.toThrow();
     // Site styles are the whole site's: they still change.
     expect(() => run(locked, { type: 'token.set', tokenId: 'color.brand', value: '#123456' })).not.toThrow();
     // So is a component's own design, edited everywhere, though a locked placement shows it.

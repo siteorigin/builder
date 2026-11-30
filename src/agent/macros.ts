@@ -566,6 +566,9 @@ function pendingSlot(state: ProjectState, p: PendingLink): { value: unknown } | 
 
 /** A link is still waiting only while its place exists and holds the empty placeholder: a later edit wins. */
 const stillWaiting = (state: ProjectState, p: PendingLink) => {
+  // One in a section its author locked since (#2404) waits no longer: the author's lock wins too.
+  const page = Object.hasOwn(state.pages, p.pageId) ? state.pages[p.pageId] : undefined;
+  if (page && lockedAt(page, p.nodeId)) return false;
   const slot = pendingSlot(state, p);
   return !!slot && (slot.value as LinkValue | undefined)?.type === 'none';
 };

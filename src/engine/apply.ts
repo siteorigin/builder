@@ -96,7 +96,7 @@ import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags'
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
-import { lockableOwner, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
+import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -1424,6 +1424,8 @@ function openMenu(state: ProjectState, part: 'header' | 'footer', language?: str
   const room = shellMenuRoom(state, part, language);
   // The top level and the submenus have room of their own (#1931): each caller checks the level its link goes at.
   if (!menu || !room || !(room.top || room.sub)) return null;
+  // A menu its author locked (#2404) takes no link, as a full one takes none: the page is made without it.
+  if (lockedAt(state.site.shell[part], menu.node.id)) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
   return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links, room };
 }
