@@ -189,12 +189,18 @@ export const POST${handler} = async ({ request }) => {
 	return json({ received: body }, { status: 201 });
 };
 
-/** A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type. */
+/**
+ * A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type.
+ * A file chooser left empty sends an unnamed, empty file, which is no answer.
+ */
 function answers(data${ts ? ': FormData' : ''}) {
 	return Object.fromEntries(
-		[...new Set(data.keys())].map((key) => {
-			const values = data.getAll(key).map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
-			return [key, values.length === 1 ? values[0] : values];
+		[...new Set(data.keys())].flatMap((key) => {
+			const values = data
+				.getAll(key)
+				.filter((value) => typeof value === 'string' || value.name !== '' || value.size > 0)
+				.map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
+			return values.length ? [[key, values.length === 1 ? values[0] : values]] : [];
 		})
 	);
 }

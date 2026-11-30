@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import {
   ENDPOINT_ACTION_SOURCE,
+  FORM_FILE_PLANS,
   FORM_PROVIDERS,
   FORM_SERVICES,
   PROJECT_ENDPOINT_STATIC,
@@ -93,6 +94,27 @@ describe('contact form service settings', () => {
     expect(formServiceSetup(contactForm, { provider: 'netlify', formName: null })).toMatchObject({ prop: 'formName', problem: undefined });
     // Another service's setting never connects this one.
     expect(problem({ provider: 'web3forms', endpoint: 'https://formspree.io/f/abc123' })).toBe(FORM_SERVICES.web3forms.missing);
+  });
+
+  it('says a form asking for a file needs a service whose plan takes files (#2159)', () => {
+    const text = { id: 'f1', label: 'Name', name: 'name', type: 'text', required: true };
+    const file = { id: 'f2', label: 'Floor plan', name: 'plan', type: 'file', required: false };
+    const files = (props: Record<string, unknown>, site?: FormSite) => formServiceSetup(contactForm, { fields: [text, file], ...props }, site)?.files;
+    expect(files({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' })).toBe(FORM_FILE_PLANS.endpoint);
+    // Before the endpoint is in, too: the plan decides which service to sign up with.
+    expect(files({ provider: 'endpoint' })).toBe(FORM_FILE_PLANS.endpoint);
+    expect(files({ provider: 'web3forms', accessKey: 'abc-123' })).toBe(FORM_FILE_PLANS.web3forms);
+    expect(FORM_FILE_PLANS.web3forms).toMatch(/Pro plan/);
+    // Netlify Forms takes files on every plan.
+    expect(files({ provider: 'netlify', formName: 'contact' })).toBeUndefined();
+    // The site's own API endpoint takes what its code does.
+    expect(files({ provider: 'endpoint', endpoint: '/api/contact' }, { deployTarget: 'node' })).toBeUndefined();
+    // A static website runs no endpoint of its own, so the form still needs a service.
+    expect(files({ provider: 'endpoint', endpoint: '/api/contact' })).toBe(FORM_FILE_PLANS.endpoint);
+    // No file asked for, a field list bound from outside, or the default fields: nothing to say.
+    expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: [text] })).not.toHaveProperty('files');
+    expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: { $prop: 'fields' } })).not.toHaveProperty('files');
+    expect(formServiceSetup(contactForm, { provider: 'web3forms' })).not.toHaveProperty('files');
   });
 
   it('shows every setting when the settings cannot be sorted by service', () => {

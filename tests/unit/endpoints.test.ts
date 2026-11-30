@@ -86,6 +86,15 @@ describe('endpoint files', () => {
     // A field may be named anything, an object's own names among them.
     brief.set('__proto__', 'kept');
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: brief }))).toEqual([201, { received: JSON.parse('{"rooms":["Kitchen","Garden, terrace"],"plan":{"name":"plan.pdf","size":5,"type":"application/pdf"},"__proto__":"kept"}') }]);
+    // A file chooser nobody used is no answer, a chosen empty file is one (#2159). Built by hand, as a browser sends
+    // them: Node's own FormData drops an empty file name, so the part would come back as text.
+    const boundary = 'so-2159';
+    const part = (head: string, body = '') => [`--${boundary}`, head, ...(head.includes('filename') ? ['Content-Type: application/octet-stream'] : []), '', body];
+    const browser = [...part('Content-Disposition: form-data; name="name"', 'Ada'), ...part('Content-Disposition: form-data; name="plan"; filename=""'), ...part('Content-Disposition: form-data; name="extra"; filename="blank.txt"'), `--${boundary}--`, ''].join('\r\n');
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, body: browser }))).toEqual([
+      201,
+      { received: { name: 'Ada', extra: { name: 'blank.txt', size: 0, type: 'application/octet-stream' } } }
+    ]);
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' }))).toEqual([201, { received: { a: 1 } }]);
     expect((await sent(new Request('http://site.test/api/contact', { method: 'POST', body: 'not json' })))[0]).toBe(400);
   });

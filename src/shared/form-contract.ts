@@ -286,6 +286,33 @@ export interface FormServiceSetup {
   problem?: string;
   /** Whether the setting can name one of the site's own API endpoints: the form's code sends to one, on a Node.js server. */
   projectEndpoints?: boolean;
+  /** Whether the service's plan must take file uploads: the form asks for a file and sends it to a third-party service. */
+  files?: string;
+}
+
+/**
+ * What the inspector says about a form with a File upload field that sends to a third-party service: free plans of
+ * Web3Forms and of services such as Formspree refuse a message with a file attached (#2159). Netlify Forms takes
+ * files on every plan, and the site's own API endpoints take whatever their code does.
+ */
+export const FORM_FILE_PLANS: Record<'endpoint' | 'web3forms', string> = {
+  endpoint: 'This form asks for a file. Many form services, Formspree among them, take files only on a paid plan and refuse a message with one attached on a free plan: check that yours takes them.',
+  web3forms: 'This form asks for a file. Web3Forms takes files only on its Pro plan or above, and refuses a message with one attached on the others.'
+};
+
+/** The plan note for a form that sends files to a third-party service, or undefined. */
+function filePlanNote(def: ComponentDefinition, props: Record<string, unknown>, provider: string, reach: EndpointReach): string | undefined {
+  if (provider !== 'endpoint' && provider !== 'web3forms') return undefined;
+  const fields = exported(def, props, 'fields');
+  try {
+    if (isBinding(fields) || !formFieldsAsSent(def, fields).some((field) => field.type === 'file')) return undefined;
+  } catch {
+    // A field list written by hand that cannot be read: the form's own notice says what is wrong.
+    return undefined;
+  }
+  // One of the site's own API endpoints is no third-party service.
+  if (provider === 'endpoint' && reach.project && reach.node && projectEndpointPath(exported(def, props, 'endpoint'))) return undefined;
+  return FORM_FILE_PLANS[provider];
 }
 
 /**
@@ -301,7 +328,15 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
   const reach = reachOf(def, site);
   const service = serviceWords(provider, reach);
   const projectEndpoints = provider === 'endpoint' && reach.project && reach.node;
-  return { prop: service.prop, hidden: SERVICE_SETTINGS.filter((p) => p !== service.prop), setup: service.setup, problem: formConnectionProblem(def, props, site), ...(projectEndpoints ? { projectEndpoints } : {}) };
+  const files = filePlanNote(def, props, provider, reach);
+  return {
+    prop: service.prop,
+    hidden: SERVICE_SETTINGS.filter((p) => p !== service.prop),
+    setup: service.setup,
+    problem: formConnectionProblem(def, props, site),
+    ...(projectEndpoints ? { projectEndpoints } : {}),
+    ...(files ? { files } : {})
+  };
 }
 
 /** Names a field may not be sent under: the component's `RESERVED`. */

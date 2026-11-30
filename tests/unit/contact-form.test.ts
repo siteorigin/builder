@@ -1266,6 +1266,43 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 30_000);
 
+    it('leaves an optional file nobody chose out of what it sends, and sends a chosen empty file (#2159)', async () => {
+      // An empty part named after the chooser is refused by services whose plan takes no files.
+      const sent = async (props: Record<string, unknown>, choose?: typeof PLAN, form?: string) => {
+        let post!: Post;
+        await withForm(
+          props,
+          async ({ page, nextPost }) => {
+            const fields = page.locator('form');
+            await fields.getByLabel('Email').fill('ada@example.com');
+            if (choose) await fields.getByLabel('Floor plan').setInputFiles(choose);
+            await fields.locator('button[type="submit"]').click();
+            post = await nextPost();
+            await post.respond(200);
+          },
+          form
+        );
+        return post;
+      };
+      const PLANNED = [{ id: 'e1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }, BRIEF[4]];
+      // An HTTPS endpoint (and Web3Forms, which sends the same way) still gets parts, without the empty one.
+      const endpoint = await sent({ provider: 'endpoint', endpoint: ENDPOINT, fields: PLANNED });
+      expect(endpoint.contentType).toMatch(/^multipart\/form-data; boundary=/);
+      expect(endpoint.entries).toEqual([['email', 'ada@example.com'], ['_gotcha', '']]);
+      // Netlify gets the form encoding it reads when no file is attached.
+      const netlify = await sent({ provider: 'netlify', formName: 'brief', fields: PLANNED });
+      expect(netlify.contentType).toBe('application/x-www-form-urlencoded');
+      expect(netlify.entries).toEqual([['form-name', 'brief'], ['email', 'ada@example.com'], ['bot-field', '']]);
+      // A file the visitor chose goes, even an empty one, and so as parts.
+      const empty = await sent({ provider: 'netlify', formName: 'brief', fields: PLANNED }, { name: 'blank.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) });
+      expect(empty.contentType).toMatch(/^multipart\/form-data; boundary=/);
+      expect(empty.entries).toContainEqual(['plan', '[file blank.pdf 0]']);
+      // The signup form sends the same way.
+      const signup = await sent({ provider: 'endpoint', endpoint: ENDPOINT, fields: PLANNED }, undefined, await bundleForm('block.signup'));
+      expect(signup.entries.map(([key]) => key)).not.toContain('plan');
+      expect(signup.entries).toContainEqual(['email', 'ada@example.com']);
+    }, 60_000);
+
     it('goes to the page after sending only once the message is sent, from the page it was sent on, below the site’s path', async () => {
       const props = { provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, redirect: { href: '/thanks/' } };
       await withForm({}, async ({ page, field, button, alert, nextPost, leave, arrive }) => {
