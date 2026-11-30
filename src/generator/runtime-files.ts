@@ -496,8 +496,8 @@ export function iconSvelte(): string {
   return `<script>
 	import { ASSET_ICONS, ICONS } from './icons.js';
 	/**
-	 * Inline SVG icon from the bundled icon set, or a single-colour SVG from the site's own files ("asset:…"), drawn as a
-	 * mask in the current text colour so it takes the colour of the text around it, whatever its own proportions.
+	 * Inline SVG icon from the bundled icon set, or a single-color SVG from the site's own files ("asset:…"), drawn as a
+	 * mask in the current text color so it takes the color of the text around it, whatever its own proportions.
 	 */
 	let { name = '', class: className = '', label = '', ...rest } = $props();
 	const mask = $derived(typeof name === 'string' && Object.hasOwn(ASSET_ICONS, name) ? ASSET_ICONS[name] : '');
@@ -546,7 +546,7 @@ export function iconSvelte(): string {
 <style>
 	/*
 	 * A box the size an inline SVG icon has (1em square, unless the theme or design sizes it), keeping the background a
-	 * design gives the icon, with the file's shape inside it filled in the text colour. The file's address is set on
+	 * design gives the icon, with the file's shape inside it filled in the text color. The file's address is set on
 	 * the element itself, so a relative one is the page's.
 	 */
 	:where(.so-icon--mask) {
