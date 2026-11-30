@@ -26,7 +26,7 @@ export interface SiteFolderRecord {
 
 const RECORDS = 'site-exports.json';
 /** A file an update was writing when the app went away: never the author's, so the next update clears it. */
-const TMP = /^\.[0-9a-f-]{36}\.siteorigin-tmp$/;
+const TMP = /^\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.siteorigin-tmp$/;
 
 /** What an update would do, or the paths that stop it. */
 export interface SiteFolderPlan {
@@ -98,8 +98,9 @@ async function readRecords(userData: string, setAside = false): Promise<Record<s
 /** The identity of the folder at `folder` (not following a link), or null when it is not a folder. */
 export async function folderIdentity(folder: string): Promise<string | null> {
   const st = await fs.lstat(folder, { bigint: true }).catch(() => null);
-  // A disk that gives no file numbers cannot tell one folder from another.
-  return st?.isDirectory() && st.ino !== 0n ? `${st.dev}:${st.ino}` : null;
+  // A disk that gives no file numbers cannot tell one folder from another. When it was made tells a folder that took a
+  // deleted one's number apart from it.
+  return st?.isDirectory() && st.ino !== 0n ? `${st.dev}:${st.ino}:${st.birthtimeNs}` : null;
 }
 
 /** The record of `folder` when it is a website folder this app exported (from any project); else null. */
@@ -197,15 +198,21 @@ async function blockedOnTheWay(root: string, rel: string): Promise<string | null
 
 /** The current hash of the regular file at `rel` in `root`, null when nothing is there, or 'other' for anything else. */
 async function current(root: string, rel: string): Promise<string | null | 'other'> {
-  const st = await fs.lstat(join(root, rel)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
+  const look = () => fs.lstat(join(root, rel), { bigint: true }).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
+  const st = await look();
   if (!st) return null;
-  return st.isFile() ? hashFile(join(root, rel)) : 'other';
+  if (!st.isFile()) return 'other';
+  const hash = await hashFile(join(root, rel));
+  // Replaced or written while it was read: what was read is not what is there.
+  const after = await look();
+  return after && after.ino === st.ino && after.size === st.size && after.mtimeNs === st.mtimeNs && after.ctimeNs === st.ctimeNs ? hash : 'other';
 }
 
 /** Whether `a` and `b` in `root` are one entry on disk (names differing only in case, on a disk that folds them). */
 async function sameEntry(root: string, a: string, b: string): Promise<boolean> {
   const [x, y] = await Promise.all([fs.lstat(join(root, a), { bigint: true }).catch(() => null), fs.lstat(join(root, b), { bigint: true }).catch(() => null)]);
-  return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
+  // One name for one file: two links to it are two entries, whatever they hold.
+  return !!x && !!y && x.ino !== 0n && x.nlink === 1n && x.dev === y.dev && x.ino === y.ino;
 }
 
 /** What putting the website files `next` into the recorded website folder `root` would change, as it is now. */
@@ -231,11 +238,13 @@ export async function planSiteFolderUpdate(root: string, record: SiteFolderRecor
     if (now === null) continue;
     if (now === 'other' || !(await recordedHashes(root, record, rel)).includes(now)) conflicts.add(rel);
   }
+  const byCase = new Map<string, string[]>();
+  for (const p of next.keys()) byCase.set(p.toLowerCase(), [...(byCase.get(p.toLowerCase()) ?? []), p]);
   for (const rel of Object.keys(record.files)) {
     if (next.has(rel) || remove.has(rel) || (await blockedOnTheWay(root, rel))) continue;
     // On a disk that does not tell names apart by case, `About.html` is the `about.html` the website now writes.
     let written = false;
-    for (const p of next.keys()) if (p.toLowerCase() === rel.toLowerCase() && (await sameEntry(root, p, rel))) written = true;
+    for (const p of byCase.get(rel.toLowerCase()) ?? []) if (await sameEntry(root, p, rel)) written = true;
     if (written) continue;
     const now = await current(root, rel);
     if (now === null || now === 'other') continue;
@@ -284,59 +293,85 @@ export async function applySiteFolderUpdate(userData: string, projectId: string,
   };
   // A delivered file standing where the website now has a folder goes first; every other stale file goes once the new
   // files are in place, so the website a host serves meanwhile never loses a file its pages still use.
-  const blockers = plan.remove.filter((rel) => [...next.keys()].some((p) => p.startsWith(`${rel}/`)));
-  for (const rel of blockers) await removeStale(rel);
-  for (const rel of next.keys()) {
-    const target = join(root, rel);
-    await stillRoot(rel);
-    if (await blockedOnTheWay(root, rel)) throw new SiteFolderChanged(rel);
-    if (!(await ours(rel, await current(root, rel)))) throw new SiteFolderChanged(rel);
-    const dir = dirname(target);
-    await fs.mkdir(dir, { recursive: true });
-    if (!swept.has(dir)) {
-      swept.add(dir);
-      // What an update the app quit during left behind.
-      for (const name of await fs.readdir(dir)) if (TMP.test(name)) await fs.rm(join(dir, name), { force: true }).catch(() => undefined);
-    }
-    const tmp = join(dir, `.${randomUUID()}.siteorigin-tmp`);
-    try {
-      await fs.copyFile(join(from, rel), tmp);
-      // Flushed with write access, which a build's read-only file would not give, then given its own mode back.
-      const mode = (await fs.stat(tmp)).mode & 0o7777;
-      if (!(mode & 0o200)) await fs.chmod(tmp, mode | 0o200);
-      const handle = await fs.open(tmp, 'r+');
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      if (!(mode & 0o200)) await fs.chmod(tmp, mode);
-      // Looked at again with the new file ready, and before each retry Windows needs: what is there is still ours.
-      const still = async () => (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
-      if (!(await still())) throw new SiteFolderChanged(rel);
-      await renameReplacing(tmp, target, { again: still }).catch((e: unknown) => {
-        throw e instanceof Error && e.name === 'RenameWithdrawn' ? new SiteFolderChanged(rel) : e;
-      });
-      for (let d = dir; d !== root && d.startsWith(root); d = dirname(d)) touched.add(d);
-      touched.add(root);
-    } catch (e) {
-      await fs.rm(tmp, { force: true }).catch(() => undefined);
-      throw e;
-    }
+  const folders = new Set<string>();
+  for (const p of next.keys()) for (let d = dirname(p); d !== '.'; d = dirname(d)) folders.add(d);
+  const blockers = plan.remove.filter((rel) => folders.has(rel));
+  const written = new Set<string>();
+  try {
+    await writeAll();
+  } catch (e) {
+    // Stopped part way: the record accepts the new contents only of the files actually written, so nothing else that
+    // appears where the website would have put a file is ever taken for one it delivered.
+    const files = Object.create(null) as Record<string, string[]>;
+    for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) files[rel] = [...hashes];
+    for (const rel of written) files[rel] = [...new Set([...(Object.hasOwn(files, rel) ? files[rel] : []), next.get(rel)!])];
+    await recordSiteFolder(userData, root, projectId, files, id).catch(() => undefined);
+    throw e;
   }
-  for (const rel of plan.remove) if (!blockers.includes(rel)) await removeStale(rel);
-  // Folders left empty by what was removed go too, deepest first; never the website folder itself, nor one with
-  // anything else in it.
-  await stillRoot('.');
-  for (const d of [...emptied].sort((a, b) => b.split('/').length - a.split('/').length)) {
-    if (await fs.rmdir(join(root, d)).then(() => true, () => false)) touched.add(dirname(join(root, d)));
-  }
-  // Everything on disk, new folders' entries too, before the record forgets the old contents.
-  for (const d of touched) if (await folderIdentity(d)) await syncDir(d);
   return recordSiteFolder(userData, root, projectId, next, id).then(
     () => true,
     () => false
   );
+
+  async function writeAll() {
+    for (const rel of blockers) await removeStale(rel);
+    for (const rel of next.keys()) {
+      const target = join(root, rel);
+      await stillRoot(rel);
+      if (await blockedOnTheWay(root, rel)) throw new SiteFolderChanged(rel);
+      if (!(await ours(rel, await current(root, rel)))) throw new SiteFolderChanged(rel);
+      const dir = dirname(target);
+      await fs.mkdir(dir, { recursive: true });
+      if (!swept.has(dir)) {
+        swept.add(dir);
+        // What an update the app quit during left behind.
+        for (const name of await fs.readdir(dir)) if (TMP.test(name)) await fs.rm(join(dir, name), { force: true }).catch(() => undefined);
+      }
+      const tmp = join(dir, `.${randomUUID()}.siteorigin-tmp`);
+      try {
+        await fs.copyFile(join(from, rel), tmp);
+        // Flushed with write access, which a build's read-only file would not give, then given its own mode back.
+        const mode = (await fs.stat(tmp)).mode & 0o7777;
+        if (!(mode & 0o200)) await fs.chmod(tmp, mode | 0o200);
+        const handle = await fs.open(tmp, 'r+');
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+        if (!(mode & 0o200)) await fs.chmod(tmp, mode);
+        // Looked at again with the new file ready, and before each retry Windows needs: what is there is still ours.
+        const still = async () => (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
+        if (!(await still())) throw new SiteFolderChanged(rel);
+        await renameReplacing(tmp, target, { again: still }).catch((e: unknown) => {
+          throw e instanceof Error && e.name === 'RenameWithdrawn' ? new SiteFolderChanged(rel) : e;
+        });
+        written.add(rel);
+        for (let d = dir; d !== root && d.startsWith(root); d = dirname(d)) touched.add(d);
+        touched.add(root);
+      } catch (e) {
+        await fs.rm(tmp, { force: true }).catch(() => undefined);
+        throw e;
+      }
+    }
+    for (const rel of plan.remove) if (!blockers.includes(rel)) await removeStale(rel);
+    // Folders left empty by what was removed go too, deepest first; never the website folder itself, nor one with
+    // anything else in it.
+    await stillRoot('.');
+    for (const d of [...emptied].sort((a, b) => b.split('/').length - a.split('/').length)) {
+      // Only through real folders: one that became a link meanwhile leads somewhere else.
+      if (await blockedOnTheWay(root, `${d}/-`)) continue;
+      if (await fs.rmdir(join(root, d)).then(() => true, () => false)) touched.add(dirname(join(root, d)));
+    }
+    // Everything on disk, new folders' entries too, before the record forgets the old contents.
+    for (const d of touched) {
+      const there = await fs.lstat(d).then(
+        (st) => st.isDirectory(),
+        (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? false : Promise.reject(e))
+      );
+      if (there) await syncDir(d);
+    }
+  }
 }
 
 /** Up to five paths, then how many more. */

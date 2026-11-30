@@ -7148,10 +7148,11 @@ export class Controller {
         await recordSiteFolder(userData, dest, projectId, record.files, id).catch(() => undefined);
         return refused(problem);
       };
-      if (this.session !== s) return undo(EXPORT_CLOSED);
-      if (!(await s.stillOwner())) return undo(s.readOnly?.reason ?? READ_ONLY);
-      if (this.session !== s) return undo(EXPORT_CLOSED);
-      if (job?.signal.aborted) return undo(this.calledOff(job.signal).message);
+      // Awaited here, so the folder is not let go until its record is as it was.
+      if (this.session !== s) return await undo(EXPORT_CLOSED);
+      if (!(await s.stillOwner())) return await undo(s.readOnly?.reason ?? READ_ONLY);
+      if (this.session !== s) return await undo(EXPORT_CLOSED);
+      if (job?.signal.aborted) return await undo(this.calledOff(job.signal).message);
       job?.commit();
       begun = true;
       // The folder's earlier proof would serve the files as they change: it is no longer this export's.
@@ -8705,7 +8706,7 @@ export class Controller {
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state);
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state, delivered && !delivered.others.length ? new Set(delivered.files.keys()) : undefined);
     return { ok: true, path: dest, message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
   }
 
@@ -8989,8 +8990,9 @@ export class Controller {
    * finish, and list the export. A project that closed while the export was put in place gets neither; one that
    * closes while the preview binds stops it.
    */
-  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, snapshot: ProjectState): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
-    const previewUrl = this.session === s ? await this.previews.serve(record.path, base).catch(() => undefined) : undefined;
+  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, snapshot: ProjectState, delivered?: ReadonlySet<string>): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
+    // Only the files the export delivered: a website folder can hold the author's own too (#2300).
+    const previewUrl = this.session === s ? await this.previews.serve(record.path, base, delivered).catch(() => undefined) : undefined;
     // An edit made while the preview started is missing from the export too.
     const later = this.laterEdits(s, snapshot);
     return { previewUrl: this.recordExport(s, { ...record, previewUrl, ...later }) ? previewUrl : undefined, later };

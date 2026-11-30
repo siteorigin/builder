@@ -126,7 +126,8 @@ describe('a recorded website folder', () => {
   it('handles a file named like an object property', async () => {
     const userData = temp('userdata');
     const site = await exported(userData, { 'index.html': 'home' });
-    expect((await update(userData, site, { 'index.html': 'home', constructor: 'c', __proto__x: 'p' })).done).toBe(true);
+    expect((await update(userData, site, { 'index.html': 'home', constructor: 'c', ['__proto__']: 'p' })).done).toBe(true);
+    expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files).sort()).toEqual(['__proto__', 'constructor', 'index.html']);
     writeFileSync(join(site, 'toString'), 'mine');
     expect((await update(userData, site, { 'index.html': 'home', toString: 't' })).plan.conflicts).toEqual(['toString']);
   });
@@ -147,8 +148,10 @@ describe('a recorded website folder', () => {
     await expect(update(userData, site, { 'b.html': 'b B', 'index.html': 'home B' })).rejects.toThrow(/ENOSPC/);
     vi.restoreAllMocks();
     // The record accepts both the old and the new contents of what the update was writing.
+    // The record accepts the new contents of the file written, and only the old of the one that was not.
     const pending = (await recordedSiteFolder(userData, site, 'pr_1'))!;
     expect(pending.files['b.html']).toHaveLength(2);
+    expect(pending.files['index.html']).toHaveLength(1);
     expect(Object.values(contents(site)).filter((t) => t === 'half')).toEqual([]);
 
     const { plan, done } = await update(userData, site, { 'b.html': 'b C', 'index.html': 'home C', 'new.html': 'new C' });
@@ -276,6 +279,18 @@ describe('the preview of a website folder', () => {
       expect((await fetch(new URL('/repo/config', url))).status).toBe(404);
       expect((await fetch(new URL('/.env', url))).status).toBe(404);
       expect(await (await fetch(new URL('/.well-known/security.txt', url))).text()).toBe('contact');
+    } finally {
+      previews.stopAll();
+    }
+  });
+
+  it('serves only the files the export delivered when told which', async () => {
+    const site = tree({ 'index.html': 'home', 'credentials.json': '{"key":"x"}' });
+    const previews = new StaticPreviews();
+    try {
+      const url = await previews.serve(site, '', new Set(['index.html']));
+      expect(await (await fetch(new URL('/', url))).text()).toBe('home');
+      expect((await fetch(new URL('/credentials.json', url))).status).toBe(404);
     } finally {
       previews.stopAll();
     }
