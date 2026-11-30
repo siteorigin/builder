@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostImportPreview } from '@shared/api';
 
-const env = vi.hoisted(() => ({ userData: '', withPages: [] as boolean[] }));
+const env = vi.hoisted(() => ({ userData: '', withPages: [] as boolean[], postTypes: [] as Array<string[] | undefined>, hold: undefined as undefined | (() => Promise<void>) }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -21,9 +21,12 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
-  const read = (_kind: string, file: string, pages: never, known: never, withPages?: boolean) => {
+  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[]) => {
     env.withPages.push(!!withPages);
-    return readWordPress(file, pages, undefined, known, withPages);
+    env.postTypes.push(postTypes);
+    // A test holds a read open to change the project meanwhile.
+    await env.hold?.();
+    return readWordPress(file, pages, undefined, known, withPages, postTypes);
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
@@ -44,6 +47,8 @@ const temp = (name: string) => {
 beforeEach(() => {
   env.userData = temp('userdata');
   env.withPages = [];
+  env.postTypes = [];
+  env.hold = undefined;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -216,5 +221,95 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/contact-us/')?.title).toBe('Contact');
     expect(c.snapshot()!.state.collections.posts.settings).toEqual(settings);
     expect(c.snapshot()!.history.undoLabel).toBe('Import a page');
+  });
+});
+
+describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000 }, () => {
+  /** The bakery's export, with a portfolio of its own beside its posts. */
+  async function withPortfolio(): Promise<string> {
+    const dir = await exportFolder();
+    const file = join(dir, 'export.xml');
+    const item = (id: number, title: string, slug: string) =>
+      `<item><title><![CDATA[${title}]]></title><link>https://riverside.example/portfolio/${slug}/</link><content:encoded><![CDATA[<p>${title}.</p>]]></content:encoded><category domain="portfolio_category" nicename="cakes"><![CDATA[Cakes]]></category><wp:post_id>${id}</wp:post_id><wp:post_date><![CDATA[2020-02-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[${slug}]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[portfolio]]></wp:post_type></item>`;
+    writeFileSync(file, readFileSync(file, 'utf8').replace('</channel>', `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`));
+    return file;
+  }
+  async function portfolioCollection(c: InstanceType<typeof Controller>) {
+    const made = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'editorial', route: '/work/', pages: { detail: true, archive: true } }] });
+    expect(made.ok, made.error?.message).toBe(true);
+  }
+
+  it('reads the same export again with the types chosen, into the same collection, and imports only the new review', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.preview.postTypes).toEqual([
+      { type: 'post', count: 3, chosen: true },
+      { type: 'portfolio', count: 2, chosen: false }
+    ]);
+    expect(r.preview.posts).toHaveLength(3);
+
+    // A type the review never offered, and a review that is not this one, are refused.
+    expect(await c.refreshPostImport(r.preview.id, key(), ['page'])).toEqual({ ok: false, message: 'Those post types can’t be imported.' });
+    expect(await c.refreshPostImport('another', key(), ['portfolio'])).toMatchObject({ ok: false });
+
+    const again = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+    if (!again.ok) throw new Error(again.message);
+    expect(env.postTypes).toEqual([undefined, ['portfolio']]);
+    expect(env.withPages).toEqual([false, false]);
+    expect(again.preview.id).not.toBe(r.preview.id);
+    expect(again.preview.collection.id).toBe('work');
+    expect(again.preview.posts.map((p) => [p.title, p.route, p.redirectFrom, p.categories])).toEqual([
+      ['Wedding cake', '/work/wedding-cake/', '/portfolio/wedding-cake/', ['Cakes']],
+      ['Birthday cake', '/work/birthday-cake/', '/portfolio/birthday-cake/', ['Cakes']]
+    ]);
+    // The first review is gone: only the new one imports.
+    expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
+    expect(await c.commitPostImport(again.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    const work = Object.values(c.snapshot()!.state.collections.work.entries);
+    expect(work.map((e) => e.title).sort()).toEqual(['Birthday cake', 'Wedding cake']);
+
+    // The same export again knows them by their IDs, as it knows posts.
+    const later = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!later.ok) throw new Error(later.message);
+    const portfolio = await c.refreshPostImport(later.preview.id, key(), ['portfolio']);
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    expect(portfolio.preview).toMatchObject({ existing: 2, update: { posts: 2 } });
+  });
+
+  it('leaves the review as it was when it is canceled, or another begins, while it is read again', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!r.ok) throw new Error(r.message);
+    let release!: () => void;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const reading = c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    c.cancelPostImport(r.preview.id);
+    env.hold = undefined;
+    release();
+    // Canceled meanwhile: no review comes of it, and nothing is left to import.
+    expect(await reading).toEqual({ ok: false });
+    expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
+
+    // Another review begun meanwhile is the one that stays.
+    const first = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!first.ok) throw new Error(first.message);
+    let go!: () => void;
+    env.hold = () => new Promise<void>((res) => (go = res));
+    const stale = c.refreshPostImport(first.preview.id, key(), ['portfolio']);
+    await vi.waitFor(() => expect(go).toBeTypeOf('function'));
+    env.hold = undefined;
+    const next = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!next.ok) throw new Error(next.message);
+    go();
+    expect(await stale).toEqual({ ok: false });
+    expect(await c.commitPostImport(next.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
   });
 });
