@@ -749,6 +749,11 @@ export interface CommitOptions {
   source?: 'user' | 'ai' | 'system';
   /** Merge into the previous history entry when keys match and it was recent. */
   coalesceKey?: string;
+  /**
+   * Each operation of the batch is a History step of its own, saved together (#2222): one key per operation, which
+   * joins its step to the one before it as `coalesceKey` does. The editor's own edits only; `coalesceKey` is not used.
+   */
+  steps?: string[];
   /** Skip history (used for provisional AI batches and undo/redo themselves). */
   history?: boolean;
   /** The AI run this change takes back on its own (see HistoryEntry.revertsRunId). */
@@ -766,6 +771,8 @@ export interface CommitOptions {
 /** How a change is saved (ProjectSession.persist). */
 type PersistOptions = CommitOptions & {
   runId?: string;
+  /** The state after each operation of a batch saved as steps (CommitOptions.steps), the last being the change's own. */
+  stepStates?: ProjectState[];
   cursor?: number;
   /** The note changes this History move makes (#2000), recorded as pending with it (HistoryFile.notesPending). */
   notesPending?: PendingNotes[];
@@ -2840,6 +2847,23 @@ export class ProjectSession extends EventEmitter {
       // before an interrupted save is finished is kept.
       if (!opts.absent?.has(path)) deletes.push({ path, before: changed[path].before! });
     }
+    // A batch saved as steps (CommitOptions.steps): each step goes from the documents the one before it left to its own,
+    // every version stored with this change for Undo and Redo to find. A step that changed nothing records nothing.
+    const stepped: Array<{ docs: HistoryEntry['docs']; coalesceKey: string }> = [];
+    if (opts.stepStates) {
+      let from = this.docs;
+      for (const [i, state] of opts.stepStates.entries()) {
+        const to = state === next ? nextDocs : stateToDocs(frozen(state));
+        const docs: HistoryEntry['docs'] = {};
+        for (const path of new Set([...from.keys(), ...to.keys()])) {
+          const b = from.get(path);
+          const a = to.get(path);
+          if (b !== a) docs[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
+        }
+        if (Object.keys(docs).length) stepped.push({ docs, coalesceKey: opts.steps![i] });
+        from = to;
+      }
+    }
     // An edit saved into a waiting run's checkpoint (#1281) is the author's step from that checkpoint: what the run
     // changed before it is the run's own, recorded when the run finishes, from the checkpoint the edit leaves.
     const run = opts.rebaseRun ? this.activeRun : null;
@@ -2871,7 +2895,9 @@ export class ProjectSession extends EventEmitter {
     }
     // A change to an entry is allowed by its collection's settings, which it may not write (a synced collection's
     // entries are read-only): one changed outside the app since it was read makes the change wait for it.
-    const settings = new Set(Object.keys(changed).flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : [])));
+    // So is a step of one saved as steps (CommitOptions.steps) that a later step puts back as it was.
+    const touched = new Set([...Object.keys(changed), ...stepped.flatMap((st) => Object.keys(st.docs))]);
+    const settings = new Set([...touched].flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : [])));
     for (const path of settings) if (!Object.hasOwn(changed, path) && !sameContent(path, await this.diskContent(path), this.docs.get(path) ?? null)) throw new DiskConflictError(path);
     // Never overwrite a newer version on disk (for example an edit the file watcher has not delivered yet). A file
     // that already holds exactly what this change leaves there (a source kept when its definition was deleted
@@ -2888,7 +2914,8 @@ export class ProjectSession extends EventEmitter {
       if (!sameContent(path, disk, this.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
       return true;
     };
-    for (const path of Object.keys(changed)) await unchangedOnDisk(path);
+    // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
+    for (const path of touched) await unchangedOnDisk(path);
     // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
     for (const f of opts.runFiles ?? []) if ((await readRunFile(this.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
     // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
@@ -2908,7 +2935,11 @@ export class ProjectSession extends EventEmitter {
       ? Object.keys(step).length
         ? this.planHistory(step, opts, this.revision + 1)
         : null
-      : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
+      : opts.stepStates
+        ? stepped.length
+          ? this.planHistory(stepped, opts, this.revision + 1)
+          : null
+        : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
         ? this.planHistory(changed, opts, this.revision + 1)
         : opts.cursor !== undefined
           ? { history: withNotesPending({ ...this.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
@@ -4065,6 +4096,12 @@ export class ProjectSession extends EventEmitter {
         ops.push(v.op);
       }
       decoding();
+      // A batch saved as steps is the editor's own, with a key for each of its operations, made at the revision it was
+      // checked at. Only entries' fields are saved so: each step must be one the project would take alone, and a step of
+      // other code could be one no check sees (code put back by the step after it is never compiled).
+      const steps = opts.steps;
+      if (steps && (steps.length !== ops.length || !steps.every((k) => typeof k === 'string' && k.length > 0) || ops.some((o) => o.type !== 'entry.update') || batch.expectedRevision === undefined || opts.runId || opts.asking || opts.source === 'ai' || opts.history === false))
+        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be saved as separate steps.', recoverable: false } };
       // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
       // the author saw. One the run changed, or on something the run made, waits for the request to end.
       if (asking) {
@@ -4180,8 +4217,20 @@ export class ProjectSession extends EventEmitter {
       // an item's ID is something a form's code may send by.
       const run = this.activeRun?.id ?? null;
       const allowed = ai ? reviewed(routingGrant, this.state, this.revision, run, fingerprint) : null;
+      // Saved as steps: each operation is made on the project as the one before it left it, and that is its step.
+      let stepStates: ProjectState[] | undefined;
       try {
-        ({ state: next, results } = allowed ? { state: allowed.state, results: allowed.results } : applyOperations(this.state, ops, context));
+        if (steps && steps.length > 1) {
+          const made: ProjectState[] = [];
+          const each: Array<Record<string, unknown>> = [];
+          for (const op of ops) {
+            const r = applyOperations(made.at(-1) ?? this.state, [op], context);
+            made.push(r.state);
+            each.push(...r.results);
+          }
+          stepStates = made;
+          ({ state: next, results } = { state: made.at(-1)!, results: each });
+        } else ({ state: next, results } = allowed ? { state: allowed.state, results: allowed.results } : applyOperations(this.state, ops, context));
       } catch (e) {
         applying({ ok: false });
         if (e instanceof EngineError) return { ok: false, revision: this.revision, error: { code: e.code, message: e.message, recoverable: true, details: e.details } };
@@ -4306,6 +4355,8 @@ export class ProjectSession extends EventEmitter {
         // A property made required reports each placement already missing it, rather than refusing the change.
         const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
         introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
+        // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
+        for (let i = 0; stepStates && !introduced.length && i < stepStates.length - 1; i++) introduced = introducedDiagnostics(this.savingProblems(i ? stepStates[i - 1] : this.state), this.savingProblems(stepStates[i]));
       } catch (e) {
         if (!importing) throw e;
         return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The package's components are damaged: ${(e as Error).message}`, recoverable: true } };
@@ -4369,6 +4420,8 @@ export class ProjectSession extends EventEmitter {
         ev = await this.persist(next, {
           ...opts,
           ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
+          // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
+          ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
           wholeProject: !!opts.sourceSync || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state))
         });
       } catch (e) {
@@ -4563,12 +4616,26 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * The history after recording `docs` as one step at `revision`, built on a copy: nothing changes until it is
-   * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step.
+   * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step. A change
+   * saved as steps (CommitOptions.steps) gives each of its steps, in order, with its own key, `entryId` holding the last.
    */
-  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
     const h = structuredClone(this.history);
     noteDropped(h, h.entries.slice(h.cursor), 'undone');
     h.entries = h.entries.slice(0, h.cursor);
+    let id = '';
+    for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }]) id = this.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
+    const pruned = h.entries.length > HISTORY_LIMIT;
+    if (pruned) {
+      noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
+      h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
+    }
+    h.cursor = h.entries.length;
+    return { history: withNotesPending(h, opts.notesPending), pruned, entryId: id };
+  }
+
+  /** Record `docs` as a step at the end of `h`, joined to its last when it carries it on (`coalesceKey`); its entry's ID. */
+  private recordStep(h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true }, revision: number, files?: HistoryEntry['files']): string {
     const last = h.entries[h.entries.length - 1];
     let id: string;
     // Only a change that carries on from where the last step left its documents: one made in between without a step of
@@ -4603,13 +4670,7 @@ export class ProjectSession extends EventEmitter {
         ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {})
       });
     }
-    const pruned = h.entries.length > HISTORY_LIMIT;
-    if (pruned) {
-      noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
-      h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
-    }
-    h.cursor = h.entries.length;
-    return { history: withNotesPending(h, opts.notesPending), pruned, entryId: id };
+    return id;
   }
 
   private async installHistory(history: HistoryFile) {

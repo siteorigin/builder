@@ -299,14 +299,14 @@ describe('the post draft', () => {
     h.setText('Fine again');
     h.draft.checkpoint(true);
     expect(h.saves[0].steps.map((t) => t.body)).toEqual([para('Fine'), para('Too long'), para('Fine again')]);
-    h.saves[0].answer({ kind: 'failed', message: 'text is too long.' });
+    h.saves[0].answer({ kind: 'failed', message: 'text is too long.', refused: true });
     await h.settled();
     // One at a time from here: the first lands, the refused one says why and waits for the author.
     expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('Fine')]);
     h.saves[1].answer({ kind: 'applied' });
     await h.settled();
     expect(h.saves[2].steps.map((t) => t.body)).toEqual([para('Too long')]);
-    h.saves[2].answer({ kind: 'failed', message: 'text is too long.' });
+    h.saves[2].answer({ kind: 'failed', message: 'text is too long.', refused: true });
     await h.settled();
     // A refused step with newer text after it gives way to that text, as a refused save of one step always has.
     expect(h.saves[3].steps.map((t) => t.body)).toEqual([para('Fine again')]);
@@ -328,13 +328,13 @@ describe('the post draft', () => {
     h.draft.checkpoint(false, false);
     h.setText('Too long');
     h.draft.checkpoint(true);
-    h.saves[0].answer({ kind: 'failed', message: 'text is too long.' });
+    h.saves[0].answer({ kind: 'failed', message: 'text is too long.', refused: true });
     await h.settled();
     expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('Fine')]);
     h.saves[1].answer({ kind: 'applied' });
     await h.settled();
     expect(h.saves[2].steps.map((t) => t.body)).toEqual([para('Too long')]);
-    h.saves[2].answer({ kind: 'failed', message: 'text is too long.' });
+    h.saves[2].answer({ kind: 'failed', message: 'text is too long.', refused: true });
     await h.settled();
     expect(h.saves).toHaveLength(3);
     expect(h.draft.problem).toEqual({ kind: 'failed', message: 'text is too long.' });
@@ -346,6 +346,23 @@ describe('the post draft', () => {
     await h.settled();
     expect(h.draft.dirty).toBe(false);
     expect(h.draft.problem).toBeNull();
+  });
+
+  it('never sends steps again in pieces after a save of them failed without refusing them: it may have landed (#2222)', async () => {
+    const h = harness();
+    h.type('One');
+    h.draft.checkpoint(false, false);
+    h.setText('Two');
+    h.draft.checkpoint(true);
+    h.saves[0].answer({ kind: 'failed', message: 'The disk is full.' });
+    await h.settled();
+    expect(h.saves).toHaveLength(1);
+    expect(h.draft.problem).toEqual({ kind: 'failed', message: 'The disk is full.' });
+    // Tried again whole when the author asks.
+    const again = h.draft.retry();
+    expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('One'), para('Two')]);
+    h.saves[1].answer({ kind: 'applied' });
+    expect(await again).toBe(true);
   });
 
   it('lets corrected text replace a refused step, and ignores a save that answers after the text was shown again', async () => {

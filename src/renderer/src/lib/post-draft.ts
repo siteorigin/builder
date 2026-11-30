@@ -20,7 +20,8 @@ export type DraftSaveOutcome =
   | { kind: 'changed' }
   | { kind: 'gone' }
   | { kind: 'closed' }
-  | { kind: 'failed'; message?: string };
+  /** `refused`: the text itself was turned down (not valid), before any of it was saved. */
+  | { kind: 'failed'; message?: string; refused?: boolean };
 
 /** What stops the text from being saved, until it is dealt with. */
 export type DraftProblem =
@@ -245,8 +246,9 @@ export class PostDraft {
         this.close();
         return false;
       }
-      // Several steps refused together: each goes alone, so the ones before the refused one are saved as they were.
-      if (outcome.kind === 'failed' && steps.length > 1) {
+      // Several steps refused together, none of them saved: each goes alone, so the ones before the refused one are saved
+      // as they were. A save that failed otherwise may have landed after all, and is never sent again in pieces.
+      if (outcome.kind === 'failed' && outcome.refused && steps.length > 1) {
         this.single = true;
         continue;
       }
@@ -255,7 +257,7 @@ export class PostDraft {
         this.queued.shift();
         continue;
       }
-      this.problemNow = this.absent ? { kind: 'gone' } : (outcome as DraftProblem);
+      this.problemNow = this.absent ? { kind: 'gone' } : outcome.kind === 'failed' ? { kind: 'failed', message: outcome.message } : (outcome as DraftProblem);
       this.emit();
       return false;
     }

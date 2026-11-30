@@ -732,11 +732,13 @@ const otherOpening = (session: ProjectSession | null): ApplyResult => ({ ok: fal
  * that is not text names no opening, so the options are refused (null) rather than the opening dropped and the edit
  * taken as the open project's, or matched against no opening while one closes.
  */
-function editOptions(opts: unknown): { label?: string; coalesceKey?: string; opening?: string } | null {
+function editOptions(opts: unknown): { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } | null {
   const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-  return { label: text(o.label), coalesceKey: text(o.coalesceKey), opening: o.opening };
+  // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
+  const steps = Array.isArray(o.steps) ? (o.steps.every((k) => typeof k === 'string') ? (o.steps as string[]) : []) : undefined;
+  return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(steps ? { steps } : {}), opening: o.opening };
 }
 
 /** The label a batch carries, when it is text. */
@@ -4033,7 +4035,7 @@ export class Controller {
   // Editing
   // -------------------------------------------------------------------------
 
-  apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; opening?: string } = {}): Promise<ApplyResult> {
+  apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.session));
     const checked = editOptions(opts);
     if (!checked) return Promise.resolve(otherOpening(this.session));
@@ -4041,7 +4043,7 @@ export class Controller {
     return timed('controller.apply', () => this.applyNow(batch, checked), (r) => ({ operations: Array.isArray(batch?.operations) ? batch.operations.length : 0, ok: r?.ok ?? false, revision: r?.revision ?? null }))();
   }
 
-  private async applyNow(batch: EditBatch, opts: { label?: string; coalesceKey?: string; opening?: string }): Promise<ApplyResult> {
+  private async applyNow(batch: EditBatch, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult> {
     const session = this.session;
     if (!session) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
     // Made in an opening of a project that has since started closing, closed or been switched away from (even
@@ -4056,7 +4058,7 @@ export class Controller {
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.', recoverable: true } };
     // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
     if (this.session !== session || this.closing) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
-    return written(session, session.apply(batch, { label: opts.label ?? batchLabel(batch) ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user', codeAllowed }));
+    return written(session, session.apply(batch, { label: opts.label ?? batchLabel(batch) ?? 'Edit', coalesceKey: opts.coalesceKey, ...(opts.steps ? { steps: opts.steps } : {}), source: 'user', codeAllowed }));
   }
 
   /**
