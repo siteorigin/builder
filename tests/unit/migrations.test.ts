@@ -965,7 +965,7 @@ describe('theme component updates', () => {
     return { page, node: Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.media.gallery') as InstanceNode };
   };
 
-  it('updates a gallery saved before its photos could open, and its photos keep doing nothing (#75)', async () => {
+  it('updates a gallery saved before its photos could open, and its photos then open full size (#75, #2226)', async () => {
     const state = await outdated();
     const id = 'foundation.media.gallery';
     expect(JSON.stringify(state.components[id])).not.toContain('"action"');
@@ -979,13 +979,13 @@ describe('theme component updates', () => {
     expect(definitionHash(next.components[id])).toBe(definitionHash(current(id)));
     expect(JSON.stringify(next.pages)).toBe(pages);
     expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
-    // Each saved photo takes the new field's default: nothing happens when it is clicked.
+    // Each saved photo takes the new field's default: it opens full size when clicked.
     const source = generateProject(next).get(`src/routes${page.route === '/' ? '' : page.route.replace(/\/$/, '')}/+page.svelte`)!;
     const count = (node.props.images as Array<Record<string, unknown>>).length;
     expect(count).toBeGreaterThan(0);
     expect((node.props.images as Array<Record<string, unknown>>).every((it) => !('action' in it))).toBe(true);
-    expect(source.match(/"action":"none"/g)).toHaveLength(count);
-    expect(source).not.toMatch(/"action":"(image|link)"/);
+    expect(source.match(/"action":"image"/g)).toHaveLength(count);
+    expect(source).not.toMatch(/"action":"(none|link)"/);
   });
 
   /** A project component that links as a whole around whatever its placement puts in its slot. */
