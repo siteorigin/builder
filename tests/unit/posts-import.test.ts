@@ -1164,6 +1164,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ).toEqual(['/category/clay/', '/category/rain/', '/category/soil/']);
   });
 
+  it('reports an old tag address with letters it can’t keep, rather than spelling them out (#2210)', async () => {
+    const s = site();
+    const term = (slug: string, label: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const post = item(1, { title: 'Studio', link: 'https://old.example/2020/1/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>No links.</p>') + term('%c5%93uvres', 'Œuvres') + term('oeuvres', 'Oeuvres plain');
+    const plan = planPostImport(s, await readWordPress(wxr([post]), pages(s)), '2026-11-24');
+    // The real /tag/oeuvres/ goes to its own tag (numbered, "Œuvres" having taken the plain ID), and the other is lost.
+    expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' }]);
+    expect(plan.archiveRedirectsLost.map((l) => l.from)).toEqual(['/tag/œuvres/']);
+  });
+
   it('issue 1512: keeps every category’s and tag’s old archive address working, counted with the posts’ own', async () => {
     const s = applyOperations(site(), [{ type: 'page.create', pageId: 'pg_rye', title: 'Rye', route: '/tag/rye/' }]).state;
     const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;

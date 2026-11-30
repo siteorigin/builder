@@ -487,6 +487,21 @@ describe('a draft at an old address the website keeps (#1363)', () => {
 });
 
 describe('managing redirects', () => {
+  it('never spells out the letters of an old address, which would keep one nobody asks for (#2210)', () => {
+    const s = site();
+    for (const from of ['/œuvres/', encodeURI('/œuvres/'), '/Gefäß/']) {
+      expect(refusal(s, { type: 'redirect.add', from, to: '/contact/' }), from).toMatch(/can’t be part of an address/);
+    }
+    // The old address of the same letters spelled out is another one, which the typed one never names.
+    const kept = run(s, { type: 'redirect.add', from: '/oeuvres/', to: '/contact/' });
+    expect(refusal(kept, { type: 'redirect.remove', from: '/œuvres/' })).toMatch(/is not an old address/);
+    expect(refusal(kept, { type: 'redirect.update', from: '/œuvres/', to: '/about/' })).toMatch(/is not an old address/);
+    // Where it goes is an address of this website, spelled as pages are.
+    const moved = run(s, { type: 'page.create', pageId: 'pg_works', title: 'Œuvres' }, { type: 'redirect.add', from: '/old-works/', to: '/œuvres/' });
+    expect(moved.pages.pg_works.route).toBe('/oeuvres/');
+    expect(moved.site.redirects).toContainEqual({ from: '/old-works/', custom: true, to: '/oeuvres/' });
+  });
+
   it('adds, changes and removes the author’s own redirects, keeping a move’s as it was recorded', () => {
     let s = exported(site());
     const about = pageAt(s, '/about/');

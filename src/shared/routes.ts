@@ -16,12 +16,16 @@ const ROOT_FILES = new Set(['index', '404']);
 /** Combining marks NFKD splits off accented letters ("é" is "e" and an accent). */
 const ACCENTS = /[\u0300-\u036f]/g;
 
+/** Lowercase Latin letters NFKD leaves whole, as addresses spell them in a–z. */
+const PLAIN_LETTERS: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };
+const UNDECOMPOSED = new RegExp(`[${Object.keys(PLAIN_LETTERS).join('')}]`, 'g');
+
+/** Lowercased text with those letters spelled out ("œuvre" is "oeuvre"). */
+const spellPlain = (text: string) => text.replace(UNDECOMPOSED, (ch) => PLAIN_LETTERS[ch]);
+
 export function slugify(text: string): string {
   return (
-    text
-      .normalize('NFKD')
-      .replace(ACCENTS, '')
-      .toLowerCase()
+    spellPlain(text.normalize('NFKD').replace(ACCENTS, '').toLowerCase())
       .replace(/&/g, ' and ')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+/, '')
@@ -100,11 +104,12 @@ function foldCase(text: string): string {
 
 /**
  * Text as an address spells it: compatibility forms folded ("ｶﾌｪ" is "カフェ", "Ｆ" is "f"), lowercase (see
- * foldCase), accents off Latin letters, and composed (NFC). Two spellings of the same words fold to the same address,
+ * foldCase), accents off Latin letters and those that carry none spelled out (see PLAIN_LETTERS), and composed (NFC). Two spellings of the same words fold to the same address,
  * so comparing addresses as strings finds every collision.
  */
-function foldAddress(text: string): string {
-  return foldCase(dropLatinAccents(text.normalize('NFKD').toLowerCase())).normalize('NFC');
+function foldAddress(text: string, spell = true): string {
+  const bare = dropLatinAccents(text.normalize('NFKD').toLowerCase());
+  return foldCase(spell ? spellPlain(bare) : bare).normalize('NFC');
 }
 
 /**
@@ -177,14 +182,17 @@ function decodeSegment(segment: string): string {
  * hyphens. Anything else a segment cannot hold is left for validateRoute to refuse, so a reserved or hidden name
  * ("_app") is never quietly turned into an ordinary one, a full-width slash never becomes a folder, and a segment of
  * accents alone stays one.
+ *
+ * With `oldAddress`, an address another site or an earlier version of this one answered at: the letters of PLAIN_LETTERS
+ * stay, so validation refuses it, where spelling them out would keep an address nobody asks for.
  */
-export function normalizeRoute(input: string): string {
+export function normalizeRoute(input: string, opts: { oldAddress?: boolean } = {}): string {
   const parts = input
     .split('/')
     .map((p) => p.trim())
     .filter(Boolean)
     .map((p) => {
-      const folded = foldAddress(decodeSegment(p)).trim().replace(/\s+/g, '-');
+      const folded = foldAddress(decodeSegment(p), !opts.oldAddress).trim().replace(/\s+/g, '-');
       return folded && !/[/\\]/.test(folded) ? folded : p.toLowerCase();
     });
   return parts.length ? `/${parts.join('/')}/` : '/';

@@ -221,7 +221,7 @@ function onWebsite(mount: string, path: string): string | null {
 /** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
 function websiteRoute(mount: string, path: string): string | null {
   const at = onWebsite(mount, path);
-  return at === null ? null : normalizeRoute(at);
+  return at === null ? null : normalizeRoute(at, { oldAddress: true });
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -930,7 +930,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
-          const slug = normalizeRoute(`/${t.slug}/`);
+          const slug = normalizeRoute(`/${t.slug}/`, { oldAddress: true });
           const found = bySlug[tax].get(slug) ?? { id, keys: [] };
           // Two terms whose IDs read as one address: the first has it.
           if (found.id !== id) continue;
@@ -1113,7 +1113,8 @@ function oldTermAddress(url: string, home: string, mount: string): { address: st
   // Only an address the link asks for as it is kept: one spelled otherwise would be kept at an address it never asks
   // for. The folder the website is published in is the website's own spelling, never a route's.
   const at = onWebsite(mount, address);
-  if (at !== null ? normalizeRoute(at) !== at : normalizeRoute(address) !== address) return null;
+  const asked = at ?? address;
+  if (normalizeRoute(asked, { oldAddress: true }) !== asked) return null;
   // Inside the site's own installation (`/news/category/soil/` for one at /news), read from there.
   if (!address.startsWith(`${home}/`)) return null;
   const parts = address.slice(home.length + 1, -1).split('/');
