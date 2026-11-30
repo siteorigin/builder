@@ -158,12 +158,13 @@ function periodHours(text: string): string | null {
     word ? { h: 0, min: 0, word: word as ClockTime['word'], minutes: false, padded: false } : { h: Number(h), min: Number(min ?? 0), half: half as ClockTime['half'], minutes: min !== undefined, padded: h!.length > 1 && h![0] === '0' };
   const from = read(m[1], m[2], m[3], m[4]);
   const to = read(m[5], m[6], m[7], m[8]);
-  // The half of the day an end says: its am or pm, noon's afternoon, and midnight's night either side of it.
-  const said = (t: ClockTime, end: boolean): ClockTime['half'] => t.half ?? (t.word === 'noon' ? 'pm' : t.word ? (end ? 'pm' : 'am') : undefined);
+  // The half of the day an end says: its am or pm, or noon's afternoon. Midnight says none: "10:00-midnight" is a
+  // 24-hour clock's.
+  const said = (t: ClockTime): ClockTime['half'] => t.half ?? (t.word === 'noon' ? 'pm' : undefined);
   // An hour from 1 to 12 with no am or pm and no leading zero ("5", "5:30") can be read on either clock.
   const either = (t: ClockTime) => !t.half && !t.word && !t.padded && t.h >= 1 && t.h <= 12;
-  const fromHalf = said(from, false);
-  const toHalf = said(to, true);
+  const fromHalf = said(from);
+  const toHalf = said(to);
   const flip = (half: 'am' | 'pm') => (half === 'am' ? 'pm' : 'am');
   let a: number | null;
   let b: number | null;
@@ -356,8 +357,14 @@ export function checkProfiles(input: string | readonly unknown[]): Checked<strin
 /** Opening hours, one period per line or a list, each checked and kept once, in order. */
 export function checkHoursList(input: string | readonly unknown[]): Checked<string[]> {
   if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each opening period is text, such as Mo-Fr 09:00-17:00.');
-  // Periods written on one line are parted by semicolons, as the website writes them out.
-  const lines = typeof input === 'string' ? input.split(/\r?\n|;/) : (input as string[]);
+  // Periods written on one line are parted by semicolons, as the website writes them out; one left out between them
+  // ("Mon-Fri;") is refused rather than read as the line without it.
+  const lines: string[] = [];
+  for (const line of typeof input === 'string' ? input.split(/\r?\n/) : (input as string[])) {
+    const parts = typeof input === 'string' ? line.split(';') : [line];
+    if (parts.length > 1 && parts.some((p) => !p.trim())) return no(`“${oneLine(line)}” has a semicolon with no period after it, such as Mon-Fri 9am-5pm; Sat 10am-2pm.`);
+    lines.push(...parts);
+  }
   const out: string[] = [];
   for (const line of lines) {
     const c = checkOpeningHours(line);

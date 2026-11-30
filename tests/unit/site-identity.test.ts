@@ -565,7 +565,10 @@ describe('opening hours as people write them (#2123)', () => {
       ['Sun 9am-5pm', 'Su 09:00-17:00'],
       // 12am starts the day and midnight ends it.
       ['Sat 12am-6am', 'Sa 00:00-06:00'],
-      ['Sat 6pm-midnight', 'Sa 18:00-24:00']
+      ['Sat 6pm-midnight', 'Sa 18:00-24:00'],
+      // Midnight says no half for the other end.
+      ['Mon 10:00-midnight', 'Mo 10:00-24:00'],
+      ['Mon midnight-12:30', 'Mo 00:00-12:30']
     ];
     for (const [typed, kept] of cases) expect(checkOpeningHours(typed), typed).toEqual({ ok: true, value: kept });
   });
@@ -577,6 +580,9 @@ describe('opening hours as people write them (#2123)', () => {
     }
     // Several periods written out together are taken back as the list.
     expect(checkHoursList(openingHoursText(['Mo-Fr 09:00-17:00', 'Sa']))).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa'] });
+    expect(checkHoursList('Mon-Fri 9am-5pm\nSat 10am-2pm; Sun noon-4pm')).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00', 'Su 12:00-16:00'] });
+    // A semicolon with nothing after it is an unfinished list, never all day or nothing.
+    for (const typed of ['Mon-Fri;', ';', 'Mon-Fri 9am-5pm;;Sat']) expect(checkHoursList(typed).ok, typed).toBe(false);
   });
 
   it('refuses what is not a period, naming the line, rather than guessing', () => {
