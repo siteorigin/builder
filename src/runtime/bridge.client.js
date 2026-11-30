@@ -6301,7 +6301,8 @@ if (parentWin === window && previewAtStart) {
           new Promise((done) => setTimeout(() => done(false), 2000))
         ])
       : true;
-    if (masks.size) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    // A frame drawn with them, but never waited for past a moment: a hidden window may draw none.
+    if (masks.size) await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), new Promise((done) => setTimeout(done, 250))]);
     const loaded = masked && [...document.images].every((i) => i.complete || !inView(i)) && (!document.fonts || document.fonts.status === 'loaded');
     return { ...previewState(), ink: inkBounds(), loaded };
   };

@@ -18,6 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
@@ -187,7 +188,8 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
     const { edit, ...rest } = record;
     const a = edit ? rest : record;
     const shipped = await readShipped(a.file);
-    if (!text.includes(JSON.stringify(id)) && !(a.kind === 'font' && shipped)) continue;
+    // An SVG shown as an icon (#2112) is named as `asset:<id>`.
+    if (!text.includes(JSON.stringify(id)) && !text.includes(JSON.stringify(assetIconValue(id))) && !(a.kind === 'font' && shipped)) continue;
     assets[id] = shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
   return { ...state, assets: { ...state.assets, assets } };

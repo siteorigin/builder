@@ -1805,7 +1805,8 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
 export function IconGlyph({ name, size = 18 }: { name: string; size?: number }) {
   const svg = useStore((s) => (s.snapshot ? resolveAssetIcon(s.snapshot.state.assets.assets, name) : undefined));
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
-  if (svg) return <AssetImage asset={svg} devUrl={devUrl} original alt="" aria-hidden="true" width={size} height={size} style={{ width: size, height: size, objectFit: 'contain' }} />;
+  // Its file comes from the preview, so until the preview is ready it holds its place empty.
+  if (svg) return devUrl ? <AssetImage asset={svg} devUrl={devUrl} original alt="" aria-hidden="true" width={size} height={size} style={{ width: size, height: size, objectFit: 'contain' }} /> : <span aria-hidden="true" style={{ display: 'inline-block', width: size, height: size }} />;
   const nodes = Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.sparkles;
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

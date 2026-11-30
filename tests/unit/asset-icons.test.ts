@@ -18,6 +18,10 @@ import { assetIconProblem, isSvgIconAsset, parseAssetIcon, resolveAssetIcon } fr
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { searchSvgIcons, svgIconOptions } from '../../src/renderer/src/lib/icon-search';
 import { assetSummary } from '@agent/tools';
+import { libraryAsShipped } from '../../src/main/publication';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 afterAll(() => removeRendered());
 
@@ -70,6 +74,7 @@ describe('the asset: icon value', () => {
     expect(isSvgIconAsset({ ...svg('a', 'Mark'), file: 'static/assets/sub/mark.svg' })).toBe(false);
     expect(isSvgIconAsset({ ...svg('a', 'Mark'), file: 'static/assets/mark.svg.png' })).toBe(false);
     expect(isSvgIconAsset({ ...svg('a', 'Mark'), kind: 'document' })).toBe(false);
+    expect(isSvgIconAsset({ ...svg('a', 'Mark'), mime: 'image/png' })).toBe(false);
     const assets = { a_mark: svg('a_mark', 'Client mark'), a_photo: png('a_photo', 'Photo') };
     expect(resolveAssetIcon(assets, MARK)?.id).toBe('a_mark');
     expect(resolveAssetIcon(assets, 'asset:a_photo')).toBeUndefined();
@@ -87,8 +92,13 @@ describe('icon fields taking an SVG from Assets', () => {
     expect((s.pages[home.id].nodes[icon.id] as IconNode).icon).toBe(MARK);
     const button = insert(s, home, { primitive: 'button', text: 'Call' });
     s = apply(button.s, [{ type: 'node.setContent', owner: home, nodeId: button.id, field: 'icon', value: MARK }]).state;
-    s = insert(s, home, { primitive: 'badge', text: 'Partner', icon: MARK }).s;
-    s = insert(s, home, { primitive: 'divider', shape: 'icon', icon: 'asset:a_other' }).s;
+    expect((s.pages[home.id].nodes[button.id] as { icon?: string }).icon).toBe(MARK);
+    const badge = insert(s, home, { primitive: 'badge', text: 'Partner', icon: MARK });
+    s = badge.s;
+    expect(Object.values(s.pages[home.id].nodes).filter((n) => n.kind === 'icon' && n.icon === MARK)).toHaveLength(2);
+    const divider = insert(s, home, { primitive: 'divider', shape: 'icon', icon: 'asset:a_other' });
+    s = divider.s;
+    expect((s.pages[home.id].nodes[divider.id] as { icon?: string }).icon).toBe('asset:a_other');
     const grid = insert(s, home, { componentId: 'features.grid', props: { items: [{ id: 'f1', title: 'Ours', icon: MARK }] } });
     expect(((grid.s.pages[home.id].nodes[grid.id] as InstanceNode).props.items as Array<{ icon: string }>)[0].icon).toBe(MARK);
     expect(errors(grid.s)).toEqual([]);
@@ -102,6 +112,10 @@ describe('icon fields taking an SVG from Assets', () => {
     expect(set('asset:a_gone')).toThrow(/no asset "a_gone"/);
     expect(set('not-an-icon')).toThrow(/is not an available icon/);
     expect(() => insert(s, home, { primitive: 'badge', text: 'x', icon: 'asset:a_photo' })).toThrow(/not an SVG/);
+    const button = insert(s, home, { primitive: 'button', text: 'Call' });
+    expect(() => apply(button.s, [{ type: 'node.setContent', owner: home, nodeId: button.id, field: 'icon', value: 'asset:a_photo' }])).toThrow(/not an SVG/);
+    const divider = insert(s, home, { primitive: 'divider', shape: 'icon' });
+    expect(() => apply(divider.s, [{ type: 'node.setContent', owner: home, nodeId: divider.id, field: 'icon', value: 'asset:a_gone' }])).toThrow(/no asset "a_gone"/);
     expect(() => insert(s, home, { componentId: 'features.grid', props: { items: [{ id: 'f1', title: 'x', icon: 'asset:a_photo' }] } })).toThrow(/not an SVG/);
   });
 
@@ -111,6 +125,8 @@ describe('icon fields taking an SVG from Assets', () => {
     const broken = structuredClone(s);
     (broken.pages[home.id].nodes[id] as { icon: string }).icon = 'asset:a_photo';
     expect(errors(s)).toEqual([]);
+    expect(errors(broken).map((d) => d.code)).toContain('DIVIDER_INVALID');
+    (broken.pages[home.id].nodes[id] as { icon: string }).icon = 'asset:a_gone';
     expect(errors(broken).map((d) => d.code)).toContain('DIVIDER_INVALID');
   });
 });
@@ -175,7 +191,8 @@ describe('copying, converting and packaging an SVG icon', () => {
     const clip = captureClipboard(s, home.id, iconId);
     expect(clip.icons).toEqual({ a_mark: 'Client mark' });
     const paste = (state: ProjectState) => applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: home, parentId: SECTION, slot: 'content' }], { clipboards: [clip] });
-    expect(() => paste(s)).not.toThrow();
+    const pasted = paste(s);
+    expect((pasted.state.pages[home.id].nodes[pasted.results[0].nodeId as string] as IconNode).icon).toBe(MARK);
     // Once no icon shows it, it may become a PNG; the copy can no longer be pasted.
     const freed = apply(s, [
       { type: 'node.remove', owner: home, nodeId: iconId },
@@ -215,14 +232,14 @@ describe('the generated site', () => {
     expect(module.ASSET_ICONS['asset:a_mark']).toBe('/base/assets/client-mark-1a2b3c4d.svg');
     const svelte = iconSvelte();
     expect(svelte).toContain("class={['so-icon', 'so-icon--mask', className]}");
-    expect(svelte).toMatch(/background-color: currentColor;[\s\S]*mask-size: contain;/);
+    expect(svelte).toMatch(/\.so-icon__mask \{[^}]*background-color: currentColor;[^}]*mask-size: contain;/);
     expect(() => compile(svelte, { generate: 'server' })).not.toThrow();
   });
 
   it('renders the page with the SVG as a mask from its address, and a bundled icon as ever', async () => {
     const { s } = marked();
     const html = (await serverHtml(generateProject(s, { instrument: false }), 'asset-icons-', 'src/routes/+page.svelte', true)).replace(/<!--[\s\S]*?-->/g, '');
-    const masks = [...html.matchAll(/<span[^>]*class="[^"]*so-icon--mask[^"]*"[^>]*><\/span>/g)].map((m) => m[0]);
+    const masks = [...html.matchAll(/<span[^>]*class="[^"]*so-icon--mask[^"]*"[^>]*><span[^>]*class="so-icon__mask[^"]*"[^>]*><\/span><\/span>/g)].map((m) => m[0]);
     // The icon and the feature grid's first item: both the mark, at its address under the site's base.
     expect(masks).toHaveLength(2);
     for (const m of masks) {
@@ -230,8 +247,8 @@ describe('the generated site', () => {
       expect(m).toContain('aria-hidden="true"');
     }
     // The second item's bundled star is still drawn inline.
-    expect(html).toMatch(/<svg[^>]*class="[^"]*so-icon/);
-    expect(html).toMatch(/\.so-icon--mask[^{]*\{[^}]*background-color:\s*currentColor;[^}]*mask-size:\s*contain/);
+    expect(html).toMatch(/<svg[^>]*class="[^"]*so-icon[^>]*>\s*<path[^>]*d="M11\.525 2\.295/);
+    expect(html).toMatch(/\.so-icon__mask[^{]*\{[^}]*background-color:\s*currentColor;[^}]*mask-size:\s*contain[^}]*mask-repeat:\s*no-repeat/);
   });
 
   it('lists none for a value that is no SVG, and still exports ASSET_ICONS', () => {
@@ -240,6 +257,8 @@ describe('the generated site', () => {
     (broken.pages[home.id].nodes[iconId] as IconNode).icon = 'asset:a_photo';
     const icons = iconsJs(broken);
     expect(icons).not.toContain('photo-1a2b3c4d');
+    // The grid's item still shows the mark.
+    expect(icons).toContain('asset("assets/client-mark-1a2b3c4d.svg")');
     expect(iconsJs(site().s)).toContain('export const ASSET_ICONS = {};');
   });
 
@@ -256,6 +275,38 @@ describe('the generated site', () => {
     expect(usedAssetIcons(s)).toEqual([MARK]);
     expect(usedAssetIcons(publishedState(s))).toEqual([]);
     expect(iconsJs(publishedState(s))).not.toContain('client-mark');
+  });
+});
+
+describe('publishing an SVG icon', () => {
+  it('leaves out an SVG only a component placed on drafts shows, as that component’s file is held out', () => {
+    const { s: start } = site();
+    const draft: OwnerRef = { kind: 'page', id: 'pg_soon0001' };
+    let s = apply(start, [
+      { type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' },
+      { type: 'page.update', pageId: 'pg_soon0001', draft: true },
+      { type: 'node.insert', owner: draft, parentId: null, componentId: 'layout.section', newNodeId: 'n_soonsec1' }
+    ]).state;
+    const icon = apply(s, [{ type: 'node.insert', owner: draft, parentId: 'n_soonsec1', slot: 'content', primitive: 'icon' }]);
+    s = apply(icon.state, [{ type: 'node.setContent', owner: draft, nodeId: icon.results[0].nodeId as string, field: 'icon', value: MARK }]).state;
+    s = apply(s, [{ type: 'component.createFromNode', owner: draft, nodeId: 'n_soonsec1', name: 'Teaser' }]).state;
+    // The page holds only a placement now; the mark is the component's starting icon.
+    expect(usedAssetIcons(s)).toEqual([MARK]);
+    const live = publishedState(s);
+    expect(usedAssetIcons(live)).toEqual([]);
+    expect(generateProject(live, { instrument: false }).get(`${RUNTIME_DIR}/icons.js`)).not.toContain('client-mark');
+  });
+
+  it('keeps the record of an SVG only an icon names in the publication’s library', async () => {
+    const { s } = marked();
+    const dir = mkdtempSync(join(tmpdir(), 'so-icon-pub-'));
+    try {
+      const shipped = await libraryAsShipped(dir, s);
+      expect(Object.keys(shipped.assets.assets)).toContain('a_mark');
+      expect(Object.keys(shipped.assets.assets)).not.toContain('a_other');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import { ofFrozen } from '@engine/draft';
 import { ICONS } from '@shared/icons';
 import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
 import { derived } from './cache';
+import { heldComponents } from './projection';
 
 /**
  * Small, ordinary Svelte helpers written into every generated project.
@@ -507,13 +508,16 @@ export function iconSvelte(): string {
 {#if mask}
 	<span
 		class={['so-icon', 'so-icon--mask', className]}
-		style:-webkit-mask-image={'url(' + JSON.stringify(mask) + ')'}
-		style:mask-image={'url(' + JSON.stringify(mask) + ')'}
 		role={label ? 'img' : undefined}
 		aria-label={label || undefined}
 		aria-hidden={label ? undefined : 'true'}
 		{...rest}
-	></span>
+		><span
+			class="so-icon__mask"
+			style:-webkit-mask-image={'url(' + JSON.stringify(mask) + ')'}
+			style:mask-image={'url(' + JSON.stringify(mask) + ')'}
+		></span></span
+	>
 {:else}
 <svg
 	viewBox="0 0 24 24"
@@ -542,13 +546,19 @@ export function iconSvelte(): string {
 
 <style>
 	/*
-	 * A box the size an inline SVG icon has (1em square, unless the theme or design sizes it), filled in the text colour
-	 * through the file's shape. The file's address is set on the element itself, so a relative one is the page's.
+	 * A box the size an inline SVG icon has (1em square, unless the theme or design sizes it), keeping the background a
+	 * design gives the icon, with the file's shape inside it filled in the text colour. The file's address is set on
+	 * the element itself, so a relative one is the page's.
 	 */
 	:where(.so-icon--mask) {
 		display: inline-block;
 		width: 1em;
 		height: 1em;
+	}
+	.so-icon__mask {
+		display: block;
+		width: 100%;
+		height: 100%;
 		background-color: currentColor;
 		-webkit-mask-position: center;
 		mask-position: center;
@@ -576,8 +586,9 @@ export const ICON_NOTICE = `/*
 
 /**
  * The library SVGs (#2112) a project shows as icons, by their `asset:<id>` value: any such string in its pages, shell,
- * collection layouts and component definitions, and quoted in code components' source. A draft left out of a published
- * copy (publishedState) takes its own with it. Over-inclusion only lists a file the site has anyway.
+ * collection layouts, collection entries and component definitions, and quoted in code components' source. A draft
+ * left out of a published copy (publishedState) takes its own with it, and so does a component only drafts place.
+ * Over-inclusion only lists a file the site has anyway.
  */
 export function usedAssetIcons(state: ProjectState): string[] {
   const found = new Set<string>();
@@ -590,10 +601,15 @@ export function usedAssetIcons(state: ProjectState): string[] {
   for (const page of Object.values(state.pages)) visit(page);
   visit(state.site.shell);
   for (const c of Object.values(state.collections ?? {})) {
-    visit(c?.settings?.template);
+    // An entry's layout shows while the collection has an entry; an entry's own values may be passed on to an icon.
+    if (Object.keys(c?.entries ?? {}).length) visit(c?.settings?.template);
     visit(c?.settings?.archiveTemplate);
+    visit(c?.entries);
   }
+  // A component only drafts place is held out of a published copy as its file is (draftOnlyComponents), and so are its SVGs.
+  const held = heldComponents(state);
   for (const def of Object.values(state.components)) {
+    if (held.has(def.id)) continue;
     if (def.kind === 'code') for (const m of (def.source ?? '').matchAll(/['"`](asset:[A-Za-z0-9][A-Za-z0-9_-]{0,60})['"`]/g)) found.add(m[1]);
     visit(def.properties);
     visit(def.tree);

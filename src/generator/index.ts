@@ -89,6 +89,7 @@ import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
+import { markProjection } from './projection';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
@@ -5964,7 +5965,9 @@ export function publishedState(state: ProjectState): ProjectState {
   // to a draft would go back to the page it was exported for.
   const { published: _published, ...rest } = state;
   void _published;
-  return { ...rest, site, collections, pages: Object.fromEntries(Object.entries(state.pages).filter(([id]) => !drafts.has(id))) };
+  const projected: ProjectState = { ...rest, site, collections, pages: Object.fromEntries(Object.entries(state.pages).filter(([id]) => !drafts.has(id))) };
+  markProjection(projected, () => new Set(draftOnlyComponents(state).map((d) => d.id)));
+  return projected;
 }
 
 /**
