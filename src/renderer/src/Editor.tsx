@@ -148,6 +148,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else setState({ leftTab: s.leftTab ? null : 'pages' });
     return true;
   }
+  // Settings (the menu's Cmd/Ctrl+,). A key forwarded from the preview frame never reaches the menu's accelerator (#2240).
+  // The same guards as the menu command: never over another dialog or an open menu.
+  if (mod && !shift && key === ',') {
+    if (!s.modal && !openDialogs.length && !openMenus.count) setState({ modal: { kind: 'settings' } });
+    return true;
+  }
   if (mod && key.toLowerCase() === 'e') {
     setState({ modal: { kind: 'export' } });
     return true;
