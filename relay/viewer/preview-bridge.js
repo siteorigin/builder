@@ -186,7 +186,8 @@
   window.addEventListener(
     'click',
     (event) => {
-      if (!holding || pointing || event.defaultPrevented || event.button !== 0) return;
+      // A click with a modifier opens a new window or tab, as a middle click does: the relay tells that the host isn't connected.
+      if (!holding || pointing || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       if (leavingBy(event)) hold(event);
     },
     true

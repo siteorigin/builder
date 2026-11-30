@@ -377,6 +377,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         const link = event.target.closest('a');
         if (!link || event.defaultPrevented) return;
         event.preventDefault();
+        window.routed = (window.routed || 0) + 1;
         const response = await fetch(new URL('__data.json', link.href)).catch(() => null);
         if (!response || !response.ok) document.body.innerHTML = '<h1>500</h1><p>Internal Error</p>';
         else {
@@ -398,10 +399,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.waitForSelector('#connection[data-state="host-away"]');
       const asked = s.server.asked.length;
 
-      // The click is held: the page stays as it was, and the band says the other pages open once the host is back.
+      // The click is held before the site's router sees it: the page stays as it was, and the band says the other pages
+      // open once the host is back.
       await frame.click('a[href="/about/"]');
-      await wait(300);
-      frame = await preview(s);
+      expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
       expect(await frame.textContent('h1')).toBe('Home');
       expect(new URL(frame.url()).pathname).toBe('/');
       expect(await s.tab.textContent('#host-note')).toContain('once they’re back');

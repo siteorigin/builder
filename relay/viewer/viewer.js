@@ -800,8 +800,8 @@ window.addEventListener('message', (event) => {
     shownPath = data.path;
     const first = !bridgeReady;
     bridgeReady = true;
-    // A page that has just loaded has a bridge of its own, which has been told nothing yet.
-    if (first) holdSent = null;
+    // Each ready may be a bridge that has been told nothing yet (a new page, one back from the back-forward cache).
+    holdSent = null;
     tellHold();
     if (pageAsk) {
       if (data.id === pageAsk.id) settlePage();
@@ -827,7 +827,7 @@ window.addEventListener('message', (event) => {
     send({ type: 'spotlight:point', spotlight });
     flashPointed();
   }
-  else if (data.type === BRIDGE_MESSAGES.held) announce('The host isn’t connected. Other pages open once they’re back.');
+  else if (data.type === BRIDGE_MESSAGES.held && roomState() === 'host-away') announce('The host isn’t connected. Other pages open once they’re back.');
   else if (data.type === BRIDGE_MESSAGES.pointCancelled && pointing) {
     setPointing(false);
     ui.point.focus({ preventScroll: true });
