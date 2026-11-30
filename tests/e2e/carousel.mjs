@@ -32,6 +32,10 @@ try {
   await eventually(async () => assert.equal(carouselsOn(await snapshot()).length, 1, 'one Carousel is on Home'));
   const placed = carouselsOn(await snapshot())[0];
   assert.deepEqual(placed.props.slides, [], 'it starts with no slides');
+  // Not blank on the canvas while it has none (#2334): the editor's cue says where they will go.
+  const cue = frame.locator(`[data-so-node="${placed.id}"][data-so-code="true"] [data-so-list-empty="slides"]`);
+  await eventually(async () => assert.equal(await cue.isVisible(), true, 'the empty Carousel shows where its slides will go'));
+  assert.match(await cue.innerText(), /No slides yet/, 'and names them');
 
   const owner = { kind: 'page', id: home };
   // The starter's sample photos.
@@ -166,6 +170,8 @@ try {
     const prev = c.getByRole('button', { name: 'Previous', exact: true });
     // The buttons appear once the page's script has run.
     await next.waitFor({ timeout: 15000 });
+    // And the list, measured to scroll, becomes a tab stop (#2334).
+    await eventually(async () => assert.equal(await c.locator('ul').getAttribute('tabindex'), '0', `${label}: the list that scrolls can be reached by keyboard`));
     assert.equal(await c.locator('li').count(), 5, `${label}: five slides`);
     const perView = label === 'desktop' ? 3 : 1;
     const says = (first) => (perView === 1 ? `Slide ${first} of 5` : `Slides ${first}–${first + perView - 1} of 5`);
@@ -323,8 +329,9 @@ try {
     await c.scrollIntoViewIfNeeded();
     const ul = c.locator('ul');
     assert.equal(await c.locator('button').count(), 0, 'no buttons that could not work');
-    assert.equal(await ul.getAttribute('tabindex'), '0', 'the list can be reached by keyboard');
-    assert.equal(await ul.getAttribute('aria-label'), 'Three at a time', 'and is named by its heading');
+    // The page as the server wrote it: the list's tab stop is the script's, once it has measured that it scrolls (#2334).
+    assert.equal(await ul.getAttribute('tabindex'), null, 'no tab stop the script has not measured');
+    assert.equal(await ul.getAttribute('aria-label'), 'Three at a time', 'and the list is named by its heading');
     const lastShows = async () => {
       const [t, r] = await Promise.all([ul.boundingBox(), c.locator('li').last().boundingBox()]);
       return r.x >= t.x - 1 && r.x + r.width <= t.x + t.width + 1;
