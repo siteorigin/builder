@@ -4,8 +4,8 @@
  */
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
-import { isCodePart, partIdFor } from './model';
+import { layoutOutline, pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
+import { isCodePart, partIdFor, treeFor } from './model';
 
 /** One row of the outline. */
 export interface OutlineRow {
@@ -43,9 +43,15 @@ const sourceKey = (h: OutlineHeading) => {
   return s ? JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, s.kind === 'node' ? null : [s.prop, s.itemId ?? null, s.field ?? null], h.textSource?.block ?? null]) : null;
 };
 
-/** The current page's outline, each row marked with what it asks for. */
-export function pageOutline(state: ProjectState, pageId: string): PageOutline {
-  const { outline, review, uninspected } = pageHeadings(state, pageId);
+/** What a heading outline is of: a page, or a collection's entry or index layout. */
+export type OutlineOwner = { kind: 'page' | 'template' | 'archive'; id: string };
+
+/**
+ * The current page's outline, or a collection layout's (given as its owner), each row marked with what it asks for.
+ * A layout's outline is its own: the shared header and footer around it are reviewed on their own.
+ */
+export function pageOutline(state: ProjectState, of: string | OutlineOwner): PageOutline {
+  const { outline, review, uninspected } = typeof of === 'string' ? pageHeadings(state, of) : of.kind === 'page' ? pageHeadings(state, of.id) : layoutOutline(state, of);
   // Headings a list shows through one placement share a place: their order among them tells them apart.
   const seen = new Map<string, number>();
   const rows: OutlineRow[] = outline.map((heading) => {
@@ -68,16 +74,17 @@ export function pageOutline(state: ProjectState, pageId: string): PageOutline {
   });
   // The first Heading 1 is taken as the page's title, and each later one as a second title. A title shown more than
   // once is its own second title, which no other level settles while it stays the page's only one.
+  // An index's pages have their Heading 1 from the website, above the layout: each one in the layout is another.
   review.titles.forEach((i, k) => {
-    if (k === 0 && !outline[i].repeated) rows[i].title = true;
+    if (k === 0 && !outline[i].repeated && !review.titled) rows[i].title = true;
     else rows[i].extraTitle = true;
-    if (k > 0 && fixable(outline[i], 2)) rows[i].fix = 2;
+    if ((k > 0 || review.titled) && fixable(outline[i], 2)) rows[i].fix = 2;
   });
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
     if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }
-  const firstOwn = rows.find((r) => r.heading.owner.kind === 'page');
+  const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell');
   const titleFix = review.missingTitle && firstOwn && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
   return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}) };
 }
@@ -88,7 +95,7 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   // A heading in a component inside the placed one: through the placements between, as the canvas selects it.
   if (h.instancePath?.length && h.defNodeId) return { owner: h.owner, instancePath: h.instancePath, nodeId: h.defNodeId, ...(h.partId ? { partId: h.partId } : {}) };
   if (!h.direct) return page;
-  const tree = h.owner.kind === 'page' ? state.pages[h.owner.id] : h.owner.kind === 'shell' ? state.site.shell[h.owner.id as 'header' | 'footer'] : undefined;
+  const tree = treeFor(state, h.owner);
   const node = tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   // A code component (each of Foundation's sections) has no tree: its heading is the part its contract declares, as a
@@ -135,4 +142,4 @@ export function headingLevelOps(h: OutlineHeading, level: number): EditOperation
 export const headingKey = (h: OutlineHeading) => JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, h.instancePath ?? null, h.defNodeId ?? null, h.itemPath ?? null, h.rich ? h.text : null]);
 
 /** A heading's words for a row or a label; an empty heading says so. */
-export const headingWords = (h: OutlineHeading) => h.text || 'Empty heading';
+export const headingWords = (h: OutlineHeading) => h.text || (h.field ? `Entry’s ${h.field.toLowerCase()}` : 'Empty heading');

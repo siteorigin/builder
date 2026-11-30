@@ -870,3 +870,104 @@ describe('page outline rows and fixes', () => {
     expect(headingLevelOps(deep.heading, 2)).toBeNull();
   });
 });
+
+describe('collection layouts (#2305)', () => {
+  /** A team with an entry page and an index, each published, and its entry layout as a new collection has it. */
+  function team() {
+    const s = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: true, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
+    ]).state;
+    const layout = s.collections.team.settings.template!;
+    const named = (name: string) => Object.values(layout.nodes).find((n) => n.name === name)!.id;
+    return { s, layout, title: named('Title'), header: named('Header column'), reading: named('Reading column') };
+  }
+  const template = { kind: 'template', id: 'team' } as const;
+  const archive = { kind: 'archive', id: 'team' } as const;
+  const heading = (id: string, tag: string, text: string): TextNode => ({ id, kind: 'text', tag, text });
+  /** Adds headings at the end of a layout element's children. */
+  const addTo = (tree: { nodes: Record<string, GraphNode> }, parent: string, ...nodes: TextNode[]) => {
+    for (const n of nodes) {
+      tree.nodes[n.id] = n;
+      (tree.nodes[parent] as { children: string[] }).children.push(n.id);
+    }
+  };
+
+  it('lists the entry title a new layout shows as its Heading 1, with nothing to review', () => {
+    const { s, title } = team();
+    const outline = pageOutline(s, template);
+    expect(outline.rows.map((r) => [r.heading.level, r.heading.field, r.heading.nodeId, !!r.title])).toEqual([[1, 'Title', title, true]]);
+    expect(outline.review).toMatchObject({ missingTitle: false, extraTitles: false, skips: [] });
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('warns when an entry layout has no Heading 1, two of them, or skips a level, and leads to the heading', () => {
+    const missing = team();
+    (missing.layout.nodes[missing.title] as TextNode).tag = 'h2';
+    expect(headingWarnings(missing.s)).toEqual([
+      expect.objectContaining({
+        code: 'HEADING_MISSING_H1',
+        owner: template,
+        nodeId: missing.title,
+        message: 'Team layout: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.'
+      })
+    ]);
+    // The outline offers the one-step fix, which settles the warning.
+    const fix = pageOutline(missing.s, template).titleFix!;
+    expect(fix.heading.nodeId).toBe(missing.title);
+    expect(headingWarnings(applyOperations(missing.s, headingLevelOps(fix.heading, 1)!).state)).toEqual([]);
+
+    const twice = team();
+    addTo(twice.layout, twice.header, heading('n_again', 'h1', 'Meet the team'));
+    expect(headingWarnings(twice.s)).toEqual([expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: template, nodeId: 'n_again' })]);
+    expect(headingWarnings(twice.s)[0].message).toContain('the entry’s title and “Meet the team”');
+
+    const skip = team();
+    addTo(skip.layout, skip.header, heading('n_deep', 'h4', 'Role'));
+    expect(headingWarnings(skip.s)).toEqual([
+      expect.objectContaining({ code: 'HEADING_LEVEL_SKIP', owner: template, nodeId: 'n_deep', message: 'Team layout: “Role” is a Heading 4 right after a Heading 1, so the outline skips a level. Make it Heading 2.' })
+    ]);
+    const row = pageOutline(skip.s, template).rows.find((r) => r.heading.nodeId === 'n_deep')!;
+    expect(row).toMatchObject({ skip: { after: 1, suggest: 2 }, fix: 2 });
+    expect(headingTarget(skip.s, row.heading)).toEqual({ owner: template, instancePath: [], nodeId: 'n_deep' });
+    expect(headingWarnings(applyOperations(skip.s, headingLevelOps(row.heading, 2)!).state)).toEqual([]);
+  });
+
+  it('judges no level across the entry’s own text, whose headings each entry decides', () => {
+    const { s, layout, reading } = team();
+    addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('counts the index’s own Heading 1 above an index layout', () => {
+    const { s } = team();
+    s.collections.team.settings.archiveTemplate = { rootIds: ['n_a', 'n_b'], nodes: { n_a: heading('n_a', 'h2', 'Our people'), n_b: heading('n_b', 'h3', 'Leadership') } };
+    expect(headingWarnings(s)).toEqual([]);
+
+    (s.collections.team.settings.archiveTemplate.nodes.n_a as TextNode).tag = 'h1';
+    (s.collections.team.settings.archiveTemplate.nodes.n_b as TextNode).tag = 'h2';
+    expect(headingWarnings(s)).toEqual([
+      expect.objectContaining({
+        code: 'HEADING_MULTIPLE_H1',
+        owner: archive,
+        nodeId: 'n_a',
+        message:
+          'Team archive layout: the index’s own heading is its Heading 1, and “Our people” is another, so screen readers announce more than one page title. Make it Heading 2, unless it is meant to be one.'
+      })
+    ]);
+    const rows = pageOutline(s, archive).rows;
+    expect(rows[0]).toMatchObject({ extraTitle: true, fix: 2 });
+    expect(rows[0].title).toBeUndefined();
+
+    (s.collections.team.settings.archiveTemplate.nodes.n_a as TextNode).tag = 'h4';
+    (s.collections.team.settings.archiveTemplate.nodes.n_b as TextNode).tag = 'h4';
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId, d.message.split(', so')[0]])).toEqual([['HEADING_LEVEL_SKIP', 'n_a', 'Team archive layout: “Our people” is a Heading 4 right after a Heading 1']]);
+  });
+
+  it('leaves a layout no published entry or index page shows alone', () => {
+    const { s, layout, header } = team();
+    addTo(layout, header, heading('n_deep', 'h4', 'Role'));
+    s.collections.team.entries.en_ruiz.draft = true;
+    expect(headingWarnings(s)).toEqual([]);
+  });
+});
