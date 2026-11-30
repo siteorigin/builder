@@ -42,7 +42,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const [showFile, setShowFile] = useState(false);
   const shown = useCallback((dirty: boolean, draft: string) => setTyped(dirty ? draft : null), []);
   // The documents it lists are worked out once per project state; typing changes only its opening.
-  const preview = useMemo(() => (settings.llmsTxt ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null), [state, typed, settings.llmsTxt]);
+  const preview = useMemo(() => (settings.llmsTxt && !siteNoindex(site) ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null), [state, typed, settings.llmsTxt, site]);
   const own = typeof site.llmsSummary === 'string' ? site.llmsSummary : '';
   const described = typeof site.description === 'string' && site.description.trim() !== '';
   // One line for what the index opens with now; how to change that is behind the field's info button.

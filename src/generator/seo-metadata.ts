@@ -10,7 +10,7 @@
  * draft that holds an address never hides the published entry that gets it.
  */
 import type { AssetRecord, Collection, EntryDoc, EntrySeo, PageDoc, PageSeo, ProjectState } from '@shared/types';
-import { siteNoindex, storedCanonical, type ArchiveSeo, type EffectiveSeo, type SeoImageSource, type SeoSubject, type SeoVisibility } from '@shared/seo';
+import { storedCanonical, type ArchiveSeo, type EffectiveSeo, type SeoImageSource, type SeoSubject, type SeoVisibility } from '@shared/seo';
 import { pageSharing } from '@shared/sharing';
 import { libraryAlt } from '@shared/asset-alt';
 import { featuredPicture } from '@shared/entry-fields';
@@ -185,7 +185,6 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
   const base = publicUrl(site) ?? null;
   const { title, description } = archiveWords(state, archive);
   const noindex = archiveNoindex(state, archive);
-  const listedOff = noindex || siteNoindex(site);
   const siteImage = text(site.socialImage) || null;
   const found = siteImage ? own(state.assets?.assets, siteImage) : undefined;
   const image = found?.kind === 'image' ? found : undefined;
@@ -214,8 +213,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     searchHidden: false,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive. The files for
     // AI agents list only a collection's index (generator/llms.ts), as long as robots.txt lets crawlers there.
-    // The site hidden from search engines as a whole lists none of them anywhere, while each keeps its own setting.
-    visibility: { website: true, indexable: !listedOff, sitemap: !!base && !listedOff && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !listedOff, llms: !listedOff && !routeClosed(state, archive.route), news: false }
+    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: !noindex && !routeClosed(state, archive.route), news: false }
   };
 }
 
@@ -235,15 +233,13 @@ function website(state: ProjectState) {
 export function createSeoResolver(state: ProjectState): SeoResolver {
   const base = publicUrl(state.site) ?? null;
   const rules = crawlerRules(state.site);
-  const hidden = siteNoindex(state.site);
   let live: ReturnType<typeof website> | undefined;
   const onSite = () => (live ??= website(state));
   const cache = new Map<string, EffectiveSeo | null>();
 
   /** Where a document is published, and what that means for each output. */
   const visibility = (on: boolean, meta: SeoMetadata, news: boolean): SeoVisibility => {
-    // The site hidden from search engines as a whole (shared/seo.ts) makes none of its documents indexable.
-    const indexable = on && !meta.noindex && !hidden;
+    const indexable = on && !meta.noindex;
     // Listed at its public URL, so only once the site has one.
     const listed = indexable && !!base;
     // A copy whose canonical URL names another address leaves the sitemap to that one, as search engines ask, and

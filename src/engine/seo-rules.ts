@@ -119,6 +119,28 @@ const baseUrl: SeoAuditRule = {
   }
 };
 
+/**
+ * The whole site asks search engines not to list it (Site visibility), as a staging site does until it goes live.
+ * Every other check still judges the site as it would be listed, so it is ready the day the switch goes off.
+ */
+const siteHidden: SeoAuditRule = {
+  id: 'site-noindex',
+  check({ state }) {
+    if (!siteNoindex(state.site)) return [];
+    return [
+      finding('technical', {
+        severity: 'warning',
+        code: 'SEO_SITE_NOINDEX',
+        message: 'The whole site asks search engines not to list it.',
+        site: 'noindex',
+        explanation: 'Site visibility hides every page from search engines and leaves out the sitemap and the files for AI agents, as for a staging site or an intranet. Turn it off when the site should be found.',
+        aiFixable: false,
+        destination: { kind: 'site', field: 'noindex' }
+      })
+    ];
+  }
+};
+
 const homeNoindex: SeoAuditRule = {
   id: 'home-noindex',
   check({ state, resolver }) {
@@ -1005,6 +1027,7 @@ const collectionArchives: SeoAuditRule = {
 export const BASELINE_SEO_RULES: readonly SeoAuditRule[] = [
   baseUrl,
   canonicalOverrides,
+  siteHidden,
   homeNoindex,
   textRule('titles', 'title'),
   textRule('descriptions', 'description'),

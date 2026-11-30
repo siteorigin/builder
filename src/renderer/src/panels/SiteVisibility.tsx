@@ -24,7 +24,7 @@ export function SiteVisibilityFields({ site, onChange }: { site: SiteDoc; onChan
       label="Hide from search engines"
       hint={SITE_NOINDEX_HINT}
       infoLabel="Hide from search engines"
-      info="Every page, entry and archive asks search engines not to list it, and the host is asked the same for every file, PDFs too. The sitemap, llms.txt, llms-full.txt and Markdown copies are left out. robots.txt still lets crawlers in, so they can read that. Each page’s own Hide from search engines setting is kept for when this is turned off. This doesn’t keep anyone out: for a private site, such as an intranet, limit who can reach it at your host or on your network."
+      info="Every page, entry and archive asks search engines not to list it, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. On a static host that reads _headers or vercel.json, files such as PDFs are covered too; a Node.js server needs that header set at the server or proxy. Crawlers keeps its rules: crawlers it lets in read this, and any it keeps out can’t. Each page’s own Hide from search engines setting is kept for when this is turned off. This doesn’t keep anyone out: for a private site, such as an intranet, limit who can reach it at your host or on your network."
     />
   );
 }

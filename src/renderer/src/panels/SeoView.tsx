@@ -432,11 +432,11 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
   // all-clear never stands over a Service or Product the page can't describe yet.
   const findings = [...(row ? docFindings(row) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
-  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : null;
+  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : row?.listed && !doc.draft && siteNoindex(seen.site) ? 'Site visibility hides the whole site from search engines. What follows is how it would show once they may list it.' : null;
   // Site-wide, so not one of the document's own findings: without a public URL no result or shared link can give its
   // address. Said once here, with the way to fix it, rather than under every preview.
   const noAddress = !doc.draft && !publicUrl(seen.site);
-  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress;
+  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   const previewsRef = useRef<HTMLDivElement>(null);
   /** Bring a field into view and put the cursor in it, as a finding's link does. */
@@ -710,7 +710,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                 />
               ) : (
                 <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its term archives off in its settings to leave it out of the website.">
-                  <p className="seo-archive-value">Can be listed</p>
+                  <p className="seo-archive-value">{siteNoindex(state.site) ? 'Asked not to list it: Site visibility hides the whole site' : 'Can be listed'}</p>
                 </Field>
               )}
             </section>

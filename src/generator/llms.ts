@@ -99,7 +99,8 @@ function listedRoutes(state: ProjectState): Array<{ subject: ListedSubject; rout
 
 /** Whether a document has a Markdown copy beside its page: the site writes them, and agents are told of it. */
 export function hasMarkdownMirror(state: ProjectState, subject: ListedSubject): boolean {
-  return state.site.markdownMirrors === true && listedRoute(state, subject) !== null;
+  // A site hidden from search engines as a whole writes no Markdown copies (addDiscoveryFiles), so none is pointed to.
+  return state.site.markdownMirrors === true && !siteNoindex(state.site) && listedRoute(state, subject) !== null;
 }
 
 /**

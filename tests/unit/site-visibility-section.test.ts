@@ -37,6 +37,8 @@ describe('Site visibility', () => {
     expect(html).toContain('Hide from search engines');
     expect(html).toContain('Anyone with its address can still open it.');
     expect(html).toContain('limit who can reach it at your host or on your network');
-    expect(html).toContain('robots.txt still lets crawlers in');
+    expect(html).toContain('a Node.js server needs that header set at the server or proxy');
+    // Said the same while the site is hidden.
+    expect(shown({ noindex: true })).toContain('Anyone with its address can still open it.');
   });
 });
