@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { GraphNode, InstanceNode, ListItem } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { pdfPages, pdfSheets, squash, type PdfSheet } from './pdf-text';
@@ -45,6 +46,20 @@ const CONTACT_VALUES = ['bookings@harbour-studio.example', '+1 555 0199', '12 Ha
 const NOT_CONNECTED = 'This form is not connected to a form service yet';
 const HEADER_ACTION = 'Book a site visit';
 const COPYRIGHT = '© 2026 Test Studio. All rights reserved.';
+/** The header's search link, as its visually hidden label reads. */
+const SEARCH_LINK = 'Search';
+/** The footer's page links, social links and legal links: ways around the site that do nothing on paper. */
+const FOOTER_LINKS = [
+  { id: 'fl_work', label: 'Selected projects', link: { type: 'url', target: '/projects/' } },
+  { id: 'fl_journal', label: 'Studio journal', link: { type: 'url', target: '/journal/' } }
+];
+const FOOTER_SOCIAL = [{ id: 'fs_insta', icon: 'instagram', label: 'Test Studio on Instagram', link: { type: 'url', target: 'https://www.instagram.com/' } }];
+const FOOTER_LEGAL = [{ id: 'fg_privacy', label: 'Privacy notice', link: { type: 'url', target: '/privacy/' } }];
+/** The footer's contact details, which a handout keeps. */
+const FOOTER_CONTACT = [
+  { id: 'fc_mail', label: 'studio-desk@harbour.example', link: { type: 'email', target: 'studio-desk@harbour.example' } },
+  { id: 'fc_road', label: '40 Quay Road, Millbrook', link: { type: 'none', target: '' } }
+];
 const PLAIN_HEADING = 'Getting to the studio';
 const PLAIN_TEXT = 'The studio is a short walk from Millbrook station, with parking on Harbour Lane.';
 const PLAIN_MORE = 'Visitors are welcome by appointment on weekdays.';
@@ -67,10 +82,17 @@ const SECTIONS: Array<[string, string]> = [
 
 /**
  * The exported contact page: contact details and the FAQ from the starter, then pricing, a contact form, and a plain
- * section whose heading is not in a heading group.
+ * section whose heading is not in a heading group. The header shows its search link (to a Search page of its own), and
+ * the footer has page, social and legal links beside its contact details.
  */
 function exportedSite() {
-  const s = createStarterState('business', 'Test Studio', false);
+  const starter = createStarterState('business', 'Test Studio', false);
+  const s = structuredClone(
+    applyOperations(starter, [
+      { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
+    ]).state
+  );
   const contact = Object.values(s.pages).find((p) => p.route === '/contact/');
   if (!contact) throw new Error("Expected the starter's contact page");
   const add = (componentId: string, props: Record<string, unknown>) => {
@@ -113,10 +135,10 @@ function exportedSite() {
   plain.slots = { content: children.map((c) => c.id) };
   for (const child of children) contact.nodes[child.id] = child;
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-  header.props = { ...header.props, ctaLabel: HEADER_ACTION, ctaLink: { type: 'email', target: 'hello@example.com' } };
+  header.props = { ...header.props, ctaLabel: HEADER_ACTION, ctaLink: { type: 'email', target: 'hello@example.com' }, showSearch: true };
   // The starter dates its copyright from the clock; the test needs the same text every year.
   const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-  footer.props = { ...footer.props, copyright: COPYRIGHT };
+  footer.props = { ...footer.props, copyright: COPYRIGHT, links: FOOTER_LINKS, social: FOOTER_SOCIAL, legal: FOOTER_LEGAL, contact: FOOTER_CONTACT };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css, pageFile: pageFile(contact) };
@@ -270,6 +292,34 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
       const controls = [SUBMIT, HEADER_ACTION, 'Send the request', 'Submit the request', 'Clear the request', 'Reset the request', 'Request a callback', 'Menu', NOT_CONNECTED];
       for (const control of controls)
         expect(text, control).not.toContain(squash(control));
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
+  it('leaves out the header’s search link and the footer’s page, social and legal links, keeping its contact details and copyright (#2167)', async () => {
+    const page = await openSite(browser, []);
+    try {
+      const shown = () =>
+        page.evaluate<Record<string, boolean>>(`(() => {
+          const seen = (sel) => [...document.querySelectorAll(sel)].some((el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().height > 0);
+          return {
+            search: seen('.so-header__search'),
+            links: seen('footer .footer__explore'),
+            social: seen('footer .footer__social'),
+            legal: seen('footer .footer__legal'),
+            contact: seen('footer .footer__contact'),
+            copyright: seen('footer .footer__copyright')
+          };
+        })()`);
+      const all = { search: true, links: true, social: true, legal: true, contact: true, copyright: true };
+      expect(await shown()).toEqual(all);
+      await page.emulateMedia({ media: 'print' });
+      expect(await shown()).toEqual({ ...all, search: false, links: false, social: false, legal: false });
+      await page.emulateMedia({ media: null });
+      const text = squash((await print(page)).join('\n'));
+      for (const kept of [...FOOTER_CONTACT.map((c) => c.label), COPYRIGHT]) expect(text, kept).toContain(squash(kept));
+      for (const left of [...FOOTER_LINKS.map((l) => l.label), ...FOOTER_LEGAL.map((l) => l.label)]) expect(text, left).not.toContain(squash(left));
     } finally {
       await page.context().close();
     }
