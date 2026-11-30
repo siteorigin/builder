@@ -4,7 +4,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
 import { contentModeRefusal } from '@engine/content-mode';
-import { translationReview, translationsToReview } from '@shared/translation-review';
+import { validateState } from '@engine/validate';
+import { TRANSLATION_REVIEW_CODE, translationReview, translationsToReview } from '@shared/translation-review';
+import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -159,5 +161,23 @@ describe('translation review (#2127)', () => {
     const after = applyOperations(s, ops).state;
     expect(toReview(after, fr)).toEqual([en]);
     expect(copyEditorBatchProblem(s, after, ops)).toBeNull();
+  });
+
+  it('lists each page needing review in Project health, leading to its Translation review', () => {
+    const { s, en, fr, de } = trilingual();
+    let t = apply(s, editText(s, en, 'Prices from €110'));
+    t = apply(t, editText(t, de, 'Preise ab 110 €'));
+    const found = validateState(t).filter((d) => d.code === TRANSLATION_REVIEW_CODE);
+    // German has been edited since, so only French is still behind.
+    expect(found.map((d) => d.owner)).toEqual([{ kind: 'page', id: fr }]);
+    expect(found[0].severity).toBe('warning');
+    expect(found[0].message).toContain(t.pages[en].title);
+    const dest = destinationForDiagnostic(t, found[0]);
+    expect(dest).toEqual({ kind: 'pageSeo', pageId: fr, field: 'translationReview' });
+    expect(destinationLabel(dest!)).toBe('Go to Translation review');
+    // Advice only: it never stops a save.
+    expect(validateState(t, { sectionLinks: false }).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
+    const cleared = apply(t, { type: 'page.update', pageId: fr, translationUpToDate: true });
+    expect(validateState(cleared).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
   });
 });
