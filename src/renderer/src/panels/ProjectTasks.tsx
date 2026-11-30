@@ -112,7 +112,7 @@ function TaskList() {
 
   const linkMenu = (current: ProjectTaskTarget | undefined, el: HTMLElement, choose: (t: ProjectTaskTarget | null) => void) => {
     const { here, pages, entries, site } = taskLinkChoices();
-    const pick = (c: { label: string; target: ProjectTaskTarget }): MenuItem => ({ label: c.label, onSelect: () => choose(c.target) });
+    const pick = (c: { label: string; hint?: string; target: ProjectTaskTarget }): MenuItem => ({ label: c.label, hint: c.hint, onSelect: () => choose(c.target) });
     const items: MenuItem[] = [
       ...(here.length ? [{ heading: 'Link to' } as MenuItem, ...here.map(pick)] : []),
       ...(pages.length ? [{ heading: 'Pages' } as MenuItem, ...pages.map(pick)] : []),

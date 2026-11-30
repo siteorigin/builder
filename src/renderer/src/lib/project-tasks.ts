@@ -72,9 +72,14 @@ export function openTaskTarget(target: ProjectTaskTarget): void {
   }
 }
 
+/** A title as text: a hand-edited document may hold anything, and one bad title must not stop the menu opening. */
+const titled = (title: unknown): string => (typeof title === 'string' ? title.trim() : '');
+
 /** A place a task can be linked to from where the author is now, and what the choice is called. */
 export interface TaskLinkChoice {
   label: string;
+  /** Tells two places with one title apart: a page's address, an entry's slug. */
+  hint?: string;
   target: ProjectTaskTarget;
 }
 
@@ -114,13 +119,13 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
     for (const id of state.site.pageOrder) {
       if (!Object.hasOwn(state.pages, id)) continue;
       const target = { kind: 'page' as const, pageId: id };
-      if (!taken.has(JSON.stringify(target))) pages.push({ label: state.pages[id].title?.trim() || 'Untitled page', target });
+      if (!taken.has(JSON.stringify(target))) pages.push({ label: titled(state.pages[id].title) || 'Untitled page', hint: typeof state.pages[id].route === 'string' ? state.pages[id].route : undefined, target });
     }
     for (const c of Object.values(state.collections ?? {})) {
       const choices: TaskLinkChoice[] = [];
       for (const e of orderedEntries(c)) {
         const target = { kind: 'entry' as const, entryId: e.id };
-        if (!taken.has(JSON.stringify(target))) choices.push({ label: e.title?.trim() || 'Untitled entry', target });
+        if (!taken.has(JSON.stringify(target))) choices.push({ label: titled(e.title) || 'Untitled entry', hint: typeof e.slug === 'string' ? e.slug : undefined, target });
       }
       if (choices.length) entries.push({ heading: c.settings.name?.trim() || 'Entries', choices });
     }

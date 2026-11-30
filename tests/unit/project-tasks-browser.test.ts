@@ -166,8 +166,10 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     await page.evaluate(`window.store.setState({ pageId: null, selection: null })`);
     await page.locator(`[data-task="${A}"]`).getByRole('button', { name: /link/i }).first().click();
     const items = await page.getByRole('menuitem').allInnerTexts();
-    expect(items).toEqual(expect.arrayContaining(['Launch', 'Published by', 'Languages', 'Privacy & cookies']));
-    await page.getByRole('menuitem', { name: 'Launch' }).click();
+    expect(items.some((t) => t.startsWith('This page'))).toBe(false);
+    expect(items.filter((t) => /^(Home|About)/.test(t)).length).toBeGreaterThan(0);
+    for (const name of ['Launch', 'Published by', 'Languages', 'Privacy & cookies']) expect(items.some((t) => t.startsWith(name))).toBe(true);
+    await page.getByRole('menuitem', { name: /^Launch/ }).click();
     await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, target: { kind: 'entry', entryId: 'en_launch1' } }]);
   });
 
