@@ -118,8 +118,10 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     }
   };
 
+  // A read still on its way is no reason to keep the token: Disconnect drops it.
+  const canDisconnect = !disabled && (!busy || busy === 'list');
   const disconnect = async () => {
-    if (anyBusy) return;
+    if (!canDisconnect) return;
     // Nothing read with the token being forgotten lands after this.
     const n = ++reads.current;
     setBusy('disconnect');
@@ -207,7 +209,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
           </span>
         </span>
         {connected && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => void disconnect()}>
+          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
             Disconnect
           </button>
         )}

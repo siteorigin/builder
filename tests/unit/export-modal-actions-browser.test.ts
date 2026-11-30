@@ -296,7 +296,46 @@ const HOSTING_BRIDGE = `
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
     : key === 'reviewEditions' ? async () => []
+    // Cloudflare's controls (#2499): its accounts and Pages projects as window.__cf has them, each call kept on
+    // window.__calls (never a token: a connect is kept by its token's length). A list held by window.__cf.holdList
+    // waits for window.__cf.releaseList.
+    : key === 'hostingConnect' ? async (provider, token) => {
+        window.__calls.push(['connect', provider, token.length]);
+        if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
+        window.__connected = [...window.__connected, provider];
+        return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
+      }
+    : key === 'hostingDisconnect' ? async (provider) => {
+        window.__calls.push(['disconnect', provider]);
+        window.__connected = window.__connected.filter((p) => p !== provider);
+        return { ok: true, connection: { provider, available: true, connected: false, capabilities: { targets: {} } }, accounts: [] };
+      }
+    : key === 'hostingListSites' ? async (provider) => {
+        window.__calls.push(['list', provider]);
+        if (window.__cf.holdList) await new Promise((r) => (window.__cf.releaseList = r));
+        return window.__cf.listAnswer ?? { ok: true, accounts: window.__cf.accounts, sites: window.__cf.sites };
+      }
+    : key === 'hostingCreateSite' ? async (provider, accountId, name, kind) => {
+        window.__calls.push(['create', provider, accountId, name, kind]);
+        if (window.__cf.createAnswer) return window.__cf.createAnswer;
+        const site = { id: 'new-' + name, name, accountId, kind, url: 'https://' + name + '.pages.dev' };
+        window.__cf.sites = [...window.__cf.sites, site];
+        return { ok: true, site };
+      }
+    : key === 'hostingSetBinding' ? async (target) => {
+        window.__calls.push(['bind', target]);
+        window.__binding = target && { ...target, id: 'hb_cf' + String(window.__calls.length).padStart(20, '0'), receipt: null };
+        return { ok: true, binding: window.__binding };
+      }
     : any('project.' + String(key)) });
+  window.__cf = {
+    accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
+    sites: [
+      { id: 'p-a', name: 'studio-site', accountId: 'acc-a', kind: 'pages', url: 'https://studio-site.pages.dev' },
+      { id: 'p-b', name: 'studio-site', accountId: 'acc-b', kind: 'pages', url: 'https://studio-site-b.pages.dev' },
+      { id: 'w-a', name: 'studio-api', accountId: 'acc-a', kind: 'worker', url: null }
+    ]
+  };
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -1744,5 +1783,118 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+  describe('Cloudflare (#2499)', () => {
+    const host = () => page.getByTestId('host-panel-cloudflare');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    const showCloudflare = async () => {
+      await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Cloudflare' }).click();
+      await host().waitFor();
+    };
+
+    it('draws its brand mark, named, in the text colour of either appearance', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      const mark = host().getByRole('img', { name: 'Cloudflare logo' });
+      expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
+      expect(await mark.locator('path').getAttribute('d')).toMatch(/^M16\.5088 16\.8447/);
+      // The host switcher carries the mark beside the name, hidden from assistive technology.
+      const option = page.getByTestId('publish-hosts').getByRole('radio', { name: 'Cloudflare' });
+      expect(await option.locator('svg[data-host-mark="cloudflare"]').getAttribute('aria-hidden')).toBe('true');
+      const colours = () => mark.evaluate((el) => [getComputedStyle(el).fill, getComputedStyle(el).color, getComputedStyle(el.closest('.host-panel')!).color, getComputedStyle(el.closest('.host-panel')!).backgroundColor]);
+      const light = await colours();
+      await page.evaluate(`document.documentElement.dataset.appearance = 'dark'`);
+      const dark = await colours();
+      // The mark is drawn in the text's own colour, which differs between the two appearances.
+      expect(light[0]).toBe(light[1]);
+      expect(dark[0]).toBe(dark[1]);
+      expect(dark[0]).not.toBe(light[0]);
+      expect(dark[3]).not.toBe(light[3]);
+    });
+
+    it('connects a token, never keeping it in the field, and links to where a token is made with the permission it needs', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
+      await host().getByRole('button', { name: 'Create an API token' }).click();
+      await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
+      const field = host().getByLabel('API token', { exact: true });
+      expect(await field.getAttribute('type')).toBe('password');
+
+      await page.evaluate(`window.__cf.refuse = 'Cloudflare refused the API token.'`);
+      await field.fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('Cloudflare refused the API token.');
+      expect(await field.inputValue()).toBe('');
+
+      await page.evaluate(`window.__cf.refuse = undefined`);
+      await page.evaluate('window.__cf.holdList = true');
+      await field.fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      // Emptied as it is sent; the form goes once Cloudflare accepts the token.
+      await expect.poll(async () => (await field.count()) === 0 || (await field.inputValue()) === '').toBe(true);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      await expect.poll(() => page.evaluate('typeof window.__cf.releaseList')).toBe('function');
+      await page.evaluate('window.__cf.releaseList()');
+      expect((await calls()).filter((c) => c[0] === 'connect')).toEqual([['connect', 'cloudflare', 'cf-token-0123456789abcdef'.length], ['connect', 'cloudflare', 'cf-token-0123456789abcdef'.length]]);
+      // Its Pages projects are read once connected; a Worker is not offered for a static website.
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site');
+      expect(await host().innerText()).not.toContain('studio-api');
+    });
+
+    it('picks an account when the token reaches several, and chooses that account’s project', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+      await host().getByLabel('Account').selectOption({ label: 'Agency' });
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      await host().getByRole('button', { name: 'Publish to studio-site' }).click();
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'p-b', siteName: 'studio-site', mode: 'static' }]]);
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
+      await expect.poll(() => host().getByTestId('cloudflare-projects').locator('li.is-bound').innerText()).toContain('studio-site-b.pages.dev');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('makes a Pages project with a valid name and chooses it, and says when the name is taken', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.accounts = [window.__cf.accounts[0]];" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
+      expect(await host().getByLabel('Account').count()).toBe(0);
+      const name = host().getByLabel('New Pages project');
+      await name.fill('  Bookshop Café & Co!  ');
+      expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('bookshop-cafe-co');
+      await page.evaluate(`window.__cf.createAnswer = { ok: false, code: 'invalid', message: 'This Cloudflare account already has a Pages project named bookshop-cafe-co.' }`);
+      await host().getByRole('button', { name: 'Make and choose' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('already has a Pages project named bookshop-cafe-co');
+      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
+
+      await page.evaluate(`window.__cf.createAnswer = undefined`);
+      await host().getByRole('button', { name: 'Make and choose' }).click();
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind').map((c) => (c[1] as { siteId: string }).siteId)).toEqual(['new-bookshop-cafe-co']);
+      expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'bookshop-cafe-co', 'pages']);
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Cloudflare');
+      expect(await name.inputValue()).toBe('');
+    });
+
+    it('says what Cloudflare said when the projects cannot be read', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.listAnswer = { ok: false, code: 'failed', message: 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.' };" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('Cloudflare is limiting requests');
+    });
+
+    it('disconnects, and a list still on its way afterwards brings nothing back', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.holdList = true;" });
+      await showCloudflare();
+      await expect.poll(() => page.evaluate('typeof window.__cf.releaseList')).toBe('function');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
+      // Cloudflare stays shown, though no host is connected now.
+      expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('cloudflare');
+      await page.evaluate('window.__cf.releaseList()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+      expect(await host().getByTestId('cloudflare-projects').count()).toBe(0);
+      expect(await host().getByLabel('API token', { exact: true }).count()).toBe(1);
+      expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([['disconnect', 'cloudflare']]);
+    });
   });
 });

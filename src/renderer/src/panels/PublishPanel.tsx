@@ -436,7 +436,20 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
         </div>
         <div className="publish-host" data-testid="publish-host" data-host={shown}>
           {Panel && shownConnection ? (
-            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget} />
+            <Panel
+              connection={shownConnection}
+              binding={binding?.provider === shown ? binding : null}
+              disabled={locked}
+              // The host whose controls were used stays shown, though disconnecting it leaves another to show by default.
+              refresh={() => {
+                setChosen(shown);
+                hosting.refresh();
+              }}
+              setTarget={(target) => {
+                setChosen(shown);
+                return hosting.setTarget(target);
+              }}
+            />
           ) : (
             <p className="publish-host-status">
               <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
