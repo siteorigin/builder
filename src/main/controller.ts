@@ -90,7 +90,7 @@ import { createAgentSources } from './sources/agent';
 import { holdsSecretValue, sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
-import { createAgentEndpoints } from './project/agent-endpoints';
+import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
@@ -152,7 +152,7 @@ import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
-import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointWrite } from './project/endpoints';
+import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
@@ -6040,6 +6040,24 @@ export class Controller {
     return { s };
   }
 
+  /**
+   * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
+   * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
+   * the dialog was shown in. None for a site built as a Node.js server, which answers them.
+   */
+  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }> {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+    if (runsOnNode(s.state.site)) return { ok: true, routes: [], complete: true };
+    try {
+      const found = await staticExportEndpoints(s.dir);
+      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+      return { ok: true, ...found };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
   /** The project's own API endpoints, by route. */
   async listEndpoints(opening: unknown): Promise<{ ok: true; endpoints: EndpointFile[] } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening);
@@ -6076,16 +6094,27 @@ export class Controller {
   }
 
   /**
+   * Delete an endpoint the author has open, while it still holds what was read (`hash`), and the folders it leaves
+   * empty. The preview stops answering it as it would after any deletion.
+   */
+  async deleteEndpoint(file: unknown, hash: unknown, opening: unknown): Promise<EndpointDelete> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    if (typeof file !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Choose an endpoint.' };
+    return this.landEndpoint(at.s, [file], (fence) => deleteEndpoint(at.s.dir, file, hash, fence));
+  }
+
+  /**
    * Run an endpoint write (`write`, given the fence to write through) so the preview runs what it wrote before this
    * resolves (#2234): its files land with the preview's hot updates held and are then handed to it, as a save's are,
    * so Vite takes them at once (a file made in a folder made just now is otherwise missed by the watcher, and a test
    * request answers 404). A preview of a private copy brings the copy up to date instead. A new endpoint's `route` is
    * waited for too, as SvelteKit adds a route to its list a moment after Vite has the file.
    */
-  private async landEndpoint(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<EndpointWrite>, route?: string): Promise<EndpointWrite> {
+  private async landEndpoint<T extends EndpointWrite | EndpointDelete>(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<T>, route?: string): Promise<T> {
     const fence = this.writeFence(s);
     let release: ((files: string[]) => void) | null = null;
-    let r: EndpointWrite | null = null;
+    let r: T | null = null;
     let broke = false;
     try {
       r = await write((change) =>
@@ -6110,7 +6139,7 @@ export class Controller {
       await this.stageSync.catch(() => undefined);
     } else this.notifyPreview(s.revision);
     const dev = this.dev;
-    if (!(await this.previewPublished(s.revision, 10_000)) || !route || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
+    if (!(await this.previewPublished(s.revision, 10_000)) || !route || !('endpoint' in r) || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
     const at = dev.url;
     const preview = loopbackPreview(at);
     if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && dev.url === at && !this.closing });

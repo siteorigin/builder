@@ -20,6 +20,7 @@
   .ep-editor { display: flex; flex-direction: column; gap: 6px; }
   .ep-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ep-editor-file { font-size: 11.5px; overflow-wrap: anywhere; }
+  .ep-editor-actions { display: flex; flex: none; gap: 6px; }
   /* The dock is narrower than the code editor's one-row status strip, so here it is two rows: what the code is, then
      Wrap and the caret. The key hint takes the first row's place while the editor has focus (endpoint code has no
      live check, so no finding is ever hidden). The strip never changes height: nothing under the pointer moves, and

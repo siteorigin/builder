@@ -3,11 +3,11 @@
  * goes, and reading, saving and making them on disk without following a link or overwriting an edit made meanwhile.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { endpointAnswers, endpointFileFor, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, newEndpointProblem, newEndpointRoute, parseHeaderLines, shownBody } from '@shared/endpoints';
-import { createEndpoint, endpointHash, listEndpoints, readEndpoint, saveEndpoint } from '../../src/main/project/endpoints';
+import { createEndpoint, deleteEndpoint, endpointHash, listEndpoints, readEndpoint, saveEndpoint } from '../../src/main/project/endpoints';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -222,6 +222,54 @@ describe('endpoints on disk', () => {
     // A route an endpoint in a group already answers is the same route to SvelteKit.
     write(dir, 'src/routes/(shop)/api/cart/+server.ts', 'export const GET = () => new Response("");');
     expect(await createEndpoint(dir, '/api/cart', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+  });
+
+  it('deletes an endpoint while it holds what was read, with the folders it leaves empty below src/routes/api (#2141)', async () => {
+    const dir = temp();
+    const file = 'src/routes/api/posts/latest/+server.ts';
+    write(dir, file, 'one');
+    write(dir, 'src/routes/api/search/+server.js', 'two');
+    // Changed since it was opened: kept, and said as a conflict.
+    expect(await deleteEndpoint(dir, file, endpointHash('other'), open)).toMatchObject({ ok: false, conflict: true });
+    expect(existsSync(join(dir, file))).toBe(true);
+    // Not this app's to write now: nothing goes.
+    expect(await deleteEndpoint(dir, file, endpointHash('one'), async () => false)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, file))).toBe(true);
+    expect(await deleteEndpoint(dir, file, endpointHash('one'), open)).toEqual({ ok: true, removed: ['src/routes/api/posts/latest', 'src/routes/api/posts'] });
+    // api still holds another endpoint, so it stays.
+    expect(existsSync(join(dir, 'src/routes/api/posts'))).toBe(false);
+    expect(existsSync(join(dir, 'src/routes/api/search/+server.js'))).toBe(true);
+    expect(await deleteEndpoint(dir, file, endpointHash('one'), open)).toMatchObject({ ok: false, conflict: true, message: expect.stringContaining('removed') });
+    // The last endpoint takes its now-empty folder with it, never src/routes/api.
+    expect(await deleteEndpoint(dir, 'src/routes/api/search/+server.js', endpointHash('two'), open)).toEqual({ ok: true, removed: ['src/routes/api/search'] });
+    expect(existsSync(join(dir, 'src/routes/api'))).toBe(true);
+    // One outside src/routes/api (in a group of its own) leaves its folders as they are.
+    write(dir, 'src/routes/(shop)/api/cart/+server.ts', 'cart');
+    expect(await deleteEndpoint(dir, 'src/routes/(shop)/api/cart/+server.ts', endpointHash('cart'), open)).toEqual({ ok: true, removed: [] });
+    expect(existsSync(join(dir, 'src/routes/(shop)/api/cart'))).toBe(true);
+    // A folder whose name only starts with api is not below it.
+    write(dir, 'src/routes/apiary/+server.js', 'bees');
+    expect(await deleteEndpoint(dir, 'src/routes/apiary/+server.js', endpointHash('bees'), open)).toEqual({ ok: true, removed: [] });
+    expect(existsSync(join(dir, 'src/routes/apiary'))).toBe(true);
+  });
+
+  it('keeps a folder that holds anything else, and deletes nothing that is not the developer’s endpoint or is reached through a link', async () => {
+    const dir = temp();
+    write(dir, 'src/routes/api/feed/+server.js', 'feed');
+    write(dir, 'src/routes/api/feed/helpers.js', 'export {}');
+    expect(await deleteEndpoint(dir, 'src/routes/api/feed/+server.js', endpointHash('feed'), open)).toEqual({ ok: true, removed: [] });
+    expect(existsSync(join(dir, 'src/routes/api/feed/helpers.js'))).toBe(true);
+    write(dir, 'src/routes/+page.svelte', '<h1>Home</h1>');
+    expect(await deleteEndpoint(dir, 'src/routes/+page.svelte', endpointHash('<h1>Home</h1>'), open)).toMatchObject({ ok: false });
+    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: { 'src/routes/g/+server.js': 'x' } }));
+    write(dir, 'src/routes/g/+server.js', 'x');
+    expect(await deleteEndpoint(dir, 'src/routes/g/+server.js', endpointHash('x'), open)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, 'src/routes/g/+server.js'))).toBe(true);
+    const elsewhere = temp();
+    write(elsewhere, 'x/+server.js', 'secret');
+    symlinkSync(join(elsewhere, 'x'), join(dir, 'src/routes/api/linked'));
+    expect(await deleteEndpoint(dir, 'src/routes/api/linked/+server.js', endpointHash('secret'), open)).toMatchObject({ ok: false, message: expect.stringContaining('link') });
+    expect(existsSync(join(elsewhere, 'x/+server.js'))).toBe(true);
   });
 
   it.skipIf(process.platform !== 'darwin')('knows a generated file by any spelling of its path on a disk that ignores case', async () => {

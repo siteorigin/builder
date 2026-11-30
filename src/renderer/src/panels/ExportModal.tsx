@@ -1,12 +1,12 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
-import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
-import { api, editRunStatus, getState, keepSamples, setState, toast, useStore } from '../store';
+import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
+import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
 import { Modal, Segmented, Spinner, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
@@ -19,7 +19,7 @@ import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees }
 import { publishedState } from '@generator/index';
 import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { showProjectTasks } from '../lib/project-tasks';
-import { openEditorDestination } from '../lib/open-destination';
+import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
@@ -582,6 +582,66 @@ function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[]):
   return healthNotes({ seo: audit.ok ? audit.findings : [], diagnostics, shown: websiteFormProblems(state) });
 }
 
+/** Endpoint routes as the warning names them: all of a short list, the first few and a count of the rest otherwise. */
+function listEndpointRoutes(routes: string[]): string {
+  const shown = routes.slice(0, 3);
+  if (routes.length > shown.length) return `${shown.join(', ')} and ${routes.length - shown.length} more`;
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
+/** Where a fix leads, said as its button: one in a section Developer mode shows says it turns that on first (#2141). */
+const STATIC_ENDPOINT_FIXES: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
+function fixLabel(d: EditorDestination, s: State): string {
+  if (d.kind !== 'siteSection' || siteSectionShown(d.section, s)) return destinationLabel(d);
+  return `Turn on Developer mode and open ${SITE_SECTION_NAMES[d.section]}`;
+}
+
+/**
+ * The routes of the project's own endpoints a static website's build would stop at (#2141), asked of the main process
+ * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Empty for a
+ * Node.js server, and until the answer comes.
+ */
+function useStaticExportEndpoints(opening: string | undefined, node: boolean): { routes: string[]; check: () => Promise<string[] | null>; show: (routes: string[]) => void } {
+  const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
+  // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
+  const asked = useRef(0);
+  const live = useRef({ opening, node });
+  live.current = { opening, node };
+  /** Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted. */
+  const check = useCallback(async (): Promise<string[] | null> => {
+    const at = live.current.opening;
+    if (!at || live.current.node) return [];
+    const n = ++asked.current;
+    const r = await Promise.resolve()
+      .then(() => api.project.staticExportEndpoints(at))
+      .catch(() => null);
+    if (live.current.opening !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
+    const routes = r.routes.filter((x): x is string => typeof x === 'string');
+    // Shown only when no later scan was asked for since; the answer still goes to whoever asked (an export waiting on it).
+    if (n === asked.current) setFound({ opening: at, routes });
+    return routes;
+  }, []);
+  /** Show `routes` now, as the warning that stopped an export, over any scan still on its way. */
+  const show = useCallback((routes: string[]) => {
+    const at = live.current.opening;
+    if (!at) return;
+    asked.current++;
+    setFound({ opening: at, routes });
+  }, []);
+  useEffect(() => {
+    if (!opening || node) return;
+    const ask = () => void check();
+    ask();
+    window.addEventListener('focus', ask);
+    return () => {
+      // An answer still on its way is for a dialog, a project or a target that has gone.
+      asked.current++;
+      window.removeEventListener('focus', ask);
+    };
+  }, [opening, node, check]);
+  return { routes: !node && found && found.opening === opening ? found.routes : [], check, show };
+}
+
 export function ExportModal() {
   // A site built as a Node.js server (shared/deploy-target.ts) is exported as one, to start rather than upload.
   const node = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
@@ -646,6 +706,9 @@ export function ExportModal() {
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const { routes: serverEndpoints, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
+  // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
+  const developerMode = useStore((s) => !!s.settings?.developerMode);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
@@ -686,7 +749,7 @@ export function ExportModal() {
     <>
       {shown.fixes.map((d, i) => (
         <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={!!reviewBusy} onClick={() => openEditorDestination(d)}>
-          {destinationLabel(d)}
+          {fixLabel(d, getState())}
         </button>
       ))}
     </>
@@ -757,7 +820,7 @@ export function ExportModal() {
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
-  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | null>(null);
+  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | 'endpoints' | null>(null);
   // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
   const laterButton = useRef<HTMLButtonElement>(null);
   // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
@@ -767,7 +830,7 @@ export function ExportModal() {
     if (busy || !settle.current) return;
     // From a result's sample contact details: their review, open, at its first choice.
     const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'endpoints' ? (rootRef.current?.querySelector<HTMLElement>('[data-testid="export-server-endpoints"] button') ?? buttons.current.static) : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
@@ -781,16 +844,32 @@ export function ExportModal() {
     setStage(null);
     setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
+    // The endpoints the warning named when the export was asked for (#2141): none from a receipt, which hides it.
+    const warned = succeeded ? [] : serverEndpoints;
+    // The dialog the export was asked for in: one closed, or closed and opened again, meanwhile has none of its controls.
+    const dialog = getState().modal;
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
       // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
       // while they are saved, the main process is never asked for it.
       const started = await afterEditsSettle(
         () => settleEdits(),
-        async (): Promise<ExportResult | null> => {
+        async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
           if (!job) return await api.project.exportSource(format);
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
+          // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
+          // folder is chosen, the warning now naming it, so the author starts it again knowing.
+          const now = await checkServerEndpoints();
+          if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          // The project, or the dialog, gone while it was checked: nothing is exported.
+          if (getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
+          if (now?.some((r) => !warned.includes(r))) {
+            // Shown with the warning that stopped it, the receipt before it put away.
+            showServerEndpoints(now);
+            return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
+          }
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
@@ -815,6 +894,13 @@ export function ExportModal() {
       if (!r) return;
       // Called off: said beside the options, which are as they were, with the website card focused to export again. An
       // earlier report goes: shown again, it would be announced as if it were this attempt's.
+      // Stopped before it started by an endpoint the warning names now: focus goes to the warning.
+      if (r.cancelled && r.endpointsWarned) {
+        setResult(null);
+        setNotesOpen(false);
+        settle.current = 'endpoints';
+        return;
+      }
       if (r.cancelled) {
         setResult(null);
         setNotesOpen(false);
@@ -976,7 +1062,7 @@ export function ExportModal() {
           </fieldset>
         </div>
       </div>
-      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || !!reviewBusy || websiteUnavailable || undefined} aria-describedby={websiteBlockedBy.join(' ') || undefined} onClick={() => void run('static')}>
+      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || !!reviewBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
         <span className="ico"><Globe size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
@@ -1211,6 +1297,26 @@ export function ExportModal() {
                   {/* With something else in the way too, its own note says what else waits. */}
                   {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
                 </span>
+              </div>
+            )}
+            {!succeeded && serverEndpoints.length > 0 && (
+              <div className="scope-note info export-blocker" data-testid="export-server-endpoints" data-developer-mode={developerMode || undefined}>
+                <TriangleAlert aria-hidden />
+                <div className="export-note-body">
+                  <span className="export-blocker-text" id="export-server-endpoints-summary">
+                    <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
+                    <span>
+                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                    </span>
+                  </span>
+                  <span className="export-blocker-actions">
+                    {STATIC_ENDPOINT_FIXES.map((d, i) => (
+                      <button key={i} type="button" className="btn btn-sm" disabled={locked} aria-describedby="export-server-endpoints-summary" onClick={() => openEditorDestination(d)}>
+                        {fixLabel(d, getState())}
+                      </button>
+                    ))}
+                  </span>
+                </div>
               </div>
             )}
             {state && draftLinks.length > 0 && (

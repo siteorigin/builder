@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -99,6 +99,32 @@ describe('the Endpoints panel', () => {
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toContain('"hi"');
     expect(await c.listEndpoints(opening)).toMatchObject({ ok: true, endpoints: [{ route: '/api/search', methods: ['GET'] }] });
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
+  });
+
+  it('names the endpoints a static website would stop at, with Developer mode off too, and none for a Node.js server (#2141)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    mkdirSync(join(dir, 'src/routes/api/search'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'export function GET() { return new Response("x"); }');
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
+    expect(await c.staticExportEndpoints('another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: [], complete: true });
+  });
+
+  it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    const file = 'src/routes/api/search/+server.js';
+    expect(await c.deleteEndpoint(file, 'x', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    await updateSettings({ developerMode: true });
+    expect((await c.createEndpoint('/api/search', 'js', opening)).ok).toBe(true);
+    const read = await c.readEndpoint(file, opening);
+    if (!read.ok) throw new Error(read.message);
+    expect(await c.deleteEndpoint(file, read.hash, 'another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect(await c.deleteEndpoint(file, read.hash, opening)).toEqual({ ok: true, removed: ['src/routes/api/search'] });
+    expect(existsSync(join(dir, file))).toBe(false);
+    expect(await c.listEndpoints(opening)).toEqual({ ok: true, endpoints: [] });
   });
 
   it('lands a new or saved endpoint through the preview’s hold, and answers once the preview runs it (#2234)', async () => {
@@ -197,6 +223,10 @@ describe('the Endpoints panel', () => {
     expect(viewer.c.session?.readOnly).toBeTruthy();
     expect(await viewer.c.listEndpoints(viewer.opening)).toMatchObject({ ok: true, endpoints: [{ route: '/api/search' }] });
     expect(await viewer.c.createEndpoint('/api/other', 'ts', viewer.opening)).toMatchObject({ ok: false });
+    const kept = await viewer.c.readEndpoint('src/routes/api/search/+server.ts', viewer.opening);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(await viewer.c.deleteEndpoint('src/routes/api/search/+server.ts', kept.hash, viewer.opening)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, 'src/routes/api/search/+server.ts'))).toBe(true);
     expect(await viewer.c.changeEndpointVariable({ name: 'KEY', declare: true }, viewer.opening)).toMatchObject({ ok: false });
     expect(existsSync(join(dir, 'src/routes/api/other'))).toBe(false);
     expect(existsSync(join(dir, 'src/env-names.json'))).toBe(false);

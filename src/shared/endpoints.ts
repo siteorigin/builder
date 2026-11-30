@@ -210,6 +210,9 @@ function answers(data${ts ? ': FormData' : ''}) {
 /** What saving or making an endpoint did: its new hash and listing, or why not (`conflict`: it changed meanwhile). */
 export type EndpointWrite = { ok: true; hash: string; endpoint: EndpointFile; text?: string } | { ok: false; message: string; conflict?: true };
 
+/** What deleting an endpoint did: the folders it left empty, removed with it, or why nothing was deleted. */
+export type EndpointDelete = { ok: true; removed: string[] } | { ok: false; message: string; conflict?: true };
+
 /** A test request the Endpoints panel sends to the project's preview server. */
 export interface EndpointRequest {
   method: EndpointMethod;

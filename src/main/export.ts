@@ -2419,17 +2419,19 @@ const DYNAMIC_ROUTE_LINE = /^\s*-\s+(src\/routes(?:\/[^\s]*)?)\s*$/;
 /**
  * A static website's build that stopped at a route needing a server (adapter-static's "Encountered dynamic routes"),
  * most often an API endpoint of the project's own (`+server.js` or `.ts`): said with the routes it named and the two
- * ways on, a Node.js server (SiteDoc.deployTarget) or an endpoint that prerenders. Null for any other failure, and for
- * a Node.js server's, which builds such routes.
+ * ways on, a Node.js server (SiteDoc.deployTarget) or an endpoint that prerenders, each with its section in Site styles
+ * to fix it in (#2141). Null for any other failure, and for a Node.js server's, which builds such routes.
  */
-function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string } | null {
+function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
   if (runsOnNode(state.site) || !DYNAMIC_ROUTES.test(read.entries.join('\n'))) return null;
   const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
   const shown = routes.slice(0, 5);
   const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
   const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Node.js server under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
   const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
-  return { message, warnings, details: read.report(message) };
+  // Deployment first: choosing a Node.js server exports every endpoint as it is; API endpoints is where one is made to prerender.
+  const fixes: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
+  return { message, warnings, details: read.report(message), fixes };
 }
 
 /** The sentence SvelteKit's refusal of an address outside the site's sub-path (prerender_path_outside_base) is read by. */

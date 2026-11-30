@@ -110,6 +110,28 @@ const MOUNT_BRIDGE = EXPORT_BRIDGE.replace(
 );
 
 /**
+ * The bridge for a static website with two endpoints that need a server (#2141): the dialog is told their routes, the
+ * export answers as a build adapter-static stopped at them, and turning Developer mode on is recorded on
+ * window.__settings.
+ */
+const ENDPOINTS_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__settings = [];
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
+    : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is built as a static website, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  const app = new Proxy({}, { get: (_, key) =>
+    key === 'setSettings' ? async (patch) => (window.__settings.push(patch), { developerMode: !!patch.developerMode, ai: { models: {}, local: {} } })
+    : any('app.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'then' ? undefined : any(String(key))) });
+`;
+
+/**
  * The bridge with the website export held until the test settles it (window.__settle), each export and stop recorded on
  * window.__calls, and the export's stages sent by the test with window.__emit (#1891).
  */
@@ -537,6 +559,55 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The page the build named is where it stopped, not what to change: no button for it.
     expect(await page.locator('.build-details').innerText()).not.toMatch(/Open the .* page/);
     await fixes.first().click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    expect(await page.evaluate('window.__rightTab')).toBe('styles');
+  });
+
+  it('warns before a static website export of endpoints that need a server, and leads to Deployment by turning Developer mode on (#2141)', async () => {
+    await open(1480, 920, { quiet: true, bridge: ENDPOINTS_BRIDGE });
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('2 API endpoints may need a server.');
+    expect(await note.innerText()).toContain('/api/search and /api/posts/[id]');
+    // Read with the website export it is about.
+    expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-describedby')).toContain('export-server-endpoints-summary');
+    const fixes = note.locator('button');
+    expect(await fixes.allInnerTexts()).toEqual(['Turn on Developer mode and open Deployment', 'Turn on Developer mode and open API endpoints']);
+    // A warning, not a block: the website can still be exported, and the build says what it found.
+    await page.locator('.export-card:not(.secondary)').click();
+    const result = page.locator('.export-result');
+    await expect.poll(() => result.count()).toBe(1);
+    const failed = page.locator('.build-details .export-fix');
+    expect(await failed.allInnerTexts()).toEqual(['Turn on Developer mode and open Deployment', 'Turn on Developer mode and open API endpoints']);
+    await failed.first().click();
+    await expect.poll(() => page.evaluate('window.__settings')).toEqual([{ developerMode: true }]);
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    expect(await page.evaluate('window.__rightTab')).toBe('styles');
+    expect(errors).toEqual([]);
+  });
+
+  it('stops a static website export at an endpoint the warning did not name yet, and names it (#2141)', async () => {
+    await open(1480, 920, { quiet: true, bridge: `window.__routes = [];${ENDPOINTS_BRIDGE}` });
+    // Nothing to warn of when the dialog opened; an endpoint made since is found as the export is asked for.
+    await page.evaluate('window.__routes = ["/api/search"]');
+    await page.locator('.export-card:not(.secondary)').click();
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    expect(await page.evaluate('window.__exports ?? 0')).toBe(0);
+    expect(await note.innerText()).toContain('An API endpoint may need a server.');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Turn on Developer mode and open Deployment');
+    // Asked again, knowing: it goes ahead.
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate('window.__exports')).toBe(1);
+    await page.locator('.export-result').waitFor();
+  });
+
+  it('leads from the warning itself to API endpoints, turning Developer mode on (#2141)', async () => {
+    await open(1480, 920, { quiet: true, bridge: ENDPOINTS_BRIDGE });
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    await note.getByRole('button', { name: 'Turn on Developer mode and open API endpoints' }).click();
+    await expect.poll(() => page.evaluate('window.__settings')).toEqual([{ developerMode: true }]);
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
     expect(await page.evaluate('window.__rightTab')).toBe('styles');
   });

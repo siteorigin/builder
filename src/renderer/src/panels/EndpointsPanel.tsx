@@ -37,6 +37,9 @@ export function EndpointsPanel() {
   const [open, setOpen] = useState<Open | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // Where focus goes once the endpoint open is deleted, its editor gone.
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const [newRoute, setNewRoute] = useState('');
   const [newLanguage, setNewLanguage] = useState<EndpointLanguage>('ts');
   const [newError, setNewError] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export function EndpointsPanel() {
     } else setListError(r.message);
   };
   /** Whether unsaved changes may go, asking first when there are some. */
-  const mayLeave = async () => !saving && (!open || !dirty || (await confirmDialog({ title: 'Discard your changes?', body: `Your changes to ${open.file} have not been saved.`, subject: open.file, confirmLabel: 'Discard changes', stayLabel: 'Keep editing', tone: 'caution' })) === true);
+  const mayLeave = async () => !saving && !deleting && (!open || !dirty || (await confirmDialog({ title: 'Discard your changes?', body: `Your changes to ${open.file} have not been saved.`, subject: open.file, confirmLabel: 'Discard changes', stayLabel: 'Keep editing', tone: 'caution' })) === true);
   useEffect(() => {
     void refresh();
     // An endpoint added or removed in another editor shows when the author comes back to the app.
@@ -84,7 +87,7 @@ export function EndpointsPanel() {
   };
 
   const save = async () => {
-    if (!open || saving) return;
+    if (!open || saving || deleting) return;
     setSaving(true);
     const at = opening;
     const draft = open;
@@ -97,6 +100,43 @@ export function EndpointsPanel() {
     // What was typed while it saved stays unsaved.
     setOpen((o) => (o && o.file === draft.file ? { ...o, saved: draft.text, hash: r.hash } : o));
     setMessage({ text: `Saved ${open.file}. The preview runs the new code at once.`, tone: 'info' });
+    void refresh();
+  };
+
+  /**
+   * Delete the endpoint open, once the author says so (#2141): only while its file still holds what was opened, so a
+   * change made in another editor since is never lost unseen. Unsaved changes go with it, as the question says.
+   */
+  const remove = async () => {
+    if (!open || saving || deleting) return;
+    const draft = open;
+    const ok = await confirmDialog({
+      title: `Delete ${draft.file}?`,
+      body: `The endpoint ${selected?.route ?? draft.file} stops answering in the preview and is left out of the next export.${dirty ? ' Your unsaved changes to it go too.' : ''} Folders under src/routes/api it leaves empty are deleted with it.`,
+      subject: draft.file,
+      confirmLabel: 'Delete endpoint',
+      cancelLabel: 'Keep it',
+      tone: 'danger'
+    });
+    if (ok !== true || shownNow.current?.file !== draft.file) return;
+    setDeleting(true);
+    const at = opening;
+    const deleted = api.project.deleteEndpoint(draft.file, draft.hash, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+    trackApply(deleted);
+    const r = await deleted;
+    setDeleting(false);
+    if (current.current !== at) return;
+    if (!r.ok) return setMessage({ text: r.message, tone: 'error' });
+    // An endpoint opened while it was deleted stays open.
+    if (shownNow.current?.file === draft.file) {
+      reading.current++;
+      // Focus leaves with the editor only when it was there: a field the author moved to meanwhile keeps it.
+      const at = document.activeElement;
+      const inEditor = !at || at === document.body || !!at.closest('.ep-editor');
+      setOpen(null);
+      if (inEditor) refreshButton.current?.focus();
+    }
+    setMessage({ text: `Deleted ${draft.file}.`, tone: 'info' });
     void refresh();
   };
 
@@ -159,7 +199,7 @@ export function EndpointsPanel() {
           ))}
         </ul>
       )}
-      <button type="button" className="btn btn-sm ep-refresh" onClick={() => void refresh()}>
+      <button ref={refreshButton} type="button" className="btn btn-sm ep-refresh" onClick={() => void refresh()}>
         Refresh list
       </button>
       {!readOnly && (
@@ -189,12 +229,17 @@ export function EndpointsPanel() {
           <div className="ep-editor-head">
             <code className="ep-editor-file">{open.file}</code>
             {!readOnly && (
-              <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving} onClick={() => void save()}>
-                {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-              </button>
+              <span className="ep-editor-actions">
+                <button type="button" className="btn btn-sm" disabled={saving || deleting} aria-label={`Delete ${open.file}`} onClick={() => void remove()}>
+                  {deleting ? 'Deleting…' : 'Delete'}
+                </button>
+                <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving || deleting} onClick={() => void save()}>
+                  {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                </button>
+              </span>
             )}
           </div>
-          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
+          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
         </div>
       )}
       {message && (
