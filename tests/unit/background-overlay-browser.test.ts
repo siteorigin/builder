@@ -201,6 +201,20 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     expect(await picker.isVisible()).toBe(true);
     await expect.poll(() => page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")).toBe('Custom');
     expect(await picker.isVisible()).toBe(true);
+    // A colour a preset also has (Darken strongly) still lands as Custom while the picker is open.
+    const field = picker.getByRole('textbox', { name: 'Background image overlay value' });
+    await field.fill('rgba(0, 0, 0, 0.65)');
+    await field.press('Enter');
+    await expect.poll(async () => (await last(page))?.scrim).toBe('rgba(0, 0, 0, 0.65)');
+    await page.waitForTimeout(600);
+    expect(await picker.isVisible()).toBe(true);
+    expect(await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")).toBe('Custom');
+    // Choosing in the picker ends it: a preset is named again.
+    await page.keyboard.press('Escape');
+    await overlay(page).selectOption({ label: 'Darken' });
+    await expect.poll(async () => (await last(page))?.scrim).toBe('rgba(0, 0, 0, 0.45)');
+    await page.waitForTimeout(600);
+    expect(await page.getByRole('textbox', { name: 'Background image: overlay color or gradient' }).count()).toBe(0);
     expect(errors).toEqual([]);
     await page.context().close();
   });

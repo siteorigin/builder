@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
 import { isScrim, linkOf, scrimVars, tokenVar } from '@shared/styles';
@@ -151,15 +151,13 @@ export function BackgroundImageControl({
   const runtime = useStore((s) => s.runtime);
   const boxRatio = useOverlay(selectedRatio);
   const ids = { fit: useId(), tile: useId(), scrim: useId(), scrimText: useId(), focus: useId() };
-  // Custom just chosen: the field and its swatch show, seeded with the overlay there was then, until another overlay is
-  // saved (a pick from the swatch keeps them open through its drag until its save lands) or another is chosen.
+  // Custom chosen, or a colour picked from its swatch: the overlay there was then. The field and its swatch stay open,
+  // as Custom, until another overlay is chosen in the picker or it is emptied, so a drag through a colour a preset
+  // also has never closes them under the pointer (the inspector starts again for each selection). Nothing saved
+  // since is a draft: the overlay there still applies.
   const [draftFrom, setDraftFrom] = useState<string | null>(null);
   const value = isBackgroundImageValue(raw) ? raw : undefined;
-  const scrimNow = (value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '';
-  const drafting = draftFrom !== null && draftFrom === scrimNow;
-  useEffect(() => {
-    if (draftFrom !== null && draftFrom !== scrimNow) setDraftFrom(null);
-  }, [draftFrom, scrimNow]);
+  const drafting = draftFrom !== null && draftFrom === ((value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '');
   if (!state) return null;
   const write = (next: BackgroundImageValue, expectedRevision?: number) => onSet(canonicalBackgroundImage(next), expectedRevision);
   // A picture showing through (from All sizes, Default or the design) is shown with its settings, quietly, as any style
@@ -170,7 +168,7 @@ export function BackgroundImageControl({
   // Custom chosen over a preset keeps the field open, seeded with that preset, until something is saved.
   // A preset following a site colour is offered only on a site that has it (one chosen already stays named).
   const presets = SCRIM_PRESETS.filter((p) => p.value === scrim || overlayPaint(p.value, tokens) !== undefined);
-  const preset = drafting ? 'custom' : presets.some((p) => p.value === scrim) ? scrim : scrim ? 'custom' : '';
+  const preset = draftFrom !== null ? 'custom' : presets.some((p) => p.value === scrim) ? scrim : scrim ? 'custom' : '';
   const asset = shown && Object.hasOwn(state.assets.assets, shown.assetId) ? state.assets.assets[shown.assetId] : undefined;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   // Only a picture filling the box is cropped, so only it has a point to keep in view.
@@ -256,7 +254,10 @@ export function BackgroundImageControl({
                     const color = t.group === 'color' ? siteColor(tokens, t.id) : undefined;
                     return color !== undefined && isScrim(color) ? [{ id: t.id, label: t.label, value: color }] : [];
                   })}
-                  onPick={(next) => write({ ...shown, scrim: normalizeColorText(next) })}
+                  onPick={(next) => {
+                    setDraftFrom((from) => from ?? scrim);
+                    return write({ ...shown, scrim: normalizeColorText(next) });
+                  }}
                 />
                 <ColorTextInput
                   id={ids.scrimText}
@@ -267,11 +268,7 @@ export function BackgroundImageControl({
                   placeholder="rgba(0, 0, 0, 0.5)"
                   ariaLabel={`${label}: overlay color or gradient`}
                   problemOf={overlayProblem}
-                  onSave={(s) => {
-                    // Saving what is there already lands nothing to end the draft on.
-                    if (s === scrim) setDraftFrom(null);
-                    return write({ ...shown, scrim: s });
-                  }}
+                  onSave={(s) => write({ ...shown, scrim: s })}
                   onClear={() => {
                     setDraftFrom(null);
                     return write({ ...shown, scrim: undefined });

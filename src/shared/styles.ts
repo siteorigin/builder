@@ -1071,7 +1071,9 @@ export function linkShapeError(propId: string, value: StyleTokenRef): string | n
  */
 export function isScrim(raw: string): boolean {
   const s = raw.trim();
-  if (s.length > 400 || !isSafeCssValue(s)) return false;
+  // Plain printable text only: a space CSS doesn't count as one (a no-break space inside var()) would make the browser
+  // drop the scrim's declaration as it reads the stylesheet, and another rule's scrim show in its place.
+  if (s.length > 400 || /[^\x20-\x7e]/.test(s) || !isSafeCssValue(s)) return false;
   const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
   if (!m) return isScrimColor(s);
   // An empty argument (two commas together, or one at either end) is no gradient a browser draws.

@@ -195,8 +195,14 @@ export function scrimColor(scrim: string, tokens: TokenDef[]): Rgba | null {
     const c = color(solid.text);
     return c ? { ...c, a: c.a * (share / total) * scale } : null;
   }
-  // A colour from a wider space may lie outside srgb, where a browser mixes channels this would have clipped.
-  const narrow = (x: { text: string }) => /^(#|rgba?\(|hsla?\(|[a-z]+$)/i.test(written(x.text) ?? '(');
+  // A colour that may lie outside srgb (a wider space, an hsl() or rgb() past its range) is mixed by a browser from
+  // channels this would have clipped: only hex, keywords and rgb() within range are mixed here.
+  const narrow = (x: { text: string }) => {
+    const w = written(x.text) ?? '(';
+    if (/^(#[0-9a-f]+|[a-z]+)$/i.test(w)) return true;
+    const m = /^rgba?\(([^()]*)\)$/i.exec(w);
+    return !!m && m[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).every((c) => (c.endsWith('%') ? Number(c.slice(0, -1)) <= 100 : Number(c) <= 255) && !c.startsWith('-'));
+  };
   if (mix[1].toLowerCase() !== 'srgb' || !narrow(a) || !narrow(b)) return null;
   const [ca, cb] = [color(a.text), color(b.text)];
   if (!ca || !cb) return null;

@@ -319,6 +319,9 @@ describe('text over a picture whose overlay follows a site colour (#2330)', () =
     near(scrimColor('color-mix(in srgb, var(--so-color-surface) 50%, transparent)', tokens), { r: 0xfa, g: 0xf9, b: 0xf5, a: 0.5 });
     expect(scrimColor('var(--so-color-nowhere)', tokens)).toBeNull();
     expect(scrimColor('color-mix(in srgb, oklch(65% 0.25 270), black)', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, hsl(0 200% 50%), rgb(50% 50% 50%))', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, rgb(300 0 0), black)', tokens)).toBeNull();
+    near(scrimColor('color-mix(in srgb, rgb(100% 0 0), black)', tokens), { r: 127.5, g: 0, b: 0, a: 1 });
   });
 
   it('works out a mix with transparent in any space and two colours in srgb, and leaves other mixes unmeasured', () => {

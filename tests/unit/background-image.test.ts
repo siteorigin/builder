@@ -162,6 +162,11 @@ describe('the backgroundImage value', () => {
       'color-mix(in srgb, red 0%, blue 0%)',
       'color-mix(in srgb, red 120%, blue)',
       'color-mix(in srgb, red, blue, green)',
+      'color-mix(in srgb,, red, blue)',
+      'color-mix(in srgb, red,, blue)',
+      'var(\u00a0--so-color-background)',
+      'color-mix(in\u00a0srgb, black 100%, transparent)',
+      'rgba(0,\t0, 0, 0.5)',
       'color-mix(srgb, red, blue)',
       'color-mix(in srgb, url(/x.jpg), red)',
       'oklch(0.2, 0.05, 260)',
@@ -349,8 +354,11 @@ describe('a scrim that follows a site colour (#2330)', () => {
     // Registered as an image, ahead of every rule: a scrim a browser can't paint becomes a clear layer, never takes the picture.
     expect(css.startsWith(SCRIM_PROPERTY_CSS)).toBe(true);
     expect(SCRIM_PROPERTY_CSS).toBe("@property --so-bg-scrim {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n");
-    // A site with no scrim registers nothing.
+    // A site with no scrim registers nothing; a design's own scrim registers it in components.css too.
     expect(generateSiteCss(setBg(studio(), { assetId: 'a_hero' }))).not.toContain('@property');
+    const designed = studio();
+    toned(designed);
+    expect(generateComponentsCss(designed).startsWith(SCRIM_PROPERTY_CSS)).toBe(true);
   });
 
   it('refuses a site colour the site doesn’t have, and warns of one that has gone', () => {
