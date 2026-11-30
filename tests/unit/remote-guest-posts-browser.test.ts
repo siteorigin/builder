@@ -1,0 +1,180 @@
+/**
+ * The Content view for a guest in another computer's live session (#2187), in a real browser: a collaborator and a
+ * copy editor write entries and add drafts, but publishing, dates, addresses, imports and the collection itself stay
+ * with the host, and a copy editor writes only words.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { AssetRecord, ProjectState } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://remote-guest-posts.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
+  `import { PostWriter } from ${renderer('panels/PostWriter')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  'const role = window.__role;',
+  // Admitted as `role` to the host's project, shown under its remote opening; or the project on this computer.
+  "const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
+  // Paused (the host's AI making changes), a guest's project is read-only to it, a copy editor's grant paused with it.
+  "const readOnly = role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { props: {}, paused: !!window.__paused } } : window.__paused ? { reason: 'The host’s AI is making changes.' } : null;",
+  "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], missingAssets: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly };",
+  "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null, leftTab: 'posts', postView: 'write', contentCollection: 'posts', post: window.__post }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(PostWriter, { hidden: false }))));"
+].join('\n');
+
+/** The preload bridge: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'remote-guest-posts', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the Content view did not bundle');
+  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+}
+
+type Role = 'collaborator' | 'copy-editor' | null;
+
+const asset = (id: string): AssetRecord => ({ id, name: id, file: `${id}.png`, mime: 'image/png', bytes: 1, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
+
+/** A blog with a category, a published post and a draft. */
+function project(): ProjectState {
+  let state = createStarterState('blank', 'Acme', false);
+  state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
+  return applyOperations(state, [
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening', body: 'We open in spring.' },
+    { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' }
+  ]).state;
+}
+
+describe.skipIf(!browserInstalled)('the Content view for a live session’s guest (#2187)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const state = project();
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const load = async (role: Role, entryId: string, paused = false) => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__post = ${json({ collectionId: 'posts', entryId })}; window.__paused = ${paused};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('.post-writer .post-bar-actions').waitFor();
+  };
+  const bar = () => page.locator('.post-bar-actions');
+  const optionLabels = async () => {
+    await page.getByRole('button', { name: /options$/ }).first().click();
+    const labels = await page.locator('[role^="menuitem"]').allInnerTexts();
+    await page.keyboard.press('Escape');
+    return labels.map((l) => l.split('\n')[0].trim());
+  };
+
+  it.each(['collaborator', 'copy-editor'] as const)('lets a %s save a draft and add one, but never publish, import or change the collection', async (role) => {
+    await load(role, 'en_draft1');
+    expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(1);
+    expect(await bar().getByRole('button', { name: /Publish/ }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Import posts' }).count()).toBe(0);
+    const options = await optionLabels();
+    expect(options).toContain('Show full titles');
+    for (const gone of ['Collection settings…', 'Edit layout', 'Add a collection…']) expect(options, gone).not.toContain(gone);
+  });
+
+  it.each(['collaborator', 'copy-editor'] as const)('leaves a published post published for a %s, and its date and address to the host', async (role) => {
+    await load(role, 'en_live01');
+    expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
+    expect(await page.getByLabel('Publication date').isDisabled()).toBe(true);
+    expect(await page.getByLabel('Address').isDisabled()).toBe(true);
+    expect(await page.getByLabel('Author').isDisabled()).toBe(false);
+    expect(await page.getByLabel('Excerpt').isDisabled()).toBe(false);
+  });
+
+  it('leaves the featured image to a collaborator and the host, never a copy editor', async () => {
+    // The featured image's picker comes before the sharing image's.
+    const picker = () => page.locator('button', { hasText: 'Choose image…' }).first();
+    await load('collaborator', 'en_live01');
+    expect(await picker().isDisabled()).toBe(false);
+    await page.context().close();
+    await load('copy-editor', 'en_live01');
+    expect(await picker().isDisabled()).toBe(true);
+  });
+
+  it('files a guest’s entry under the categories there are, but adds none', async () => {
+    await load('collaborator', 'en_draft1');
+    const terms = page.locator('.post-fields .post-terms[data-taxonomy="categories"]');
+    await page.getByRole('button', { name: /^Post details/ }).click();
+    await terms.locator('.post-terms-add input').fill('Events');
+    expect(await terms.locator('.post-terms-add-btn').isDisabled()).toBe(true);
+    expect(await terms.locator('.post-terms-hint').textContent()).toBe('No category is called “Events”. Only the host can add one.');
+  });
+
+  it.each(['collaborator', 'copy-editor'] as const)('locks the writer and adds no draft while a %s’s editing is paused', async (role) => {
+    await load(role, 'en_draft1', true);
+    expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(0);
+    expect(await page.getByLabel('Author').isDisabled()).toBe(true);
+    expect(await page.locator('button', { hasText: 'Choose image…' }).first().isDisabled()).toBe(true);
+    // Not mistaken for a synced entry.
+    expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
+    expect(await page.locator('.post-readonly').count()).toBe(0);
+  });
+
+  it('offers the host everything as before', async () => {
+    await load(null, 'en_draft1');
+    expect(await bar().getByRole('button', { name: /Publish/ }).count()).toBe(1);
+    expect(await page.getByLabel('Publication date').isDisabled()).toBe(false);
+    expect(await optionLabels()).toContain('Collection settings…');
+  });
+});

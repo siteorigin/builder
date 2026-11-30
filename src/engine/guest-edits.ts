@@ -7,6 +7,7 @@
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
 import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
+import { sameValue } from '@shared/same';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
@@ -71,13 +72,53 @@ export function guestDestinationChange(before: ProjectState, after: ProjectState
 /**
  * Why a guest's batch, leaving the project as `after`, does something only the host may, or null when it does not:
  * adds a dated article (whether and when the site publishes news is the host's), adds more
- * than GUEST_BATCH_MAX_NEW_ELEMENTS elements, or changes where a contact form sends its messages
- * (guestDestinationChange).
+ * than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
+ * (guestEntryChange), or changes where a contact form sends its messages (guestDestinationChange).
  */
 export function guestEditProblem(before: ProjectState, after: ProjectState): string | null {
   for (const [id, page] of Object.entries(after.pages)) if (!Object.hasOwn(before.pages, id) && page.article) return 'Only the host can add an article.';
   if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS) return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
-  return guestDestinationChange(before, after);
+  return guestEntryChange(before, after) ?? guestDestinationChange(before, after);
+}
+
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined);
+
+/** What only the host decides of an entry: its address, its dates, whether it is published, where it came from. */
+const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'draft', 'source', 'imported'] as const;
+/** And how search engines and the site's own search treat it. */
+const HOST_ENTRY_SEO = ['noindex', 'searchHidden', 'canonical', 'structuredType'] as const;
+
+/**
+ * Why `after` changes what only the host decides of a collection's entries (#2187), or null when it does not. Guests
+ * write entries' words, pictures and search text, and add drafts: never a collection, never an entry deleted, and
+ * never an entry's address, dates, publication, origin, or search engines' treatment. A new entry is a draft with
+ * none of those set, under an ID nothing in the project has ever named: an old address kept working for an entry,
+ * or one an export delivered for it, would otherwise become the guest's new entry's.
+ */
+export function guestEntryChange(before: ProjectState, after: ProjectState): string | null {
+  const ids = (s: ProjectState) => Object.keys(s.collections ?? {});
+  if (ids(before).length !== ids(after).length || ids(after).some((id) => !own(before.collections, id))) return 'Only the host can add or delete a collection.';
+  const named = new Set<string>();
+  for (const r of Array.isArray(before.site.redirects) ? before.site.redirects : []) if (typeof r?.entryId === 'string') named.add(r.entryId);
+  for (const id of Object.values(before.published?.entries ?? {})) if (typeof id === 'string') named.add(id);
+  for (const [cid, now] of Object.entries(after.collections)) {
+    const was = own(before.collections, cid)!;
+    if (was === now) continue;
+    for (const id of Object.keys(was.entries)) if (!own(now.entries, id)) return 'Only the host can delete an entry.';
+    for (const [id, entry] of Object.entries(now.entries)) {
+      const prior = own(was.entries, id);
+      if (prior === entry) continue;
+      if (!prior) {
+        if (entry.draft !== true) return 'Only the host can publish an entry.';
+        if (named.has(id)) return 'That entry’s ID is taken. Try again.';
+        if ((['updatedAt', 'source', 'imported'] as const).some((k) => entry[k] !== undefined) || HOST_ENTRY_SEO.some((k) => entry.seo?.[k] !== undefined)) return 'Only the host can set that on a new entry.';
+        continue;
+      }
+      for (const k of HOST_ENTRY_FIELDS) if (!sameValue(prior[k], entry[k])) return k === 'draft' ? 'Only the host can publish or unpublish an entry.' : `Only the host can change an entry’s ${k}.`;
+      for (const k of HOST_ENTRY_SEO) if (!sameValue(prior.seo?.[k], entry.seo?.[k])) return `Only the host can change an entry’s ${k}.`;
+    }
+  }
+  return null;
 }
 
 /**

@@ -144,21 +144,17 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await page.locator('.foot-blocked').innerText()).toContain('The host is reconnecting.');
   });
 
-  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go', async () => {
+  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go, but not an entry’s (#2187)', async () => {
     await open('collaborator');
     await replaceWith('Birch');
     await expect.poll(() => replaceButton().isEnabled()).toBe(true);
-    for (const name of [/Site details/, /Launching/]) {
-      const group = groupOf(name);
-      expect(await group.locator('li.find-match').count(), String(name)).toBeGreaterThan(0);
-      expect(await group.locator('li.find-match:not(.blocked)').count(), String(name)).toBe(0);
-      expect(await group.locator('li input:checked').count(), String(name)).toBe(0);
-    }
-    expect(await groupOf(/Launching/).innerText()).toContain('Only the host can change a collection’s entries.');
-    // The post writer is the host's: its Open is off, and says why.
-    const post = groupOf(/Launching/).getByRole('button', { name: /^Open .* in the post writer$/ }).first();
-    expect(await post.isDisabled()).toBe(true);
-    expect(await post.getAttribute('title')).toBe('Only the host can open this. Ask them to change it.');
+    const details = groupOf(/Site details/);
+    expect(await details.locator('li.find-match').count()).toBeGreaterThan(0);
+    expect(await details.locator('li.find-match:not(.blocked)').count()).toBe(0);
+    expect(await details.locator('li input:checked').count()).toBe(0);
+    // An entry's words are a collaborator's (#2187), and open in the post writer.
+    expect(await groupOf(/Launching/).locator('li.find-match:not(.blocked)').count()).toBeGreaterThan(0);
+    expect(await groupOf(/Launching/).getByRole('button', { name: /^Open .* in the post writer$/ }).first().isEnabled()).toBe(true);
     // Nor are the site's details, whose fields in Site styles would only fail to save.
     expect(await groupOf(/Site details/).getByRole('button', { name: /^Open / }).first().isDisabled()).toBe(true);
     // A page's own words are the collaborator's, and open in its Inspector.

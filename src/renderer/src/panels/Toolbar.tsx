@@ -24,7 +24,7 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, isRemoteShell } from '../lib/remote-session';
+import { confirmLeaveLive, isRemoteShell, seoViewOffered } from '../lib/remote-session';
 import { shownLive } from '../lib/live-host';
 
 export function Toolbar() {
@@ -34,6 +34,7 @@ export function Toolbar() {
   const reviewSubject = useRoutingReviewSubject();
   // Another computer's project, as a guest in its live session (#766): its host alone exports, shares and versions it.
   const remoteShell = useStore(isRemoteShell);
+  const seoOffered = useStore(seoViewOffered);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
@@ -500,9 +501,9 @@ export function Toolbar() {
           options={[
             { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: 'Edit: click things on the page to select and change them' },
             { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: definitionMode?.studio ? 'Preview: use the component as a visitor would' : 'Preview: use the site as a visitor would' },
-            // The SEO view (#700) is the third way of working on the site (#1583), in the canvas's place. A guest in a live
-            // session has no SEO view: it is the host's.
-            ...(remoteShell ? [] : [{ value: 'seo' as const, icon: <SearchCheck aria-hidden="true" />, label: tier === 'full' ? 'SEO' : undefined, name: 'SEO', title: 'SEO: how each page and post shows in search results and when shared' }])
+            // The SEO view (#700) is the third way of working on the site (#1583), in the canvas's place. A live session's
+            // viewer has no SEO view; a collaborator and a copy editor write search text there (#2187).
+            ...(!seoOffered ? [] : [{ value: 'seo' as const, icon: <SearchCheck aria-hidden="true" />, label: tier === 'full' ? 'SEO' : undefined, name: 'SEO', title: 'SEO: how each page and post shows in search results and when shared' }])
           ]}
         />
       </div>

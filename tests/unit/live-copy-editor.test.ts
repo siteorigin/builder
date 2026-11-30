@@ -402,7 +402,7 @@ describe('what a copy editor may not change', () => {
     expect(copyEditorOperationProblem({ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: [{ type: 'p', spans: [{ text: 'x', link: { $entry: 'entryLink' } }] }] })).toMatch(/connection/);
     expect(copyEditorOperationProblem({ type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', itemId: 'a', value: 'x' })).toMatch(/list/);
     expect(copyEditorOperationProblem({ type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', field: 'b', value: 'x' })).toMatch(/list/);
-    expect(copyEditorOperationProblem({ type: 'page.update', pageId: owner.id, title: 'New' })).toMatch(/cannot make "page.update"/);
+    expect(copyEditorOperationProblem({ type: 'page.update', pageId: owner.id, title: 'New' })).toMatch(/Only the host can change a page’s title/);
     expect(copyEditorOperationProblem({ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Fine' })).toBeNull();
     expect(copyEdit(state, [{ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Fine' }]).problem).toBeNull();
   });

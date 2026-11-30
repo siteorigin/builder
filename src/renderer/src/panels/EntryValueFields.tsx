@@ -12,7 +12,7 @@ import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, Gall
 import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { MAX_REFERENCES } from '@engine/collections';
-import { AutosaveFields, DraftInput, Field } from '../components/ui';
+import { AutosaveFields, DraftInput, Field, LockedFields } from '../components/ui';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
@@ -26,13 +26,15 @@ export function entryValue(entry: EntryDoc, name: string, schema: CollectionFiel
 
 /**
  * Every custom field of the entry's collection. `set` sends one field's new value (null: back to its default) and says
- * whether it was saved; `refuse` counts a value the form itself would not send (a date that is not one).
+ * whether it was saved; `refuse` counts a value the form itself would not send (a date that is not one). `writable`
+ * leaves a field it refuses locked: a live session's copy editor writes only fields of words (#2187).
  */
 export function EntryValueFields({
   state,
   collection,
   entry,
   readOnly,
+  writable,
   set,
   refuse
 }: {
@@ -40,6 +42,7 @@ export function EntryValueFields({
   collection: Collection;
   entry: EntryDoc;
   readOnly?: boolean;
+  writable?: (schema: CollectionFieldSchema) => boolean;
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
   refuse: () => boolean;
 }) {
@@ -54,11 +57,18 @@ export function EntryValueFields({
   };
   return (
     <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
-      {fields.map(([name, schema]) => (
-        <div key={name} data-entry-value={name} className="entry-value">
-          <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} given={!!entry.values && Object.hasOwn(entry.values, name)} self={entry.id} readOnly={readOnly} set={set} refuse={refuse} readValue={readValue} />
-        </div>
-      ))}
+      {fields.map(([name, schema]) => {
+        const locked = !!readOnly || (!!writable && !writable(schema));
+        return (
+          <div key={name} data-entry-value={name} className="entry-value">
+            <fieldset disabled={locked} style={{ display: 'contents' }}>
+              <LockedFields value={locked}>
+                <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} given={!!entry.values && Object.hasOwn(entry.values, name)} self={entry.id} readOnly={locked} set={set} refuse={refuse} readValue={readValue} />
+              </LockedFields>
+            </fieldset>
+          </div>
+        );
+      })}
     </fieldset>
   );
 }

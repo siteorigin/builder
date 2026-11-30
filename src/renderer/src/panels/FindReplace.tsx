@@ -7,7 +7,7 @@ import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditing, copyGrant } from '../lib/copy-only';
 import { guestBatchProblem, guestMatches } from '../lib/find-guest';
-import { guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { guestReaches, guestReachesOwner, remoteLeftTabs, shellRole } from '../lib/remote-session';
 import type { GuestRole } from '@shared/live/limits';
 import type { ProjectState } from '@shared/types';
 import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, literalResult, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '../lib/find-content';
@@ -110,13 +110,14 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
 const GUEST_CANT_OPEN = 'Only the host can open this. Ask them to change it.';
 
 /**
- * Whether a live session's guest holding `role` can be shown where a field is changed: never in the post writer
- * (Content is the host's) or the site's details, a page's search settings where its editor has them, and an element
- * on a page or the shared parts.
+ * Whether a live session's guest holding `role` can be shown where a field is changed: in the post writer for a role
+ * with the Content view (#2187), never the site's details, a page's search settings where its editor has them, and an
+ * element on a page or the shared parts.
  */
 function guestOpens(state: ProjectState, field: ContentField, role: GuestRole): boolean {
+  if (field.entry) return remoteLeftTabs(role).has('posts') && !field.entry.synced;
   // The site's details show in Site styles, but saving them there is the host's: Open would lead to fields that fail.
-  if (field.entry || field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
+  if (field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
   if (field.destination) return guestReaches(field.destination, role, state);
   return field.owner.kind !== 'site' && field.owner.kind !== 'entry' && guestReachesOwner(state, field.owner);
 }

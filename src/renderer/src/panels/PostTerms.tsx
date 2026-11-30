@@ -61,7 +61,8 @@ export function PostTermFields({
   entry,
   sendAt,
   track,
-  refused
+  refused,
+  canAddTerms = true
 }: {
   post: PostRef;
   collection: Collection;
@@ -69,6 +70,8 @@ export function PostTermFields({
   sendAt: (ops: EditOperation[], label: string, revision: number) => Promise<Sent>;
   track: <T>(p: Promise<T>) => Promise<T>;
   refused: () => void;
+  /** Whether a new term can be added from here: a live session's guest files entries only under those there are (#2187). */
+  canAddTerms?: boolean;
 }) {
   const revision = useStore((s) => s.snapshot?.revision ?? 0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -156,7 +159,7 @@ export function PostTermFields({
           revision={revision}
           entry={entryNounLower(collection)}
           onToggle={(id, on, label) => toggle(t.id, id, on, label)}
-          onAdd={(label) => add(t.id, label)}
+          onAdd={canAddTerms ? (label) => add(t.id, label) : undefined}
         />
       ))}
     </>
@@ -182,7 +185,8 @@ function TermChecks({
   /** What one entry is called ("post", "case study"). */
   entry: string;
   onToggle: (termId: string, on: boolean, label: string) => Promise<Sent | undefined>;
-  onAdd: (label: string) => Promise<Sent | undefined>;
+  /** Absent where no term can be added: what is typed only finds one. */
+  onAdd?: (label: string) => Promise<Sent | undefined>;
 }) {
   const uid = useId();
   const [name, setName] = useState('');
@@ -250,7 +254,7 @@ function TermChecks({
   const shown = many && needle ? terms.filter((t) => matches.includes(t) || refusedBox(t.id)) : terms;
   const same = typed ? terms.find((t) => t.label.trim().toLowerCase() === needle) : undefined;
   // Typing a term's exact name and adding it files the entry under that term; one it is already under adds nothing.
-  const canAdd = !!typed && !(same && ticked(same.id));
+  const canAdd = !!typed && !(same && ticked(same.id)) && (!!same || !!onAdd);
   const choose = !!same && !ticked(same.id);
   /** The name the last add filed the entry under: said while the entry is still under it and nothing else is typed. */
   const [added, setAdded] = useState<{ label: string; created: boolean } | null>(null);
@@ -267,7 +271,7 @@ function TermChecks({
     const created = !existing;
     // From the field or its button, which a save can take the caret from (the button goes unavailable, the field moves).
     const hadFocus = !!group.current?.querySelector('.post-terms-add')?.contains(document.activeElement);
-    const r = existing ? await onToggle(existing.id, true, existing.label) : await onAdd(label);
+    const r = existing ? await onToggle(existing.id, true, existing.label) : onAdd ? await onAdd(label) : null;
     // Kept when refused, to try again, and said beside the field; anything typed meanwhile is never cleared.
     if (r === null || (r && !r.ok)) return (fail({ kind: 'add', label, termId: existing?.id }), false);
     settle(`add:${label.toLowerCase()}`);
@@ -332,7 +336,9 @@ function TermChecks({
       ? ticked(same.id)
         ? `This ${entry} is already filed under “${same.label}”.`
         : `Enter files this ${entry} under “${same.label}”.`
-      : `Enter adds “${typed}” as a new ${noun}.`;
+      : onAdd
+        ? `Enter adds “${typed}” as a new ${noun}.`
+        : `No ${noun} is called “${typed}”. Only the host can add one.`;
   const addRow = (
     <div className="post-terms-add">
       {many && <Search className="post-terms-find" aria-hidden="true" />}

@@ -9,11 +9,12 @@ import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
+import { isSyncedCollection } from '@shared/collections';
 import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from './remote-snapshot';
-import { copyBatchProblem, copyEditing } from './copy-only';
+import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
 import { fieldKey } from './held';
@@ -59,10 +60,37 @@ export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote
 
 /** The sidebar views a guest has: the host's pages, their layers, and what can be inserted from the host's project. */
 export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert']);
-/** A copy editor (#1318) inserts nothing: it has the pages and their layers. */
-export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers']);
+/**
+ * A collaborator also writes the host's collections' entries, in the Content view, and pages' and entries' search
+ * text, in the SEO view (#2187). A viewer has neither.
+ */
+export const COLLABORATOR_LEFT_TABS: ReadonlySet<string> = new Set([...REMOTE_LEFT_TABS, 'posts', 'seo']);
+/** A copy editor (#1318) inserts nothing: it has the pages and their layers, and the Content and SEO views (#2187). */
+export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'posts', 'layers', 'seo']);
 /** The sidebar views a guest holding `role` has. */
-export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : REMOTE_LEFT_TABS);
+export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS);
+/**
+ * What of a page's or an entry's search and sharing settings the editor writes (#2187): `all` over this computer's own
+ * project; for a collaborator, `sharing` (the search title and description, and the sharing image); for a copy
+ * editor, `text` (the search title and description); for a viewer, `none`. Whether search engines and the site's own
+ * search list it, its canonical address, its revision date and its structured data stay the host's
+ * (shared/live/capabilities.ts).
+ */
+export type GuestSeoScope = 'all' | 'sharing' | 'text' | 'none';
+export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoScope {
+  // A copy editor's grant is the project's own word for it, whatever the join says.
+  if (copyGrant(s.snapshot)) return 'text';
+  if (!isRemoteShell(s)) return 'all';
+  const role = shellRole(s);
+  return role === 'collaborator' ? 'sharing' : role === 'copy-editor' ? 'text' : 'none';
+}
+/**
+ * Whether a live session's guest can't write the host's project now: a viewer, or a collaborator or copy editor whose
+ * editing is paused (the host's AI making changes, the project read-only). False over this computer's own project.
+ */
+export const guestHeld = (s: Pick<State, 'remote' | 'snapshot'>): boolean => isRemoteShell(s) && !!s.snapshot?.readOnly && !copyEditing(s.snapshot);
+/** Whether the editor offers the SEO view: over this computer's own project, or to a guest whose role writes search text (#2187). */
+export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
 /** The right panel's views a guest has: the Inspector and Site styles. The project brief is the host's. */
 export const REMOTE_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect', 'styles']);
 /**
@@ -152,9 +180,10 @@ export function guestReachesOwner(state: ProjectState, owner: { kind: string; id
 }
 /**
  * Whether a guest holding `role` reaches where Project health, an SEO finding or the Command Menu would take it to
- * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, which
- * a copy editor's has not; never a post in the writer (Content is the host's); and a field or a form's setting on a
- * page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
+ * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, of
+ * which a copy editor's shows the search title and description (#2187); an entry's words and search text in the
+ * writer, for a role with the Content view, in a collection kept in the project (#2187); and a field or a form's
+ * setting on a page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
  */
 export function guestReaches(dest: EditorDestination, role: GuestRole, state: ProjectState): boolean {
   switch (dest.kind) {
@@ -165,9 +194,11 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
     case 'siteSection':
       return false;
     case 'pageSeo':
-      return role !== 'copy-editor' && Object.hasOwn(state.pages, dest.pageId);
-    case 'entry':
-      return false;
+      return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
+    case 'entry': {
+      const collection = Object.hasOwn(state.collections, dest.collectionId) ? state.collections[dest.collectionId] : undefined;
+      return remoteLeftTabs(role).has('posts') && !!collection && !isSyncedCollection(collection.settings) && Object.hasOwn(collection.entries, dest.entryId) && dest.field !== 'canonical' && dest.field !== 'structuredType';
+    }
     case 'element':
       return guestReachesOwner(state, dest.owner);
     default:

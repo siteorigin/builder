@@ -15,7 +15,9 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
-import { AutosaveFields, ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
+import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
+import { guestHeld, shellRole } from '../lib/remote-session';
+import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
@@ -335,6 +337,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     dialogSession.current++;
   }, [dialogOpen]);
   const readOnlyRef = useRef(false);
+  // A live session's guest (#2187): it writes and saves drafts, but publishing, dates and addresses are the host's, and
+  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
+  const role = useStore(shellRole);
+  const guestHolds = useStore(guestHeld);
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -841,7 +847,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
 
   /** Whether a picture can be put in the text now: it is shown, editable, and the entry is still in the project. */
-  const picturesOn = () => !unreadable && draft.problem?.kind !== 'gone' && !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
+  const picturesOn = () => !unreadable && draft.problem?.kind !== 'gone' && !readOnlyRef.current && !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
   /** Where `at` is among the text's blocks, if it is one. */
   const blockIndex = (el: HTMLElement, at: HTMLElement | null) => (at ? Array.prototype.indexOf.call(el.children, at) as number : -1);
   /** The block a new picture goes by: the one chosen, or the one in its place once the text has been drawn again. */
@@ -1193,8 +1199,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // a collection without entry pages has no address, preview or search settings; a synced one is only read here.
   const structured = collectionKind(collection.settings) === 'structured';
   const paged = hasDetailPages(collection.settings);
-  const readOnly = isReadOnlyCollection(collection);
+  const synced = isReadOnlyCollection(collection);
+  const readOnly = synced || guestHolds;
   readOnlyRef.current = readOnly;
+  const guest = role !== null;
+  const copyOnly = role === 'copy-editor';
   const noun = entryNoun(collection);
   const nounLower = entryNounLower(collection);
   // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
@@ -1209,6 +1218,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());
   const details = (
     <div className="post-fields">
+      {/* Its date, revision date and address are the host's in a live session (#2187). */}
+      <fieldset disabled={guest} style={{ display: 'contents' }}>
+      <LockedFields value={guest}>
       <Field
         label="Publication date"
         hint={
@@ -1241,6 +1253,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </Field>
         </div>
       )}
+      </LockedFields>
+      </fieldset>
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         <Field label="Author">
@@ -1253,11 +1267,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         </Field>
       </div>
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
+      {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
+      <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
+      <LockedFields value={copyOnly || readOnly}>
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
-      {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} />}
+      {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
+      </LockedFields>
+      </fieldset>
     </div>
   );
-  const values = <EntryValueFields state={state} collection={collection} entry={entry} readOnly={readOnly} set={setValue} refuse={refuse} />;
+  const values = <EntryValueFields state={state} collection={collection} entry={entry} readOnly={readOnly} writable={copyOnly ? copyEditableField : undefined} set={setValue} refuse={refuse} />;
   const blockLabel = { p: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', pre: 'Code block', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list', table: 'Table' } as Record<string, string>;
   const inList = pressed.block === 'ul' || pressed.block === 'ol' || pressed.block === 'check';
   // Undo reaches what is typed and not saved yet (it is saved first, as its own step); Redo waits for it.
@@ -1307,7 +1326,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const problem = status.problem;
   const blocked = !!problem && problem.kind !== 'busy';
   const saveState: { text: string; tone: 'quiet' | 'busy' | 'problem'; icon?: React.ReactNode } = readOnly
-    ? { text: 'Synced', tone: 'quiet' }
+    ? { text: synced ? 'Synced' : 'Read-only', tone: 'quiet' }
     : blocked || fieldHeld
       ? { text: 'Not saved', tone: 'problem', icon: <CircleAlert aria-hidden="true" /> }
       : problem?.kind === 'busy'
@@ -1351,7 +1370,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <span className="sr-only" role="status">
           {!gone && futureDate ? `${futureDate} Static exports don’t schedule publishing.` : ''}
         </span>
-        {readOnly && (
+        {synced && (
           <span className="badge" data-testid="entry-read-only" title="Synced from an external source: change it there, or detach the collection to edit it here.">
             Read-only
           </span>
@@ -1363,7 +1382,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <span className="grow" />
         {!gone && (
           <div className="post-bar-actions">
-            {!readOnly && published && (
+            {!readOnly && !guest && published && (
               <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)} title={`Take the ${nounLower} off the website at the next export and keep it as a draft`}>
                 Move to drafts
               </button>
@@ -1378,9 +1397,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
                   Save draft
                 </button>
-                <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
-                  <Send aria-hidden="true" /> Publish
-                </button>
+                {!guest && (
+                  <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
+                    <Send aria-hidden="true" /> Publish
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1459,7 +1480,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
               every field is off. The sections still open, so what they hold can be read. */}
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
-          {readOnly && (
+          {synced && (
             <p className="post-readonly" role="note">
               Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
             </p>
@@ -1469,7 +1490,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {structured ? (
             <div className="post-record">
               {values}
-              <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} />
+              <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
+                <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
+              </fieldset>
             </div>
           ) : null}
           </fieldset>

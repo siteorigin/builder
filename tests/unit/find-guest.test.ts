@@ -10,7 +10,7 @@ import { applyOperations } from '@engine/apply';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
-import { COPY_CLEARS, COPY_LINKS, HOST_ENTRIES, HOST_PAGE_SEARCH, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
+import { COPY_CLEARS, COPY_LINKS, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const NAME = 'Acme Kilns';
 
@@ -33,7 +33,7 @@ const defaultPlan = (s: ProjectState, ms: ContentMatch[], replacement: string) =
 const defaultBatch = (s: ProjectState, ms: ContentMatch[], replacement: string) => defaultPlan(s, ms, replacement).operations;
 
 describe('a collaborator’s Find and replace (#2189)', () => {
-  it('holds the site’s details and the collection entries, and replaces the rest in a batch the host accepts', () => {
+  it('holds the site’s details, and replaces the rest, entries’ words too (#2187), in a batch the host accepts', () => {
     const s = withEntries();
     const found = findContent(s, 'Acme');
     // On the host's own project, every one of these is replaceable together.
@@ -44,9 +44,10 @@ describe('a collaborator’s Find and replace (#2189)', () => {
 
     const ms = guestMatches(s, found, 'collaborator', null);
     for (const m of ms.filter((m) => m.field.setting?.kind === 'site' || m.field.setting?.kind === 'identity')) expect([m.blocked, m.hostOnly]).toEqual([HOST_SITE_DETAILS, true]);
-    for (const m of ms.filter((m) => m.field.entry)) expect([m.blocked, m.hostOnly]).toEqual([HOST_ENTRIES, true]);
-    // A page's search settings, its content and the shared header and footer are a collaborator's to change.
+    // A page's search settings, its content, the shared header and footer, and entries' words are a collaborator's.
+    for (const m of ms.filter((m) => m.field.entry)) expect(m.hostOnly).toBeFalsy();
     const free = ms.filter((m) => !m.blocked);
+    expect(free.some((m) => m.field.entry)).toBe(true);
     expect(free.some((m) => m.field.setting?.kind === 'page')).toBe(true);
     expect(free.some((m) => m.field.owner.kind === 'shell')).toBe(true);
     expect(free.some((m) => m.field.owner.kind === 'page' && !m.field.setting)).toBe(true);
@@ -87,8 +88,13 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     const address = ms.find((m) => m.field.nodeId === rich && m.kind === 'link')!;
     expect(address.blocked).toBe(COPY_LINKS);
     for (const m of ms.filter((m) => m.field.setting?.kind === 'site')) expect(m.blocked).toBe(HOST_SITE_DETAILS);
-    for (const m of ms.filter((m) => m.field.setting?.kind === 'page')) expect(m.blocked).toBe(HOST_PAGE_SEARCH);
-    for (const m of ms.filter((m) => m.field.entry)) expect(m.blocked).toBe(HOST_ENTRIES);
+    // A page's search title and description, and an entry's words, are a copy editor's too (#2187).
+    const pageSearch = ms.filter((m) => m.field.setting?.kind === 'page');
+    expect(pageSearch.length).toBeGreaterThan(0);
+    for (const m of pageSearch) expect(m.blocked).toBeUndefined();
+    const entries = ms.filter((m) => m.field.entry);
+    expect(entries.some((m) => !m.blocked)).toBe(true);
+    for (const m of entries) expect(m.hostOnly).toBeFalsy();
     // The words of the shared header and footer are a copy editor's too (#2340): the shipped footer's copy is free,
     // and whatever else the shell shows stays the host's.
     const shell = ms.filter((m) => m.field.owner.kind === 'shell');

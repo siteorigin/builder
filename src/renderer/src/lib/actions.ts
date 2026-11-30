@@ -45,7 +45,7 @@ import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
-import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
+import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1719,8 +1719,8 @@ function panelShowingCanvas(s: State): State['leftTab'] {
 export function openSeoView(subject?: SeoSubject | null): boolean {
   const s = getState();
   if (!s.snapshot) return false;
-  // A guest's sidebar has no SEO view (remote-session's REMOTE_LEFT_TABS): the host's search settings are the host's.
-  if (isRemoteShell(s)) return false;
+  // A viewer's sidebar has no SEO view (remote-session's remoteLeftTabs); a collaborator's and a copy editor's has (#2187).
+  if (!seoViewOffered(s)) return false;
   if (subject && !seoDocument(s.snapshot.state, subject)) return (toast('That page or post is no longer in the project.', 'info'), false);
   setState({ modal: null, leftTab: 'seo', ...(subject ? { seoSubject: subject } : {}) });
   return true;
@@ -1794,7 +1794,7 @@ export type SeoSettingsPlace = { leave: () => void; refused: () => { name: strin
  * and the field says why, until it is corrected or Escape lets it go.
  */
 export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): boolean {
-  if (isRemoteShell(getState())) return false;
+  if (!seoViewOffered(getState())) return false;
   place.leave();
   const held = subject.kind === 'entry' ? place.refused() : null;
   if (held) {

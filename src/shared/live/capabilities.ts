@@ -4,7 +4,7 @@ import type { ElementRef } from '../types';
 import { validateOperation, type EditOperation, type OperationType, type ToolErrorCode } from '../ops';
 import { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type GuestRole } from './limits';
 import { canCall, LIVE_METHODS } from './roles';
-import { COPY_EDITOR_OPERATIONS, copyEditorOperationProblem } from './copy-editor';
+import { COPY_EDITOR_ENTRY_FIELDS, COPY_EDITOR_OPERATIONS, COPY_EDITOR_PAGE_FIELDS, copyEditorOperationProblem } from './copy-editor';
 import { ELEMENT_REF, type Presence, type RpcError, type RpcErrorCode } from './messages';
 import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type NoteDraft } from './notes';
@@ -28,11 +28,12 @@ void _methodsExist;
 
 /**
  * The edits a collaborator may make: page structure, the content, styles and layout of what is on a page, placements
- * of components already in the project (detaching one into the page), and the site's style tokens. Everything else
- * is refused: code (writing source, converting to code, and forking, duplicating or making unique the copies that can
- * carry source), component definitions and theme installs, imports, site settings and the project brief, redirects,
- * collections and their entries, the asset library, locking or unlocking a section (#2404), and pasting from a host
- * clipboard a guest cannot fill.
+ * of components already in the project (detaching one into the page), the site's style tokens, and the writing of a
+ * collection's entries, new ones as drafts (#2187). Everything else is refused: code (writing source, converting to
+ * code, and forking, duplicating or making unique the copies that can carry source), component definitions and theme
+ * installs, imports, site settings and the project brief, redirects, collections' settings and groupings, reordering
+ * or deleting entries, the asset library, locking or unlocking a section (#2404), and pasting from a host clipboard a
+ * guest cannot fill.
  */
 export const COLLABORATOR_OPERATIONS = [
   'page.create',
@@ -71,7 +72,9 @@ export const COLLABORATOR_OPERATIONS = [
   'token.rename',
   'token.remove',
   'token.replace',
-  'component.detachInstance'
+  'component.detachInstance',
+  'entry.create',
+  'entry.update'
 ] as const satisfies readonly OperationType[];
 
 // A copy editor makes only edits a collaborator may make too (and fewer of them: engine/copy-editor.ts).
@@ -93,6 +96,19 @@ export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
  * shows), and marking it up to date with its versions in other languages. Whether and when a page is published, indexed, listed in News or dated stays with the host.
  */
 export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'byline', 'excerpt', 'translationUpToDate'] as const;
+
+/**
+ * The details of an entry a collaborator may write (#2187): its words, pictures, groupings, custom fields and search
+ * text. Its address, its dates, whether it is published, and how search engines and the site's own search treat it
+ * stay with the host, as a page's do; a new entry is always a draft, which only the host publishes.
+ */
+export const COLLABORATOR_ENTRY_FIELDS = ['title', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'terms', 'values', 'body', 'seoTitle', 'description', 'socialImage'] as const;
+
+// A copy editor writes only what a collaborator may write too (#2187).
+const _copyPageFieldsCollaborate: readonly (typeof COLLABORATOR_PAGE_FIELDS)[number][] = COPY_EDITOR_PAGE_FIELDS;
+const _copyEntryFieldsCollaborate: readonly (typeof COLLABORATOR_ENTRY_FIELDS)[number][] = COPY_EDITOR_ENTRY_FIELDS;
+void _copyPageFieldsCollaborate;
+void _copyEntryFieldsCollaborate;
 
 const isHostOnlyProp = (prop: string) => (HOST_ONLY_PROPS as readonly string[]).includes(prop);
 
@@ -121,6 +137,14 @@ function beyondGuestGrant(op: EditOperation): string | null {
   }
   // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.
   if (op.type === 'page.duplicate' && op.draft !== undefined) return 'Only the host can set a copy’s draft.';
+  if (op.type === 'entry.create' || op.type === 'entry.update') {
+    const create = op.type === 'entry.create';
+    // A new entry is a draft already: saying so changes nothing.
+    const fields = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && k !== 'entryId' && (op as Record<string, unknown>)[k] !== undefined && !(create && k === 'draft' && op.draft === true));
+    const other = fields.filter((k) => !(COLLABORATOR_ENTRY_FIELDS as readonly string[]).includes(k));
+    if (other.includes('draft')) return 'Only the host can publish or unpublish an entry.';
+    if (other.length) return `Only the host can change an entry’s ${other.join(', ').slice(0, 120)}.`;
+  }
   return null;
 }
 

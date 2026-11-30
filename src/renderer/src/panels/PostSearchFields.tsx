@@ -6,10 +6,11 @@ import { entryRoute } from '@shared/collections';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, useLockedFields } from '../components/ui';
+import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
 import { CanonicalUrlField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
-import { getState } from '../store';
+import { getState, useStore } from '../store';
+import { guestSeoScope } from '../lib/remote-session';
 import { ImageEditor } from './PropEditors';
 import { openSiteSharing, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
@@ -42,7 +43,12 @@ export function PostSearchFields({
   /** Starts the title's and description's ids, for a place that leads to them (the SEO view's findings). */
   ids?: string;
 }) {
-  const locked = useLockedFields();
+  // A live session's guest writes only what its role does (guestSeoScope, #2187): the rest shows, locked.
+  const outer = useLockedFields();
+  const scope = useStore(guestSeoScope);
+  const textLocked = outer || scope === 'none';
+  const locked = outer || (scope !== 'all' && scope !== 'sharing');
+  const hostLocked = outer || scope !== 'all';
   const cropId = useId();
   // Where text a field refused is kept, so it is still there when the post shows again, here or in the writer.
   const home = `entry:${collection.settings.id}:${entry.id}`;
@@ -87,12 +93,13 @@ export function PostSearchFields({
   };
   return (
     <>
+      <LockedFields value={textLocked}>
       <div data-entry-field="seoTitle" style={{ display: 'contents' }}>
         <Field
           label="Search title"
           hint={
             <>
-              The title search results and the browser tab show. {locked ? 'With none of its own it uses' : 'Leave empty to use'} “{defaultTitle}”.
+              The title search results and the browser tab show. {textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “{defaultTitle}”.
               <LengthMeter kind="title" doc={doc} />
             </>
           }
@@ -114,6 +121,8 @@ export function PostSearchFields({
         </Field>
       </div>
       {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
+      </LockedFields>
+      <LockedFields value={locked}>
       <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} data-seo-field="socialImage" aria-label={`Sharing image: ${imageName ?? 'none'}`} aria-describedby={crop ? cropId : undefined}>
         <ImageEditor
           title="Sharing image"
@@ -129,12 +138,14 @@ export function PostSearchFields({
           </div>
         )}
         {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
-        {!seo.socialImage && !featured && !locked && (
+        {!seo.socialImage && !featured && !hostLocked && (
           <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', fontSize: 12 }} onClick={() => openSiteSharing('socialImage')}>
             Change the site’s sharing image
           </button>
         )}
       </fieldset>
+      </LockedFields>
+      <LockedFields value={hostLocked}>
       <SwitchRow
         checked={!!seo.noindex}
         onChange={(v) => void change({ kind: 'noindex', on: v })}
@@ -156,7 +167,7 @@ export function PostSearchFields({
             <select
               id={ids && `${ids}-type`}
               className="select"
-              disabled={locked}
+              disabled={hostLocked}
               value={isEntryStructuredType(seo.structuredType) ? seo.structuredType : ''}
               onChange={(e) => void change({ kind: 'structuredType', type: (e.target.value || null) as EntryStructuredType | null })}
             >
@@ -170,6 +181,7 @@ export function PostSearchFields({
           </Field>
         </div>
       )}
+      </LockedFields>
     </>
   );
 }
