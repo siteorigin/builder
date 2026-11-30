@@ -377,6 +377,12 @@ export interface SchemaDraft {
   detail: boolean;
   archive: boolean;
   route: string;
+  /** Its own language as typed; '' follows the translated Home its address is under, else the site's. */
+  language: string;
+  /** Another collection to link as its version in another language; '' links none. */
+  linkTo: string;
+  /** Take it out of its translations. */
+  unlink: boolean;
   /** In or out of the site's RSS feed by the collection's own choice; absent, as its kind says. */
   rss?: boolean;
   /** What its entries' feed items carry. */
@@ -473,6 +479,9 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     detail: hasDetailPages(s),
     archive: hasArchivePages(s),
     route: typeof s.route === 'string' ? s.route : `/${s.id}/`,
+    language: typeof s.language === 'string' ? s.language : '',
+    linkTo: '',
+    unlink: false,
     ...(typeof s.rss === 'boolean' ? { rss: s.rss } : {}),
     rssContent: s.rssContent === 'full' ? 'full' : 'summary',
     fields: Object.entries(s.fields ?? {}).map(([name, schema]) => ({
@@ -685,6 +694,9 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
   if (draft.detail !== was.detail || archive !== was.archive) op.pages = { detail: draft.detail, archive };
   const route = normalizePrefix(draft.route);
   if (draft.detail && route !== (typeof s.route === 'string' ? s.route : undefined)) op.route = route;
+  if (draft.language.trim() !== was.language) op.language = draft.language.trim();
+  if (draft.unlink) op.linkTranslationTo = null;
+  else if (draft.linkTo) op.linkTranslationTo = draft.linkTo;
   // null leaves it to the collection's kind again.
   if (draft.rss !== was.rss) op.rss = draft.rss ?? null;
   if (draft.rssContent !== was.rssContent) op.rssContent = draft.rssContent;
