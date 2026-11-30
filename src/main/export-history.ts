@@ -79,15 +79,18 @@ export async function readExportHistory(path: string): Promise<{ history: Export
     return code && code !== 'ENOENT' && code !== 'ELOOP' ? { history: EMPTY, unread: true } : { history: EMPTY };
   }
   let read;
+  let raw: unknown;
   try {
-    read = FILE_SCHEMA.safeParse(JSON.parse(text));
+    raw = JSON.parse(text);
+    read = FILE_SCHEMA.safeParse(raw);
   } catch {
     return { history: EMPTY };
   }
   if (!read.success) return { history: EMPTY };
   const { exports, website } = read.data;
-  // A part named `__proto__` is no part of a print this app writes.
-  if (website && Object.hasOwn(website.print, '__proto__')) return { history: { exports: exports as RecentExport[] } };
+  // A part named `__proto__` is no part of a print this app writes: the print is left out, as one never made.
+  const print = (raw as { website?: { print?: object } }).website?.print;
+  if (print && Object.hasOwn(print, '__proto__')) return { history: { exports: exports as RecentExport[] } };
   return { history: { exports: exports as RecentExport[], ...(website ? { website: website as WebsiteBaseline } : {}) } };
 }
 

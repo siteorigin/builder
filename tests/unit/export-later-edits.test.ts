@@ -170,6 +170,75 @@ describe('a website export’s receipt (#1892)', () => {
   });
 });
 
+describe('website changes not exported yet (#2137)', () => {
+  it('names a page edited after the export, keeps saying so once the project is reopened, and clears when undone', async () => {
+    const c = await openProject();
+    const out = temp('out');
+    env.pick = async () => out;
+    const r = await c.exportStatic('folder');
+    expect(r.ok, r.message).toBe(true);
+    const delivered = join(out, readdirSync(out)[0]);
+    // Exported just now: nothing is missing from it, the record of its addresses included.
+    expect(c.snapshot()!.unexported).toBeNull();
+
+    const home = homeHeading(c.snapshot()!.state);
+    const edit = await c.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.pageId }, nodeId: home.nodeId, prop: 'heading', value: 'Open late on Fridays' }] });
+    expect(edit.ok, JSON.stringify(edit)).toBe(true);
+    const homeTitle = c.snapshot()!.state.pages[home.pageId].title;
+    expect(c.snapshot()!.unexported).toMatchObject({ path: delivered, format: 'folder', pages: [{ id: home.pageId, title: homeTitle }], entries: [], shared: [] });
+
+    // A draft page, the brief and the to-do list are no part of the website.
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' }, { type: 'page.update', pageId: 'pg_soon0001', draft: true }] })).ok).toBe(true);
+    expect(c.snapshot()!.unexported?.pages.map((p) => p.id)).toEqual([home.pageId]);
+
+    // Closed and opened again by another run of the app: the export is listed, without its preview, and the edit is still not exported.
+    const dir = c.session!.dir;
+    const exportedAt = c.snapshot()!.recentExports[0].exportedAt;
+    await c.close();
+    const again = new Controller(() => null);
+    again.send = () => undefined;
+    again.startRuntime = async () => undefined;
+    controllers.push(again);
+    expect((await again.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(again.snapshot()).not.toBeNull());
+    const first = again.snapshot()!;
+    expect(first.recentExports).toEqual([expect.objectContaining({ kind: 'site', path: delivered, exportedAt })]);
+    expect(first.recentExports[0].previewUrl).toBeUndefined();
+    expect(first.unexported).toMatchObject({ path: delivered, exportedAt, pages: [{ id: home.pageId }] });
+
+    // Undone back to what was exported, nothing is left to export; the export stays listed.
+    expect((await again.undo())?.ok).toBe(true);
+    expect(again.snapshot()!.unexported?.pages.map((p) => p.id)).toEqual([home.pageId]);
+    expect((await again.undo())?.ok).toBe(true);
+    expect(again.snapshot()!.unexported).toBeNull();
+    expect(again.snapshot()!.recentExports.map((e) => e.path)).toEqual([delivered]);
+  });
+
+  it('counts an edit saved while the website was built as not exported, until an export has it', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    env.duringBuild = async () => {
+      expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    };
+    const r = await c.exportStatic('folder');
+    expect(r, r.message).toMatchObject({ ok: true, laterEdits: true });
+    expect(c.snapshot()!.unexported).toMatchObject({ pages: [], shared: expect.arrayContaining([{ kind: 'site' }]) });
+    const again = await c.exportStatic('folder');
+    expect(again.ok, again.message).toBe(true);
+    expect(c.snapshot()!.unexported).toBeNull();
+  });
+
+  it('says nothing before the website’s first export, and an editable-project export is not one', async () => {
+    const c = await openProject();
+    expect(c.snapshot()!.unexported).toBeUndefined();
+    env.pick = async () => temp('source');
+    const r = await c.exportSource('folder');
+    expect(r.ok, r.message).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    expect(c.snapshot()!.unexported).toBeUndefined();
+  });
+});
+
 describe('laterWebsiteEdits', () => {
   const base = (): ProjectState => {
     const s = createStarterState('business', 'Bookshop', false);
@@ -188,6 +257,8 @@ describe('laterWebsiteEdits', () => {
     expect(laterWebsiteEdits(s, { ...s, published: { pages: { '/': s.site.homePageId }, entries: {} } })).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, brief: { schemaVersion: 1, purpose: 'Sell books', audience: 'Readers' } as ProjectState['brief'] })).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, manifest: { ...s.manifest, workingCopyName: 'Trial' } })).toBe(false);
+    // The private to-do list (#2137).
+    expect(laterWebsiteEdits(s, { ...s, tasks: { schemaVersion: 1, items: [{ id: 'tk_1', title: 'Call the printer', done: false }] } as unknown as ProjectState['tasks'] })).toBe(false);
     // An image's copies, made after it was added.
     const { copiesPending: _pending, ...shop } = s.assets.assets.a_shop;
     void _pending;
