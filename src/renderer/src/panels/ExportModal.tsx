@@ -7,7 +7,7 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
-import { Modal, Segmented, Spinner, openSection } from '../components/ui';
+import { Modal, Segmented, Spinner, SwitchRow, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -21,7 +21,7 @@ import { destinationForDiagnostic, destinationLabel, entryTextDestination, noteS
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
-import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -755,6 +755,12 @@ export function ExportModal() {
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
+  // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
+  // alone, so a later export starts from the complete project again.
+  const [publishedOnly, setPublishedOnly] = useState(false);
+  const assetUsage = useStore((s) => s.snapshot?.assetUsage);
+  // What the complete editable project carries beyond the website, said on its card before it goes.
+  const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
   const linksId = useId();
   const [linksOpen, setLinksOpen] = useState(false);
   // A long list, or a window too short to spare the room, folds behind a disclosure; otherwise there is none to focus.
@@ -898,7 +904,7 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
-          if (!job) return await api.project.exportSource(format);
+          if (!job) return await api.project.exportSource(format, publishedOnly ? { publishedOnly: true } : undefined);
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
@@ -1139,15 +1145,32 @@ export function ExportModal() {
             <strong>Editable project, for a developer</strong>
             {cardEnd('source', blocked)}
           </span>
-          <span className="export-card-line">The complete project {formatWords}, so a developer can keep building it with standard tools.</span>
-          <span className="export-card-line export-card-photos">
-            <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
-          </span>
+          {publishedOnly ? (
+            <>
+              <span className="export-card-line">The published pages and entries {formatWords}, so a developer can keep building it with standard tools. Drafts, unused library files and the originals of cropped images are left out.</span>
+              <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="export-card-line">The complete project {formatWords}, so a developer can keep building it with standard tools.</span>
+              {extrasText && (
+                <span className="export-card-line" data-testid="export-source-extras">
+                  {extrasText}
+                </span>
+              )}
+              <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
+              </span>
+            </>
+          )}
         </span>
       </button>
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">
+        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || !!reviewBusy} />
         <ContentModeSetting disabled={!!busy || !!reviewBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
       </div>
     </div>

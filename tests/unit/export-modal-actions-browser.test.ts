@@ -206,6 +206,20 @@ const PARTLY_CHECKED_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
+/** The bridge with the editable export's calls recorded on window.__sourceCalls, each answered as a cancelled chooser (#2140). */
+const SOURCE_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__sourceCalls = [];
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportSource' ? async (...a) => (window.__sourceCalls.push(JSON.stringify(a)), { ok: false, message: '', warnings: [] })
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
 
@@ -407,6 +421,35 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.locator('.modal-body [data-testid="export-pages"]').count()).toBe(0);
     // The website card promises what the export takes out of photos, videos and recordings alike (#2197).
     expect(await page.getByTestId('export-photo-privacy').innerText()).toBe('Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and color stay.');
+    expect(await inReach()).toEqual([true, true]);
+  });
+
+  it('says what the editable project carries beyond the website, and exports published content only when asked (#2140)', async () => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal plan' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-11-01', draft: true }
+    ]);
+    state.assets.assets.a_team = { id: 'a_team', name: 'Team', file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', edit: { rotate: 90, source: { file: 'static/assets/team-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', width: 1, height: 1 } } };
+    await open(1480, 920, { quiet: true, state, bridge: SOURCE_BRIDGE });
+    const card = page.locator('.export-card.secondary');
+    expect(await card.getByTestId('export-source-extras').innerText()).toBe('Also includes 1 draft page, 1 draft entry and the original of 1 cropped or rotated image.');
+    expect(await card.getByTestId('export-source-photo-privacy').innerText()).toBe('Photos stay exactly as imported, including any location they record.');
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+
+    const choice = page.getByRole('switch', { name: 'Published content only' });
+    expect(await choice.isChecked()).toBe(false);
+    await choice.click();
+    expect(await choice.isChecked()).toBe(true);
+    expect(await card.getByTestId('export-source-extras').count()).toBe(0);
+    expect(await card.innerText()).toContain('Drafts, unused library files and the originals of cropped images are left out.');
+    expect(await card.getByTestId('export-source-photo-privacy').innerText()).toBe('Removes where photos, videos and recordings were made, and the camera and device details.');
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 2');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder",null]', '["folder",{"publishedOnly":true}]']);
     expect(await inReach()).toEqual([true, true]);
   });
 
