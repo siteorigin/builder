@@ -282,7 +282,8 @@ describe('the blocks (#664)', () => {
     expect(out).toMatch(/^\s*<figure class="so-video-block so-video-block--tone-default/);
     expect(tags(out, 'a')[0]).toContain('Studio tour');
     // The watch link is the only address of the host: nothing is loaded from it.
-    expect(out).not.toMatch(/<iframe|<button|youtube-nocookie|ytimg|src="[^"]*youtube/);
+    expect(out).toContain('href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"');
+    expect(out.replace(/ href="https:\/\/www\.youtube\.com\/[^"]*"/, '')).not.toMatch(/<iframe|<button|youtube\.com|youtube-nocookie|ytimg/);
     expect(out).not.toContain('<figcaption');
     expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual(['Our studio, filmed in spring']);
   });
@@ -1324,6 +1325,8 @@ describe('media.video (issue #73)', () => {
   const bare = (out: string) => out.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.video', props));
   const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  /** The page without its watch links: nothing else in it may name the host. */
+  const unlinked = (out: string) => out.replace(/ href="https:\/\/(www\.youtube\.com|vimeo\.com)\/[^"]*"/g, '');
 
   it('serves a link to the video on its host, naming both, until the page runs, and loads nothing from the host (#2257)', () => {
     const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: YT } });
@@ -1336,10 +1339,10 @@ describe('media.video (issue #73)', () => {
     // A button would do nothing without the page's script.
     expect(out).not.toContain('<button');
     // No player, thumbnail or anything else from the host before the visitor asks for it.
-    expect(out).not.toMatch(/<iframe|youtube-nocookie|ytimg|vimeo\.com|src="[^"]*youtube/);
+    expect(unlinked(out)).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg|vimeo\.com/);
     // The link keeps the start time and an unlisted video's key.
     expect(rendered({ url: { url: 'https://youtu.be/dQw4w9WgXcQ?t=90' } })).toContain(`href="${YT.replace('&', '&amp;')}&amp;t=90s"`);
-    const vimeo = rendered({ title: 'Kiln firing', url: { url: 'https://vimeo.com/76979871/8272103f6e' } });
+    const vimeo = rendered({ title: 'Kiln firing', url: { url: 'https://player.vimeo.com/video/76979871?h=8272103f6e' } });
     expect(vimeo).toContain('Loads the player from Vimeo');
     expect(vimeo).toContain('href="https://vimeo.com/76979871/8272103f6e"');
   });
@@ -1435,7 +1438,7 @@ describe('media.video (issue #73)', () => {
       expect(img).toMatch(/src="\/assets\//);
       expect(tags(out, 'a')[0]).toContain('Play video');
       // Still nothing from the host before Play: its address is only the link's.
-      expect(out).not.toMatch(/<iframe|youtube-nocookie|ytimg|src="[^"]*youtube/);
+      expect(unlinked(out)).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
       // No poster, no picture.
       expect(withClip('block.video', { title: 'Tour', url: { url: YT } })).not.toMatch(/<img|so-video--poster/);
     });

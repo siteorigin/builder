@@ -211,6 +211,9 @@ describe('the player helper', () => {
     expect(dev).toMatch(/if \(!live\) return void el\.pause\(\);/);
     expect(dev).toMatch(/return \(\) => watch\.disconnect\(\);/);
     expect(dev).toContain('data-so-editor-only=""');
+    // The editor's player is a button from the start: a press there selects the section and never follows a link.
+    expect(dev).not.toContain('videoWatchUrl');
+    expect(dev).not.toMatch(/<a\s/);
   });
 
   it('loads the player only from the address it builds, with focus moved into it', () => {

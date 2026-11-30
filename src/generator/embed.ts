@@ -123,7 +123,6 @@ export function embedFrameSvelte(instrument = false): string {
 				</button>
 			{:else}
 				<div class="so-embed__show so-embed__show--waiting">
-					<svg class="so-embed__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 4v8h14V9H5z" fill="currentColor" /></svg>
 					<span class="so-embed__title">{name}</span>
 				</div>
 			{/if}`;
@@ -293,7 +292,12 @@ export function embedFrameSvelte(instrument = false): string {
       : `
 	/* Before the page runs there is nothing to press here: the link below opens the content. */
 	.so-embed__show--waiting {
+		position: absolute;
+		inset: 0;
 		box-sizing: border-box;
+		height: 100%;
+		overflow: auto;
+		justify-content: safe center;
 		cursor: default;
 	}`
   }

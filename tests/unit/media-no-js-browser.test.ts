@@ -29,7 +29,8 @@ const APP_PATHS = "export const asset = (p) => '/' + p; export const resolve = (
 const CASES = {
   video: { kind: 'video', props: { url: `https://youtu.be/${YT}?t=90`, title: 'Tour' } },
   pressed: { kind: 'embed', props: { url: BOOKING, title: 'Book a consultation' } },
-  atOnce: { kind: 'embed', props: { url: BOOKING, title: 'Book a consultation', clickToLoad: false } }
+  atOnce: { kind: 'embed', props: { url: BOOKING, title: 'Book a consultation', clickToLoad: false } },
+  short: { kind: 'embed', props: { url: BOOKING, title: 'Book a free consultation with the harbour studio', clickToLoad: false, size: 'fixed', height: 100 } }
 } as const;
 type Case = keyof typeof CASES;
 
@@ -151,7 +152,7 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
       const frame = (await page.locator('.so-video').boundingBox())!;
       expect(await link.boundingBox()).toEqual(frame);
       await link.hover();
-      expect(await link.evaluate((a) => [getComputedStyle(a).color, getComputedStyle(a).textDecorationLine])).toEqual(['rgb(255, 255, 255)', 'none']);
+      expect(await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('a.so-video__play')); return [s.color, s.textDecorationLine]; })()`)).toEqual(['rgb(255, 255, 255)', 'none']);
       expect(hosts).toEqual([]);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
@@ -163,10 +164,11 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
   it('hands a visitor’s focus from the link to the Play button, which plays in the page', async () => {
     await serve('video', true, async (page, hosts) => {
       await page.keyboard.press('Tab');
-      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('A');
+      expect(await page.evaluate('document.activeElement?.tagName')).toBe('A');
       await start(page, 'video');
       const button = page.getByRole('button', { name: videoName });
-      await expect.poll(() => button.evaluate((b) => b === document.activeElement)).toBe(true);
+      await expect.poll(() => page.evaluate('document.activeElement?.matches("button.so-video__play")')).toBe(true);
+      expect(await button.count()).toBe(1);
       expect(await page.getByRole('link').count()).toBe(0);
       expect(hosts).toEqual([]);
       await page.keyboard.press('Enter');
@@ -174,11 +176,24 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
     });
   });
 
-  it('takes no focus when the visitor is not on the link', async () => {
+  it('takes no focus when the visitor is on another link', async () => {
     await serve('video', true, async (page) => {
+      await page.evaluate(`document.body.insertAdjacentHTML('beforeend', '<a id="other" href="#other">Other</a>'); document.getElementById('other').focus();`);
       await start(page, 'video');
       await expect.poll(() => page.getByRole('button').count()).toBe(1);
-      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      expect(await page.evaluate('document.activeElement?.id')).toBe('other');
+    });
+  });
+
+  it('shows the whole name in the shortest frame on a phone', async () => {
+    await serve('short', false, async (page) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      const frame = (await page.locator('.so-embed__frame').boundingBox())!;
+      const name = (await page.getByText(CASES.short.props.title).boundingBox())!;
+      expect(Math.round(frame.height)).toBeLessThanOrEqual(102);
+      expect(name.y).toBeGreaterThanOrEqual(frame.y);
+      expect(name.y + name.height).toBeLessThanOrEqual(frame.y + frame.height);
     });
   });
 
