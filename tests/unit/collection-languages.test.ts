@@ -17,6 +17,7 @@ import { formatArticleDate } from '@shared/articles';
 import { collectionDirection, collectionLanguage } from '@shared/languages';
 import { entryFieldValue } from '@shared/entry-fields';
 import { buildSearchIndex } from '@generator/search';
+import { checkAuthority } from '@agent/scope';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const LAYOUT = 'src/routes/+layout.svelte';
@@ -232,5 +233,14 @@ describe('collections and entries linked as translations', () => {
     expect(sw.routes['/ar/news/second']).toBeUndefined();
     expect(sw.homes.ar.map((l) => l.link.href)).toEqual(['/']);
     expect(generateProject(s).get(LAYOUT)).toContain('"/ar/news/open-studio"');
+  });
+});
+
+describe('an AI run limited to one post', () => {
+  it('may not link it to a translation, which writes to the other version too', () => {
+    const { s } = bilingual();
+    const authority = { kind: 'entry' as const, collectionId: 'akhbar', entryId: 'en_khabar', label: 'the post' };
+    expect(checkAuthority(s, [{ type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', excerpt: 'نص' }], authority)).toBeNull();
+    expect(checkAuthority(s, [{ type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' }], authority)).toMatch(/other version too/);
   });
 });

@@ -48,7 +48,7 @@ export function rowFieldSchemas(collection: Pick<Collection, 'settings'>): Recor
 }
 
 /** The value one field has in an entry's row, as entryFieldValue reads it (a date written out unless `raw`). */
-export function rowFieldValue(state: Pick<ProjectState, 'site' | 'assets' | 'collections'>, collection: Collection, entry: EntryDoc, field: string, form: EntryValueForm = 'shown'): unknown {
+export function rowFieldValue(state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>, collection: Collection, entry: EntryDoc, field: string, form: EntryValueForm = 'shown'): unknown {
   switch (field) {
     case 'id':
       return entry.id;
@@ -110,7 +110,7 @@ export function fieldFitProblem(source: PropSchema, target: PropSchema): string 
 const kindWord = (t: string) => (t === 'string' ? 'text' : t === 'richtext' ? 'rich text' : t === 'enum' ? 'a choice' : t === 'boolean' ? 'yes/no' : t);
 
 /** One entry field's value as an item field of `target`'s type shows it: a number, yes/no or choice as it is, the rest as shown. */
-export function projectField(state: Pick<ProjectState, 'site' | 'assets' | 'collections'>, collection: Collection, entry: EntryDoc, field: string, target: PropSchema): unknown {
+export function projectField(state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>, collection: Collection, entry: EntryDoc, field: string, target: PropSchema): unknown {
   const raw = target.type === 'number' || target.type === 'boolean' || target.type === 'enum';
   return asType(target.type, rowFieldValue(state, collection, entry, field, raw ? 'raw' : 'shown'));
 }
@@ -119,7 +119,7 @@ export function projectField(state: Pick<ProjectState, 'site' | 'assets' | 'coll
  * A connected list's items: one per entry, keyed by the entry's ID, each item field the map fills read from the
  * entry, and every other one its default. Fields the map names that the list no longer has are left out.
  */
-export function connectedItems(state: Pick<ProjectState, 'site' | 'assets' | 'collections'>, fields: Record<string, PropSchema>, connection: Pick<ListConnection, 'fields'>, collection: Collection | undefined, entries: readonly EntryDoc[]): Array<Record<string, unknown>> {
+export function connectedItems(state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>, fields: Record<string, PropSchema>, connection: Pick<ListConnection, 'fields'>, collection: Collection | undefined, entries: readonly EntryDoc[]): Array<Record<string, unknown>> {
   if (!collection) return [];
   const map = connection.fields && typeof connection.fields === 'object' ? connection.fields : {};
   return entries.map((entry) => {

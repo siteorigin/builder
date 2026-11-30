@@ -739,7 +739,7 @@ function TermList({
                       }}
                       ariaLabel={`Archive description of “${t.label}”, for search engines and link previews`}
                       value={description}
-                      placeholder={defaultArchiveDescription({ site: site!, collections: { [collectionId]: collection } }, collectionId, { taxonomy: 'categories', id: t.id })}
+                      placeholder={defaultArchiveDescription({ site: site!, pages: state?.pages ?? {}, collections: { [collectionId]: collection } }, collectionId, { taxonomy: 'categories', id: t.id })}
                       onCommit={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'categories', termId: t.id, description: v } }], `Change the “${t.label}” archive description`)}
                     />
                     <span className="term-describe-hint">For search engines and link previews of {archiveOf(t.id)}. Left empty, they get the wording shown.</span>
