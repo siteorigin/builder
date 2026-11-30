@@ -133,7 +133,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           const tab = page.locator(`#asset-section-tab-${kind}`);
           const box = (await tab.boundingBox())!;
           expect(box.x + box.width, kind).toBeLessThanOrEqual(panel.x + panel.width);
-          expect(await tab.evaluate((e) => (e as HTMLElement).scrollWidth <= (e as HTMLElement).clientWidth), `${kind} is clipped`).toBe(true);
+          expect(await tab.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), `${kind} is clipped`).toBe(true);
           await tab.click({ timeout: 2_000 });
           expect(await tab.getAttribute('aria-selected')).toBe('true');
         }
