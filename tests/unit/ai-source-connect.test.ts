@@ -169,6 +169,31 @@ async function run(p: Awaited<ReturnType<typeof project>>, request: string, turn
 }
 
 describe('connecting a collection from chat', () => {
+  it('connects a GraphQL source paged by cursor, and keeps how it pages (#2168)', async () => {
+    // Every read asks for page one, then page two by the first page's end cursor.
+    let n = 0;
+    const api = await feed(() => {
+      const first = n++ % 2 === 0;
+      return { data: { team: { nodes: [PEOPLE[first ? 0 : 1]], pageInfo: { hasNextPage: first, endCursor: first ? 'c1' : 'c2' } } } };
+    });
+    const p = await project();
+    const results: Record<string, any>[] = [];
+    const pagination = { type: 'cursor', param: 'after', cursorPath: 'data.team.pageInfo.endCursor' };
+    const graphql = 'query($after: String) { team(first: 1, after: $after) { nodes { uuid headline job } pageInfo { hasNextPage endCursor } } }';
+    await run(
+      p,
+      `Connect the Team collection to my GraphQL API at ${api.origin}/graphql`,
+      [
+        () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'graphql', settings: { url: `${api.origin}/graphql`, graphql, itemsPath: 'data.team.nodes', pagination }, mapping: MAPPING })],
+        (req) => (results.push(lastResult(req)), finish('Connected Team to your GraphQL API.'))
+      ],
+      'allow',
+      () => api.seen.length
+    );
+    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({ ok: true, connected: true, tested: { records: 2 } });
+    expect(p.s.state.sources!.team).toMatchObject({ adapter: 'graphql', config: { itemsPath: 'data.team.nodes', pagination } });
+  });
+
   it('reads a new feed only once the author allows it, syncs it, and takes both back in one Undo and puts them back with Redo', async () => {
     const api = await feed(() => ({ data: PEOPLE }));
     const p = await project();

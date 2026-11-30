@@ -166,7 +166,7 @@ export const CONNECT_SOURCE_ARGS = z
         url: z.string().min(1).max(2048).optional().describe('rest, graphql: the address read. wordpress, strapi: the site\'s own address.'),
         headers: pairs('rest, graphql: headers'),
         query: pairs('rest: query parameters'),
-        itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items". Left out of a new source: the reply is the list.'),
+        itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items" (graphql: "data.posts.nodes"). Left out of a new source: for rest the reply is the list; for graphql, the first list under data.'),
         pagination: z
           .object({
             type: z.enum(['none', 'page', 'offset', 'cursor', 'nextLink']),

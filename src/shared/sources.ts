@@ -336,9 +336,9 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     if (p.type === 'cursor') {
       if (!/^[_A-Za-z][_0-9A-Za-z]*$/.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
       // A query that never declares the variable would be sent its cursor in vain, and read its first page again. Its
-      // comments and strings declare nothing.
+      // comments and strings declare nothing, and its spaces and commas are nothing (`$ after , : String`).
       const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
-      if (code !== null && !new RegExp(`\\$${p.param}\\s*:`).test(code)) return `its query never declares the cursor variable $${p.param}.`;
+      if (code !== null && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(code)) return `its query never declares the cursor variable $${p.param}.`;
     }
   }
   if (config.graphql !== undefined) {

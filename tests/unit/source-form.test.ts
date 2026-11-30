@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
-import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
+import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, kindChange, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
 function project() {
@@ -91,7 +91,16 @@ describe('the Connect dialog’s settings', () => {
       expect(sourceDraft(sourceForm(saved, saved.collections.team.settings, saved.sources!.team), 'team')).toEqual(cursor);
     }
     expect(sourceDraft({ ...gql, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/which variable takes the cursor/);
-    expect(sourceDraft({ ...gql, paging: 'page', pageParam: 'p', pageSize: '20' }, 'team')).not.toHaveProperty('config.pagination');
+    expect(sourceDraft({ ...gql, paging: 'cursor', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team')).toMatch(/which variable takes the cursor/);
+    for (const paging of ['page', 'offset', 'nextLink'] as const) {
+      const rest = sourceDraft({ ...gql, paging, pageParam: 'p', pageSize: '20' }, 'team');
+      expect(rest).toMatchObject({ config: { url: 'https://api.example/gql' } });
+      expect(rest).not.toHaveProperty('config.pagination');
+    }
+    // Another kind of source starts its paging again: a REST query parameter is no GraphQL variable.
+    const restCursor = { ...form, url: 'https://api.example/team', paging: 'cursor' as const, pageParam: 'cursor', cursorPath: 'meta.next' };
+    expect(kindChange(restCursor, 'graphql')).toMatchObject({ adapter: 'graphql', paging: 'none', pageParam: '', cursorPath: '' });
+    expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
     expect(converted).toMatchObject({ converter: CONVERTER_TEMPLATE });
