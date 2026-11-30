@@ -12,7 +12,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { written } from '../../src/main/project/save-error';
 import { saveStatusAnnouncement as saveAnnouncement } from '../../src/renderer/src/lib/announce';
 import { heldPrompt } from '../../src/renderer/src/lib/held';
-import { draftCount, settle } from '../../src/renderer/src/lib/pending';
+import { draftCount, readUnsent, settle } from '../../src/renderer/src/lib/pending';
 import { denyAccess } from './deny-access';
 
 /**
@@ -97,6 +97,7 @@ interface StoreState {
 }
 interface StoreModule {
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
+  commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts?: { replanStale?: boolean }): Promise<{ ok: boolean } | null>;
   renamePage(pageId: string, from: string, title: string): Promise<unknown>;
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
@@ -110,6 +111,8 @@ interface StoreModule {
   useStore: { subscribe(fn: (s: StoreState, prev: StoreState) => void): () => void };
 }
 const STORE_PATH = '../../src/renderer/src/store';
+/** Loaded by path for the same reason as the store. */
+const NOT_FOUND_LINKS_PATH = '../../src/renderer/src/lib/not-found-links';
 let store: StoreModule;
 let current: { session: ProjectSession; orch: Orchestrator; dir: string } | null = null;
 const stopCalls: string[] = [];
@@ -1433,5 +1436,186 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     expect(problems).toEqual([]);
     expect(store.getState().heldEdits.filter((h) => h.text === 'First')).toEqual([]);
     expect(onDisk(dir, home).seo.description).toBe('Second');
+  });
+});
+
+describe('Rapid typed edits of different fields in one window (#2177)', () => {
+  it('saves every field when several commits from the same revision race, and holds nothing', async () => {
+    const { session } = await setup([]);
+    const pages = Object.keys(session.state.pages);
+    // Tabbing down a form: each field commits from the revision the window had when typing began, none waiting for the last.
+    const base = store.getState().snapshot;
+    const toastsBefore = store.getState().toasts.length;
+    const edits = pages.flatMap((id, i) => [
+      { op: { type: 'page.update', pageId: id, description: `Description ${i}` } as EditOperation, text: `Description ${i}` },
+      { op: browserTitle(id, `Title ${i}`), text: `Title ${i}` }
+    ]);
+    // More commits than one retry per earlier commit allows for.
+    expect(edits).toHaveLength(6);
+    await Promise.all(edits.map((e) => typeAndCommit(e.op, 'Edit field', e.text, base)));
+    expect(store.getState().heldEdits).toEqual([]);
+    pages.forEach((id, i) => expect(session.state.pages[id].seo).toMatchObject({ description: `Description ${i}`, title: `Title ${i}` }));
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('saves every cell of a new row tabbed across while the first cell’s save is still answering', async () => {
+    const { session, about } = await setup([]);
+    const owner = { kind: 'page' as const, id: about };
+    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const nodeId = inserted.results![0].nodeId as string;
+    const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
+    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    while (read().columns.length < 7) await session.apply({ operations: [table({ action: 'insertColumn' })] }, { label: 'Add column', source: 'user' });
+    await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
+    const row = read().rows.at(-1)!.id;
+    const columns = read().columns.map((c) => c.id);
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    const toastsBefore = store.getState().toasts.length;
+    const seen: Held[] = [];
+    const off = store.useStore.subscribe((st) => seen.push(...st.heldEdits));
+    // The window hears of the first cell's save (the row now has a name) before main's answer to it arrives.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) {
+        first = false;
+        store.setState({ snapshot: snapshot() });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return r;
+    };
+    try {
+      await Promise.all(columns.map((c, i) => typeAndCommit(table({ action: 'setCell', rowId: row, columnId: c, value: `Cell ${i + 1}` }), 'Edit cell', `Cell ${i + 1}`, base)));
+    } finally {
+      bridge.apply = was;
+      off();
+    }
+    expect(seen).toEqual([]);
+    expect(store.getState().heldEdits).toEqual([]);
+    const cells = read().rows.find((r) => r.id === row)!.cells;
+    expect(columns.map((c) => JSON.stringify(cells[c]))).toEqual(columns.map((_, i) => JSON.stringify([{ text: `Cell ${i + 1}` }])));
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('adds a not-found link clicked while the label left a moment before is still saving, keeping both', async () => {
+    const { changeNotFoundLinks } = (await import(/* @vite-ignore */ NOT_FOUND_LINKS_PATH)) as {
+      changeNotFoundLinks: (i: number, shown: null, edit: (current: Array<{ label: string; link: { type: string; target: string } }>) => unknown[] | null, commitAt: (patch: Record<string, unknown>, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>) => Promise<boolean>;
+    };
+    const { session, about } = await setup([]);
+    const home = session.state.site.homePageId;
+    const aboutLink = { type: 'page', target: about };
+    await session.apply({ operations: [{ type: 'site.update', notFoundLinks: [{ label: 'About us', link: aboutLink }] } as EditOperation] }, { label: 'Add link', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    const toastsBefore = store.getState().toasts.length;
+    // The label's save reaches the project first, and its answer reaches the window a moment later.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) {
+        first = false;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        store.setState({ snapshot: snapshot() });
+      }
+      return r;
+    };
+    try {
+      const label = typeAndCommit({ type: 'site.update', notFoundLinkText: { label: 'Meet the team', link: aboutLink } } as EditOperation, 'Update the not-found page', 'Meet the team');
+      // Add link, clicked as the label's field is left.
+      const added = changeNotFoundLinks(-1, null, (current) => [...current, { label: 'Start here', link: { type: 'page', target: home } }], (patch, revision, replan) =>
+        store.commitOps([{ type: 'site.update', ...patch } as EditOperation], 'Update the not-found page', undefined, revision, { replanStale: replan })
+      );
+      await label;
+      expect(await added).toBe(true);
+      // Planned once the label had landed, so with it: sent once, never refused as stale and planned again.
+      expect(applyCalls).toBe(2);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(session.state.site.notFoundLinks).toEqual([
+      { label: 'Meet the team', link: aboutLink },
+      { label: 'Start here', link: { type: 'page', target: home } }
+    ]);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  /** Hold the next write's answer until the returned release is called; the write itself reaches the project first. */
+  function holdNextAnswer() {
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    bridge.apply = async (...a: unknown[]) => {
+      bridge.apply = was;
+      const r = await was(...a);
+      await gate;
+      return r;
+    };
+    return () => {
+      bridge.apply = was;
+      release();
+    };
+  }
+
+  it('offers text still waiting its turn back as unsent, until it is on its way', async () => {
+    const { session, about } = await setup([]);
+    const release = holdNextAnswer();
+    const first = typeAndCommit({ type: 'page.update', pageId: about, description: 'First field' }, 'Change description', 'First field');
+    const second = typeAndCommit(browserTitle(about, 'Second field'), 'Change browser title', 'Second field');
+    // Its field has let it go and nothing has sent it: a project taken away now (a host ending the session) offers it.
+    expect(readUnsent()).toEqual([expect.objectContaining({ label: 'Change browser title', text: 'Second field' })]);
+    // Never offered as another project's: once its own has closed (Leave Anyway), it is no text of the one open.
+    const opening = store.getState().snapshot!;
+    store.setState({ snapshot: { ...opening, workspaceKey: 'another#1' } });
+    expect(readUnsent()).toEqual([]);
+    store.setState({ snapshot: opening });
+    release();
+    await Promise.all([first, second]);
+    expect(readUnsent()).toEqual([]);
+    expect(session.state.pages[about].seo).toMatchObject({ description: 'First field', title: 'Second field' });
+  });
+
+  it('checks a cell on the project’s own copy when the window has not heard of the row name saved just ahead of it', async () => {
+    const { session, about } = await setup([]);
+    const owner = { kind: 'page' as const, id: about };
+    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const nodeId = inserted.results![0].nodeId as string;
+    const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
+    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
+    const row = read().rows.at(-1)!.id;
+    const [name, second] = read().columns.map((c) => c.id);
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    // The window hears of the first save only: the row name typed again, and saved, is news it has not had yet.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) store.setState({ snapshot: snapshot() });
+      first = false;
+      return r;
+    };
+    const calls = applyCalls;
+    try {
+      await Promise.all([
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Mon' }), 'Edit cell', 'Mon', base),
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Monday' }), 'Edit cell', 'Monday', base),
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: second, value: 'Wheel throwing' }), 'Edit cell', 'Wheel throwing', base)
+      ]);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(store.getState().heldEdits).toEqual([]);
+    const cells = read().rows.find((r) => r.id === row)!.cells;
+    expect([JSON.stringify(cells[name]), JSON.stringify(cells[second])]).toEqual([JSON.stringify([{ text: 'Monday' }]), JSON.stringify([{ text: 'Wheel throwing' }])]);
+    // Each written once, none refused as stale first.
+    expect(applyCalls - calls).toBe(3);
   });
 });

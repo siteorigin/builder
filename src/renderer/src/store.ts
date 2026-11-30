@@ -17,7 +17,7 @@ import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
-import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
+import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
@@ -1470,7 +1470,11 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   try {
     let r: ApplyResult;
     if (guard && typed) {
-      const kept = await writeTyped(guard, typed, operations, label, coalesceKey, expectedRevision);
+      const kept = await inTurn(
+        guard.base.workspaceKey,
+        () => writeTyped(guard, typed, operations, label, coalesceKey, expectedRevision),
+        typed.text?.trim() ? { key: fieldKey(operations), label, text: typed.text } : null
+      );
       if (kept.held) {
         landed(kept.outcome);
         return null;
@@ -1555,6 +1559,46 @@ function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | nul
   return held && held.id === null ? { ok: true } : { ok: false, message: note };
 }
 
+/** Said of a typed edit main still refused as stale after it was checked and sent again: never the engine's revisions. */
+/** How many times a typed edit refused as stale is checked and sent again before it is held. */
+const STALE_TRIES = 3;
+const STALE_NOTE = 'The project kept changing while this edit was saving. Try again.';
+/** A refusal's words for the author: a stale revision is said plainly, anything else as main put it. */
+const refusalNote = (error: { code: string; message?: string } | undefined, otherwise: string) => (error?.code === 'STALE_REVISION' ? STALE_NOTE : (error?.message ?? otherwise));
+
+/** Each opening's typed saves still to finish: the last one's settling, which the next one waits for (see inTurn). */
+const typedTurns = new Map<string, Promise<unknown>>();
+/**
+ * Run an opening's typed saves one at a time, in the order they were committed (#2177). Fields left one after another
+ * (tabbing down a form, across a table's cells) would otherwise all be sent on the revision the window had when the
+ * first was left, so each save refuses the rest as stale; in turn, each is checked and sent once the last has landed
+ * and recorded what it saved (ownSaves). The first starts at once; one that fails never stops the next. `unsent`, the
+ * text one waiting its turn holds, is read as unsent until its turn comes (a live session the host ends meanwhile
+ * offers it back to copy), and only while its project is the one open: its field has let it go, and it is not on its way.
+ */
+function inTurn<T>(opening: string, job: () => Promise<T>, unsent: UnsentText | null = null): Promise<T> {
+  const ahead = typedTurns.get(opening);
+  const off = ahead && unsent ? registerUnsent(() => (getState().snapshot?.workspaceKey === opening ? unsent : null)) : null;
+  const run = ahead
+    ? ahead.then(() => {
+        off?.();
+        return job();
+      })
+    : job();
+  const settled = run.then(
+    () => undefined,
+    () => undefined
+  );
+  typedTurns.set(opening, settled);
+  void settled.then(() => {
+    if (typedTurns.get(opening) === settled) typedTurns.delete(opening);
+  });
+  return run;
+}
+
+/** The revision this window's latest typed save made, by opening: a copy of the project behind it is read again. */
+const latestOwnSave = new Map<string, number>();
+
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
 
@@ -1593,6 +1637,15 @@ async function writeTyped(
   };
   const field = fieldOf(base.workspaceKey, operations);
   let snap: ProjectSnapshot | null = getState().snapshot;
+  // A save of this window's own (the one just ahead in turn) has landed, and the window has not heard of it yet: the
+  // fields are checked on the project's own copy, which has it (a table row named by the cell saved ahead).
+  if (snap?.workspaceKey === base.workspaceKey && (latestOwnSave.get(base.workspaceKey) ?? -1) > snap.revision) {
+    try {
+      snap = await api.project.snapshot();
+    } catch {
+      // Checked on this window's copy: a write it is behind for is refused as stale, and checked again then.
+    }
+  }
   for (let tries = 0; ; tries++) {
     // The project closed (or another opened): sent as it is, for the project to refuse.
     if (!snap || snap.workspaceKey !== base.workspaceKey) return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
@@ -1625,12 +1678,15 @@ async function writeTyped(
       const [op] = operations;
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
+      latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
       return { held: false, result: r };
     }
     const code = r.error?.code;
     // Built on a revision of the caller's: its refusal is the caller's to answer.
     if (expected !== undefined || (code !== 'STALE_REVISION' && code !== 'CONFLICT')) return { held: false, result: r };
-    if (tries < 2 && (code === 'STALE_REVISION' || r.error?.recoverable)) {
+    // This window's copy is behind (an earlier save of its own it has not heard of yet, a switch flipped meanwhile, a
+    // file saved outside the app): read the project's own, check the fields on it again, and send on its revision.
+    if (tries < STALE_TRIES && (code === 'STALE_REVISION' || r.error?.recoverable)) {
       // Saved outside the app since the app last read it: read it now, then check again.
       if (code === 'CONFLICT') await api.project.reloadFromDisk().catch(() => undefined);
       try {
@@ -1645,8 +1701,9 @@ async function writeTyped(
     // stopped part way through a save reopening finishes (kept to copy).
     const save = saveKind(r.error);
     if (save === 'blocked' || save === 'unfinished') return hold({ phase: 'failed', note: heldNote(r.error, save), save });
-    // Still refused (a file in conflict, one that cannot be read): kept, with why, so nothing typed is lost.
-    return hold({ phase: 'failed', note: r.error?.message });
+    // Still refused (a file in conflict, one that cannot be read, a project that kept changing): kept, with why, so
+    // nothing typed is lost.
+    return hold({ phase: 'failed', note: refusalNote(r.error, 'That change could not be saved.') });
   }
 }
 
@@ -1796,7 +1853,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     setState({ pendingSave: getState().pendingSave + 1 });
     const writing = sendEdit({ operations: h.operations, expectedRevision: snap.revision }, { label: h.label, opening: h.workspace }, h.text).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
     // Followed like any change on its way, so saving or leaving the project waits for it.
-    trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error?.message })));
+    trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined })));
     const r = await writing;
     const pendingSave = Math.max(0, getState().pendingSave - 1);
     // The project closed while the save was on its way.
@@ -1820,7 +1877,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
       return toast(r.error!.message, 'error');
     }
     if (save) return settle({ phase: 'failed', note: heldNote(r.error, save), save }, outcome('held'));
-    return settle({ phase: 'failed', note: r.error?.message ?? 'That change could not be applied.' }, outcome('held'));
+    return settle({ phase: 'failed', note: refusalNote(r.error, 'That change could not be applied.') }, outcome('held'));
   }
 }
 
@@ -1845,7 +1902,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   sendPicksAhead();
   const writing = api.project.saveWhileAsking({ operations: held.operations }, { runId, base: held.base, label: held.label, opening: held.workspace }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
   // Followed like any change on its way, so saving or leaving the project waits for it.
-  trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error?.message })));
+  trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined })));
   const r = await writing;
   const pendingSave = Math.max(0, getState().pendingSave - 1);
   // The project closed while the save was on its way.
@@ -2062,7 +2119,7 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };
-      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: r.error?.message ?? 'That change could not be applied.' };
+      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: refusalNote(r.error, 'That change could not be applied.') };
     }
     try {
       snap = await api.project.snapshot();
