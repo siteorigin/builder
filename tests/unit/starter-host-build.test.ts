@@ -37,35 +37,56 @@ function generated(): Map<string, string> {
   return generateProject(applyOperations(s, [...ops]).state) as Map<string, string>;
 }
 
-/** What the project's own commands are given of this process's environment, as the app gives its project processes. */
-const PASSED = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec'];
+/**
+ * What the project's own commands are given of this process's environment, as the app gives its project processes,
+ * with what npm needs to reach the registry from here (a proxy, a certificate authority, a cache or a registry of its own).
+ */
+const PASSED = new Set(['PATH', 'HOME', 'TMPDIR', 'LANG', 'SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'npm_config_cache', 'npm_config_registry', 'npm_config_cafile', 'npm_config_strict_ssl']);
 
 /**
- * The environment of the project's own commands, without this test runner's (Vitest's MODE and SSR, npm's settings
- * from the command that started it) or any host's. npm runs without NODE_ENV, which would make it leave out the tools
- * (the starter's devDependencies); a build is a production one.
+ * The environment of the project's own commands, without this test runner's (Vitest's MODE and SSR, the rest of npm's
+ * settings from the command that started it) or any host's. npm runs without NODE_ENV, which would make it leave out the
+ * tools (the starter's devDependencies); a build is a production one. Windows spells PATH as it likes.
  */
 function projectEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const k of PASSED) if (process.env[k] !== undefined) env[k] = process.env[k];
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && (PASSED.has(k) || (process.platform === 'win32' && k.toUpperCase() === 'PATH'))) env[k] = v;
   return { ...env, ...extra };
 }
 const buildEnv = (extra: Record<string, string> = {}) => projectEnv({ NODE_ENV: 'production', ...extra });
 
+/** The commands still running, so a test that gives up on one never leaves it writing into the next test's fixture. */
+const running = new Set<Promise<unknown>>();
+
 /** Run `args` with this Node in `cwd`, and say how it ended with its output; it is stopped after `limitMs`. */
 function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, limitMs: number): Promise<{ code: number | null; out: string }> {
-  return new Promise((done) => {
+  const ended = new Promise<{ code: number | null; out: string }>((done) => {
     const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
-    const timer = setTimeout(() => child.kill('SIGKILL'), limitMs);
+    const timer = setTimeout(() => {
+      out += `\n(stopped after ${limitMs} ms)`;
+      child.kill('SIGKILL');
+    }, limitMs);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      done({ code: null, out: `${out}\n${e.stack ?? e.message}` });
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
       done({ code, out });
     });
   });
+  running.add(ended);
+  void ended.then(() => running.delete(ended));
+  return ended;
 }
+
+/** How long one build, and the server code's answers after it, may take: past it, each command stops on its own. */
+const BUILD_MS = 180_000;
+const PROBE_MS = 60_000;
+const CASE_MS = BUILD_MS + 2 * PROBE_MS + 30_000;
 
 /** Every file under `dir` (links are not followed), relative to it with forward slashes. */
 const filesIn = (dir: string): string[] =>
@@ -89,7 +110,7 @@ for (const path of ['/venue/api/hello?name=pier', '/venue/old/?from=probe']) {
 process.stdout.write('\\n' + JSON.stringify(out));
 process.exit(0);
 `;
-  const { code, out } = await run(['--input-type=module', '-e', probe], cwd, buildEnv(), 60_000);
+  const { code, out } = await run(['--input-type=module', '-e', probe], cwd, buildEnv(), PROBE_MS);
   expect(code, out).toBe(0);
   return JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, { status: number; location: string | null; hook: string | null; body: unknown }>;
 }
@@ -101,10 +122,14 @@ function expectServerCode(got: Awaited<ReturnType<typeof answers>>) {
 }
 
 let site = '';
-/** Build the fixture for `host` (Node.js when none), after clearing every host's output, and say what it printed. */
+/**
+ * Build the fixture for `host` (Node.js when none) with its own `npm run build`, as its README says, after clearing every
+ * host's output and once whatever an earlier test left running has stopped; say what it printed.
+ */
 async function build(host?: ServerHost) {
+  await Promise.all(running);
   for (const out of ['build', '.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) rmSync(join(site, out), { recursive: true, force: true });
-  const { code, out } = await run([join(site, 'node_modules/vite/bin/vite.js'), 'build'], site, buildEnv(host ? { [SERVER_HOST_VARIABLE]: host } : {}), 180_000);
+  const { code, out } = await run([npmCli, 'run', 'build', '--silent'], site, buildEnv(host ? { [SERVER_HOST_VARIABLE]: host } : {}), BUILD_MS);
   expect(code, out).toBe(0);
   return out;
 }
@@ -126,13 +151,14 @@ beforeAll(async () => {
   put('src/hooks.server.js', `export async function handle({ event, resolve }) {\n\tconst response = await resolve(event);\n\tresponse.headers.set('${HOOK}', 'on');\n\treturn response;\n}\n`);
   put('static/robots.txt', 'User-agent: *\n');
   // As a new project's tools are set up: the starter's lock, without install scripts.
-  const { code, out } = await run([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 540_000);
+  const { code, out } = await run([npmCli, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 540_000);
   expect(code, out).toBe(0);
 }, 600_000);
 
-afterAll(() => {
+afterAll(async () => {
+  await Promise.all(running);
   if (site) rmSync(site, { recursive: true, force: true });
-});
+}, CASE_MS);
 
 describe('a website built as a server, for each host', () => {
   it('builds for Vercel: the page as a static file, the server code as a function its routes lead to', async () => {
@@ -161,7 +187,7 @@ describe('a website built as a server, for each host', () => {
     expect(existsSync(join(fn, vc.handler))).toBe(true);
     expect(holding(fn, HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(fn, join(fn, vc.handler), '(r) => m.default.fetch(r)'));
-  });
+  }, CASE_MS);
 
   it('builds for Netlify: the page in the folder it publishes, the server code as a function', async () => {
     await build('netlify');
@@ -180,7 +206,7 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(v1, 'server'), HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
-  });
+  }, CASE_MS);
 
   it('builds for Cloudflare: a Worker with static assets, which Wrangler is pointed at', async () => {
     await build('cloudflare');
@@ -210,7 +236,14 @@ describe('a website built as a server, for each host', () => {
     expect(holding(join(out, 'worker/server'), HOOK).length).toBeGreaterThan(0);
     // The redirect is the Worker's to answer, with the query: no static rule stands in for it.
     expect(existsSync(join(out, 'client/_redirects')) ? readFileSync(join(out, 'client/_redirects'), 'utf8') : '').not.toContain('/old');
-  });
+    // Wrangler takes it as a Worker with its assets, as `wrangler deploy` would, short of uploading it (no account needed).
+    const logs = join(site, '.wrangler-logs');
+    const dry = await run([join(site, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', join(site, '.wrangler-dry')], site, projectEnv({ WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: logs, CI: '1' }), PROBE_MS);
+    expect(dry.code, dry.out).toBe(0);
+    expect(dry.out).toMatch(new RegExp(`Read \\d+ files from the assets directory ${join(out, 'client').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    expect(dry.out).toMatch(/env\.ASSETS\s+Assets/);
+    expect(dry.out).toContain('--dry-run: exiting now.');
+  }, CASE_MS);
 
   it('builds a Node.js server again without the variable, with nothing of a host in it', async () => {
     await build();
@@ -223,5 +256,5 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
     for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);
-  });
+  }, CASE_MS);
 });

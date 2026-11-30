@@ -72,15 +72,19 @@ describe('production build worker', () => {
   });
 
   it('names the host a server is built for in that build’s environment alone (#2523)', async () => {
-    const p = buildProject('/project', undefined, { host: 'cloudflare' });
-    expect(forked[0].env).toMatchObject({ NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0', SITEORIGIN_ADAPTER: 'cloudflare' });
-    workers[0].emit('message', { type: 'built', ok: true, logs: [] });
-    await p;
-    // The next build names none: a Node.js server, or a static website, as the site's settings say.
-    const q = buildProject('/project');
-    expect(forked[1].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
-    workers[1].emit('message', { type: 'built', ok: true, logs: [] });
-    await q;
+    const hosts = ['vercel', 'netlify', 'cloudflare'] as const;
+    const builds = hosts.map((host) => buildProject('/project', undefined, { host }));
+    // One that names none, started while they run: a Node.js server, or a static website, as the site's settings say.
+    const plain = buildProject('/project');
+    hosts.forEach((host, i) => expect(forked[i].env).toMatchObject({ NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0', SITEORIGIN_ADAPTER: host }));
+    expect(forked[3].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
+    for (const w of workers) w.emit('message', { type: 'built', ok: true, logs: [] });
+    await Promise.all([...builds, plain]);
+    // Nor does one after them.
+    const after = buildProject('/project');
+    expect(forked[4].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
+    workers[4].emit('message', { type: 'built', ok: true, logs: [] });
+    await after;
   });
 
   it('keeps what a failed build wrote to stderr', async () => {

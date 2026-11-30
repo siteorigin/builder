@@ -81,8 +81,7 @@ describe('the adapter the starter builds with', () => {
   });
 
   it('builds a static website as one whatever host is named, and the preview and tests never with a host’s adapter', async () => {
-    expect((await adapterFor({ base: '' }, 'vercel')).name).toBe('static');
-    expect((await adapterFor({ base: '' }, 'heroku')).name).toBe('static');
+    for (const host of ['vercel', 'netlify', 'cloudflare', 'heroku']) expect((await adapterFor({ base: '' }, host)).name).toBe('static');
     expect((await adapterFor(server, 'cloudflare', { command: 'serve', mode: 'development' })).name).toBe('static');
     expect((await adapterFor(server, 'cloudflare', { command: 'serve', mode: 'test' })).name).toBe('static');
     expect((await adapterFor(server, 'netlify', { command: 'serve', mode: 'production', isPreview: true })).name).toBe('static');

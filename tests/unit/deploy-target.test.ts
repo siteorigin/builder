@@ -271,11 +271,13 @@ describe('what a Node.js server goes out with', () => {
     expect(node).toContain('### Building for Vercel, Netlify or Cloudflare');
     for (const line of ['SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/', 'SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/', 'SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudflare Worker with static assets'])
       expect(node).toContain(line);
-    expect(node).toContain('$env:SITEORIGIN_ADAPTER = "vercel"');
-    expect(node).toContain('npx wrangler deploy');
+    for (const step of ['$env:SITEORIGIN_ADAPTER = "vercel"', 'Remove-Item Env:SITEORIGIN_ADAPTER', 'set SITEORIGIN_ADAPTER=vercel', 'set "SITEORIGIN_ADAPTER="', 'vercel deploy --prebuilt', 'npx wrangler deploy --keep-vars', 'give `--name`', 'symbolic links'])
+      expect(node, step).toContain(step);
     expect(plain).not.toContain('SITEORIGIN_ADAPTER');
     // A server's static/ has no hosts' caching rules (they are a static website's), so its README claims none.
     expect(node).not.toContain('It always holds `_headers`');
+    expect(node).toContain('Markdown copies of pages.\n');
+    expect(plain).toContain('Markdown copies of pages and `_redirects`. It always holds');
     expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above).');
   });
 });

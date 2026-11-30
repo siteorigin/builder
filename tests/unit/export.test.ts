@@ -1196,6 +1196,8 @@ describe('source export helpers', () => {
     const ignored = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/.gitignore'), 'utf8').split('\n');
     expect(ignored).toContain('/build');
     expect(ignored).not.toContain('/package');
+    // A server's builds for a host, Wrangler's state and its local values (#2523).
+    for (const rule of ['/.vercel', '/.netlify', '.wrangler', '.[dD][eE][vV].[vV][aA][rR][sS]', '.[dD][eE][vV].[vV][aA][rR][sS].*']) expect(ignored).toContain(rule);
   });
 
   it('picks a new folder name instead of replacing an existing one', () => {
