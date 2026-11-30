@@ -103,7 +103,7 @@ export function clearFormDestinations(state: ProjectState): void {
     for (const t of targets.get(d.id)?.values() ?? []) {
       const schema = d.properties[t.prop] as PropSchema & { default?: unknown; fields?: Record<string, { default?: unknown }> };
       if (!schema) continue;
-      if ('default' in schema) schema.default = cleared(schema.default, t, true);
+      if ('default' in schema) (schema as { default?: unknown }).default = cleared(schema.default, t, true);
       // The field's own default too: a new item of a list, or an object that leaves the field out, starts with it.
       const field = t.field ?? t.item;
       const own = field && schema.fields && Object.hasOwn(schema.fields, field) ? schema.fields[field] : undefined;
