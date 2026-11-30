@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { declaredTestScript, runProjectTests, type ProjectTestOptions } from '../../src/main/runtime/project-tests';
+import { declaredTestScript, NO_TEST_FILES, runProjectTests, type ProjectTestOptions } from '../../src/main/runtime/project-tests';
 
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
 const dirs: string[] = [];
@@ -72,6 +72,18 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
     expect(out).toContain('token=');
     expect(out).not.toContain('sk-live-abcdefghijklmnop');
     expect(r.last().at(-1)).toBe('no line break at the end');
+  });
+
+  it('says a run that found no test files ran none, rather than that it failed (#2232)', async () => {
+    // As Vitest ends a run with nothing to run; the same words from a test that failed are a failure.
+    const empty = project('node check.mjs', { 'check.mjs': "console.error('No test files found, exiting with code 1');\nprocess.exitCode = 1;\n" });
+    const r = run(empty);
+    expect(await r.done).toEqual({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
+    expect(r.last()).toContain('No test files found, exiting with code 1');
+    const failing = project('node check.mjs', { 'check.mjs': "console.log('No test files found, exiting with code 1');\nprocess.exitCode = 2;\n" });
+    expect(await run(failing).done).toMatchObject({ status: 'failed', exitCode: 2 });
+    const quoted = project('node check.mjs', { 'check.mjs': "console.log('expected \"No test files found\" in the log');\nprocess.exitCode = 1;\n" });
+    expect(await run(quoted).done).toMatchObject({ status: 'failed', exitCode: 1 });
   });
 
   it('ends when npm does, though something it started still holds its output', async () => {

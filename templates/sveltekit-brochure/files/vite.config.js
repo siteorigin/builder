@@ -29,8 +29,11 @@ function adapter(settings, build) {
 	return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
 }
 
-export default defineConfig(({ command, isPreview }) => {
+export default defineConfig(({ command, mode, isPreview }) => {
 	const settings = command === 'build' || isPreview ? published() : {};
+	// The project's tests (npm test, which runs Vitest in its own "test" mode) keep SvelteKit's generated files apart
+	// from the preview's, which may be running at the same time.
+	const testing = mode === 'test';
 	return {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
@@ -41,8 +44,11 @@ export default defineConfig(({ command, isPreview }) => {
 					runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 				},
 				adapter: adapter(settings, command === 'build'),
-				paths: { base: publishedBase(settings) }
+				paths: { base: publishedBase(settings) },
+				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
-		]
+		],
+		// Test files are looked for in the project's own code, never in the site's files, a build or the app's folders.
+		test: { exclude: ['**/node_modules/**', '**/.git/**', '.siteorigin/**', '.svelte-kit/**', 'build/**', 'static/**'] }
 	};
 });
