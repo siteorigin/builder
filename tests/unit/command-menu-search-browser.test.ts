@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://command-menu-search.test';
@@ -66,6 +67,22 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
+/** Pages with accented titles and words, and a nested address with a page below it (#2296). */
+function withAccentedPages(state: ProjectState): ProjectState {
+  const home = state.pages[state.site.homePageId];
+  const add = (id: string, title: string, route: string, words?: string) => {
+    const nodes: ProjectState['pages'][string]['nodes'] = words ? { [`n_${id}`]: { id: `n_${id}`, kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: words }] }] } } : {};
+    state.pages[id] = { ...structuredClone(home), id, title, route, nodes, rootIds: Object.keys(nodes) };
+    state.site.pageOrder.push(id);
+  };
+  add('pg_zurich', 'Zürich office', '/zurich-office/', 'Lunch at the Café Terrace in Zürich.');
+  add('pg_transport', 'Transport', '/departments/transport/');
+  add('pg_routes', 'Routes', '/departments/transport/routes/');
+  add('pg_ka', 'Plain', '/か/');
+  add('pg_ga', 'Voiced', '/が/');
+  return state;
+}
+
 type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean };
 
 describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_000 }, () => {
@@ -73,7 +90,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   let built: { script: string; styles: string };
   let page: Page;
   const errors: string[] = [];
-  const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
+  const project = JSON.stringify(withAccentedPages(createStarterState('blank', 'Test Studio', false))).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -182,6 +199,31 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Export or publish your website');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(errors).toEqual([]);
+  });
+
+  it('finds pages and words without the accents they are written with, and marks them as written (#2296)', async () => {
+    await page.evaluate('window.__reopen()');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('zurich');
+    const options = page.locator('[role="option"]');
+    await expect.poll(() => options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Zürich office'), expect.stringContaining('Lunch at the Café Terrace in Zürich')]));
+    await expect.poll(() => page.locator('[role="option"] mark').allTextContents()).toContain('Zürich');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('cafe terrace');
+    await expect.poll(() => options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Café Terrace')]));
+    expect(errors).toEqual([]);
+  });
+
+  it('takes a nested address typed without its closing slash as just that page (#2296)', async () => {
+    await page.evaluate('window.__reopen()');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/departments/transport');
+    const options = page.locator('[role="option"]');
+    await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Transport')]);
+    expect(await options.first().textContent()).not.toContain('Routes');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/departments/transport/');
+    await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Transport')]);
+    // A literal address goes before one that only folds to it.
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/が/');
+    await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Voiced')]);
     expect(errors).toEqual([]);
   });
 });

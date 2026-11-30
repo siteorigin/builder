@@ -14,7 +14,9 @@ import { showProjectTasks } from '../lib/project-tasks';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
-import { pageChoices, matchesWords, commandText, exactDetailFirst } from '../lib/page-switch';
+import { pageChoices, matchesWords, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
+import { fold, folded } from '../lib/fold';
+import { Runs } from '../components/ListText';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
@@ -99,8 +101,8 @@ const MAX_ROWS = 200;
 /** The height of a group's heading, which stays in view above the rows while the list scrolls. */
 const HEADING_H = 30;
 
-/** What a row is called, without its verb or a closing ellipsis, as the search compares it. */
-const nameOf = (c: Cmd) => (c.verb ? c.label.slice(c.verb.length) : c.label).replace(/…$/, '').toLowerCase();
+/** What a row is called, without its verb or a closing ellipsis, as the search compares it (folded, as the sidebar lists compare). */
+const nameOf = (c: Cmd) => fold((c.verb ? c.label.slice(c.verb.length) : c.label).replace(/…$/, ''));
 
 /** How well a name answers the search: 0 it is the name, 1 the name starts with it, 1.5 its words start each of the
  *  name's words in order ("proj health" for Project health), 2 each word starts some word of the name, 3 it is only
@@ -115,17 +117,27 @@ function strength(name: string, typed: string): number {
   return parts.every((w) => words.some((x) => x.startsWith(w))) ? 2 : 3;
 }
 
-/** The label with the words of the search picked out. */
+/** The label with the words of the search picked out, wherever case and accents hide them ("zurich" marks Zürich). */
 function Marked({ text, query }: { text: string; query: string }) {
-  // A single letter is picked out only where it starts a word, so "p" does not light up every p on the row.
+  // A single letter or digit is picked out only where it starts a word, so "p" does not light up every p on the row.
   const words = query
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .sort((a, b) => b.length - a.length)
-    .map((w) => (w.length === 1 ? '(?<![\\p{L}\\p{N}])' : '') + w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
+    .map((w) => ({ w: fold(w), single: /^[\p{L}\p{N}]\p{M}*$/u.test(w) }))
+    .filter(({ w }) => w);
   if (!words.length) return <>{text}</>;
-  return <>{text.split(new RegExp(`(${words.join('|')})`, 'giu')).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</>;
+  const chars = [...text];
+  const f = folded(text);
+  const hit = new Array<boolean>(chars.length).fill(false);
+  for (const { w, single } of words)
+    for (let i = f.text.indexOf(w); i >= 0; i = f.text.indexOf(w, i + 1)) {
+      if (single && /[\p{L}\p{N}]$/u.test(f.text.slice(Math.max(0, i - 2), i))) continue;
+      for (let k = i; k < i + w.length; k++) hit[f.at[k]] = true;
+    }
+  // A combining mark goes with the letter before it.
+  chars.forEach((c, i) => i > 0 && /^\p{M}+$/u.test(c) && (hit[i] = hit[i - 1]));
+  return <Runs chars={chars} hit={hit} />;
 }
 
 /**
@@ -331,7 +343,7 @@ export function CommandMenu() {
     const trail = (owner: { kind: string; id: string }, where: string, rest = ''): Trail => {
       return { head: where, address: owner.kind === 'page' ? clashing.get(owner.id) : undefined, tail: rest };
     };
-    const lower = t.toLowerCase();
+    const lower = fold(t);
     // A guest is shown only what it can be taken to: never a post (Content is the host's) or a part only a collection's
     // layout shows, and a setting only where its role has that view. A copy editor's Inspector is its own, which these
     // open at a field of the other's: it finds words in Find and replace.
@@ -343,7 +355,7 @@ export function CommandMenu() {
       .map((x) => {
         const where = whereOf(x);
         const name = x.label.slice(0, x.label.length - where.length - 3);
-        return { x, where, name, rank: strength(name.toLowerCase(), lower) };
+        return { x, where, name, rank: strength(fold(name), lower) };
       })
       .sort((a, b) => a.rank - b.rank);
     // A fold that would hide one section shows it instead.
@@ -407,6 +419,8 @@ export function CommandMenu() {
     return [...placed, ...showMore, ...words, ...searchAll];
   }, [snap, q, sections, fields, clashing, sectionLimit, role]);
   const typed = q.trim().toLowerCase();
+  // The search as names and addresses are compared with it: case and accents never stop a match ("zurich" finds Zürich).
+  const folds = fold(q.trim());
   const history = snap?.history;
   // Copy and Paste act on the page being edited (Paste also inside a component edited everywhere), from what is
   // selected there and what was copied.
@@ -435,15 +449,15 @@ export function CommandMenu() {
   const rankOf = (c: Cmd) => {
     if (c.rank !== undefined) return c.rank;
     if (unavailable(c)) return 4;
-    const own = strength(nameOf(c), typed);
+    const own = strength(nameOf(c), folds);
     if (!c.id.startsWith('page:')) return own;
     return Math.min(titleRank(c), lastRank(c));
   };
-  const titleRank = (c: Cmd) => Math.min(strength(nameOf(c), typed), strength(c.label.toLowerCase(), typed));
+  const titleRank = (c: Cmd) => Math.min(strength(nameOf(c), folds), strength(fold(c.label), folds));
   // Same-title pages tie on their title; the one whose address ends in the search goes first ("portfolio" → /portfolio/).
   const lastRank = (c: Cmd) => {
-    const last = c.id.startsWith('page:') ? (c.detail ?? '').split('/').filter(Boolean).pop()?.replace(/-/g, ' ').toLowerCase() : undefined;
-    return last ? strength(last, typed) : 3;
+    const last = c.id.startsWith('page:') ? (c.detail ?? '').split('/').filter(Boolean).pop()?.replace(/-/g, ' ') : undefined;
+    return last ? strength(fold(last), folds) : 3;
   };
   const searched = exactDetailFirst(cmds.filter((c) => matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`)), q);
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
@@ -459,10 +473,13 @@ export function CommandMenu() {
         // Opening a component in Component Studio is found by its name: one row per component would bury the commands.
         ...searched.filter((c) => c.group !== 'Page' && c.group !== 'Insert' && !c.id.startsWith('studio:'))
       ];
-  // An address typed exactly finds just that page. Otherwise a command named exactly, that can run now, comes first.
+  // An address typed exactly (its closing slash optional) finds just that page. Otherwise a command named exactly, that can run now, comes first.
   // Pages never leave Pages, so "Go to Portfolio" typed in full still lists both Portfolio pages there.
-  const exactPage = matched.filter((c) => !!c.detail && c.detail.toLowerCase() === typed);
-  const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && c.label.replace(/…$/, '').toLowerCase() === typed);
+  // An address as typed, accents and all, goes before one that only folds to it (/が/ before /か/).
+  const addressed = matched.filter((c) => !!typed && isAddress(c.detail, q));
+  const literal = addressed.filter((c) => isAddress(c.detail, q, true));
+  const exactPage = literal.length ? literal : addressed;
+  const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && fold(c.label.replace(/…$/, '')) === folds);
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
   // reaches it), which is worth offering beside any command.

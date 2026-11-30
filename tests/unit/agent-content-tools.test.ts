@@ -17,7 +17,7 @@ import { asksToFindText, executeTool, toolsForRun, type ToolHost } from '@agent/
 import { MAX_RESULT_CHARS } from '@agent/result';
 import { MAX_REPLACE_MATCHES } from '@agent/content-tools';
 import { selectionTarget } from '@agent/selection';
-import { contentPattern, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { contentSearch, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];
@@ -76,12 +76,13 @@ const call = async (host: ToolHost, name: string, args: unknown) => {
 };
 
 describe('whole-word matching', () => {
-  const words = (q: string, t: string, wholeWord = true) => [...t.matchAll(contentPattern(q, { wholeWord })!)].map((m) => m[0]);
+  const words = (q: string, t: string, wholeWord = true) => [...contentSearch(q, { wholeWord })!(t)].map(([a, b]) => t.slice(a, b));
 
   it('finds a word on its own, never inside a longer one, accents and all', () => {
     expect(words('art', 'Art party, art-deco and artisans')).toEqual(['Art', 'art']);
     expect(words('art', 'Art party, art-deco and artisans', false)).toHaveLength(4);
     expect(words('café', 'Café cafés café.')).toEqual(['Café', 'café']);
+    expect(words('cafe', 'Café cafés cafe\u0301.')).toEqual(['Café', 'cafe\u0301']);
   });
 
   it('holds only an edge that is a letter or digit: a brand ending in a symbol, and phone numbers', () => {

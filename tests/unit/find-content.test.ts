@@ -8,7 +8,7 @@ import { applyOperations } from '@engine/apply';
 import { FOUNDATION_OBJECT_TEXT, labelKeyFor, missingSectionLinks, renderedContent, shippedCode, siteLinks } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
-import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
 import { entryRoute } from '@shared/collections';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item as dslItem, prop } from '@catalogue/dsl';
@@ -291,6 +291,58 @@ describe('replacing content', () => {
     expect(placed.props.actionLabel).toBe('Ask the studio');
     expect(placed.props.actionLink).toEqual({ type: 'email', target: 'books@example.org?subject=Reading%20group', newTab: true });
     expect(plan.changes.map((c) => [c.field.label, c.kind, c.before, c.after])).toEqual([['Action link', 'link', 'Email hello@example.com?subject=Reading%20group', 'Email books@example.org?subject=Reading%20group']]);
+  });
+
+  it('finds words without their accents unless Match case is on, and replaces exactly the words as written (#2296)', () => {
+    // An emoji before the matches, and "Café" typed once with a combining accent and once precomposed.
+    const text = '🌿 Cafe\u0301 / Café in Zürich!';
+    const { s, page } = withParagraph([{ type: 'p', spans: [{ text }] }]);
+    const here = (ms: ContentMatch[]) => ms.filter((m) => m.field.nodeId === 'n_rich_para');
+    const find = (q: string, opts?: Parameters<typeof findContent>[2]) => here(findContent(s, q, opts));
+    const cafes = find('cafe');
+    expect(cafes.map((m) => [m.start, m.end, m.match])).toEqual([
+      [3, 8, 'Cafe\u0301'],
+      [11, 15, 'Café']
+    ]);
+    expect(find('zurich').map((m) => m.match)).toEqual(['Zürich']);
+    expect(find('ZÜRICH').map((m) => m.match)).toEqual(['Zürich']);
+    expect(find('cafe in zurich').map((m) => m.match)).toEqual(['Café in Zürich']);
+    expect(find('zurich', { wholeWord: true }).map((m) => m.match)).toEqual(['Zürich']);
+    // Match case keeps the characters exact: accents and capitals both count.
+    expect(find('zurich', { matchCase: true })).toEqual([]);
+    expect(find('zürich', { matchCase: true })).toEqual([]);
+    expect(find('Zürich', { matchCase: true }).map((m) => m.match)).toEqual(['Zürich']);
+    // A search of accents alone searches for nothing.
+    expect(find('\u0301')).toEqual([]);
+    // Replacing the first takes its accent along and leaves the other spelling alone.
+    const { after } = apply(s, [cafes[0]], 'Bistro');
+    expect(after.pages[page.id].nodes.n_rich_para).toMatchObject({ text: [{ type: 'p', spans: [{ text: '🌿 Bistro / Café in Zürich!' }] }] });
+  });
+
+  it('never matches inside what one character folds to, and goes on to the next match (#2296)', () => {
+    // 각 decomposes into three jamo: a search for its vowel alone is not a match of the syllable.
+    const all = (q: string, t: string) => [...contentSearch(q)!(t)];
+    expect(all('\u1161', '각 \u1161')).toEqual([[2, 3]]);
+    expect(all('각', 'x각x')).toEqual([[1, 2]]);
+    // A match turned down inside a syllable never hides one that overlaps it, nor stalls before an emoji.
+    expect(all('\u11a8\u11a8', '각\u11a8\u11a8')).toEqual([[1, 3]]);
+    expect(all('🌿\u1100', '🌿각 🌿\u1100')).toEqual([[4, 7]]);
+  });
+
+  it('keeps the marks that make another letter or symbol, so replacing never takes a different word (#2296)', () => {
+    const all = (q: string, t: string, wholeWord = false) => [...contentSearch(q, { wholeWord })!(t)];
+    // A Devanagari vowel sign, kana voicing and an emoji keycap are part of what is written, not accents.
+    expect(all('कल', 'काल', true)).toEqual([]);
+    expect(all('か', 'が')).toEqual([]);
+    expect(all('1', '1\ufe0f\u20e3', true)).toEqual([]);
+    expect(all('काल', 'काल')).toEqual([[0, 3]]);
+    // Nor ends just before such a mark, which a replace would leave behind.
+    expect(all('1', '1\ufe0f\u20e3')).toEqual([]);
+    expect(all('か', 'か\u3099')).toEqual([]);
+    expect([...contentSearch('か', { matchCase: true })!('か\u3099 か')]).toEqual([[3, 4]]);
+    // Found one at a time: a capped search stops at its cap, however long the text.
+    const { s } = withParagraph([{ type: 'p', spans: [{ text: 'a'.repeat(5000) }] }]);
+    expect(findContent(s, 'a', { limit: 1 })).toHaveLength(1);
   });
 
   it('replaces only the chosen occurrence of two in one field, literally', () => {
