@@ -95,7 +95,7 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     });
   const badge = () => page.locator('#writer .post-bar').getByText('Future date', { exact: true });
   const announced = () => page.locator('#writer .post-bar .sr-only[role="status"]').textContent();
-  const openDetails = () => page.locator('#writer .post-details:not(.post-seo) .section-head').click();
+  const openDetails = () => page.locator('#writer .post-details:not(.post-seo, .post-translations) .section-head').click();
   const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown, post: string, usage: unknown): void }).mount(state, 'en_spring', {}), state);
   const change = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { so: { change(s: unknown): void } }).so.change(state), state);
 
