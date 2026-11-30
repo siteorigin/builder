@@ -744,8 +744,6 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
 const editBatch = (batch: unknown): batch is EditBatch => !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
 const badBatch = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } });
 /** An edit made in an opening the request does not name as text: never applied to the open project. */
-/** When a saved component's picture that couldn't be taken just now is asked for again (#2205). */
-const SAVED_PICTURE_RETRY_MS = [3000, 10000];
 const otherOpening = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } });
 
 /**
@@ -5074,15 +5072,10 @@ export class Controller {
    */
   private async keepSavedPicture(id: string, thumb: string, definitionId: string, opening: string, asSaved: () => boolean): Promise<void> {
     try {
-      // Asked only while the project is as it was saved; a picture that can't be taken just now (the preview starting)
-      // is asked for again a little later, a few times.
-      let got: ComponentThumb = { state: 'unavailable' };
-      for (const wait of [0, ...SAVED_PICTURE_RETRY_MS]) {
-        if (wait) await new Promise((r) => setTimeout(r, wait));
-        if (!asSaved()) return;
-        got = await this.thumbs.get(definitionId, opening);
-        if (got.state !== 'unavailable') break;
-      }
+      // Asked once, and only while the project is as it was saved. Not asked again on failure: Insert's own tile spends
+      // the thumbnails' retry of a picture that failed by chance, and must keep it.
+      if (!asSaved()) return;
+      const got = await this.thumbs.get(definitionId, opening);
       const url = got.state === 'ready' ? got.url : undefined;
       const png = url?.startsWith('data:image/png;base64,') ? Buffer.from(url.slice('data:image/png;base64,'.length), 'base64') : null;
       if (png && (await keepSavedThumb(this.libraryRoot(), id, thumb, png))) this.send('library:changed');
