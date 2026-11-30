@@ -600,12 +600,14 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
       }
     }
   }
-  const clean = (f: string) => f.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const cleanAll = (f: string) => f.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim();
+  const clean = (f: string) => cleanAll(f).slice(0, 60);
   let shown = clean(family) || 'Custom font';
   // A variable font that spans weights and has no typographic family (16) names its default instance in the legacy
   // family ("Meridian Sans Light"): the family is the name without that word, the default's weight and slant agreeing.
   if (varied && name && !nameString(name, [16]) && os2 && os2.length >= 6 && os2.readUInt16BE(4) !== 0) {
-    const bare = legacyFamilies(shown, os2.readUInt16BE(4), italic)[0];
+    // Read the whole name, so a long one's cut can neither hide its weight word nor leave a family word looking like one.
+    const bare = legacyFamilies(cleanAll(family), os2.readUInt16BE(4), italic)[0];
     if (bare && clean(bare)) shown = clean(bare);
   }
   // A typographic family (16) is already the whole family, a variable font's name holds no single weight or slant, and
@@ -679,7 +681,7 @@ function legacyFamilies(family: string, weight: number, italic: boolean): string
   for (const n of [2, 1]) {
     if (words.length <= n) continue;
     const word = words.slice(-n).join('').replace(/-/g, '').toLowerCase();
-    if (!WEIGHT_WORDS[word]?.includes(weight)) continue;
+    if (!Object.hasOwn(WEIGHT_WORDS, word) || !WEIGHT_WORDS[word].includes(weight)) continue;
     out.unshift(words.slice(0, -n).join(' '));
     break;
   }

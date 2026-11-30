@@ -340,17 +340,17 @@ describe('adding a family from the font library to a project', () => {
   it('adds the faces a family lacks under the name the project already gives it, as one change', async () => {
     const { c, key } = await openProject();
     const s = c.session!;
-    // One face imported by hand, under the name its own tables give it ("Fira Code Light").
+    // One face imported by hand, under the name its own tables give it ("Fira Code Light" in its legacy family, "Fira Code" once its default weight is stripped).
     const by = join(temp('by-hand'), 'fira-code-latin-wght-normal.woff2');
     writeFileSync(by, readFileSync(join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-wght-normal.woff2')));
     const manual = await c.importAssets([by], 'font');
     expect(manual.ok).toBe(true);
-    expect(s.state.assets.assets[manual.assetIds[0]].font!.family).toBe('Fira Code Light');
+    expect(s.state.assets.assets[manual.assetIds[0]].font!.family).toBe('Fira Code');
     const entries = s.historyInfo().entries.length;
     const r = await c.addLibraryFont({ source: 'bundled', id: 'fira-code' }, key);
-    expect(r).toMatchObject({ ok: true, family: 'Fira Code Light' });
+    expect(r).toMatchObject({ ok: true, family: 'Fira Code' });
     const faces = r.assetIds!.map((id) => s.state.assets.assets[id]);
-    expect(faces.map((a) => a.font!.family)).toEqual(['Fira Code Light', 'Fira Code Light']);
+    expect(faces.map((a) => a.font!.family)).toEqual(['Fira Code', 'Fira Code']);
     // The file the project had learns where it came from, in the same change as the file added beside it.
     expect(faces.every((a) => a.fontSource?.package === '@fontsource-variable/fira-code@5.3.0')).toBe(true);
     for (const a of faces) expect(a.fontSource!.unicodeRange, a.originalName).toBe(library['fira-code'].faces.find((f) => f.file === a.originalName)!.unicodeRange);
