@@ -1,6 +1,6 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
-import { linkedGroup, pageDirection, pageLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
+import { linkedGroup, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
 import { pageShowing, showsPart } from '@shared/page-shell';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
@@ -321,9 +321,13 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const page = Object.hasOwn(before.pages, op.pageId) ? before.pages[op.pageId] : undefined;
     // A field written with the value it has changes nothing: a search title sent with the page's own title is search only.
     const same = (k: string) => !!page && Object.hasOwn(page, k) && (page as unknown as Record<string, unknown>)[k] === (op as Record<string, unknown>)[k];
-    // A language written the other way round turns the page's text and layout; another code (en-AU) changes no pixel.
+    // A language written the other way round turns the page's text and layout.
     const turned = op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
-    const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned ? ['language'] : [])];
+    // On a site with dated articles, any other language moves the page's own News lists and article date to that
+    // language, and an article to the News lists on that language's pages (#2212).
+    const relisted = op.language !== undefined && !!page && Object.keys(before.pages).some(article) && !sameLanguage(pageLanguage(before.site, page), pageLanguage(before.site, { language: op.language }));
+    if (relisted && article(op.pageId)) reach.shared = true;
+    const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned || relisted ? ['language'] : [])];
     // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
     // another language changes the bar on itself and on its other versions, and on the versions of a page it is
     // linked to (generator/language-selector.ts): those pages are checked.
