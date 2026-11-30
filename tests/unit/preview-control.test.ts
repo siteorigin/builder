@@ -185,7 +185,7 @@ describe("Component Studio's preview bar (#1980)", () => {
     // Preview keeps the studio (#2206): its bar changes with it, and the component is what is previewed.
     const r = applyPreviewControl({ mode: 'preview', studio: { definitionId: def.id, sample: 'long' } });
     expect(r).toMatchObject({ changed: ['studio', 'mode'], refused: [], now: { mode: 'preview', studio: { component: 'Split hero', content: 'long' } } });
-    expect(applyPreviewControl({ studio: { sample: 'empty' } })).toMatchObject({ changed: ['studio'], refused: [], now: { mode: 'preview', studio: { content: 'empty' } } });
+    expect(applyPreviewControl({ studio: { sample: 'empty', variants: [{ axis: 'tone', option: 'inverse' }], states: [{ name: 'open', value: true }] } })).toMatchObject({ changed: ['studio'], refused: [], now: { mode: 'preview', studio: { content: 'empty', variants: { tone: 'inverse' }, states: { open: true } } } });
   });
 
   it('offers the samples the bar offers: one that differs from the starting content, or the one it shows', () => {

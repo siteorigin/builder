@@ -44,8 +44,9 @@ const part = (): ElementRef => ({ owner: { kind: 'component', id: def.id }, inst
 
 describe('Preview in Component Studio', () => {
   it('keeps the component open as it was shown, and Edit returns to what was selected', () => {
-    actions.setStudioView({ sample: 'long' });
-    store.setState({ selection: part() });
+    actions.setStudioView({ sample: 'long', variants: { tone: 'inverse' }, states: { open: true } });
+    const chosen: ElementRef = { ...part(), nodeId: Object.values(def.parts).map((p) => p.nodeId).find((id) => id !== part().nodeId)! };
+    store.setState({ selection: chosen });
     const studio = store.getState().definitionMode;
     actions.setMode('preview');
     expect(store.getState()).toMatchObject({ mode: 'preview', selection: null, pageId: home });
@@ -54,7 +55,7 @@ describe('Preview in Component Studio', () => {
     actions.setStudioView({ sample: 'empty' });
     expect(store.getState().definitionMode.studio.sample).toBe('empty');
     actions.setMode('edit');
-    expect(store.getState()).toMatchObject({ mode: 'edit', selection: part(), definitionMode: { definitionId: def.id, studio: { sample: 'empty' } } });
+    expect(store.getState()).toMatchObject({ mode: 'edit', selection: chosen, definitionMode: { definitionId: def.id, studio: { sample: 'empty', variants: { tone: 'inverse' }, states: { open: true } } } });
   });
 
   it('keeps it open from the toolbar, also coming from the SEO view over it', () => {
@@ -74,10 +75,9 @@ describe('Preview in Component Studio', () => {
   });
 
   it('is left, for the page it was opened from, when the site is what gets previewed', () => {
-    store.setState({ frameReady: true });
+    store.setState({ pageId: 'elsewhere', selection: part(), previewReturn: { pageId: home, ref: part(), revision: 1, definitionId: def.id } });
     actions.leaveStudio();
-    // The frame still shows the component: no Preview of the site has been seen yet.
-    expect(store.getState()).toMatchObject({ definitionMode: null, pageId: home, selection: null, previewReturn: null, frameReady: false });
+    expect(store.getState()).toMatchObject({ definitionMode: null, pageId: home, selection: null, previewReturn: null });
   });
 
   it('is done from Preview by going back to editing the page', () => {

@@ -87,7 +87,7 @@ export function useFirstStepsTracking() {
         const r = s.firstSteps;
         // Recorded while hidden too, since Show Get started can bring the list back.
         if (!r) return;
-        if (!r.previewed && s.mode === 'preview' && !s.definitionMode?.studio && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
+        if (!r.previewed && s.mode === 'preview' && !s.definitionMode?.studio && !s.frameStudio && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
         if (!r.exported && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ exported: true });
       }),
     []

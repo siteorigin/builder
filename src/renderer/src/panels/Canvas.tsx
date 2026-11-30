@@ -512,8 +512,6 @@ export function Canvas() {
   const studioFrom = useRef<string | null>(null);
   /** The studio has stopped the frame taking picks until its first preview of the component arrives. */
   const studioPending = useRef(false);
-  /** The preview (its address) loaded again because its document went elsewhere, so it is done only once. */
-  const studioStrayed = useRef<string | null>(null);
   const studioLoads = useRef<StudioLoads | null>(null);
   studioLoads.current ??= new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined));
   const [studioRetry, setStudioRetry] = useState(0);
@@ -1085,18 +1083,6 @@ export function Canvas() {
         }
         case 'ready': {
           const path = String(p.path);
-          // The bridge stops the links and forms of a component preview; code of its own that still opened another
-          // document has the preview loaded again, once, so it never goes round.
-          if (showsStudio() && !p.preview) {
-            if (studioStrayed.current !== studioAt.current!.path) {
-              studioStrayed.current = studioAt.current!.path;
-              setSession(newSessionId());
-            } else {
-              setFrameError(`${studioDefName() ?? 'The component'} left its preview: its code opens another address.`);
-              setRetrying(false);
-            }
-            break;
-          }
           const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
           if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
             frameLoadFailed.current = true;
@@ -1148,6 +1134,7 @@ export function Canvas() {
           // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
           // arriving under the picture kept of it takes its place once its first screen is drawn (#1766).
           const takesPicks = !elsewhere && (studio || !studioPending.current);
+          setState({ frameStudio: studio });
           if (takesPicks && !studio && keptShownRef.current) holdForFirstScreen(path);
           else setState({ frameReady: takesPicks });
           // What is reported about the preview on its way (it could not be prepared) stays until that one arrives.
@@ -1969,8 +1956,9 @@ export function Canvas() {
       visitWanted = null;
       // In Component Studio what the visitor did (a tab chosen, a drawer opened) goes, in a new frame of the same
       // preview, so Edit shows what the preview bar says.
+      // An inline edit Preview is still finishing keeps its frame, so what was typed is not lost with it.
       if (showsStudio()) {
-        if (studioView) setSession(newSessionId());
+        if (studioView && !inlineEdit.active) setSession(newSessionId());
       } else if (ready) openShownPage();
     }
     // Where the frame is when Preview is entered (or, while a page is still opening, the first entry it reports).
@@ -3721,7 +3709,9 @@ export function Canvas() {
             </span>
             {/* A component on its own has no address and no pages to step through. */}
             {studioView ? (
-              <span className="pill-name">{studioDef?.name}</span>
+              <span className="pill-name" title={studioDef?.name}>
+                {studioDef?.name}
+              </span>
             ) : (
               <>
             {/* Not natively disabled: a step that reaches the end of the journey keeps keyboard focus. */}

@@ -926,7 +926,8 @@ export function Editor() {
               Open in Component Studio
             </button>
           )}
-          <button ref={doneRef} className="btn btn-sm mode-band-done" title="Finish editing everywhere. Esc also finishes once nothing is selected." aria-keyshortcuts="Escape" onClick={leaveDefinitionMode}>
+          {/* In Component Studio's Preview, Escape is the visitor's and does not finish. */}
+          <button ref={doneRef} className="btn btn-sm mode-band-done" title={studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'} aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'} onClick={leaveDefinitionMode}>
             <Check aria-hidden="true" />
             Done editing
           </button>

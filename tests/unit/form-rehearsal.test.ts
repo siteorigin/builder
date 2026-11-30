@@ -321,6 +321,20 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     });
   }, 30_000);
 
+  it('sends no real message from a component previewed on its own in Component Studio (#2206)', async () => {
+    await withPreview(async ({ fill, field, service, results, toFrame, formId, preview, frame }) => {
+      await preview();
+      await fill();
+      const id = await formId();
+      await frame.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
+      await toFrame('formLiveTest', { id, target: ENDPOINT, requestId: 'live-1' });
+      await expect.poll(results).toEqual([{ requestId: 'live-1', kind: 'live', result: 'unavailable' }]);
+      expect(service.requests).toHaveLength(0);
+      // The visitor's answers stay: nothing was submitted.
+      expect(await field('Name').inputValue()).toBe('Ada');
+    });
+  }, 30_000);
+
   it('sends exactly one real message for a confirmed live test, and practises again after it', async () => {
     await withPreview(async ({ fill, field, service, status, values, results, toFrame, formId, preview }) => {
       await preview();

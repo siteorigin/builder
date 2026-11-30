@@ -1525,14 +1525,10 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
   return previewHandoff(st, subject, withTypedSeo(st, subject, typed), isRemoteShell(now));
 }
 
-/**
- * Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component.
- * The frame still shows the component, so it is not ready until the page is back (a Preview asked for with this has
- * not shown the site yet).
- */
+/** Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component. */
 export function leaveStudio() {
   const dm = getState().definitionMode;
-  if (dm?.studio) setState({ definitionMode: null, pageId: dm.returnPageId, selection: null, previewReturn: null, frameReady: false });
+  if (dm?.studio) setState({ definitionMode: null, pageId: dm.returnPageId, selection: null, previewReturn: null });
 }
 
 /** Done in Component Studio, from Edit or its Preview: the studio closes, and the page it returns to is edited. */

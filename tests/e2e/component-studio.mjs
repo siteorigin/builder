@@ -173,10 +173,18 @@ await frame.locator('body').evaluate((body) => {
 await clickInFrame(frame.locator('#e2e-away'));
 await win.getByText('Visitors go to /about/ from this link', { exact: false }).first().waitFor();
 await shownRoot().waitFor();
-// Code that opens another address anyway has the component loaded again.
+// Code that opens another address, or submits a form past every listener, is refused: the component stays as it is.
 await frame.locator('body').evaluate((body) => body.ownerDocument.defaultView.location.assign('/'));
-await shownRoot().waitFor({ timeout: 60000 });
-await eventually(async () => assert.equal(await frame.locator('#e2e-away').count(), 0, 'a fresh preview'), 30000);
+await frame.locator('body').evaluate((body) => {
+  const form = body.ownerDocument.createElement('form');
+  form.method = 'post';
+  form.action = '/api/send';
+  body.append(form);
+  form.submit();
+});
+await win.waitForTimeout(1500);
+assert.equal(await frame.locator('#e2e-away').count(), 1, 'the same preview document is still shown');
+assert.equal(await shownRoot().count(), 1, 'with the component in it');
 await shownAs('preview');
 // Escape is the visitor's here: the studio stays.
 await win.locator('.canvas').focus();

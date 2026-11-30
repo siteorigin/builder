@@ -4,6 +4,7 @@
  */
 import { isVideoPlayerUrl } from '@shared/video';
 import { isMapFrameUrl } from '@shared/map';
+import { previewKeyOf } from '@shared/component-preview';
 
 /** What the check reads of a frame: Electron's WebFrameMain, or a stand-in in tests. */
 export interface FrameView {
@@ -44,6 +45,26 @@ export function playerFrameAllowed(url: string, frame: FrameView | null | undefi
   try {
     const page = frame.parent;
     return live(page) && page.parent === editor && sameOrigin(page.url, devUrl);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a navigation would replace a component preview (Component Studio's, see @shared/component-preview) with
+ * another document: the frame the editor window frames is on one, and goes anywhere but that same address (a reload)
+ * on its own, not at the editor's asking. Refused before any request is made, so a form a component's code submits
+ * (`form.submit()` too, which no listener in the page sees) never reaches what it posts to.
+ */
+export function leavesComponentPreview(url: string, frame: FrameView | null | undefined, initiator: FrameView | null | undefined, editor: FrameView, devUrl: string | null): boolean {
+  if (!devUrl || initiator === editor || !live(frame)) return false;
+  try {
+    if (frame.parent !== editor || !sameOrigin(frame.url, devUrl)) return false;
+    const from = new URL(frame.url);
+    if (!previewKeyOf(from.pathname)) return false;
+    const to = new URL(url);
+    from.hash = to.hash = '';
+    return to.href !== from.href;
   } catch {
     return false;
   }
