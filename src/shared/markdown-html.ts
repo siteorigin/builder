@@ -27,7 +27,7 @@ type Refs = Map<string, string>;
 type Notes = Map<string, string> | null;
 
 /** A footnote's label, as GFM writes one between `[^` and `]`: no spaces, no brackets. */
-const NOTE_LABEL = String.raw`[^\]\[\s\u0003]{1,200}`;
+const NOTE_LABEL = String.raw`[^\]\[\s\u0003]{1,999}`;
 /** `[^label]` in a line: a footnote's marker. */
 const NOTE_MARKER = new RegExp(`^\\[\\^(${NOTE_LABEL})\\]`);
 /** The line a footnote's text starts on: `[^label]: text`. */
@@ -120,7 +120,7 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget 
         continue;
       }
     }
-    const marker = c === '[' && text[i + 1] === '^' ? NOTE_MARKER.exec(text.slice(i, i + 204)) : null;
+    const marker = c === '[' && text[i + 1] === '^' ? NOTE_MARKER.exec(text.slice(i, i + 1002)) : null;
     if (marker) {
       // Numbered once the whole text is read: its note may be defined anywhere.
       out += keep(`\u0003${marker[1]}\u0003`);
@@ -129,7 +129,8 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget 
     }
     if (c === '\n') {
       // Two spaces at a line's end is a break; otherwise lines of a paragraph run on.
-      out = out.replace(/ {2,}$/, () => keep('<br>'));
+      // Looked at in the text first: rewriting what is made at every line would read a long paragraph over and over.
+      if (text[i - 1] === ' ' && text[i - 2] === ' ') out = out.replace(/ {2,}$/, () => keep('<br>'));
       out += '\n';
       i++;
       continue;
@@ -227,10 +228,25 @@ const STARTS_BLOCK = /^ {0,3}(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,}|(?:[-*+]|\d{1,9}[.)
 
 /**
  * The footnote whose text starts on line `at` (matched by NOTE_DEF), and the line after its last. Its text goes on
- * through lines indented four spaces, blank lines among them, and through a paragraph's lines not indented at all.
+ * through lines indented four spaces, blank lines among them, and through its paragraph's lines not indented at all.
  */
 function readNote(lines: string[], raw: string[], at: number, first: string, literalHtml: boolean): { text: string; end: number } {
-  const text = [first.trim()];
+  const text: string[] = [];
+  // What closes the block of code the text is in, and whether its last line left a paragraph open.
+  let closer: RegExp | null = null;
+  let open = false;
+  const add = (line: string) => {
+    text.push(line);
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (closer) {
+      if (closer.test(line)) closer = null;
+      open = false;
+    } else if (fence) {
+      closer = fenceCloser(fence[1]);
+      open = false;
+    } else open = !!line.trim() && !/^ {0,3}#{1,6}(?:\s|$)/.test(line) && (open || !/^ {4}/.test(line));
+  };
+  add(first.trimStart());
   let blanks = 0;
   let end = at + 1;
   for (let k = at + 1; k < lines.length; k++) {
@@ -240,36 +256,41 @@ function readNote(lines: string[], raw: string[], at: number, first: string, lit
       continue;
     }
     const indented = /^ {4}/.test(line);
-    if (!indented && (blanks || !text[text.length - 1] || STARTS_BLOCK.test(line) || (!literalHtml && BLOCK_TAGS.test(line.trim())))) break;
-    while (blanks) {
-      text.push('');
-      blanks--;
-    }
+    if (!indented && (blanks || !open || STARTS_BLOCK.test(line) || (!literalHtml && BLOCK_TAGS.test(line.trim())))) break;
+    for (; blanks; blanks--) add('');
     // A tab keeps its place in the note's own code.
-    text.push(indented ? (/^(?: {4}|\t)/.test(raw[k]) ? raw[k].replace(/^(?: {4}|\t)/, '') : line.slice(4)) : line.trimStart());
+    add(indented ? (/^(?: {4}|\t)/.test(raw[k]) ? raw[k].replace(/^(?: {4}|\t)/, '') : line.slice(4)) : line.trimStart());
     end = k + 1;
   }
   return { text: text.join('\n').replace(/^\n+/, ''), end };
 }
 
-/** Tags that make a line or block of their own: a footnote is one item of a list, so its lines are parted by breaks. */
-const NOTE_BREAKS = /<\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|summary|table|tbody|tfoot|thead|tr|ul)(?=[\s/>])[^<>]*>/gi;
+/** What follows a tag's name, to its end: a quoted value may hold a ">". No "<" is passed, so each tag is read once. */
+const TAG_REST = String.raw`(?=[\s/>])(?:"[^"<]*"|'[^'<]*'|[^<>"'])*>`;
+/** Tags that make a block of their own: a footnote is one item of a list, so its blocks are parted by line breaks. */
+const NOTE_BREAKS = new RegExp(
+  `</?(?:address|article|aside|blockquote|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|summary|table|tbody|tfoot|thead|tr|ul)${TAG_REST}`,
+  'i'
+);
+const NOTE_CELLS = new RegExp(`</?t[dh]${TAG_REST}`, 'gi');
+const NOTE_PICTURES = new RegExp(`<img${TAG_REST}`, 'gi');
+const ANY_TAG = /<(?:"[^"<]*"|'[^'<]*'|[^<>"'])*>/g;
 
 /** A note's HTML as one item's words: its paragraphs, list items, rows and lines of code each on a line of their own. */
 function noteLine(html: string): string {
   const line = html
-    // Code first: its lines are its own, and its spaces stay.
-    // No further than the next <pre>, so many left open are read once.
-    .replace(/<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g, (_m, code: string) =>
-      `<br>${code.split('\n').map((l) => (l ? `<code>${l}</code>` : '')).join('<br>')}<br>`
-    )
-    .replace(/<\/?t[dh](?=[\s/>])[^<>]*>/gi, ' ')
+    // Code first: its lines are its own, the empty ones and its spaces too. No further than the next <pre>, so many
+    // left open are read once.
+    .replace(/<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g, (_m, code: string) => `<div>${code.split('\n').map((l) => (l ? `<code>${l}</code>` : '')).join('<br>')}</div>`)
+    // A picture has no place in a line of text, and one would part the list: its words stand for it.
+    .replace(NOTE_PICTURES, (tag) => /\salt="([^"]*)"/i.exec(tag)?.[1].replace(/>/g, '&gt;') ?? '')
+    .replace(NOTE_CELLS, ' ')
     .split(NOTE_BREAKS)
     .map((part) => part.trim())
     .filter(Boolean)
     .join('<br>');
   // A note with no words still holds its place, so the numbers after it stay theirs.
-  return line.replace(/<[^<>]*>/g, '').trim() ? line : `${line}—`;
+  return line.replace(ANY_TAG, '').trim() ? line : `${line}—`;
 }
 
 /**
@@ -299,12 +320,10 @@ export function markdownToHtml(md: string, budget: Budget = { left: MAX_HTML }):
   const items: string[] = [];
   // A note may mark further notes, which join the list as this reaches them.
   for (let k = 0; k < listed.length; k++) {
-    const text = notes.get(listed[k])!;
+    const text = notes.get(listed[k])!.trim();
     // A note that is only an address links to it, as GFM links a bare one.
-    const source = /^https?:\/\/[^\s<>]+$/i.test(text) ? `<${text}>` : text;
-    const item = `<li>${noteLine(number(blocksHtml(source, 1, refs, budget, false, null)))}</li>`;
-    if ((budget.left -= item.length) < 0) throw new Error('its text is too long to read.');
-    items.push(item);
+    const source = /^https?:\/\/[^\s<>]+$/i.test(text) ? `<${text}>` : notes.get(listed[k])!;
+    items.push(`<li>${noteLine(number(blocksHtml(source, 1, refs, budget, false, null)))}</li>`);
   }
   // Under a heading of their own: a list just before them would otherwise take them in, and renumber them.
   return `${out}${out ? '\n' : ''}<h2>Footnotes</h2>\n<ol>${items.join('')}</ol>`;
@@ -315,8 +334,9 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
   // A block of code keeps its tabs: only the lines read for their indentation have them as spaces.
   const raw = md.replace(/\r\n?/g, '\n').split('\n');
   const lines = raw.map((l) => l.replace(/\t/g, '    '));
-  // Footnotes and link reference definitions are read first, wherever they are outside code, and leave no text. A
-  // fence is closed as the text below reads it: by a line of its character alone, at least as many.
+  // Link reference definitions are read first, wherever they are outside code, and leave no text; a footnote's
+  // `[^label]:` is never one. A fence is closed as the text below reads it: by a line of its character alone, at least as
+  // many.
   let inFence: string | null = null;
   for (let k = 0; k < lines.length; k++) {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[k]);
@@ -325,17 +345,7 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       continue;
     }
     if (inFence) continue;
-    const note = NOTE_DEF.exec(lines[k]);
-    if (note) {
-      if (!notes) continue;
-      const name = note[1].toLowerCase();
-      const read = readNote(lines, raw, k, note[2], !!budget.literalHtml);
-      if (!notes.has(name)) notes.set(name, read.text);
-      // Its lines go from the text, the code's copy among them.
-      for (; k < read.end; k++) lines[k] = raw[k] = '';
-      k--;
-      continue;
-    }
+    if (NOTE_DEF.test(lines[k])) continue;
     const def = /^ {0,3}\[([^\]]{1,999})\]:\s*<?(\S+?)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/.exec(lines[k]);
     if (def) {
       const name = def[1].trim().toLowerCase().replace(/\s+/g, ' ');
@@ -371,6 +381,17 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       out.push(`<pre>${escapeHtml(body.join('\n'))}</pre>`);
       continue;
     }
+    // A footnote's text is read here, where code, raw HTML and lists have taken their own lines, so notes come in the
+    // order written.
+    const note = notes && NOTE_DEF.exec(line);
+    if (note) {
+      endPara();
+      const read = readNote(lines, raw, i, note[2], !!budget.literalHtml);
+      const name = note[1].toLowerCase();
+      if (!notes.has(name)) notes.set(name, read.text);
+      i = read.end;
+      continue;
+    }
     const heading = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
       endPara();
@@ -395,7 +416,7 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
     if (/^ {0,3}>/.test(line)) {
       endPara();
       const quoted: string[] = [];
-      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || quoted.length)) quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
+      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !NOTE_DEF.test(lines[i])))) quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
       out.push(`<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`);
       continue;
     }
@@ -432,7 +453,7 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
           // Less the indentation of the item's own words, so a list inside it keeps the depth of the lists inside that.
           items[items.length - 1].lines.push(l.replace(new RegExp(`^ {0,${Math.max(2, Math.min(item0Width, 4))}}`), ''));
           blank = false;
-        } else if (!blank && !item) {
+        } else if (!blank && !item && !NOTE_DEF.test(l)) {
           // A lazy line: the item's paragraph goes on.
           items[items.length - 1].lines.push(l);
         } else break;
@@ -461,7 +482,7 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       endPara();
       const rows: string[] = [line];
       i += 2;
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(lines[i++]);
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() && !NOTE_DEF.test(lines[i])) rows.push(lines[i++]);
       // Split at each pipe not escaped; `\|` is a pipe the cell holds, inside code too.
       const cells = (r: string, tag: string) =>
         r
@@ -528,7 +549,12 @@ export function looksLikeMarkdown(text: string): boolean {
     if (FENCE_LINE.test(line) && ++fences >= 2) return true;
     if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]+\S/.test(line) || TASK_LINE.test(line)) return true;
     // A footnote may start on the line under its label.
-    if (/^ {0,3}\[\^[^\]\s]{1,200}\]:[ \t]*$/.test(line) && /^(?: {4}|\t)[ \t]*\S/.test(lines[i + 1] ?? '')) return true;
+    const note = NOTE_DEF.exec(line);
+    if (note && !note[2].trim()) {
+      let next = i + 1;
+      while (next < lines.length && !lines[next].trim()) next++;
+      if (/^(?: {4}|\t)/.test(lines[next] ?? '')) return true;
+    }
     if (/^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*\S/.test(line) || (i > 0 && lines[i - 1].trim() && /^ {0,3}={3,}[ \t]*$/.test(line))) return true;
     if (LIST_LINE.test(line) && ++items >= 2) return true;
     // Indented four spaces, a table is code's words.
