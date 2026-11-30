@@ -96,8 +96,6 @@ async function findPostsIn(root: string, at: string[], dir = join(root, ...at)):
 const FIELD_CHARS = 1000;
 /** The frontmatter keys a post's featured picture is written under, the first that has one naming it. */
 const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner'];
-/** The keys its description is written under when none sits beside the picture's own key (`cover_alt`). */
-const ALT_KEYS = ['image_alt', 'featured_image_alt', 'alt'];
 const text = (v: FrontValue | undefined): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : Array.isArray(v) ? v[0]?.trim() : undefined;
   return t ? t.slice(0, FIELD_CHARS) : undefined;
@@ -282,8 +280,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     }
     const pictureKey = PICTURE_KEYS.find((k) => text(fm.data[k]));
     const picture = pictureKey ? text(fm.data[pictureKey]) : undefined;
-    // Its description: the one written beside the key the picture came from, or else one the site's theme names.
-    const pictureAlt = picture ? [`${pictureKey}_alt`, ...ALT_KEYS].map((k) => text(fm.data[k])).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
+    // Its description: the one beside the key the picture came from, or one beside a key that names no other picture
+    // (`image_alt` for a `cover`), or else a plain `alt`.
+    const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !text(fm.data[k])).map((k) => `${k}_alt`), 'alt'];
+    const pictureAlt = picture ? altKeys.map((k) => text(fm.data[k])).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
     const author = text(fm.data.author);
     add({
       key,

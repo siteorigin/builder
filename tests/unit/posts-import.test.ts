@@ -3074,6 +3074,18 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     expect(after.collections.posts.entries[entries[0].id].featuredImageAlt).toBe('A rye loaf');
     expect(after.collections.posts.entries[entries[1].id].featuredImageAlt).toBeUndefined();
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    // The same picture, its description since removed at the source: the entry's goes too, back to the library's.
+    const asset = first.collections.posts.entries[entries[0].id].featuredImage!;
+    const bare = selectPlan(planPostImport(first, await readWordPress(exportWith(items('')), {}, undefined, knownPosts(first)), '2026-11-24'), 'update');
+    const cleared = applyOperations(first, planOperations(bare, new Map(bare.media.map((m) => [m.key, asset])), [])).state;
+    expect(cleared.collections.posts.entries[entries[0].id]).toMatchObject({ featuredImage: asset });
+    expect(cleared.collections.posts.entries[entries[0].id].featuredImageAlt).toBeUndefined();
+    // A featured picture the later export lacks keeps the entry's picture and its description.
+    const lacking = await readWordPress(exportWith(items('A rye loaf').filter((i) => !i.includes('loaf.jpg'))), {}, undefined, knownPosts(first));
+    expect(lacking.posts[0].featuredLost).toBe(true);
+    const kept = selectPlan(planPostImport(first, lacking, '2026-11-24'), 'update');
+    const keptState = applyOperations(first, planOperations(kept, new Map(kept.media.map((m) => [m.key, asset])), [])).state;
+    expect(keptState.collections.posts.entries[entries[0].id]).toMatchObject({ featuredImage: asset, featuredImageAlt: 'A loaf on a board' });
   });
 
   it('reads a Markdown post’s featured picture description from its frontmatter', async () => {
@@ -3085,7 +3097,11 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
       'd.md': md('title: Plain alt\nthumbnail: d.jpg\nalt: Plain'),
       'e.md': md('title: None\nimage: e.jpg'),
       'f.md': md('title: No picture\nimage_alt: Nothing to describe'),
-      ...Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((n) => [`${n}.jpg`, 'jpg']))
+      // Another picture's description is never borrowed: `image_alt` is the hero's, not the cover's.
+      'g.md': md('title: Two pictures\nimage: g.jpg\nimage_alt: The image\ncover: e.jpg\ncover_alt: The cover'),
+      'h.md': md('title: Theirs\nimage: e.jpg\nhero: e.jpg\nhero_alt: The hero\nalt: Plain'),
+      'i.md': md('title: Other name\ncover: e.jpg\nimage_alt: Named image'),
+      ...Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'g'].map((n) => [`${n}.jpg`, 'jpg']))
     });
     const source = await readMarkdownFolder(dir, {});
     expect(source.posts.map((p) => [p.title, p.featuredAlt])).toEqual([
@@ -3094,10 +3110,13 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
       ['Featured alt', 'Featured'],
       ['Plain alt', 'Plain'],
       ['None', undefined],
-      ['No picture', undefined]
+      ['No picture', undefined],
+      ['Two pictures', 'The image'],
+      ['Theirs', 'Plain'],
+      ['Other name', 'Named image']
     ]);
     const { after } = commit(site(), source);
-    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined]);
+    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined, 'The image', 'Plain', 'Named image']);
   });
 
   it('shortens a featured picture’s description to what an entry holds, and says so', async () => {
