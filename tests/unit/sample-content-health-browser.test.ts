@@ -29,7 +29,8 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(HealthModal)));",
   // The project as main sends it again, without what was kept.
   'window.__send = (diagnostics) => flushSync(() => useStore.setState({ snapshot: snapshot(diagnostics) }));',
-  'window.__kept = () => useStore.getState().keptSampleContent;'
+  'window.__kept = () => useStore.getState().keptSampleContent;',
+  'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, and each workspace state saved is recorded on window.__saved. */
@@ -136,6 +137,18 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
     expect(await page.evaluate('window.__kept()')).toEqual([]);
     expect(await page.evaluate('window.__saved.at(-1)')).toEqual([{ keptSampleContent: [] }, 'w1']);
+  });
+
+  it('opens a large file’s asset from its warning (#2173)', async () => {
+    await open();
+    await page.evaluate(`window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 }`);
+    await page.evaluate(`window.__send(${json([{ severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } }])})`);
+    const large = warnings().filter({ hasText: 'Tour is 10.7 MB.' });
+    await expect.poll(() => large.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
+    await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
+    await large.getByRole('button', { name: 'Open in Assets' }).click();
+    expect(await page.evaluate('window.__shown')).toEqual(['a_tour']);
+    expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
   });
 
   it('offers no keeping in a project open read-only', async () => {

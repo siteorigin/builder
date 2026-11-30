@@ -8,6 +8,7 @@ import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
 import { isVideoValue } from '@shared/video';
 import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
+import { bytesText } from '@shared/performance';
 import { audioValuesIn } from '@shared/audio';
 import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
@@ -731,16 +732,20 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
 export const pixelLimitMessage = (a: { name: string; width?: number; height?: number }) =>
   `${a.name} is ${(a.width ?? 0).toLocaleString('en-US')} × ${(a.height ?? 0).toLocaleString('en-US')} pixels, too large to make smaller web copies of, so a page showing it sends all of it. Replace it everywhere in Assets with a copy under 100 megapixels, then remove it.`;
 
-/** Library images too large for fast pages: what coreValidation reports last. */
+/** What Project health and a website export say of a picture or font file heavy enough to slow pages. */
+export const largeFileMessage = (a: { name: string; kind: string; bytes: number }) =>
+  `${a.name} is ${bytesText(a.bytes)}. Consider ${a.kind === 'font' ? 'a smaller font file, such as a WOFF2 subset with only the characters the site uses,' : 'a smaller image'} for faster pages.`;
+
+/** Library files too large for fast pages: what coreValidation reports last. */
 function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const a of Object.values(state.assets.assets)) {
     // A picture too large to make copies of is sent whole to every visitor, however small its file (#1444).
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push({ severity: 'warning', code: 'ASSET_PIXEL_LIMIT', message: pixelLimitMessage(a), owner: { kind: 'asset', id: a.id } });
     // A video loads only as far as a visitor plays it, but a long or full-quality clip still costs every visitor who does.
-    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a) });
+    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a), owner: { kind: 'asset', id: a.id } });
     // A download is the size it is; only what pages load and show is worth making smaller.
-    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
+    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeFileMessage(a), owner: { kind: 'asset', id: a.id } });
   }
   return out;
 }

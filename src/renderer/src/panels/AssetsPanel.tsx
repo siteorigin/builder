@@ -2063,8 +2063,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     : webPlan
                       ? 'A web-sized copy would be less than a third lighter, so none is offered.'
                       : used
-                      ? 'A copy under 1.5 MB keeps it light: save one, add it, and use it with Replace everywhere.'
-                      : 'A copy under 1.5 MB keeps it light: save one, add it, then remove this one.'}
+                      ? 'Save a lighter copy, add it, and use it with Replace everywhere.'
+                      : 'Save a lighter copy, add it, then remove this one.'}
               </span>
               {offer && (
                 <div className="asset-note-actions">

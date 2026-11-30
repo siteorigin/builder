@@ -1475,10 +1475,10 @@ export function HealthModal() {
   const aiFix = (d: Diagnostic, places = 1) =>
     offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? <AiHandoffButton label="Fix with AI" request={() => diagnosticHandoff(getState().snapshot?.state ?? st, d, places)} /> : null;
   const diagnosticRow = (d: Diagnostic, i: number, rest?: string) => {
-    // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. One too large
-    // to make copies of is opened there too, to be replaced everywhere.
+    // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. A file too
+    // large for fast pages is opened there too, to be replaced.
     const missing = d.code === 'ASSET_FILE_MISSING';
-    const asset = (missing || d.code === 'ASSET_PIXEL_LIMIT') && d.owner?.kind === 'asset' ? d.owner.id : null;
+    const asset = (missing || d.code === 'ASSET_PIXEL_LIMIT' || d.code === 'ASSET_LARGE') && d.owner?.kind === 'asset' ? d.owner.id : null;
     const uses = asset ? (snap.assetUsage[asset] ?? 0) : 0;
     // A page's heading outline is reviewed (and fixed) in its outline, beside the page.
     const outlinePage = headingOutlineOf(d, role, st);
