@@ -110,12 +110,18 @@ try {
   const bound = (await hosting('hostingBinding')).binding;
   assert.deepEqual([bound.provider, bound.accountId, bound.kind, bound.siteId, bound.mode], ['cloudflare', 'fedcba9876543210fedcba9876543210', 'pages', 'harbour-lane', 'static']);
 
-  step('a publish says its stages in the shared banner, and goes live at its .pages.dev address');
+  step('a publish shows its upload in the shared banner, and goes live at its .pages.dev address');
   await target.getByRole('button', { name: 'Publish' }).click();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The publish');
   const banner = dialog.locator('.export-progress');
-  await eventually(async () => assert.match(await banner.innerText(), /Uploading to Cloudflare…/));
-  assert.match(await banner.innerText(), new RegExp(`1 of ${(await fake()).files} files sent`));
+  const files = (await fake()).files;
+  assert.ok(files > 0, 'the built website has files');
+  // The heading and the count together: the main process says 0 sent before the host says the first.
+  await eventually(async () => {
+    const said = await banner.innerText();
+    assert.match(said, /Uploading to Cloudflare…/);
+    assert.match(said, new RegExp(`1 of ${files} files sent`));
+  });
   assert.equal(await panel.getByRole('button', { name: 'Disconnect' }).getAttribute('aria-disabled'), 'true', 'nothing at the host changes while it publishes');
   await app.evaluate(() => globalThis.__fakeCloudflare.release());
   const outcome = dialog.getByTestId('publish-outcome');

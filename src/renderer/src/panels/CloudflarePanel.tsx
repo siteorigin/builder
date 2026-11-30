@@ -41,19 +41,32 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const [busy, setBusy] = useState<Busy | null>(null);
   const [problem, setProblem] = useState('');
   const [name, setName] = useState('');
-  // Each read and change's number: an answer to one asked before a later one, or before a disconnect, is dropped.
-  const reads = useRef(0);
+  // Each list read's number: an answer to one asked before a later read, a disconnect or the panel going is dropped.
+  const lists = useRef(0);
+  // Each action's number (connect, choose, make, disconnect): only the latest one's answer is said here.
+  const acts = useRef(0);
+  // False once the panel goes: a project being made is still chosen, but nothing more is said.
+  const mounted = useRef(true);
   const connected = connection.connected;
   const workspace = () => getState().snapshot?.workspaceKey;
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      lists.current++;
+      acts.current++;
+    };
+  }, []);
+
   /** Read the account's Pages projects, in place of any read still on its way. */
   const list = useCallback(async () => {
-    const n = ++reads.current;
+    const n = ++lists.current;
     setBusy('list');
     setProblem('');
     try {
       const r = await api.project.hostingListSites('cloudflare');
-      if (n !== reads.current) return;
+      if (n !== lists.current) return;
       if (!r.ok) {
         setProblem(said(r, 'The Pages projects could not be read.'));
         return;
@@ -61,9 +74,9 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       setAccounts(r.accounts);
       setSites(r.sites.filter((s) => s.kind === 'pages'));
     } catch {
-      if (n === reads.current) setProblem('The Pages projects could not be read.');
+      if (n === lists.current) setProblem('The Pages projects could not be read.');
     } finally {
-      if (n === reads.current) setBusy(null);
+      if (n === lists.current) setBusy((b) => (b === 'list' ? null : b));
     }
   }, []);
 
@@ -71,12 +84,11 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   useEffect(() => {
     if (connected) void list();
     else {
-      reads.current++;
+      lists.current++;
       setAccounts(null);
       setSites(null);
-      setBusy(null);
+      setBusy((b) => (b === 'list' ? null : b));
     }
-    return () => void reads.current++;
   }, [connected, list]);
 
   // The account shown: the one chosen here, else the target's, else the only (or first) one the token reaches.
@@ -98,23 +110,20 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       setProblem('Paste the API token you made in Cloudflare.');
       return;
     }
-    const n = ++reads.current;
+    const n = ++acts.current;
     setBusy('connect');
     setProblem('');
     try {
       const r = await api.project.hostingConnect('cloudflare', token);
-      if (n !== reads.current) return;
-      if (!r.ok) {
-        setProblem(said(r, 'Cloudflare could not be connected.'));
-        return;
-      }
-      setAccounts(r.accounts);
-      // The connection read again: its projects are read once it says connected.
-      refresh();
+      // Kept by the main process: the dialog reads the connection again whatever became of this panel meanwhile.
+      if (r.ok) refresh();
+      if (n !== acts.current) return;
+      if (!r.ok) setProblem(said(r, 'Cloudflare could not be connected.'));
+      else setAccounts(r.accounts);
     } catch {
-      if (n === reads.current) setProblem('Cloudflare could not be connected.');
+      if (n === acts.current) setProblem('Cloudflare could not be connected.');
     } finally {
-      if (n === reads.current) setBusy(null);
+      if (n === acts.current) setBusy((b) => (b === 'connect' ? null : b));
     }
   };
 
@@ -123,12 +132,14 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const disconnect = async () => {
     if (!canDisconnect) return;
     // Nothing read with the token being forgotten lands after this.
-    const n = ++reads.current;
+    const n = ++acts.current;
+    lists.current++;
     setBusy('disconnect');
     setProblem('');
     try {
       const r = await api.project.hostingDisconnect('cloudflare');
-      if (n !== reads.current) return;
+      if (r.ok) refresh();
+      if (n !== acts.current) return;
       if (!r.ok) setProblem(said(r, 'Cloudflare could not be disconnected.'));
       else {
         setAccounts(null);
@@ -136,32 +147,32 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
         setAccountId('');
       }
     } catch {
-      if (n === reads.current) setProblem('Cloudflare could not be disconnected.');
+      if (n === acts.current) setProblem('Cloudflare could not be disconnected.');
     } finally {
-      if (n === reads.current) setBusy(null);
-      refresh();
+      if (n === acts.current) setBusy(null);
     }
   };
 
-  /** Make `site` the project's target, for the project the dialog is still on. */
+  /** Make `site` the project's target, while the dialog is still on the project `at` it was asked for. */
   const choose = async (site: HostingSite, at: string | undefined, n: number) => {
+    if (workspace() !== at) return;
     const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
-    if (n !== reads.current || workspace() !== at) return;
+    if (n !== acts.current || workspace() !== at) return;
     if (!r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
   };
 
   const chooseSite = async (site: HostingSite) => {
     if (anyBusy || bound(site)) return;
     const at = workspace();
-    const n = ++reads.current;
+    const n = ++acts.current;
     setBusy('choose');
     setProblem('');
     try {
       await choose(site, at, n);
     } catch {
-      if (n === reads.current) setProblem('The Pages project could not be chosen.');
+      if (n === acts.current) setProblem('The Pages project could not be chosen.');
     } finally {
-      if (n === reads.current) setBusy(null);
+      if (n === acts.current) setBusy(null);
     }
   };
 
@@ -173,26 +184,26 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       return;
     }
     const at = workspace();
-    const n = ++reads.current;
+    const n = ++acts.current;
     setBusy('create');
     setProblem('');
     try {
       const r = await api.project.hostingCreateSite('cloudflare', account, slug, 'pages');
-      if (n !== reads.current) return;
+      // Made at Cloudflare: chosen as asked, for the project it was made for, though another host is shown now.
+      if (r.ok && !mounted.current) return void (await choose(r.site, at, n).catch(() => undefined));
+      if (n !== acts.current) return;
       if (!r.ok) {
         setProblem(said(r, 'The Pages project could not be made.'));
         return;
       }
       setSites((all) => [...(all ?? []).filter((s) => !(s.accountId === r.site.accountId && s.id === r.site.id)), r.site]);
       setName('');
-      // Made for the project the dialog is on: chosen for it only while it is still that project.
-      if (workspace() !== at) return;
       setBusy('choose');
       await choose(r.site, at, n);
     } catch {
-      if (n === reads.current) setProblem('The Pages project could not be made.');
+      if (n === acts.current) setProblem('The Pages project could not be made.');
     } finally {
-      if (n === reads.current) setBusy(null);
+      if (n === acts.current) setBusy(null);
     }
   };
 
@@ -279,7 +290,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
                   {bound(s) ? (
                     <span className="host-panel-chosen">Chosen</span>
                   ) : (
-                    <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} aria-label={`Publish to ${s.name}`} onClick={() => void chooseSite(s)}>
+                    <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} aria-label={`Choose ${s.name}`} onClick={() => void chooseSite(s)}>
                       Choose
                     </button>
                   )}

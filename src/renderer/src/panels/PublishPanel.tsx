@@ -183,19 +183,26 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     []
   );
 
+  // How many target changes are on their way: nothing is published meanwhile, to the target as it was or as it will be.
+  const [choosing, setChoosing] = useState(0);
   const setTarget = useCallback(async (target: HostingTarget | null): Promise<HostingBindingResult> => {
     const at = live.current;
-    const r = await api.project.hostingSetBinding(target);
-    if (r.ok && live.current === at) {
-      setBinding(r.binding);
-      // Read again, in place of any read still on its way, which would bring the target as it was.
-      refresh();
+    setChoosing((c) => c + 1);
+    try {
+      const r = await api.project.hostingSetBinding(target);
+      if (r.ok && live.current === at) {
+        setBinding(r.binding);
+        // Read again, in place of any read still on its way, which would bring the target as it was.
+        refresh();
+      }
+      return r;
+    } finally {
+      setChoosing((c) => c - 1);
     }
-    return r;
   }, []);
 
   const bound = binding ? connections?.find((c) => c.provider === binding.provider) : undefined;
-  const publishable = !!binding && !!bound?.available && bound.connected && binding.mode === 'static' && hostingCan(bound.capabilities, binding.kind, 'static');
+  const publishable = !choosing && !!binding && !!bound?.available && bound.connected && binding.mode === 'static' && hostingCan(bound.capabilities, binding.kind, 'static');
 
   const publish = useCallback(
     async ({ published, ready }: { published: () => string[] | undefined; ready: () => Promise<boolean> }) => {
@@ -434,22 +441,10 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
             <Segmented radio label="Host" value={shown} onChange={(v) => !locked && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p], icon: <HostMark provider={p} size={14} decorative /> }))} />
           </fieldset>
         </div>
-        <div className="publish-host" data-testid="publish-host" data-host={shown}>
+        {/* A host whose controls are used stays shown, though disconnecting it would leave another to show by default. */}
+        <div className="publish-host" data-testid="publish-host" data-host={shown} onFocusCapture={() => setChosen(shown)}>
           {Panel && shownConnection ? (
-            <Panel
-              connection={shownConnection}
-              binding={binding?.provider === shown ? binding : null}
-              disabled={locked}
-              // The host whose controls were used stays shown, though disconnecting it leaves another to show by default.
-              refresh={() => {
-                setChosen(shown);
-                hosting.refresh();
-              }}
-              setTarget={(target) => {
-                setChosen(shown);
-                return hosting.setTarget(target);
-              }}
-            />
+            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget} />
           ) : (
             <p className="publish-host-status">
               <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
