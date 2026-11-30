@@ -154,7 +154,7 @@ interface Drag {
  * edited when it is released: one Undo takes it back. Escape puts the page back and saves nothing. Handles show only
  * for what the inspector offers here, and only at the size the canvas is showing, so a drag always shows what it saves.
  */
-export function SpacingHandles({ state, selection, desc, box, frame, spacing, zoom, post, measureSpace, onDragging, focusCanvas, pageBehind }: {
+export function SpacingHandles({ state, selection, desc, box, frame, spacing, zoom, post, measureSpace, onDragging, focusCanvas, pageBehind, applied }: {
   state: ProjectState;
   selection: ElementRef;
   desc: BridgeDesc;
@@ -170,6 +170,8 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
   focusCanvas: () => void;
   /** The page still shows the project before a save the editor has (#755): its spacing was measured before the save. */
   pageBehind: () => boolean;
+  /** Counts the revisions the page has shown, so what is measured on it is measured again as each one lands. */
+  applied: number;
 }) {
   const scope = useStore((s) => s.styleScope);
   const viewport = useStore((s) => s.viewport);
@@ -506,11 +508,22 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
   };
   const grips = target ? gripsFor(target) : [];
 
-  // Measured as the handles appear, so a drag rarely waits for it (and again when one starts, in case the site's
-  // styles changed since).
+  // Measured as the handles appear, and again each time the page shows a new revision while no drag is held (a change
+  // to the site styles a scale is made of shows on the page only then: a page still behind it would answer with the
+  // old sizes), and once a drag ends, so the handles' ranges follow the styles while idle. A drag measures again as it
+  // starts, in case the box's size changed since.
+  const scales = [...new Set(grips.flatMap((g) => (g.scale ? [g.scale] : [])))];
+  const scaleKey = scales.map((s) => `${s}:${groupSignature(state, SCALE_GROUP[s])}`).join('\n');
+  const holding = live !== null;
+  const [, remeasured] = useState(0);
   useEffect(() => {
-    for (const s of new Set(grips.flatMap((g) => (g.scale ? [g.scale] : [])))) void measure(s);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (holding || drag.current || pageBehind()) return;
+    let on = true;
+    void Promise.all(scales.map(measure)).then(() => on && !drag.current && remeasured((n) => n + 1));
+    return () => {
+      on = false;
+    };
+  }, [scaleKey, applied, holding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Note whether the pointer has gone far enough to be a drag; its travel along the handle's axis. */
   const advance = (d: Drag): number => {

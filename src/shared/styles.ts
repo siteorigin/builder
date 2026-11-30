@@ -1718,6 +1718,36 @@ export function cascadeStyles(layers: StyleLayer[]): ResponsiveStyles {
   return out;
 }
 
+/** Spacing styles for both sides of an axis, and the styles for each of those sides alone. */
+export const SPACING_PAIRS: Record<string, [string, string]> = {
+  paddingBlock: ['paddingBlockStart', 'paddingBlockEnd'],
+  paddingInline: ['paddingInlineStart', 'paddingInlineEnd'],
+  marginInline: ['marginInlineStart', 'marginInlineEnd']
+};
+
+/**
+ * The sides a spacing pair (Vertical padding) does not reach at each size, because a style for that side alone
+ * (Padding top) beats it there as the generated CSS cascades them: a side's own value written later in the same rule,
+ * at a size of its own, or in a stronger layer. Only sizes where the pair is set somewhere are listed.
+ */
+export function pairSidesOverridden(layers: StyleLayer[], pair: string): Partial<Record<Size, string[]>> {
+  const sides = SPACING_PAIRS[pair];
+  if (!sides) return {};
+  const { winners, beats } = cascadeOf(layers);
+  const out: Partial<Record<Size, string[]>> = {};
+  for (const size of CASCADE_SIZES) {
+    const at = winners(appliesAt(size));
+    const whole = at.find((d) => d.prop === pair);
+    if (!whole) continue;
+    const over = sides.filter((side) => {
+      const own = at.find((d) => d.prop === side);
+      return !!own && beats(own, whole);
+    });
+    if (over.length) out[size] = over;
+  }
+  return out;
+}
+
 /**
  * Shorthands and the properties they also set. One rule writes a shorthand before them (see `styleDeclOrder` and the
  * alphabetical order after it), so inside one rule each of them beats its shorthand.

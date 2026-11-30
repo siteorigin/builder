@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import type { PropSchema, ResponsiveScope, ResponsiveStyles, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
 import { CONTAINER_SCOPES, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, partStrength, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -259,6 +259,7 @@ export function StyleControls({
   wideColumns,
   gridChild,
   layers,
+  stored,
   states = true,
   grouped,
   statePart,
@@ -303,6 +304,8 @@ export function StyleControls({
    * pressed state shows through include the design's and the chosen look's own states.
    */
   layers?: StyleLayer[];
+  /** With `designSizesWin`, when `styles` hold only a design's changes: its rules as stored, which the CSS is written from. */
+  stored?: ResponsiveStyles;
   /** False where these styles are not the selected element's own (Column layout edits a part inside it): no states. */
   states?: boolean;
   /**
@@ -368,6 +371,14 @@ export function StyleControls({
   const at = (sc: ResponsiveScope) => styleScopeKey(sc, state ?? undefined);
   const own = styles?.[at(scope)] ?? {};
   const offered = (id: string) => !listed?.length || listed.includes(id);
+  // Every layer of rules on the element, weakest first, with these styles in it as the strongest when the design's
+  // layers given leave them out. A design's changes are written in the same rules as what they change, so its rules as
+  // stored are one layer.
+  const cascadeLayers: StyleLayer[] = layers?.some((l) => l.styles === styles)
+    ? layers
+    : designSizesWin && !layers
+      ? [{ styles: stored ?? styles, strength: 1 }]
+      : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it.
   const reached = (id: string) => styleReached({ prop: id, scope, styles, inherited, designSizesWin, wideColumns });
   // Layout controls that only mean something for a stack or grid show when the layout is one at a size the edit
@@ -458,6 +469,24 @@ export function StyleControls({
         const line = exceptions.includes(s) ? undefined : insteadAt(s);
         if (line) lines.push(line);
       }
+    // A side with a value of its own (Padding top) that beats this pair (Vertical padding) where it is set: the pair
+    // still moves the other side, so the side keeping its own value is named, size by size when they differ.
+    if (!state && Object.hasOwn(SPACING_PAIRS, p.id)) {
+      const over = pairSidesOverridden(cascadeLayers, p.id);
+      const reach = scope === 'base' ? SIZES : SIZES.filter((s) => s === scope);
+      const named = (sides: string[]) => sides.map(rivalName).join(' and ');
+      const each = reach.map((s) => ({ s, sides: over[s] ?? [] }));
+      const same = each.every((e) => named(e.sides) === named(each[0].sides));
+      const wins = (sides: string[]) => `${named(sides)} ${sides.length > 1 ? 'win on their sides' : 'wins on its side'}`;
+      if (scope === 'base' && same && each[0].sides.length) lines.push({ text: `${wins(each[0].sides)} at every screen size`, previewed: true });
+      else for (const { s, sides } of each) if (sides.length) lines.push({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''}: ${wins(sides)}`, previewed: s === preview });
+      // A container width's rules apply wherever that width holds, which the canvas cannot tell: a side set there here
+      // is named, without saying which wins.
+      for (const c of CONTAINER_SCOPES) {
+        const sides = SPACING_PAIRS[p.id].filter((side) => styles?.[c]?.[side] !== undefined);
+        if (sides.length) lines.push({ text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) also sets ${named(sides)}` });
+      }
+    }
     // Rules for the width of the container around it beat every screen size wherever that width holds, so the
     // previewed size's value above may not be what a placement in a narrow column shows. Named in each state too, so a
     // reset for every size says what it clears. Set through the assistant.

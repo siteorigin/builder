@@ -4,7 +4,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { tokenUsageCounts } from '@engine/tokens';
 import { validateState } from '@engine/validate';
 import { MIGRATIONS } from '@shared/migrations';
-import { COLUMN_START_DECL, STYLE_PROPS, STYLE_PROP_MAP, gridTemplateShares, isStateStyleProp, parseCustomCss, parseRowSize, styleFallbackCss, styleSetFor, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
+import { COLUMN_START_DECL, STYLE_PROPS, STYLE_PROP_MAP, gridTemplateShares, isStateStyleProp, pairSidesOverridden, parseCustomCss, parseRowSize, styleFallbackCss, styleSetFor, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
@@ -592,6 +592,18 @@ describe('style precedence', () => {
     expect(rule.indexOf('border: 2px solid #111')).toBeLessThan(rule.indexOf('border-block-end: 1px solid #000'));
   });
 
+  it('writes each side after its pair, whatever order the styles were saved in', () => {
+    const s = fresh();
+    const inst = grid(s);
+    inst.overrides = { root: { base: { paddingInlineEnd: '1px', marginInlineStart: '3px', paddingInline: '2px', marginInline: '4px', paddingBlockEnd: '5px', paddingBlock: '6px' } } };
+    const rule = ruleOf(css(s, 'site'), `.so-o-${inst.id}-root.so-o-${inst.id}-root`);
+    const at = (d: string) => rule.indexOf(`\t${d}`);
+    for (const [pair, side] of [['padding-inline:', 'padding-inline-end:'], ['padding-block:', 'padding-block-end:'], ['margin-inline:', 'margin-inline-start:']]) {
+      expect(at(pair), pair).toBeGreaterThanOrEqual(0);
+      expect(at(pair), pair).toBeLessThan(at(side));
+    }
+  });
+
   it('lets a variant show a part the definition hides', () => {
     const s = fresh();
     const def = defOf(s, 'styles.grid');
@@ -1134,5 +1146,39 @@ describe('grid packing and row heights (#666)', () => {
   it('is offered on containers', () => {
     expect(styleSetFor({ kind: 'element' })).toEqual(expect.arrayContaining(['gridAutoFlow', 'gridAutoRows']));
     for (const kind of ['text', 'image', 'link', 'icon']) expect(styleSetFor({ kind }), kind).not.toContain('gridAutoRows');
+  });
+});
+
+describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
+  const own = (styles: ResponsiveStyles) => [{ styles, strength: 1 }];
+
+  it('names a side saved beside its pair in the same rule, at every size', () => {
+    const over = pairSidesOverridden(own({ base: { paddingBlock: '24px', paddingBlockStart: '32px' } }), 'paddingBlock');
+    expect(over).toEqual({ phone: ['paddingBlockStart'], tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
+  });
+
+  it('names both sides, and each pair on its own axis', () => {
+    const styles = { base: { paddingInline: '8px', paddingInlineStart: '1px', paddingInlineEnd: '2px', marginInline: 'auto', marginInlineEnd: '0' } };
+    expect(pairSidesOverridden(own(styles), 'paddingInline').desktop).toEqual(['paddingInlineStart', 'paddingInlineEnd']);
+    expect(pairSidesOverridden(own(styles), 'marginInline').desktop).toEqual(['marginInlineEnd']);
+    expect(pairSidesOverridden(own(styles), 'paddingBlock')).toEqual({});
+  });
+
+  it('leaves out a size whose own pair beats a side set for all sizes, and names a size whose own side beats the pair', () => {
+    expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlock: '8px' }, phone: { paddingBlock: '4px' } }), 'paddingBlock')).toEqual({ tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
+    expect(pairSidesOverridden(own({ base: { paddingBlock: '8px' }, phone: { paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({ phone: ['paddingBlockEnd'] });
+  });
+
+  it('follows the stronger layer: a placement\u2019s pair beats the design\u2019s side, and its side beats the design\u2019s pair', () => {
+    const design = { styles: { base: { paddingBlockStart: '40px', paddingBlock: '8px' } } as ResponsiveStyles, strength: 1 };
+    expect(pairSidesOverridden([design, { styles: { base: { paddingBlock: '16px' } }, strength: 2 }], 'paddingBlock')).toEqual({});
+    expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 1 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 2 }], 'paddingBlock').desktop).toEqual(['paddingBlockEnd']);
+    // Strength decides, not the order the layers are listed in.
+    expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 2 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 1 }], 'paddingBlock')).toEqual({});
+  });
+
+  it('says nothing where the pair is not set, or for a style that is no pair', () => {
+    expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({});
+    expect(pairSidesOverridden(own({ base: { gap: '8px', rowGap: '2px' } }), 'gap')).toEqual({});
   });
 });
