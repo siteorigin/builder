@@ -18,7 +18,7 @@ import { sameValue } from '@shared/same';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
-import { contactMismatch } from '@shared/contact-links';
+import { contactInLink, contactInText, sameContact } from '@shared/contact-links';
 import { keptField } from './business-details';
 import { placedItemIndex } from './install';
 import { itemLinkPairs } from './tree';
@@ -233,8 +233,13 @@ function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, 
       if (leaf) {
         const problem = valueProblem(leaf.type, shown(a, k), shown(b, k), before);
         if (problem) return problem;
-        // Words that show an address or number are where their link goes: they may not come to show another (#2191).
-        for (const { link } of leaf.links.filter((l) => l.text === k)) if (contactMismatch(shown(b, k), shown(b, link)) && !contactMismatch(shown(a, k), shown(a, link))) return 'A copy editor rewords an item’s text but does not change where it links.';
+        // Words that show an address or number beside a link that opens one are where it goes: reworded to show one,
+        // it is the one the link opens, never another (#2191).
+        for (const { link } of leaf.links.filter((l) => l.text === k)) {
+          const opens = contactInLink(shown(b, link));
+          const now = contactInText(shown(b, k));
+          if (opens && now && !sameContact(now, opens)) return 'A copy editor rewords an item’s text but does not change where it links.';
+        }
       } else if (!sameValue(shown(a, k), shown(b, k))) return fieldOf(k)?.type === 'link' ? 'A copy editor rewords an item’s text but does not change where it links.' : COPY_ONLY;
     }
   }

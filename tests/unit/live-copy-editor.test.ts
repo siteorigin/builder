@@ -744,19 +744,29 @@ describe('the copy of Foundation’s own sections', () => {
     expect(copyEdit(worded.after, [setField(owner, nodeId, 'items', email.id, 'value', 'someone@evil.example')]).problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
     // An address it opens already is the same place.
     expect(copyEdit(worded.after, [setField(owner, nodeId, 'items', email.id, 'value', String((email.link as { target: string }).target))]).problem).toBeNull();
+    // A number its link dials, and never a longer one, which would read as the same number with an extension.
+    const phone = items.find((it) => (it.link as { type?: string } | undefined)?.type === 'tel')!;
+    expect(phone).toBeDefined();
+    const dials = String((phone.link as { target: string }).target);
+    const named = copyEdit(state, [setField(owner, nodeId, 'items', phone.id, 'value', 'Reception')]);
+    expect(named.problem).toBeNull();
+    expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', `${dials}99`)]).problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
+    expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', dials)]).problem).toBeNull();
   });
 
   it('lets an item’s reworded field stop following the site’s details, as the host’s edit would', () => {
     const { state: start, owner } = shipped();
     const { state: placed, nodeId, items } = placedList(start, owner, 'contact.details', 'items');
-    const row = items.find((it) => (it.link as { type?: string } | undefined)?.type !== 'email' && (it.link as { type?: string } | undefined)?.type !== 'phone')!;
+    const row = items.find((it) => (it.link as { type?: string } | undefined)?.type !== 'email' && (it.link as { type?: string } | undefined)?.type !== 'tel')!;
     expect(row).toBeDefined();
     const marker = `detail:address:items[${row.id}].value`;
     const state = withNode(placed, owner, nodeId, { ...node<InstanceNode>(placed, owner, nodeId), keepsText: [marker] });
     const { problem, after } = copyEdit(state, [setField(owner, nodeId, 'items', row.id, 'value', 'By appointment only')]);
     expect(node<InstanceNode>(after, owner, nodeId).keepsText ?? []).not.toContain(marker);
     expect(problem).toBeNull();
-    // Another item's edit leaves it kept, and the host refuses a batch that drops it all the same.
+    // Another field of the same item, or another item, leaves it kept: the host refuses a batch that drops it all the same.
+    const dropped0 = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), keepsText: undefined });
+    expect(copyEditorBatchProblem(state, dropped0, [setField(owner, nodeId, 'items', row.id, 'label', 'Visit')])).not.toBeNull();
     const other = items.find((it) => it.id !== row.id)!;
     const dropped = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), keepsText: undefined });
     expect(copyEditorBatchProblem(state, dropped, [setField(owner, nodeId, 'items', other.id, 'label', 'Visit')])).not.toBeNull();

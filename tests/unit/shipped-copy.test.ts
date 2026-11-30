@@ -56,6 +56,10 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     'steps.image': ['“steps.image” at line 74 is inside <figure>, which has an ID.']
   }
 };
+/** The helpers a reviewed use reads its field through, by section, exactly as they were read. */
+const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
+  'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);']
+};
 const reviewed = (componentId: string, prop: string): readonly string[] => (Object.hasOwn(REVIEWED, componentId) && Object.hasOwn(REVIEWED[componentId], prop) ? REVIEWED[componentId][prop] : []);
 
 /** The schema of a property, or of `list.field`, a field of a list property's items, and the property and field. */
@@ -116,6 +120,7 @@ describe('the copy Builder lets a copy editor change on Foundation’s sections'
     for (const [componentId, props] of Object.entries(REVIEWED)) {
       const def = pack(id).components.find((c) => c.componentId === componentId)!;
       for (const [prop, accepted] of Object.entries(props)) expect([...read(def, prop).problems].sort(), `${componentId} ${prop}`).toEqual([...accepted].sort());
+      for (const helper of REVIEWED_HELPERS[componentId] ?? []) expect(def.source!.split('\n').map((l) => l.trim()), `${componentId} ${helper}`).toContain(helper);
     }
   });
 
@@ -264,6 +269,7 @@ describe('reading how a section uses a property', () => {
     expect(problems('{#each items as item (pick(item))}<p>{item.title}</p>{/each}', 'function pick(r) { return arguments[0].title; }')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
     expect(problems('{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}', 'let pick = (r) => r.id;\npick = (r) => r.title;')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
     expect(problems('{#each items as item}<p title={pick(...[], item)}>{item.title}</p>{/each}', 'const pick = (r, s) => s.id;')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
+    expect(problems('{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}', 'function pick(r) { return r.id; }\nfor (pick of [(r) => r.title]) {}')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
     // A snippet under the runtime helper's name is not the runtime's, nor is the helper given more to choose by.
     const imports2 = "\timport SoLink from '../runtime/Link.svelte';\n\timport { activeItem } from '../runtime/util.js';";
     const withHelper = (markup: string) => copyUses(sample(markup, '', imports2).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title').problems;

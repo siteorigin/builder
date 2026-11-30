@@ -849,7 +849,7 @@ function CopyListFields({ state, owner, node, def, lists }: { state: ProjectStat
                     const value = Object.hasOwn(item, field) ? item[field] : f.default;
                     // A picture is replaced from the library, never added: an item without one has none to change.
                     const id = f.type === 'image' ? (value as ImageValue | null)?.assetId : undefined;
-                    if (f.type === 'image' && !(typeof id === 'string' && Object.hasOwn(state.assets.assets, id))) return null;
+                    if (f.type === 'image' && !(typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) return null;
                     const at = { itemId: item.id, field };
                     const set = (value: unknown, edit?: PendingEdit) => claim(prop, at, () => applyListOp(owner, node.id, prop, { kind: 'field', itemId: item.id, field, value, edit }, fieldLabel(state, schema.label, here), `${node.id}:${prop}:${item.id}:${field}`));
                     return (

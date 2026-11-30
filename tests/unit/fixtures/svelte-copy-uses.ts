@@ -278,7 +278,7 @@ export function copyUses(source: string, prop: string, properties: Record<string
       if (found || !value || typeof value !== 'object') return;
       if (Array.isArray(value)) return value.forEach(look);
       const m = value as AstNode;
-      const target = m.type === 'AssignmentExpression' ? (m.left as AstNode) : m.type === 'UpdateExpression' ? (m.argument as AstNode) : null;
+      const target = m.type === 'AssignmentExpression' || m.type === 'ForOfStatement' || m.type === 'ForInStatement' ? (m.left as AstNode) : m.type === 'UpdateExpression' ? (m.argument as AstNode) : null;
       if (target && boundBy(target).includes(name)) found = true;
       for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v);
     };
