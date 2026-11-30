@@ -3439,12 +3439,14 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
 /**
  * The stop when a Node.js server's build holds files the export would have to clean (photo metadata in an image the
  * build brought in from a package or generated code, or inlined into a page or script): the server records each file's
- * size and hash as it is built, so none can be rewritten after.
+ * size and hash as it is built, so none can be rewritten after. A host's build (`host`, #2524) is not rewritten either:
+ * its server code is built against its files as they are.
  */
-export function nodeUncleanedMessage(files: string[]): string {
-  const shown = files.slice(0, 3).map((f) => f.split('/').slice(1).join('/') || f);
+export function nodeUncleanedMessage(files: string[], host?: string): string {
+  // A Node.js server's files are named below its own folders (client/, prerendered/); a host's, from its served folder.
+  const shown = files.slice(0, 3).map((f) => (host ? f : f.split('/').slice(1).join('/') || f));
   const named = files.length > shown.length ? `${shown.join(', ')} and ${files.length - shown.length} more` : listNames(shown);
-  return `The Node.js server’s build has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
+  return `${host ? `The website’s build for ${host}` : 'The Node.js server’s build'} has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
 /** How a website built as a Node.js server is started where it is published, for the export's success screen. */

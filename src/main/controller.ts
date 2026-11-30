@@ -68,6 +68,8 @@ import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflarePagesAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
+import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
+import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
@@ -97,6 +99,7 @@ import {
   type HostingPublishRequest,
   type HostingPublishResult,
   type HostingReceipt,
+  type HostingSmoke,
   type HostingSite,
   type HostingSiteResult,
   type HostingSitesResult,
@@ -140,7 +143,7 @@ import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFo
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
-import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -8201,10 +8204,14 @@ export class Controller {
   hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflarePagesAdapter() };
 
   /**
-   * What builds and checks a full site with the host's own SvelteKit adapter (#2523, #2524): none until it lands, and
-   * until then no host is offered a full site. Tests give a fixture builder.
+   * What builds a full site with the host's own SvelteKit adapter (#2523): the project's own build with
+   * SITEORIGIN_ADAPTER set. Its output is then found and checked as every published website is (#2524). A host is
+   * offered a full site only while there is one, and its adapter can deploy one. Tests give a fixture builder.
    */
-  hostingServerBuilder: HostingServerBuilder | null = null;
+  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) => buildProject(projectDir, signal, { host: provider });
+
+  /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
+  hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
@@ -8560,15 +8567,28 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
+        const publishedAt = new Date().toISOString();
+        // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
+        // code shows only there. A check that fails never takes the deployment back; its receipt says so. Only the
+        // project closing calls it off.
+        let smoke: HostingSmoke | undefined;
+        if (built) {
+          say('smoke');
+          const endpoints = await listEndpoints(built.within).catch(() => []);
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+        }
         say('finalize');
-        const receipt: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
+        const receipt: HostingReceipt = { url: d.outcome.url, revision, publishedAt, deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode, ...(smoke ? { smoke } : {}) };
         const receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
         await this.notePublished(s, live, warn);
         const shown = clean(notes);
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
-        outcome.result = { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
+        outcome.result =
+          smoke && smoke.status !== 'passed'
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            : { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');
@@ -8977,40 +8997,6 @@ export class Controller {
     };
   }
 
-  /**
-   * A full site's build (#2522), once the snapshot and the checks every published website gets have passed: the app's
-   * server builder (#2523, #2524) builds and checks it in the staged project with the host's own adapter, and the
-   * build goes to the publish run's handoff with its server code. Nothing of a local export is made.
-   */
-  private async buildServerSite(project: string, deploy: DeployRun, at: { state: ProjectState; live: ProjectState; revision: number; unsaved?: string | null; tools: BuildTools; job?: SiteExportJob; calledOff: () => ExportResult | null }): Promise<ExportResult> {
-    const { job } = at;
-    if (!deploy.server || !job) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
-    const builder = deploy.server;
-    let built: Awaited<ReturnType<HostingServerBuilder>>;
-    try {
-      built = await timed('export.serverBuild', () => builder({ projectDir: project, provider: deploy.provider, state: at.state, live: at.live, signal: job.signal, stage: (stage) => job.stage(stage) }), (b) => ({ ok: b?.ok ?? false }))();
-    } catch (e) {
-      built = { ok: false, message: `The website’s server could not be built: ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
-    }
-    // The builder settles once nothing it started still runs; the tools copied for it are kept for the next build once
-    // the build has been handed over too, as a Node.js server's are once its pages were opened.
-    const keepTools = () => timed('export.keepTools', () => at.tools.keep())().catch(() => undefined);
-    const off = at.calledOff();
-    if (off || !built.ok) {
-      await keepTools();
-      return off ?? (built.ok ? { ok: false, message: '', warnings: [] } : { ok: false, message: built.message, warnings: built.warnings, ...(built.details ? { details: built.details } : {}) });
-    }
-    const notes: ExportNote[] = [];
-    const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
-    if (at.unsaved) warn(at.unsaved);
-    notes.push(...built.notes);
-    try {
-      return await deploy.handoff({ out: built.build.root, server: { build: built.build, within: project }, live: at.live, state: at.state, revision: at.revision, notes, warn, ...(built.browserCheck ? { browserCheck: built.browserCheck } : {}) });
-    } finally {
-      await keepTools();
-    }
-  }
-
   private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReviewDraftRoutes; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string; deploy?: DeployRun; update?: boolean } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
@@ -9106,26 +9092,48 @@ export class Controller {
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
     job?.stage({ phase: 'build' });
-    // A full site (#2522) is built with the host's own SvelteKit adapter, and checked, by the app's server builder in
-    // place of the website export's build and checks, then handed over with its server code.
-    if (opts.deploy?.mode === 'full') return this.buildServerSite(project, opts.deploy, { state, live, revision, unsaved: snap.unsaved, tools, job, calledOff });
-    const build = await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+    // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
+    // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
+    // its server code.
+    const host = opts.deploy?.mode === 'full' ? opts.deploy.provider : null;
+    const serverBuilder = opts.deploy?.server;
+    if (host && !serverBuilder) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
+    const build =
+      host && serverBuilder
+        ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
+        : await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
-    // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them.
+    // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's
+    // build keeps them until it has been handed over, for the same packages.
     const keepTools = () => (build.exited ? timed('export.keepTools', () => tools.keep())() : Promise.resolve());
-    if (!runsOnNode(live.site)) await keepTools();
+    const node = runsOnNode(live.site);
+    if (!node) await keepTools();
     // Called off, the build is not explained as a failure, nor used if it finished just as the word came.
     if ((off = calledOff())) return off;
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
     job?.stage({ phase: 'verify' });
-    const out = join(project, 'build');
+    // A host's build (#2524) is found where its adapter wrote it (hosting/server-build.ts): its served files together
+    // in one folder, the site's sub-path inside it, beside its server code and the host's configuration. Every file
+    // SvelteKit built for visitors must be among them.
+    let located: LocatedServerBuild | null = null;
+    const mount = basePath(state).split('/').filter(Boolean);
+    if (host) {
+      try {
+        located = await locateServerBuild(project, host);
+        const unserved = await unservedBuiltFile(project, join(located.assetsRoot, ...mount));
+        if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
+      } catch (e) {
+        if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };
+        throw e;
+      }
+      if ((off = calledOff())) return off;
+    }
+    const out = located ? located.assetsRoot : join(project, 'build');
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
-    const node = runsOnNode(live.site);
-    const mount = basePath(state).split('/').filter(Boolean);
-    const pagesRoot = node ? join(out, 'prerendered', ...mount) : out;
-    const publicRoots = node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    const pagesRoot = located ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
+    const publicRoots = located ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
     const vercelStop = node ? null : await deliverVercelConfig(project, out, live);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
@@ -9142,9 +9150,18 @@ export class Controller {
     const pageFile = (route: string) => join(pagesRoot, route === '/' ? 'index.html' : join(route, 'index.html'));
     const notFoundRel = builtRel(join(pagesRoot, NOT_FOUND_FILE));
     // A file of the site's own (static/) that adapter-node would send at a page's address in place of the page.
-    // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares.
-    const shadowing = (route: string) => (node ? [join(publicRoots[1], route, 'index.html'), ...(route === '/' ? [] : [join(publicRoots[1], `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(publicRoots[1], f)) : undefined);
-    const shadowStop = (route: string, file: string) => ({ ok: false as const, message: `The website has its own file ${file.slice(publicRoots[1].length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`, warnings: warnings() });
+    // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares. A host's
+    // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
+    // same name and the built folder cannot tell: the project's static/ is looked at instead.
+    const shadowRoot = located ? join(project, 'static') : node ? publicRoots[1] : null;
+    const shadowing = (route: string) => (shadowRoot ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f)) : undefined);
+    const shadowStop = (route: string, file: string) => ({
+      ok: false as const,
+      message: located
+        ? `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
+        : `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
+      warnings: warnings()
+    });
     // What a Node.js server's build would need rewritten to be cleaned: it records every file's size and hash as it
     // is built, so nothing is rewritten in it, and the export stops instead.
     const unrewritten: string[] = [];
@@ -9247,10 +9264,14 @@ export class Controller {
     for (const f of await listFiles(out)) {
       if (/\.js$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
+    // A host's server code and configuration go out too, beside its served files.
+    for (const f of located?.code ?? []) {
+      if (/\.(m?js|cjs)$/.test(f) && editorScript(await readExportFile(f, 'utf8'))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+    }
     perf.mark('export.verify.scriptsChecked');
     if (cleaningFailed) throw (cleaningFailed as { error: unknown }).error;
     if (unchecked.length) return { ok: false, message: builtPhotosMessage(unchecked), warnings: warnings() };
-    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten), warnings: warnings() };
+    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
     const searchFails = searchSocketNote(state);
@@ -9282,7 +9303,9 @@ export class Controller {
     // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
     let browserCheck: ExportBrowserCheck | undefined;
-    if (!opts.review) {
+    // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
+    // checked there once it went live (hosting/smoke.ts).
+    if (!opts.review && !located) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
@@ -9292,7 +9315,13 @@ export class Controller {
     }
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
     // local export (a folder, a preview, Recent exports) is made.
-    if (opts.deploy) return opts.deploy.handoff({ out, live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+    if (opts.deploy) {
+      try {
+        return await opts.deploy.handoff({ out, ...(located ? { server: { build: located.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+      } finally {
+        if (node) await keepTools();
+      }
+    }
     job?.stage({ phase: 'package' });
     if (node) await keepTools();
     // A Node.js server goes out ready to start: the package file that runs it, and how. Its package files (the
