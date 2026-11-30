@@ -4,7 +4,7 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
-import { collectionVersionsOf, isDraftPage, routeId, termVersionKey, translationVersions } from './index';
+import { collectionVersionsOf, isDraftPage, routeId, translationVersions } from './index';
 
 /**
  * The language switcher (SiteDoc.languageSwitcher): links at the end of the shared header's menu from the page a
@@ -117,8 +117,8 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     switch_.routes[routeId(page.route)] = linksFrom(own, direct);
   }
   // A linked collection's pages (every page of its index and of its terms' archives) lead to each other version's
-  // index (a term's archive to the same term's there, when it has one), and a linked entry's page to each other version
-  // of it; their other languages to that language's Home.
+  // index, and a linked entry's page to each other version of it; their other languages to that language's Home. A
+  // term has no version of its own in another language: its archive leads to the other version's index.
   const docs = collectionVersionsOf(state);
   const otherVersions = (key: string) => (Object.hasOwn(docs, key) ? docs[key].filter((v) => v.key !== key) : []);
   const from = (keys: string[], language: string, route: string) => {
@@ -127,7 +127,7 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     for (const key of keys) for (const v of otherVersions(key)) if (!direct.has(languageKey(v.language))) direct.set(languageKey(v.language), v);
     if (direct.size) switch_.routes[routeId(route)] = linksFrom(languageKey(language), direct);
   };
-  for (const a of archives) from([...(a.term ? [termVersionKey(a.collectionId, a.term)] : []), `collection:${a.collectionId}`], collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
+  for (const a of archives) from([`collection:${a.collectionId}`], collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
   for (const { collection, entry, route } of entries) from([`entry:${entry.id}`], collectionLanguage(state, collection.settings), route);
   return switch_;
 }

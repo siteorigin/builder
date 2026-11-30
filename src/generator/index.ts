@@ -90,7 +90,7 @@ import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
-import { isFileAddress, routeDir, routeUrl, slugify, validateRoute, validateSegment } from '@shared/routes';
+import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
@@ -119,7 +119,7 @@ import type { EntryNeighbours } from '@shared/entry-fields';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT, TODAY_JS } from './today';
 import { archiveFile, generateArchive, siteArchives } from './archive';
-import { archiveNoindex, archivePages, archiveTerms, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
 import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, stateActionProblem } from '@engine/schema';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -5718,68 +5718,60 @@ export interface CollectionVersion {
  * that can name each other (as for pages, no two in one language) has none.
  */
 export function collectionVersions(state: ProjectState): Record<string, CollectionVersion[]> {
-  // Most sites link none: nothing to work out.
-  const linked = Object.values(state.collections ?? {}).some((c) => (c?.settings && translationGroup(c.settings)) || Object.values(c?.entries ?? {}).some((e) => e && typeof e === 'object' && translationGroup(e)));
-  if (!linked) return {};
+  // Most sites link none: nothing to work out, and an index is looked for only where a collection is linked.
+  const collections = Object.values(state.collections ?? {});
+  const linkedCollections = collections.some((c) => !!c?.settings && !!translationGroup(c.settings));
+  const linkedEntries = collections.some((c) => Object.values(c?.entries ?? {}).some((e) => !!e && typeof e === 'object' && !!translationGroup(e)));
+  if (!linkedCollections && !linkedEntries) return {};
   const sets = new Map<string, CollectionVersion[]>();
   const add = (set: string, v: CollectionVersion) => sets.set(set, [...(sets.get(set) ?? []), v]);
-  // A linked collection's index, and the first page of each of its terms' archives: a term's version in another
-  // language is the term of the same grouping with the same ID in a linked collection (its ID is the author's to give).
-  for (const a of siteArchives(state)) {
-    const settings = state.collections[a.collectionId]?.settings;
-    const group = settings && translationGroup(settings);
-    if (!group || a.page !== 1) continue;
-    const language = collectionLanguage(state, settings);
-    if (!a.term) add(`collection\n${group}`, { language, route: a.route, key: `collection:${a.collectionId}` });
-    else if (!placeholderTermId(state.collections[a.collectionId], a.term)) add(`term\n${group}\n${a.term.taxonomy}\n${a.term.id}`, { language, route: a.route, key: termVersionKey(a.collectionId, a.term) });
+  if (linkedCollections) {
+    const indexes = collectionIndexRoutes(state);
+    for (const id of Object.keys(state.collections).sort()) {
+      const settings = state.collections[id]?.settings;
+      const group = settings && translationGroup(settings);
+      if (group && Object.hasOwn(indexes, id)) add(`collection\n${group}`, { language: collectionLanguage(state, settings), route: indexes[id], key: `collection:${id}` });
+    }
   }
-  for (const { collection, entry, route } of siteEntries(state)) {
-    const group = translationGroup(entry);
-    if (group && !isDraftEntry(entry)) add(`entry\n${group}`, { language: collectionLanguage(state, collection.settings), route, key: `entry:${entry.id}` });
-  }
+  if (linkedEntries)
+    for (const { collection, entry, route } of siteEntries(state)) {
+      const group = translationGroup(entry);
+      if (group && !isDraftEntry(entry)) add(`entry\n${group}`, { language: collectionLanguage(state, collection.settings), route, key: `entry:${entry.id}` });
+    }
   const out: Record<string, CollectionVersion[]> = {};
-  for (const members of sets.values()) for (const m of distinctVersions(members)) out[m.key] = distinctVersions(members);
+  for (const members of sets.values()) {
+    const versions = distinctVersions(members);
+    for (const m of versions) out[m.key] = versions;
+  }
   return out;
 }
-
-/**
- * Whether a term's ID says nothing of it: the "term" (or "term-2"...) a name with no plain letters is given (termIdFor),
- * which a term of another collection named in another script is given too. No version of another term is found by it.
- */
-function placeholderTermId(collection: Collection, term: { taxonomy: string; id: string }): boolean {
-  if (!/^term(?:-\d+)?$/.test(term.id)) return false;
-  const label = archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id)?.label ?? '';
-  return !slugify(label);
-}
-
-/** The key of a term's archive among collectionVersions: its collection, grouping and ID. */
-export const termVersionKey = (collectionId: string, term: { taxonomy: string; id: string }): string => `term:${collectionId}\n${term.taxonomy}\n${term.id}`;
 
 /** collectionVersions as a file depends on it: on the sets alone, not on every entry that goes into them. */
 export const collectionVersionsOf = (state: ProjectState): Record<string, CollectionVersion[]> => derived(state, 'collectionVersions', collectionVersions);
 
 /**
- * The versions a collection's index (`collection:<id>`), a term's archive (termVersionKey) or an entry's page
- * (`entry:<id>`) names in its alternate-language links, in its head and in the sitemap alike, as pageAlternates has them
- * for a page: the versions search engines may list, then `x-default` naming the one in the site's language when that
- * one is among them.
+ * The versions a collection's index (`collection:<id>`) or an entry's page (`entry:<id>`) names in its alternate-language
+ * links, in its head and in the sitemap alike, as pageAlternates has them for a page: the versions search engines may
+ * list, then `x-default` naming the one in the site's language when that one is among them.
  */
 export function collectionAlternates(state: ProjectState, key: string): CollectionVersion[] {
-  const searchable = (k: string) => {
-    const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
-    const version = collectionVersionsOf(state)[k]?.find((v) => v.key === k);
-    if (kind === 'collection') return !!version && !routeClosed(state, version.route);
-    if (kind === 'term') {
-      const [collectionId, taxonomy, termId] = id.split('\n');
-      return !!version && !routeClosed(state, version.route) && !archiveNoindex(state, { collectionId, term: { taxonomy, id: termId } });
-    }
-    const found = findEntry(state, id);
-    const meta = found && entryMetadata(state, found.collection.settings.id, id);
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  // One that is linked to nothing names nothing: the site's versions are not worked out for it.
+  const found = kind === 'entry' ? findEntry(state, id) : undefined;
+  const linked = kind === 'entry' ? !!found && !!translationGroup(found.entry) : Object.hasOwn(state.collections ?? {}, id) && !!translationGroup(state.collections[id].settings);
+  if (!linked) return [];
+  const versions = collectionVersionsOf(state);
+  const all = Object.hasOwn(versions, key) ? versions[key] : undefined;
+  if (!all) return [];
+  const searchable = (v: CollectionVersion) => {
+    if (v.key.startsWith('collection:')) return !routeClosed(state, v.route);
+    const entryId = v.key.slice('entry:'.length);
+    const at = v.key === key ? found : findEntry(state, entryId);
+    const meta = at && entryMetadata(state, at.collection.settings.id, entryId, v.route);
     return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
   };
-  const all = collectionVersionsOf(state)[key];
-  if (!all || !searchable(key)) return [];
-  const members = distinctVersions(all.filter((v) => searchable(v.key)));
+  if (!searchable(all.find((v) => v.key === key)!)) return [];
+  const members = distinctVersions(all.filter(searchable));
   const fallback = members.find((m) => languageKey(m.language) === languageKey(siteLanguage(state.site)));
   return fallback ? [...members, { ...fallback, language: 'x-default' }] : members;
 }
@@ -5857,7 +5849,7 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   // What the entry says about itself to search engines and link previews: its own search settings, else its title,
   // excerpt and featured image, as the SEO audit reads them.
   // Open Graph names every published language of the entry; search engines are led to the versions they may list.
-  const versions = collectionVersionsOf(state)[`entry:${entryId}`] ?? [];
+  const versions = translationGroup(entry) ? (collectionVersionsOf(state)[`entry:${entryId}`] ?? []) : [];
   const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, { article: true, alternates: versions.map((v) => v.language) });
   head.push(...collectionAlternateTags(state, `entry:${entryId}`));
   const hero = heroPreload(eager.hero);
@@ -6358,7 +6350,7 @@ export function generateSitemap(state: ProjectState): string | null {
   for (const archive of siteArchives(state)) {
     if (archiveNoindex(state, archive) || routeClosed(state, archive.route)) continue;
     const { route } = archive;
-    const links = archive.page !== 1 ? [] : fullLinks(archive.term ? termVersionKey(archive.collectionId, archive.term) : `collection:${archive.collectionId}`);
+    const links = !archive.term && archive.page === 1 ? fullLinks(`collection:${archive.collectionId}`) : [];
     if (links.length) linked = true;
     const inner = links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`).join('');
     urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc>${inner}${links.length ? '\n\t' : ''}</url>`);

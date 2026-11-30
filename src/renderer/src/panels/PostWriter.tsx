@@ -2265,7 +2265,7 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
                 </span>
                 {/* A synced version is its source's: this entry leaves the set instead. */}
                 <button type="button" className="btn btn-sm" onClick={() => (isSyncedCollection(p.collection.settings) ? link(null, collection.settings.id, entry.id, 'Unlink its translations') : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`))}>
-                  Unlink
+                  {isSyncedCollection(p.collection.settings) ? 'Unlink this post from all' : 'Unlink'}
                 </button>
               </div>
             ))}

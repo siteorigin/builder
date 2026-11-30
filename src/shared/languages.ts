@@ -201,13 +201,14 @@ export interface CollectionTranslationClash {
 }
 
 /**
- * Every set of linked collections, and of linked entries, with two versions in one language, once for each language
- * it has twice: the first pair in it, keyed by what the set is (`collection` or `entry`, and its group key) and that
- * language. Worked out in one pass over the collections and their entries; none for a site that links neither.
+ * Every collection, and every entry, that shares a language with an earlier version of its translation set: keyed by
+ * the set (`collection` or `entry`, and its group key) and the member, with the pair it makes with the first version in
+ * that language. A member that joins a language its set already had twice is a key of its own, so a clash the project
+ * already had never hides a new one. Worked out in one pass; none for a site that links nothing.
  */
 export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): Array<{ key: string; clash: CollectionTranslationClash }> {
-  const sets = new Map<string, Array<{ name: string; language: string }>>();
-  const add = (set: string, member: { name: string; language: string }) => {
+  const sets = new Map<string, Array<{ id: string; name: string; language: string }>>();
+  const add = (set: string, member: { id: string; name: string; language: string }) => {
     const members = sets.get(set);
     if (members) members.push(member);
     else sets.set(set, [member]);
@@ -219,25 +220,21 @@ export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 
     let language: string | undefined;
     const own = () => (language ??= collectionLanguage(state, c.settings));
     const group = translationGroup(c.settings);
-    if (group) add(`collection\n${group}`, { name: String(c.settings.name ?? id), language: own() });
+    if (group) add(`collection\n${group}`, { id, name: String(c.settings.name ?? id), language: own() });
     for (const e of Object.values(c.entries ?? {})) {
       const key = e && typeof e === 'object' ? translationGroup(e) : undefined;
-      if (key) add(`entry\n${key}`, { name: String(e.title ?? e.id), language: own() });
+      if (key) add(`entry\n${key}`, { id: String(e.id), name: String(e.title ?? e.id), language: own() });
     }
   }
   const out: Array<{ key: string; clash: CollectionTranslationClash }> = [];
   for (const [set, members] of sets) {
     if (members.length < 2) continue;
     const first = new Map<string, string>();
-    const reported = new Set<string>();
     for (const m of members) {
       const lang = languageKey(m.language);
       const earlier = first.get(lang);
       if (earlier === undefined) first.set(lang, m.name);
-      else if (!reported.has(lang)) {
-        reported.add(lang);
-        out.push({ key: `${set}\n${lang}`, clash: { a: earlier, b: m.name, language: m.language } });
-      }
+      else out.push({ key: `${set}\n${m.id}`, clash: { a: earlier, b: m.name, language: m.language } });
     }
   }
   return out;

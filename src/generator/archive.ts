@@ -12,12 +12,12 @@ import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingNa
 import { entryRow, recordFacts } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
 import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
-import { collectionLanguage } from '@shared/languages';
+import { collectionLanguage, translationGroup } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
 import type { NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionAlternateTags, collectionFeedTag, collectionVersionsOf, termVersionKey, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionAlternateTags, collectionFeedTag, collectionVersionsOf, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
 import { hasMarkdownMirror } from './llms';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
@@ -183,12 +183,12 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
   // address and, once the site has a public URL, the site's structured data with its trail from Home.
-  // A collection's index, and a term's archive, name their versions in other languages, the first page of each: a later
-  // page lists other entries than any page of another version would.
-  const versionKey = here.page !== 1 ? null : here.term ? termVersionKey(collectionId, here.term) : `collection:${collectionId}`;
-  const versions = versionKey ? (collectionVersionsOf(state)[versionKey] ?? []) : [];
+  // A linked collection's index names its versions in other languages, the first page of each: a later page or a
+  // term's archive lists other entries than any page of another version would.
+  const first = !here.term && here.page === 1 && !!translationGroup(collection.settings);
+  const versions = first ? (collectionVersionsOf(state)[`collection:${collectionId}`] ?? []) : [];
   const head = seoHead(state, archiveMetadata(state, here), { article: false, alternates: versions.map((v) => v.language) });
-  if (versionKey) head.push(...collectionAlternateTags(state, versionKey));
+  if (first) head.push(...collectionAlternateTags(state, `collection:${collectionId}`));
   // A collection's index has a Markdown copy beside it for AI agents, while the site writes them (see generator/llms.ts).
   if (!here.term && here.page === 1 && hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })) head.push(MARKDOWN_ALTERNATE);
   const graph = archiveGraphScript(state, collectionId, route);

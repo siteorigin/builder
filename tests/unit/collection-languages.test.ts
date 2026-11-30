@@ -239,14 +239,9 @@ describe('collections and entries linked as translations', () => {
     ];
     expect(tags(archiveFile('/ar/news/'))).toEqual(indexSet);
     expect(tags(archiveFile('/blog/'))).toEqual(indexSet);
-    // A category with the same ID in both is the same category in each language.
-    const termSet = [
-      ['ar', 'https://example.com/ar/news/category/local/'],
-      ['en', 'https://example.com/blog/category/local/'],
-      ['x-default', 'https://example.com/blog/category/local/']
-    ];
-    expect(tags(archiveFile('/ar/news/category/local/'))).toEqual(termSet);
-    expect(tags(archiveFile('/blog/category/local/'))).toEqual(termSet);
+    // A term has no version of its own in another language, even one with the same ID: its archive names none.
+    expect(tags(archiveFile('/ar/news/category/local/'))).toEqual([]);
+    expect(tags(archiveFile('/blog/category/local/'))).toEqual([]);
     // A later page lists other entries than any page of the other version: it names none.
     expect(tags(archiveFile('/ar/news/page/2/'))).toEqual([]);
     expect(tags(archiveFile('/ar/news/category/local/page/2/'))).toEqual([]);
@@ -258,7 +253,7 @@ describe('collections and entries linked as translations', () => {
     };
     expect(sitemapLinks('https://example.com/ar/news/open-studio/')).toEqual(entrySet);
     expect(sitemapLinks('https://example.com/blog/')).toEqual(indexSet);
-    expect(sitemapLinks('https://example.com/blog/category/local/')).toEqual(termSet);
+    expect(sitemapLinks('https://example.com/blog/category/local/')).toEqual([]);
     expect(sitemapLinks('https://example.com/ar/news/page/2/')).toEqual([]);
   });
 
@@ -284,12 +279,12 @@ describe('collections and entries linked as translations', () => {
     const hrefs = (id: string) => sw.routes[id]?.map((l) => l.link.href);
     expect(hrefs('/ar/news/open-studio')).toEqual(['/blog/open-studio/']);
     expect(hrefs('/blog/open-studio')).toEqual(['/ar/news/open-studio/']);
-    // Each page of a linked collection's index leads to the other's; a category to the same category there.
+    // Every page of a linked collection's index and its terms' archives leads to the other's index.
     expect(hrefs('/blog')).toEqual(['/ar/news/']);
     expect(hrefs('/ar/news/page/2')).toEqual(['/blog/']);
-    expect(hrefs('/ar/news/category/local')).toEqual(['/blog/category/local/']);
-    expect(hrefs('/ar/news/category/local/page/2')).toEqual(['/blog/category/local/']);
-    expect(hrefs('/blog/category/local')).toEqual(['/ar/news/category/local/']);
+    expect(hrefs('/ar/news/category/local')).toEqual(['/blog/']);
+    expect(hrefs('/ar/news/category/local/page/2')).toEqual(['/blog/']);
+    expect(hrefs('/blog/category/local')).toEqual(['/ar/news/']);
     // An Arabic entry without a version in English leads to the English Home, as an Arabic page does.
     expect(sw.routes['/ar/news/second']).toBeUndefined();
     expect(sw.homes.ar.map((l) => l.link.href)).toEqual(['/']);
@@ -354,21 +349,14 @@ describe('review regressions', () => {
     expect(run(hand, { type: 'collection.update', collectionId: 'neues', name: 'Neuigkeiten' }).collections.neues.settings.name).toBe('Neuigkeiten');
   });
 
-  it('never pairs terms by the placeholder ID a name in another script is given', () => {
+  it('refuses a version joining a language its set already has twice', () => {
     const { s } = bilingual();
-    const linked = run(
-      s,
-      { type: 'collection.create', collectionId: 'oshirase', route: '/ja/oshirase/', language: 'ja', linkTranslationTo: 'akhbar' },
-      { type: 'collection.createTerm', collectionId: 'oshirase', taxonomyId: 'categories', label: 'イベント' },
-      { type: 'collection.createTerm', collectionId: 'akhbar', taxonomyId: 'categories', label: 'فعاليات' },
-      { type: 'entry.create', collectionId: 'oshirase', title: '展示', slug: 'tenji', publishedAt: '2026-11-29', draft: false, terms: { categories: ['term'] } },
-      { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_second', terms: { categories: ['term'] } }
-    );
-    expect(Object.keys(linked.collections.oshirase.settings.taxonomies.categories.terms!)).toEqual(['term']);
-    expect(Object.keys(linked.collections.akhbar.settings.taxonomies.categories.terms!)).toContain('term');
-    expect(Object.keys(collectionVersions(linked)).filter((k) => k.startsWith('term:'))).toEqual([]);
-    // The two indexes are still each other's versions.
-    expect(collectionVersions(linked)['collection:oshirase']?.map((v) => v.route)).toEqual(['/ar/news/', '/ja/oshirase/']);
+    const three = run(s, { type: 'collection.create', collectionId: 'more', route: '/more/' }, { type: 'collection.create', collectionId: 'nouvelles', route: '/nouvelles/', language: 'fr' });
+    const hand = structuredClone(three);
+    for (const id of ['posts', 'more', 'nouvelles']) hand.collections[id].settings.translationGroup = 'tr_hand';
+    expect(() => run(hand, { type: 'collection.update', collectionId: 'nouvelles', language: 'en' })).toThrow(/would both be in “en”/);
+    // Mending the old clash is allowed.
+    expect(run(hand, { type: 'collection.update', collectionId: 'more', language: 'de' }).collections.more.settings.language).toBe('de');
   });
 
   it('checks a section link in a header only a collection’s pages show', () => {
@@ -382,6 +370,15 @@ describe('review regressions', () => {
     expect(issues[0].entries).toEqual(['en_open']);
     expect(issues[0].archives).toEqual(['/blog/']);
     expect(issues[0].pages).toEqual([]);
+    // A section only the Polish footer has is on the Polish collection's pages, and nowhere else.
+    const both = run(pl, { type: 'shell.localize', part: 'footer', language: 'pl' });
+    const footer = both.site.shell.footer;
+    const ownFooter = footer.rootIds.map((id) => footer.nodes[id]).find((n) => n.language === 'pl')!;
+    ownFooter.anchor = 'kontakt';
+    const header = both.site.shell.header;
+    const ownHeader = header.rootIds.map((id) => header.nodes[id]).find((n) => n.language === 'pl') as InstanceNode;
+    (ownHeader.props.links as Array<{ link: unknown }>)[0].link = { type: 'anchor', target: 'kontakt' };
+    expect(missingSectionLinks(both).filter((i) => i.fragment === 'kontakt')).toEqual([]);
   });
 
   it('follows the site’s own direction for a collection in its language', () => {

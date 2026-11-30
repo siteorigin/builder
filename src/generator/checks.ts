@@ -3365,7 +3365,6 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
   const marks = { header: shellLanguages(state.site.shell.header), footer: shellLanguages(state.site.shell.footer) };
   const markOf = (part: 'header' | 'footer', collectionId: string) =>
     shellMarkFor(marks[part], collectionLanguage(state, state.collections[collectionId]?.settings), siteLanguage(state.site));
-  const entryIds = new Set([...LAYOUT_IDS, ...shell.header, ...shell.footer]);
   const ids = new Map<string, Set<string>>();
   // A link visitors see at first must find its section on screen. One in a panel kept in the page hidden shows with
   // that panel, so a section in a hidden panel (its own, say) will do: the build finds it in the HTML.
@@ -3374,9 +3373,18 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     if (!ids.has(key)) ids.set(key, pageIds(state, pageId, hidden ? undefined : shell, !!hidden));
     return ids.get(key)!;
   };
-  // An entry's page shows the site's layout, header and footer, and its collection's layout, around its own text.
-  let keptEntryIds: Set<string> | undefined;
-  const entryIdsOf = (hidden?: boolean) => (hidden ? (keptEntryIds ??= treeIds(state, [state.site.shell.header, state.site.shell.footer], new Set(LAYOUT_IDS), true)) : entryIds);
+  // An entry's page shows the site's layout, the header and footer its collection's language picks, and its
+  // collection's layout, around its own text; an archive's, the same header and footer.
+  const site = siteLanguage(state.site);
+  const languageOf = (collectionId: string) => collectionLanguage(state, state.collections[collectionId]?.settings);
+  const shellIdsIn = new Map<string, Set<string>>();
+  const entryIdsOf = (hidden: boolean | undefined, collectionId: string) => {
+    const language = languageOf(collectionId);
+    const key = `${hidden ? 'kept' : 'shown'}:${language.toLowerCase()}`;
+    let found = shellIdsIn.get(key);
+    if (!found) shellIdsIn.set(key, (found = treeIds(state, [shellFor(state.site.shell.header, language, site), shellFor(state.site.shell.footer, language, site)], new Set(LAYOUT_IDS), !!hidden)));
+    return found;
+  };
   // Each published entry's page as the website has it: its collection's layout read for it (what the entry lacks left
   // out), so a section is counted only on the entries that show it. Read only where it can matter: a section ID the
   // stored layout has nowhere is on no entry's page, whatever the entry.
@@ -3388,20 +3396,21 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
   const storedIdsOf = (collectionId: string, hidden?: boolean) => {
     const key = `${hidden ? 'kept' : 'shown'}:${collectionId}`;
     const template = storedLayout(state, collectionId);
-    if (!layoutIds.has(key)) layoutIds.set(key, template?.nodes ? treeIds(state, [template], new Set(entryIdsOf(hidden)), !!hidden) : entryIdsOf(hidden));
+    if (!layoutIds.has(key)) layoutIds.set(key, template?.nodes ? treeIds(state, [template], new Set(entryIdsOf(hidden, collectionId)), !!hidden) : entryIdsOf(hidden, collectionId));
     return layoutIds.get(key)!;
   };
   // An entry's page reads what any part of the project but the pages' trees may hold: kept with those (CheckParts).
   const articleIds = parts ? parts.shared('entryPageIds', () => new Map<string, Set<string>>()) : new Map<string, Set<string>>();
   const idsOnEntry = (a: (typeof articles)[number], hidden?: boolean) => {
-    const key = JSON.stringify([hidden ? 'kept' : 'shown', a.collection.settings.id, a.entry.id]);
-    if (!articleIds.has(key)) articleIds.set(key, treeIds(state, [a.article()], new Set(entryIdsOf(hidden)), !!hidden));
+    // Kept between states by the language too: the header and footer the page shows follow it.
+    const key = JSON.stringify([hidden ? 'kept' : 'shown', a.collection.settings.id, a.entry.id, languageOf(a.collection.settings.id)]);
+    if (!articleIds.has(key)) articleIds.set(key, treeIds(state, [a.article()], new Set(entryIdsOf(hidden, a.collection.settings.id)), !!hidden));
     return articleIds.get(key)!;
   };
   // The site's own sections and the header's and footer's are on every entry's page; one only the layout has is on
   // the pages of the entries that show it.
   const lacks = (a: (typeof articles)[number], fragment: string, hidden?: boolean) =>
-    !storedIdsOf(a.collection.settings.id, hidden).has(fragment) || (!entryIdsOf(hidden).has(fragment) && !idsOnEntry(a, hidden).has(fragment));
+    !storedIdsOf(a.collection.settings.id, hidden).has(fragment) || (!entryIdsOf(hidden, a.collection.settings.id).has(fragment) && !idsOnEntry(a, hidden).has(fragment));
   /** The published entries whose page lacks a section with this ID. */
   const lackingIn = (fragment: string, hidden: boolean | undefined, shown: (collectionId: string) => boolean) => articles.filter((a) => shown(a.collection.settings.id) && lacks(a, fragment, hidden)).map((a) => a.entry.id);
   /** Whether a collection's stored layout has a link these checks follow; its entries' pages are read only then. */
@@ -3464,7 +3473,7 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
         // A language's own header or footer shows on its pages, and on its collections' entries and archives alone.
         const shownBy = src.shownBy;
         const lacking = shownBy ? lackingIn(fragment, hidden, shownBy) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
-        const listing = shownBy && !entryIdsOf(hidden).has(fragment) ? archived.filter((a) => shownBy(a.collectionId)).map((a) => a.route) : [];
+        const listing = shownBy ? archived.filter((a) => shownBy(a.collectionId) && !entryIdsOf(hidden, a.collectionId).has(fragment)).map((a) => a.route) : [];
         if (missing.length || lacking.length || listing.length)
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment, pages: missing, ...(lacking.length ? { entries: lacking } : {}), ...(listing.length ? { archives: listing } : {}) };
       }
