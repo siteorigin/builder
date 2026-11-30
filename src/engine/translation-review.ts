@@ -61,14 +61,39 @@ export function reviewOnlyChange(before: unknown, after: unknown): boolean {
 }
 
 /**
+ * A page's translation review with what one History step did to it taken back: each record the step set, changed or
+ * removed goes back to how it was before the step while it is still as the step left it; one changed since is kept as
+ * it is now. History taking a step back on its own puts back what the page was waiting on then, without working the
+ * review out again from the restored words, which the other versions may well already match.
+ */
+export function revertedReview(current: unknown, stepBefore: unknown, stepAfter: unknown): Record<string, TranslationReviewState> {
+  const read = (v: unknown) => (isRecord(v) ? reviewRecords(v as unknown as PageDoc) : {});
+  const [now, was, left] = [read(current), read(stepBefore), read(stepAfter)];
+  const out = { ...now };
+  for (const id of new Set([...Object.keys(was), ...Object.keys(left)])) {
+    if (was[id] === left[id] || now[id] !== left[id]) continue;
+    if (was[id] === undefined) delete out[id];
+    else out[id] = was[id];
+  }
+  return out;
+}
+
+/** `page` holding `review` as its translation review (none when it is empty). */
+export function withReview<T extends PageDoc>(page: T, review: Record<string, TranslationReviewState>): T {
+  if (Object.keys(review).length ? sameValue(page.translationReview, review) : page.translationReview === undefined) return page;
+  const doc: PageDoc = { ...page, translationReview: review };
+  if (!Object.keys(review).length) delete doc.translationReview;
+  return doc as T;
+}
+
+/**
  * `after`, the project a batch leaves `before` as, with its pages' translation review moved by what the batch changed:
  * pages whose records change are new documents in a new map of pages; nothing `before` or `after` holds is changed in
  * place. A record is kept only between pages that were versions of each other before the batch and still are, so a
  * page joining a set (again) starts with nothing to review. Only the pages the batch wrote, the versions its edits
- * flag and the sets it changed are looked at. Without `catchUp` (History putting back what a page said before), a page
- * edited keeps its own records as they are: going back is not bringing it up to date.
+ * flag and the sets it changed are looked at.
  */
-export function settleTranslationReview(before: ProjectState, after: ProjectState, { catchUp = true }: { catchUp?: boolean } = {}): void {
+export function settleTranslationReview(before: ProjectState, after: ProjectState): void {
   if (after.pages === before.pages) return;
   const next = new Map<string, Record<string, TranslationReviewState>>();
   const records = (id: string) => next.get(id) ?? reviewRecords(after.pages[id]);
@@ -79,7 +104,7 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
     return !!old && !!translationGroup(p) && pageContentChanged(old, p);
   });
   // An edited version has caught up with the changes it was waiting on, once its own words or pictures changed.
-  for (const page of catchUp ? edited : []) {
+  for (const page of edited) {
     if (!pageContentChanged(was(page.id)!, page, { rewritten: true })) continue;
     const own = records(page.id);
     if (Object.values(own).includes('pending')) next.set(page.id, Object.fromEntries(Object.entries(own).map(([id, s]) => [id, 'updated' as const])));

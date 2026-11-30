@@ -286,7 +286,7 @@ describe('translation review in History (#2127)', () => {
     return { session, en, fr, de };
   }
 
-  it('undoes an older section deletion on its own, flagging the other versions again', async () => {
+  it('undoes an older section deletion on its own, leaving the versions that still say it as they are', async () => {
     const { session, en, fr } = await open();
     const nodeId = section(session.state, en).id;
     const rootIds = [...session.state.pages[en].rootIds];
@@ -299,7 +299,8 @@ describe('translation review in History (#2127)', () => {
     expect(undone.ok, JSON.stringify(undone)).toBe(true);
     expect(session.state.pages[en].rootIds).toEqual(rootIds);
     expect(session.state.pages[en].seo.noindex).toBe(true);
-    expect(toReview(session.state, fr)).toEqual([en]);
+    // French never lost the section, and was marked up to date since: the deletion's flag is not put back.
+    expect(toReview(session.state, fr)).toEqual([]);
   });
 
   it('takes an AI turn back on its own after a later change to a version it only flagged', async () => {
@@ -317,8 +318,60 @@ describe('translation review in History (#2127)', () => {
     expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
     expect((section(session.state, en) as InstanceNode).props.heading).toBe(heading);
     expect(session.state.pages[fr].route).toBe('/fr/qui-sommes-nous/');
-    // English changed back, which French has not seen.
+    // French never changed, so it says what English, put back, says: nothing to review.
+    expect(toReview(session.state, fr)).toEqual([]);
+  });
+
+  it('puts back the review a section deletion moved when it is undone on its own', async () => {
+    const { session, en, fr } = await open();
+    await session.apply({ operations: [editText(session.state, fr, 'Nos prix')] }, { label: 'Edit', source: 'user' });
+    expect(toReview(session.state, en)).toEqual([fr]);
+    const nodeId = section(session.state, en).id;
+    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
+    expect(review(session.state, en)).toEqual({ [fr]: 'updated' });
+    await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' });
+    expect((await session.undoEntry(removed.entryId!)).ok).toBe(true);
+    expect(toReview(session.state, en)).toEqual([fr]);
+  });
+
+  it('takes back an AI turn that unlinked a version still waiting on a change', async () => {
+    const { session, en, fr, de } = await open();
+    await session.apply({ operations: [{ type: 'page.update', pageId: de, linkTranslationTo: null }] }, { label: 'Unlink', source: 'user' });
+    await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'Edit', source: 'user' });
     expect(toReview(session.state, fr)).toEqual([en]);
+    await session.beginRun('run_unlink');
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: fr, linkTranslationTo: null }] }, { label: 'AI', source: 'ai', runId: 'run_unlink', history: false })).ok).toBe(true);
+    expect(await session.completeRun('AI: Unlink')).toBe(true);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_unlink')!;
+    expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
+    expect(toReview(session.state, fr)).toEqual([en]);
+  });
+
+  it('takes back an AI turn that updated two versions together without flagging either', async () => {
+    const { session, en, fr } = await open();
+    await session.beginRun('run_both');
+    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_both', history: false })).ok).toBe(true);
+    expect((await session.apply({ operations: [editText(session.state, fr, 'Prix à partir de 110 €')] }, { label: 'AI', source: 'ai', runId: 'run_both', history: false })).ok).toBe(true);
+    expect(await session.completeRun('AI: Prices')).toBe(true);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_both')!;
+    const r = await session.revertAiEntry(turn.id);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(session.state.pages[fr].translationReview).toBeUndefined();
+    expect(session.state.pages[en].translationReview).toBeUndefined();
+  });
+
+  it('takes an AI turn back on its own after another version flagged its page', async () => {
+    const { session, en, fr } = await open();
+    await session.beginRun('run_hide');
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'AI', source: 'ai', runId: 'run_hide', history: false })).ok).toBe(true);
+    expect(await session.completeRun('AI: Hide')).toBe(true);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_hide')!;
+    await session.apply({ operations: [editText(session.state, fr, 'Nos prix')] }, { label: 'Edit', source: 'user' });
+    expect(toReview(session.state, en)).toEqual([fr]);
+    const r = await session.revertAiEntry(turn.id);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(session.state.pages[en].seo.noindex).toBeFalsy();
+    expect(toReview(session.state, en)).toEqual([fr]);
   });
 
   it('takes back an AI turn that brought a version up to date, leaving it behind again', async () => {
