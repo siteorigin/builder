@@ -1497,7 +1497,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ...(p.dateAssigned ? {} : { publishedAt: p.date }),
         ...(p.draft && !p.existing.draft ? { draft: true } : {}),
         author: p.author ?? null,
-        updatedAt: p.updatedAt ?? null,
+        ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
         excerpt: p.excerpt ?? null,
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),

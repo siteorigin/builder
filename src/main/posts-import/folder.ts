@@ -97,7 +97,7 @@ async function findPostsIn(root: string, at: string[], dir = join(root, ...at)):
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
 const FIELD_CHARS = 1000;
 /** The frontmatter keys a post's featured picture is written under, the first that has one naming it. */
-const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'heroimage', 'cover', 'thumbnail', 'hero', 'banner', 'images'];
+const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner', 'heroimage', 'images'];
 const text = (v: FrontValue | undefined): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : Array.isArray(v) ? v[0]?.trim() : undefined;
   return t ? t.slice(0, FIELD_CHARS) : undefined;
@@ -262,11 +262,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       // An address ending in another post's slug (`/blog/winter-workshop/`, `../winter-workshop/`).
       // A generator's page address may end in `.html` or `/index.html` (Jekyll, Hugo's uglyURLs). A post's own name
       // is tried as written first, so `release.html.md` is not taken for `release.md`.
-      const parts = path.split('/').filter(Boolean);
-      const dir = /^index\.html?$/i.test(parts.at(-1) ?? '');
-      if (dir) parts.pop();
-      const named = parts.pop()?.toLowerCase();
-      const last = named !== undefined && !dir && slugs.has(named) ? named : named?.replace(/\.html?$/i, '');
+      const parts = path.split('/').filter(Boolean).map((n) => n.toLowerCase());
+      const names = [parts.at(-1)];
+      if (parts.at(-1) && /^index\.html?$/.test(parts.at(-1)!)) names.push(parts.at(-2));
+      const last = names.flatMap((n) => (n ? [n, n.replace(/\.html?$/, '')] : [])).find((n) => slugs.has(n));
       const post = last ? slugs.get(last) : undefined;
       return post ? toPost(post) : gone();
     };
