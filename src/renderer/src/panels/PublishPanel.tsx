@@ -57,7 +57,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
 }
 
 /** What the last publish from this dialog came to. */
-export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; laterEdits: boolean } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string } | { kind: 'cancelled'; message: string };
+export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; laterEdits: boolean; unverified?: string } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string } | { kind: 'cancelled'; message: string };
 
 interface PublishJob {
   id: string;
@@ -237,10 +237,12 @@ export function useHostingPublish(opening: string | undefined): HostingState {
         const r = started.value;
         if (!r) return;
         if (r.ok) say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits });
+        // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
+        else if (r.code === 'smoke-failed') say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits, unverified: r.message });
         else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
         else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
         // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
-        if (live.current === at && job.current === j && (r.ok || r.code === 'not-bound')) refresh();
+        if (live.current === at && job.current === j && (r.ok || r.code === 'smoke-failed' || r.code === 'not-bound')) refresh();
       } catch (e) {
         say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });
       } finally {
@@ -367,12 +369,18 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
     <div className="publish-panel">
       <p className="export-intro">Put your website online at a host, straight from SiteOrigin Builder. It runs there without SiteOrigin Builder.</p>
       {outcome && (
-        <div ref={outcomeRef} tabIndex={-1} className={`scope-note publish-outcome ${outcome.kind === 'live' ? 'shared' : outcome.kind === 'cancelled' ? 'info' : 'danger'}`} role={outcome.kind === 'failed' ? 'alert' : 'status'} data-report={outcome.report} data-testid="publish-outcome" data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind}>
-          {outcome.kind === 'live' ? <CircleCheck /> : outcome.kind === 'cancelled' ? <Info /> : outcome.code === 'outcome-unknown' ? <TriangleAlert /> : <CircleAlert />}
+        <div ref={outcomeRef} tabIndex={-1} className={`scope-note publish-outcome ${outcome.kind === 'live' ? (outcome.unverified ? 'site' : 'shared') : outcome.kind === 'cancelled' ? 'info' : 'danger'}`} role={outcome.kind === 'failed' || (outcome.kind === 'live' && outcome.unverified) ? 'alert' : 'status'} data-report={outcome.report} data-testid="publish-outcome" data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind}>
+          {outcome.kind === 'live' ? outcome.unverified ? <TriangleAlert /> : <CircleCheck /> : outcome.kind === 'cancelled' ? <Info /> : outcome.code === 'outcome-unknown' ? <TriangleAlert /> : <CircleAlert />}
           <div className="export-note-body">
             {outcome.kind === 'live' ? (
               <>
                 <LiveReceipt receipt={outcome.receipt} title={`Your website is live on ${outcome.host}.`} line={`${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                {outcome.unverified && (
+                  <span className="export-note-line warn" data-testid="publish-unverified">
+                    <TriangleAlert aria-hidden />
+                    {outcome.unverified}
+                  </span>
+                )}
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />

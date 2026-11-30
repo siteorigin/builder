@@ -1670,6 +1670,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.innerText()).toContain('may or may not have the new version');
   });
 
+  it('says a publish that went live but failed its check at the host is live, with its receipt and why', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const message = 'The new version is live at the host, but it does not answer as it should: /about/ answered HTTP 500 instead of the page. Check the site at the host, then publish again.';
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
+    expect(await outcome.getAttribute('role')).toBe('alert');
+    expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
+    expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
+    expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
+  });
+
   it('holds Publish back while a link to a draft stops the website, saying why', async () => {
     const start = blank();
     const home = { kind: 'page' as const, id: start.site.homePageId };
@@ -1723,7 +1737,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
     await expect.poll(() => hosts.innerText()).toContain('Choose a host');
-    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Vercel', 'Netlify', 'Cloudflare Pages']);
+    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Vercel', 'Netlify', 'Cloudflare']);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     expect(await page.getByTestId('publish-host').innerText()).toContain('Connected.');
