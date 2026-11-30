@@ -598,6 +598,38 @@ describe('the library through the app (#372)', () => {
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
   });
 
+  it('saves a theme section set up as a component and inserts it in another project, all without Developer mode (#2148)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    await updateSettings({ developerMode: false });
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const cta = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'cta.banner' }]);
+    const nodeId = cta.results[0].nodeId as string;
+    const made = applyOperations(cta.state, [
+      { type: 'instance.setProp', owner: homeA, nodeId, prop: 'heading', value: 'Book a studio tour' },
+      { type: 'node.setStyle', owner: homeA, nodeId, partId: 'panel', scope: 'phone', property: 'paddingInline', value: '1rem' },
+      { type: 'component.createFromNode', owner: homeA, nodeId, name: 'Tour banner' }
+    ]);
+    const bannerId = made.results[2].definitionId as string;
+    const a = await opened(await projectFolder(made.state));
+    expect(await a.saveComponentToLibrary(bannerId, a.openingKey!)).toMatchObject({ ok: true, name: 'Tour banner' });
+    await a.close();
+
+    // Another project on the same theme has the theme's code already: the saved banner brings none, and goes in at once.
+    const b = await opened(await projectFolder(blank('Studio B')));
+    const s = b.session!;
+    const [banner] = await b.savedComponents(b.openingKey!);
+    expect(banner).toMatchObject({ name: 'Tour banner', code: false, role: 'section' });
+    const r = await b.insertSavedComponent(banner.id, banner.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision);
+    expect(r).toMatchObject({ ok: true, name: 'Tour banner' });
+    expect(env.asked).toEqual([]);
+    const def = s.state.components[r.definitionId!];
+    expect(def).toMatchObject({ kind: 'managed', owner: 'project' });
+    const root = def.tree!.nodes[def.tree!.rootIds[0]];
+    expect(root).toMatchObject({ kind: 'instance', definitionId: 'foundation.cta.banner', props: { heading: 'Book a studio tour' }, overrides: { panel: { phone: { paddingInline: '1rem' } } } });
+    expect(Object.values(s.state.components).filter((d) => d.owner === 'project' && d.kind === 'code')).toEqual([]);
+  });
+
   it('pictures, renames, updates and exports a saved component from the library (#2205)', async () => {
     env.userData = tmp('so-lib-userdata-');
     const a0 = blank('Studio A');
