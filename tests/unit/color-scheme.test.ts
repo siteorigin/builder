@@ -125,6 +125,45 @@ describe('choosing the palettes', () => {
     expect(() => run(off, { type: 'token.setColorScheme', mode: 'single', regenerate: true })).toThrow(/one palette/);
   });
 
+  it('makes the dark palette again from the restored colors when every style is reset, shown or kept (#2201)', () => {
+    const created = applyOperations(fresh(), [{ type: 'token.create', group: 'color', label: 'Sea green', value: '#2e8b57' }]);
+    const sea = created.results[0].tokenId as string;
+    const edited = run(
+      created.state,
+      { type: 'token.set', tokenId: 'color.brand', value: '#0a7d32' },
+      { type: 'token.setColorScheme', mode: 'toggle' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#ff5a5f', scheme: 'dark' },
+      { type: 'token.set', tokenId: sea, value: '#9fe0bb', scheme: 'dark' }
+    );
+    // What "Remake dark colors" gives for the restored light palette.
+    const remade = withMode(created.state, 'toggle').tokens.darkOverrides;
+    for (const mode of ['toggle', 'single'] as const) {
+      const before = mode === 'single' ? withMode(edited, 'single') : edited;
+      const back = run(before, { type: 'token.resetAll' });
+      expect(back.tokens.overrides).toEqual({});
+      expect(back.tokens.darkOverrides).toEqual(remade);
+      expect(back.tokens.colorSchemeMode).toBe(before.tokens.colorSchemeMode);
+      // Your own style keeps its light color; its dark one goes with the old palette, as when it is remade.
+      expect(back.tokens.custom).toEqual(before.tokens.custom);
+      expect(back.tokens.darkOverrides).not.toHaveProperty(sea);
+      expect(validateState(back).filter((d) => d.severity === 'error')).toEqual([]);
+    }
+  });
+
+  it('resets every style without making a dark palette the site never had (#2201)', () => {
+    const edited = run(fresh(), { type: 'token.set', tokenId: 'color.brand', value: '#0a7d32' });
+    const back = run(edited, { type: 'token.resetAll' });
+    expect(back.tokens).toEqual(fresh().tokens);
+    // Dark colors imported components brought stay staged for the first palette.
+    const pending = structuredClone(edited);
+    pending.tokens.darkOverrides = { 'color.accent': '#ffffff' };
+    pending.tokens.darkPending = true;
+    const staged = run(pending, { type: 'token.resetAll' });
+    expect(staged.tokens.overrides).toEqual({});
+    expect(staged.tokens.darkOverrides).toEqual({ 'color.accent': '#ffffff' });
+    expect(staged.tokens.darkPending).toBe(true);
+  });
+
   it('sets, links and resets dark colors, and only colors, only with a dark palette', () => {
     const s = fresh();
     expect(() => run(s, { type: 'token.set', tokenId: 'color.text', value: '#ffffff', scheme: 'dark' })).toThrow(/one palette/);

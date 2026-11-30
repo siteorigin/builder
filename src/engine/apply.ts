@@ -380,6 +380,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return op.scheme === 'dark' ? tokenSetDark(state, op) : tokenSet(state, op);
     case 'token.setColorScheme':
       return tokenSetColorScheme(state, op);
+    case 'token.resetAll':
+      return tokenResetAll(state);
     case 'token.create':
       return tokenCreate(state, op);
     case 'token.rename': {
@@ -3617,6 +3619,25 @@ function tokenSetDark(state: ProjectState, op: Op<'token.set'>): OpResult {
   return {};
 }
 
+/** A dark palette made from the light one as it stands. */
+function madeDarkPalette(state: ProjectState) {
+  const theme = getTheme(state.site.themeId);
+  return deriveDarkPalette(effectiveTokens(state), theme.tokens, theme.contrastPairs ?? []);
+}
+
+/**
+ * Every theme style back to its theme value, with a dark palette made from the light one (shown or kept while the site
+ * has one palette) made again from the restored colours; colours only staged for a first one stay staged. It is one
+ * step because no order of single changes is safe: a light reset can loop through the old dark palette's links, and a
+ * palette made before the resets has the old colours. Only the end state is checked.
+ */
+function tokenResetAll(state: ProjectState): OpResult {
+  for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
+  if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
+  assertNoTokenCycles(state);
+  return {};
+}
+
 /**
  * Which palettes visitors get. The dark palette is made from the light one the first time it is turned on (or again,
  * on request), and kept while the site goes back to one palette, so turning it on again restores it as it was.
@@ -3631,9 +3652,8 @@ function tokenSetColorScheme(state: ProjectState, op: Op<'token.setColorScheme'>
   t.colorSchemeMode = op.mode;
   const staged = t.darkPending && t.darkOverrides && typeof t.darkOverrides === 'object' ? t.darkOverrides : null;
   if (op.regenerate || staged || !t.darkOverrides || typeof t.darkOverrides !== 'object') {
-    const theme = getTheme(state.site.themeId);
     // The dark colours imported components brought before it was ever on are their own, beside the theme's made ones.
-    t.darkOverrides = { ...deriveDarkPalette(effectiveTokens(state), theme.tokens, theme.contrastPairs ?? []), ...staged };
+    t.darkOverrides = { ...madeDarkPalette(state), ...staged };
   }
   delete t.darkPending;
   assertNoTokenCycles(state);

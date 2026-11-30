@@ -15,7 +15,7 @@ import { applyOperations } from '@engine/apply';
 import { STYLES_DIR, generateProject, generateTokensCss } from '@generator/index';
 import { TYPE_SCALE_ROLES } from '@shared/type-scale';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { findTokenCycle, tokenResetOrder } from '@engine/tokens';
+import { findTokenCycle } from '@engine/tokens';
 
 const THEMES = ['foundation', 'foundation-alt'];
 const starter = (themeId = 'foundation') => {
@@ -114,12 +114,7 @@ describe('the Buttons styles a theme declares', () => {
     s = set(s, 'radius.pill', { token: 'radius.button' });
     // Putting the button corners back first would make them follow Pill, which follows them.
     expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'radius.button', value: null }])).toThrow(/loop/);
-    // Given in the order that fails, Pill is put back first.
-    const ids = tokenResetOrder(s, ['radius.button', 'radius.pill']);
-    expect(ids).toEqual(['radius.pill', 'radius.button']);
-    // Ids it can never put back are kept, last, for the engine to refuse.
-    expect(tokenResetOrder(s, ['radius.button'])).toEqual(['radius.button']);
-    const back = applyOperations(s, ids.map((tokenId) => ({ type: 'token.set' as const, tokenId, value: null }))).state;
+    const back = applyOperations(s, [{ type: 'token.resetAll' }]).state;
     expect(back.tokens.overrides).toEqual({});
   });
 });
@@ -136,37 +131,39 @@ describe('putting every style back on a theme whose colours follow each other', 
     const own = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`color.${k}`, v]));
     return { ...s, site: { ...s.site, themeId: 'linked' }, tokens: { ...s.tokens, overrides: own(light) as ProjectState['tokens']['overrides'], darkOverrides: own(dark) as NonNullable<ProjectState['tokens']['darkOverrides']> } };
   }
-  /** Whether resetting in this order passes no loop on the way, in either palette, and ends with nothing of the owner's. */
-  function clean(s: ProjectState, order: string[]): boolean {
-    const overrides = { ...s.tokens.overrides };
-    for (const id of order) {
-      delete overrides[id];
-      if (findTokenCycle({ ...s, tokens: { ...s.tokens, overrides } })) return false;
-    }
-    return Object.keys(overrides).length === 0;
+  /** The project with every style put back in one step, which must leave nothing of the owner's and no loop in either palette. */
+  function resetAll(s: ProjectState): ProjectState {
+    expect(findTokenCycle(s)).toBeNull();
+    const back = applyOperations(s, [{ type: 'token.resetAll' }]).state;
+    expect(back.tokens.overrides).toEqual({});
+    expect(findTokenCycle(back)).toBeNull();
+    return back;
   }
 
-  it('finds an order when the order the styles follow each other in leads there', () => {
-    // Putting X back first (the order given) strands A in a light loop and B in a dark one; the theme's chains say B, A, X.
-    const s = linked(
-      [color('a', link('u')), color('u', link('b')), color('b', link('y')), color('x', link('a')), color('w', link('x')), color('v', '#111111'), color('y', '#222222')],
-      { x: '#333333', a: link('v'), b: link('w') },
-      { u: '#444444', w: '#555555', v: link('b'), y: link('x') }
+  it('resets styles whose theme chains and saved order each strand a reset made alone', () => {
+    resetAll(
+      linked(
+        [color('a', link('u')), color('u', link('b')), color('b', link('y')), color('x', link('a')), color('w', link('x')), color('v', '#111111'), color('y', '#222222')],
+        { x: '#333333', a: link('v'), b: link('w') },
+        { u: '#444444', w: '#555555', v: link('b'), y: link('x') }
+      )
     );
-    expect(findTokenCycle(s)).toBeNull();
-    const ids = Object.keys(s.tokens.overrides);
-    expect(clean(s, ids)).toBe(false);
-    expect(clean(s, tokenResetOrder(s, ids))).toBe(true);
+    resetAll(
+      linked(
+        [color('a', link('c')), color('b', link('a')), color('c', link('d')), color('f', link('b')), color('d', '#111111'), color('e', '#222222')],
+        { b: link('e'), a: '#333333', c: link('f') },
+        { a: '#444444', f: '#555555', d: link('b'), e: link('c') }
+      )
+    );
   });
 
-  it('finds an order when the order given leads there and the theme chains do not', () => {
-    const s = linked(
-      [color('a', link('c')), color('b', link('a')), color('c', link('d')), color('f', link('b')), color('d', '#111111'), color('e', '#222222')],
-      { b: link('e'), a: '#333333', c: link('f') },
-      { a: '#444444', f: '#555555', d: link('b'), e: link('c') }
-    );
-    expect(findTokenCycle(s)).toBeNull();
-    expect(clean(s, tokenResetOrder(s, Object.keys(s.tokens.overrides)))).toBe(true);
+  it('resets a style an old dark link would loop through, with the dark palette made from the restored colors', () => {
+    // A follows B in the theme; A has a color of its own, and in the dark palette B follows A (#2201).
+    const s = linked([color('a', link('b')), color('b', '#111111')], { a: '#333333' }, { b: link('a') });
+    expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'color.a', value: null }])).toThrow(/loop/);
+    const back = resetAll(s);
+    const fresh = applyOperations({ ...s, tokens: { ...s.tokens, overrides: {}, darkOverrides: undefined } }, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    expect(back.tokens.darkOverrides).toEqual(fresh.tokens.darkOverrides);
   });
 });
 

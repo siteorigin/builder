@@ -12,6 +12,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-styles-palette.test';
@@ -83,7 +85,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
   });
 
   /** The panel on a computer set to `device`, the canvas previewing `scheme`. */
-  async function open(device: 'light' | 'dark', scheme: 'system' | 'light' | 'dark'): Promise<Page> {
+  async function open(device: 'light' | 'dark', scheme: 'system' | 'light' | 'dark', project: ProjectState = dual): Promise<Page> {
     const context = await browser.newContext({ viewport: { width: 420, height: 900 }, colorScheme: device, reducedMotion: 'reduce' });
     page = await context.newPage();
     errors = [];
@@ -94,7 +96,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(dual)}; window.__scheme = ${json(scheme)}; window.__packs = ${json([getTheme(dual.site.themeId)])};</script><script src="/app.js"></script></body>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__scheme = ${json(scheme)}; window.__packs = ${json([getTheme(project.site.themeId)])};</script><script src="/app.js"></script></body>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -130,6 +132,32 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     await choose(p, 'Dark colors');
     await expect.poll(() => shown(p)).toEqual({ checked: 'Dark colors', rows: 'Dark colors', canvas: 'dark' });
     expect(await background(p)).toBe(dark);
+  });
+
+  /** Press Review, then Reset all, and answer with the operations the panel sent to be applied. */
+  async function resetAll(p: Page): Promise<EditOperation[]> {
+    await p.evaluate(`window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch.operations); return new Promise(() => {}); } } };`);
+    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    await p.getByRole('button', { name: 'Reset all to Foundation' }).click();
+    await expect.poll(() => p.evaluate<number>('window.__sent.length')).toBe(1);
+    return p.evaluate<EditOperation[]>('window.__sent[0]');
+  }
+
+  it('remakes the dark colors when every style is reset (#2201)', async () => {
+    // A light and a dark color of the owner's, the dark palette made from the changed light one.
+    const edited = applyOperations(createStarterState('business', 'Test Studio', false), [
+      { type: 'token.set', tokenId: 'color.brand', value: '#0a7d32' },
+      { type: 'token.setColorScheme', mode: 'toggle' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#ff5a5f', scheme: 'dark' }
+    ]).state;
+    const p = await open('light', 'light', edited);
+    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    await p.getByText('Also remakes the dark colors, including ones you changed. You can undo this.').waitFor();
+    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    const back = applyOperations(edited, await resetAll(p)).state;
+    const fresh = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'token.setColorScheme', mode: 'toggle' }]).state;
+    expect(back.tokens.overrides).toEqual({});
+    expect(back.tokens.darkOverrides).toEqual(fresh.tokens.darkOverrides);
   });
 
   it('opens on the palette the canvas already previews', async () => {
