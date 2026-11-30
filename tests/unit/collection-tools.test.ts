@@ -401,7 +401,7 @@ describe('collection tools for every model', () => {
     const set = (value: unknown) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', values: [{ field: 'episode', value }] });
     expect((await set('a_rec')).ok).toBe(true);
     expect(entry(now(), 'en_spring').values.episode).toEqual({ assetId: 'a_rec' });
-    const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content as { values: Array<{ field: string; value: unknown }> };
+    const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content as unknown as { values: Array<{ field: string; value: unknown }> };
     const shown = read.values.find((v) => v.field === 'episode')!.value;
     expect(shown).toEqual({ assetId: 'a_rec' });
     expect((await set(shown)).ok).toBe(true);
