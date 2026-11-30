@@ -383,3 +383,50 @@ describe('the advice as a whole', () => {
     expect(run(s1)).toHaveLength(1);
   });
 });
+
+describe('collection layouts (#2195)', () => {
+  function withLayouts() {
+    const s = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
+    ]).state;
+    const nodes = [box('lay', ['nolabel', 'empty', 'dupA', 'dupB']), link('nolabel'), text('empty', 'h2', ''), box('dupA', [], { anchor: 'same' }), box('dupB', [], { anchor: 'same' })];
+    const tree = () => ({ rootIds: ['lay'], nodes: Object.fromEntries(nodes.map((n) => [n.id, structuredClone(n)])) });
+    s.collections.team.settings.template = tree() as never;
+    s.collections.team.settings.archiveTemplate = tree() as never;
+    return s;
+  }
+
+  it('reports unnamed links, empty headings and duplicate ids on entry and index layouts', () => {
+    const found = advice(withLayouts());
+    for (const kind of ['template', 'archive'] as const) {
+      const here = found.filter((d) => d.owner?.kind === kind);
+      expect(here.map((d) => d.code).sort()).toEqual(['EMPTY_HEADING', 'HTML_ID_DUPLICATE', 'LINK_NAME_MISSING']);
+      expect(here.find((d) => d.code === 'HTML_ID_DUPLICATE')).toMatchObject({ nodeId: 'dupB' });
+    }
+  });
+
+  it('leaves a layout no published entry or index page shows alone', () => {
+    const s = withLayouts();
+    s.collections.team.entries.en_ruiz.draft = true;
+    s.collections.team.settings.pages = { detail: false, archive: false } as never;
+    expect(advice(s).filter((d) => d.owner?.kind === 'template')).toEqual([]);
+  });
+});
+
+describe('collection layouts and the shared parts (#2195)', () => {
+  it('says a clash inside the shared header once, however many layouts show it, and leads to the layout element', () => {
+    const s = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
+    ]).state;
+    const header = s.site.shell.header;
+    header.nodes.h1 = box('h1', [], { anchor: 'twice' });
+    header.nodes.h2 = box('h2', [], { anchor: 'twice' });
+    header.rootIds.push('h1', 'h2');
+    expect(advice(s, 'HTML_ID_DUPLICATE')).toHaveLength(1);
+    s.collections.team.settings.template = { rootIds: ['l'], nodes: { l: link('l') } } as never;
+    const d = advice(s, 'LINK_NAME_MISSING').find((x) => x.owner?.kind === 'template')!;
+    expect(destinationForDiagnostic(s, d)).toMatchObject({ kind: 'element', owner: { kind: 'template', id: 'team' }, nodeId: 'l' });
+  });
+});

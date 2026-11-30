@@ -71,6 +71,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     }
     return null;
   }
+  // An accessibility finding in a collection's layout: the element, in that layout.
+  if (ACCESSIBILITY_CODES.has(d.code) && d.owner && d.nodeId && (d.owner.kind === 'template' || d.owner.kind === 'archive')) return { kind: 'element', owner: { kind: d.owner.kind, id: d.owner.id }, nodeId: d.nodeId };
   const setting = Object.hasOwn(FORM_SETTINGS, d.code) ? FORM_SETTINGS[d.code] : null;
   if (!setting || !d.owner || !d.nodeId || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
   // A field finding names its row (`${nodeId}|fields|${itemId}`): each finding leads to its own.
@@ -88,6 +90,8 @@ export function entryTextDestination(state: ProjectState, entryId: string): Edit
   const found = findEntry(state, entryId);
   return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId, field: 'body' } : null;
 }
+
+const ACCESSIBILITY_CODES = new Set(['HTML_ID_DUPLICATE', 'EMPTY_HEADING', 'LINK_NAME_MISSING', 'BUTTON_NAME_MISSING', 'VIDEO_TITLE_MISSING', 'VIDEO_URL_UNSUPPORTED', 'EMBED_TITLE_MISSING', 'EMBED_URL_UNSUPPORTED', 'MAP_PLACE_UNSUPPORTED']);
 
 /** Where a sample finding (engine/sample-content.ts) is fixed. */
 function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | null {
