@@ -1,8 +1,9 @@
 /**
  * The copy a live session's Copy Editor may change on Foundation's sections (#1344) is copy in the committed
- * releases' own markup: each listed property is shown only as words, rich text or a picture, and otherwise only
- * tested for being set (fixtures/svelte-copy-uses.ts). A release that starts using one some other way fails here, and
- * so does one that shows copy the list leaves out, so a refreshed release's copy is a decision someone makes.
+ * releases' own markup: each listed property, or field of a list's items (#2191), is shown only as words, rich text
+ * or a picture, and otherwise only tested for being set (fixtures/svelte-copy-uses.ts), but for the few uses REVIEWED
+ * names, each read by someone and found to be copy all the same. A release that starts using one some other way fails
+ * here, and so does one that shows copy the list leaves out, so a refreshed release's copy is a decision someone makes.
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
@@ -21,19 +22,74 @@ const pack = (id: string) => {
   return theme;
 };
 
-/** Why a property of a definition is not copy a Copy Editor may change, or an empty list when it is. */
+/**
+ * Uses of copy the check refuses that someone has read in both releases and found to be copy all the same, by
+ * section and property, each exactly as the check words it (without its line). A release that uses one differently no
+ * longer matches, and fails until someone reads it again.
+ */
+const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  'tabs.showcase': {
+    // The tab list's accessible name is the heading's words, or "Tabs" without one, which a copy editor never makes.
+    heading: ['“heading” is used in a ConditionalExpression inside a ExpressionTag.'],
+    // `label()` shows the label, or "Tab n" without one: the words of the tab, which name its panel.
+    'tabs.label': ['“tabs.label” is read by label().'],
+    // A tab's panel has an ID its tab names it by (`aria-controls`), and its content does not name anything.
+    'tabs.heading': ['“tabs.heading” is inside <div>, which has an ID.'],
+    'tabs.copy': ['“tabs.copy” is inside <div>, which has an ID.'],
+    'tabs.actionLabel': ['“tabs.actionLabel” is inside <div>, which has an ID.'],
+    // Whether the panel has a picture also chooses its class, which rewording never changes.
+    'tabs.image': ['“tabs.image” is tested for being set where more than the test may run again.', '“tabs.image” is inside <div>, which has an ID.']
+  },
+  'contact.form': {
+    // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
+    heading: ['“heading” is inside <h1>, which has an ID.', '“heading” is inside <h2>, which has an ID.', '“heading” is inside <h3>, which has an ID.', '“heading” is inside <h4>, which has an ID.', '“heading” is inside <h5>, which has an ID.', '“heading” is inside <h6>, which has an ID.']
+  },
+  'content.steps-media': {
+    // A step's title is the words of the button that opens it, which acts by the step's ID.
+    'steps.title': ['“steps.title” is inside <SoLink>, which has onclick.'],
+    // Its details and picture have IDs its button names them by (`aria-controls`); neither names anything.
+    'steps.description': ['“steps.description” is inside <div>, which has an ID.'],
+    'steps.image': ['“steps.image” is inside <figure>, which has an ID.']
+  }
+};
+const reviewed = (componentId: string, prop: string): readonly string[] => (Object.hasOwn(REVIEWED, componentId) && Object.hasOwn(REVIEWED[componentId], prop) ? REVIEWED[componentId][prop] : []);
+const withoutLine = (problem: string) => problem.replace(/ at line \d+/, '');
+
+/** The schema of a property, or of `list.field`, a field of a list property's items, and the property and field. */
+function copySchema(def: ComponentDefinition, prop: string): { schema?: PropSchema; list: string; field?: string } {
+  const [list, field, ...rest] = prop.split('.');
+  const top = Object.hasOwn(def.properties, list) ? def.properties[list] : undefined;
+  if (field === undefined) return { schema: top, list };
+  if (rest.length || top?.type !== 'list' || top.feed || !Object.hasOwn(top.fields, field)) return { list, field };
+  return { schema: top.fields[field], list, field };
+}
+
+/** How the check reads a property of a definition, or `list.field`. */
+const read = (def: ComponentDefinition, prop: string) => {
+  const { list, field } = copySchema(def, prop);
+  return copyUses(def.source ?? '', list, def.properties, field);
+};
+
+/** Why a property of a definition, or `list.field`, is not copy a Copy Editor may change, or an empty list when it is. */
 function notCopy(def: ComponentDefinition, prop: string): string[] {
   if (def.kind !== 'code') return [`${def.componentId} is not code.`];
-  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  const { schema } = copySchema(def, prop);
   const shown = schema && SHOWN[schema.type];
   if (!shown) return [`${def.componentId}.${prop} is ${schema?.type ?? 'missing'}.`];
   if (schema.type === 'richtext' && schema.codeForm !== 'blocks') return [`${def.componentId}.${prop} is rich text given as paragraphs.`];
-  const { uses, problems } = copyUses(def.source ?? '', prop, def.properties);
-  if (problems.length) return problems;
-  if (!uses.includes(shown)) return [`${def.componentId}.${prop} is never shown.`];
+  const { uses, problems } = read(def, prop);
+  const accepted = reviewed(def.componentId, prop);
+  const left = problems.filter((p) => !accepted.includes(withoutLine(p)));
+  if (left.length) return left;
+  // A use someone read is how it shows.
+  if (!uses.includes(shown) && !problems.length) return [`${def.componentId}.${prop} is never shown.`];
   const other = uses.find((u) => u !== shown && u !== 'presence');
   return other ? [`${def.componentId}.${prop} is also shown as ${other}.`] : [];
 }
+
+/** Every property of a definition, and every field of its lists' items as `list.field`. */
+const copyCandidates = (def: ComponentDefinition): string[] =>
+  Object.entries(def.properties).flatMap(([prop, schema]) => (schema.type === 'list' && !schema.feed ? Object.keys(schema.fields).map((field) => `${prop}.${field}`) : [prop]));
 
 describe('the copy Builder lets a copy editor change on Foundation’s sections', () => {
   const cases = PACKS.flatMap((id) => Object.entries(SHIPPED_COPY).flatMap(([componentId, props]) => props.map((prop) => ({ id, componentId, prop }))));
@@ -47,16 +103,27 @@ describe('the copy Builder lets a copy editor change on Foundation’s sections'
   it.each(PACKS)('lists all of %s’s copy, so none of it is left to the host by omission', (id) => {
     const found: Record<string, string[]> = {};
     for (const def of pack(id).components) {
-      for (const prop of Object.keys(def.properties)) if (!notCopy(def, prop).length) (found[def.componentId] ??= []).push(prop);
+      for (const prop of copyCandidates(def)) if (!notCopy(def, prop).length) (found[def.componentId] ??= []).push(prop);
     }
     const sorted = (r: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
     expect(sorted(found)).toEqual(sorted(SHIPPED_COPY));
   });
 
-  it('leaves the release’s buttons, and the headings that name a form or a search, to the host', () => {
+  it.each(PACKS)('reads every use %s’s release makes that someone reviewed, exactly as it was reviewed', (id) => {
+    for (const [componentId, props] of Object.entries(REVIEWED)) {
+      const def = pack(id).components.find((c) => c.componentId === componentId)!;
+      for (const [prop, accepted] of Object.entries(props)) expect([...new Set(read(def, prop).problems.map(withoutLine))].sort(), `${componentId} ${prop}`).toEqual([...accepted].sort());
+    }
+  });
+
+  it('lets a copy editor reword the release’s button labels, but leaves their links, and the heading that names a search, to the host', () => {
     const def = (componentId: string) => pack('foundation').components.find((c) => c.componentId === componentId)!;
-    expect(notCopy(def('hero.split'), 'primaryLabel')).toEqual([expect.stringMatching(/words of <SoLink>/)]);
-    for (const componentId of ['contact.form', 'site.search']) expect(notCopy(def(componentId), 'heading')).toContainEqual(expect.stringMatching(/which has an ID/));
+    expect(notCopy(def('hero.split'), 'primaryLabel')).toEqual([]);
+    expect(notCopy(def('hero.split'), 'primaryLink')).toEqual([expect.stringMatching(/is link/)]);
+    expect(notCopy(def('features.grid'), 'items.link')).toEqual([expect.stringMatching(/is link/)]);
+    expect(notCopy(def('site.search'), 'heading')).toContainEqual(expect.stringMatching(/which has an ID/));
+    // Reviewed for the form's heading, not the search's.
+    expect(notCopy(def('contact.form'), 'heading')).toEqual([]);
   });
 });
 
@@ -159,6 +226,32 @@ describe('reading how a section uses a property', () => {
     expect(problems('{#if true}{@const SoImage = Other}<SoImage {image} />{/if}', 'image', '', "\timport Other from './Other.svelte';")).toContainEqual(expect.stringMatching(/bound again/));
     // The property itself bound again.
     expect(problems('<p>{heading}</p>', 'heading', 'function f(heading) {}')).toContainEqual(expect.stringMatching(/bound again besides/));
+  });
+
+  it('reads a field of a list’s items shown in its own rows, and the words of the runtime’s link (#2191)', () => {
+    const list: Record<string, PropSchema> = {
+      ...properties,
+      items: { type: 'list', label: 'Cards', itemLabel: 'Card', default: [], fields: { title: { type: 'string', label: 'Title', default: '' }, link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } } } }
+    };
+    const imports = "\timport SoLink from '../runtime/Link.svelte';";
+    const rows = (markup: string, script = '') => copyUses(sample(markup, script, imports).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title');
+    const shown = rows('{#if has(items)}<ul>{#each items as item (item.id)}<li class={["x", item.id]}><h3>{item.title}</h3>{#if has(item.title)}<SoLink link={item.link}>{item.title}</SoLink>{/if}</li>{/each}</ul>{/if}');
+    expect(shown).toEqual({ uses: ['text', 'presence', 'text'], problems: [] });
+    // Two lists of the same rows (a tab and its panel), and a helper that reads only another field.
+    expect(rows('{#each items as item}<p>{item.title}</p>{/each}{#each items as item}<p id={key(item)}>x</p>{/each}', 'const key = (item) => item.id;').problems).toEqual([]);
+
+    const problems = (markup: string, script = '') => rows(markup, script).problems;
+    expect(problems('{#each items as item}<p title={item.title}>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items.title” at line \d+ is the title attribute of <p>/)]);
+    expect(problems('{#each items as item}<p>{show(item)}</p>{/each}', 'const show = (item) => item.title;')).toEqual([expect.stringMatching(/is read by show\(\)/)]);
+    expect(problems('{#each items as item}<p>{String(item)}</p>{/each}')).toEqual([expect.stringMatching(/its row is handed on whole/)]);
+    expect(problems('{#each items as item}<p>{item[heading]}</p>{/each}')).toEqual([expect.stringMatching(/its row is handed on whole/)]);
+    expect(problems('{#each items as item}{#each [1, 2] as n}<p>{item.title}</p>{/each}{/each}')).toEqual([expect.stringMatching(/inside EachBlock/)]);
+    expect(problems('{#each items as item}<a href="/x">{item.title}</a>{/each}')).toEqual([expect.stringMatching(/words of <a>/)]);
+    expect(problems('{#each items as item}<SoLink link={item.link} onclick={() => {}}>{item.title}</SoLink>{/each}')).toEqual([expect.stringMatching(/inside <SoLink>, which has onclick/)]);
+    // The list used otherwise, or its row bound again under the same name.
+    expect(problems('{#each items.slice(1) as item}<p>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items” at line \d+ is used in a MemberExpression/)]);
+    expect(problems('{#each items as item}<p>{item.title}</p>{/each}', 'const item = 1;')).toEqual([expect.stringMatching(/row bound other than by a plain name of its own/)]);
+    expect(problems('{#each items as { title }}<p>{title}</p>{/each}')).toEqual([expect.stringMatching(/row bound other than by a plain name of its own/)]);
   });
 
   it('cannot follow a property taken under another name, not taken at all, or taken twice', () => {
