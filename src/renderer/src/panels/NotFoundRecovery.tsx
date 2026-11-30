@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import type { NotFoundLink, ProjectState } from '@shared/types';
-import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_ROUTE, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import { isHomeVersion } from '@shared/languages';
+import { NOT_FOUND_ENGLISH, NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_ROUTE, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { linkableIndexes } from '@shared/archives';
-import { isDraftPage } from '@generator/index';
-import { searchPageRoute } from '@generator/structured-data';
+import { isDraftPage, notFoundRecovery, type NotFoundRecovery } from '@generator/index';
+import { resolveVisitorText } from '@shared/visitor-text';
 import { api, getState, setState, toast, useStore } from '../store';
 import { openSiteStyles, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
@@ -16,6 +17,8 @@ interface Destination {
   link: NotFoundLink['link'];
   name: string;
   label: string;
+  /** Home, or Home in another language: where the page's own Home link already leads, so no new link starts there. */
+  home: boolean;
 }
 
 const keyOf = (link: NotFoundLink['link']) => `${link.type}:${link.target}`;
@@ -25,9 +28,50 @@ function destinations(state: ProjectState): Destination[] {
   const pages = state.site.pageOrder
     .map((id) => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined))
     .filter((p): p is NonNullable<typeof p> => !!p && !isDraftPage(state, p))
-    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page' }));
-  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index' }));
+    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page', home: isHomeVersion(state, p.id) }));
+  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index', home: false }));
   return [...pages, ...indexes];
+}
+
+/** One answer for each state: the fields and the card ask about the same one, and finding the search page reads every published page. */
+const waysOn = new WeakMap<ProjectState, NotFoundRecovery>();
+
+/** The search box and recovery links the built page shows, as the generator works them out. */
+function recoveryOf(state: ProjectState): NotFoundRecovery {
+  let ways = waysOn.get(state);
+  if (!ways) waysOn.set(state, (ways = notFoundRecovery(state)));
+  return ways;
+}
+
+/**
+ * What follows the Home link in Site styles' picture of the page ("How the page reads"): its search box, worded in the
+ * language shown, then its recovery links. A picture only: nothing in it can be typed in or followed.
+ */
+export function NotFoundCardWays({ state, language }: { state: ProjectState; language: string }) {
+  const { search, links } = recoveryOf(state);
+  const { words, english } = resolveVisitorText(state.site, language);
+  // Built-in English on a page in another language is marked as English, as the built page marks it.
+  const marked = (key: 'searchLabel' | 'searchButton') => (english.includes(key) ? NOT_FOUND_ENGLISH : {});
+  return (
+    <>
+      {search && (
+        <div className="nf-search">
+          <span className="nf-search-label" {...marked('searchLabel')}>{words.searchLabel}</span>
+          <div className="nf-search-row">
+            <span className="nf-search-input" aria-hidden="true" />
+            <span className="nf-search-button" {...marked('searchButton')}>{words.searchButton}</span>
+          </div>
+        </div>
+      )}
+      {links.length > 0 && (
+        <ul className="nf-links-shown">
+          {links.map((l, i) => (
+            <li key={i} className="nf-link">{l.label}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 /** The latest request to show the not-found page: an older one, or one the author has moved on from, opens nothing. */
@@ -85,8 +129,7 @@ export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectStat
   const site = state.site;
   const links = notFoundLinks(site);
   const searchOn = notFoundSearch(site);
-  // The search page is looked for only while the box is asked for: finding it reads every published page.
-  const searchRoute = useMemo(() => (searchOn ? searchPageRoute(state) : null), [state, searchOn]);
+  const searchRoute = recoveryOf(state).search;
   const searchPage = searchRoute ? site.pageOrder.map((id) => state.pages[id]).find((p) => p?.route === searchRoute) : undefined;
   const choices = useMemo(() => destinations(state), [state]);
   const byKey = new Map(choices.map((d) => [d.key, d]));
@@ -103,7 +146,9 @@ export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectStat
     const next = edit(current, i);
     return next ? onCommit({ notFoundLinks: next }, snap.revision) : false;
   };
-  const unused = choices.find((d) => !links.some((l) => keyOf(l.link) === d.key));
+  const unused = choices.find((d) => !d.home && !links.some((l) => keyOf(l.link) === d.key));
+  // With nowhere but Home to go there is no Add link button, so the empty list says what would bring one.
+  const nowhere = choices.every((d) => d.home);
   const searchHint = !searchOn
     ? undefined
     : searchRoute
@@ -125,7 +170,7 @@ export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectStat
         hint={searchHint}
         info="A box under the Home link that searches your site, so visitors can find a page that has moved."
       />
-      <Field label="More links" hint={links.length ? undefined : 'Shown after the Home link, such as your courses, services or contact page.'}>
+      <Field label="More links" hint={links.length ? undefined : nowhere ? 'Shown after the Home link. Publish another page to add one here.' : 'Shown after the Home link, such as your courses, services or contact page.'}>
         <ol className="nf-links" aria-label="Links on the not-found page">
           {links.map((row, i) => {
             const key = keyOf(row.link);
