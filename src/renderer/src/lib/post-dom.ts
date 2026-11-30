@@ -9,6 +9,7 @@ import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock,
 import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
+import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
 import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
@@ -274,11 +275,72 @@ const PASTE_KEEP = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote
 const PASTE_AS_BLOCK = new Set(['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'details', 'summary', 'center', 'hgroup', 'fieldset', 'legend']);
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
-/** A pasted node as the small copy blocksFromDom reads: only what the writer can hold, every element a new one. */
-function pastedNodes(n: Node, pre: boolean, preview: string | null): RichDomNode[] {
+/** The name a pasted element that is kept or read as a block goes by (see pastedNodes). */
+const pasteTag = (tag: string) => (PASTE_KEEP.has(tag) ? tag : PASTE_AS_BLOCK.has(tag) ? 'div' : tag === 'a' ? 'a' : 'span');
+const isCodeLine = (n: Node) => n.nodeType === Node.ELEMENT_NODE && CODE_LINES.has(pasteTag((n as Element).localName));
+
+/** The nodes either side of `n`, comments aside. */
+const besides = (n: Node) =>
+  (['previousSibling', 'nextSibling'] as const).map((side) => {
+    let at = n[side];
+    while (at && at.nodeType === Node.COMMENT_NODE) at = at[side];
+    return at;
+  });
+
+/**
+ * Whether `text`, in a block of code, only parts the markup of lines that are blocks of their own (Substack's and
+ * GitHub's `<div class="code-line">`): one line feed with a block on each side of it, or a block on one side and
+ * nothing on the other. The block ends its line already (see preText), so the line feed would add an empty one.
+ */
+function partsCodeLines(text: Text): boolean {
+  if (!/^[ \t\f]*\r?\n[ \t\f]*$/.test(text.data)) return false;
+  const sides = besides(text);
+  return sides.some(Boolean) && sides.every((n) => !n || isCodeLine(n));
+}
+
+/** Whether `el`, a line of a block of code with nothing in it, is an empty line: its markup is parted from its neighbours' (see partsCodeLines). */
+const isEmptyCodeLine = (el: Element) => isCodeLine(el) && !el.firstChild && besides(el).some((n) => n?.nodeType === Node.TEXT_NODE && partsCodeLines(n as Text));
+
+/** Pasted elements that are a picture, a video or something embedded: a figure's caption is about them. */
+const PASTE_MEDIA = ['img', 'picture', 'video', 'audio', 'canvas', 'svg', 'iframe', 'object', 'embed'];
+
+/** What a pasted figure holds besides its captions: words that come in, and a picture or the like that is left out. */
+function figureHolds(figure: Element): { words: boolean; media: boolean } {
+  const holds = { words: false, media: false };
+  const walk = (n: Node) => {
+    // Words keep the figure: nothing more needs reading.
+    if (holds.words) return;
+    if (n.nodeType === Node.TEXT_NODE) holds.words ||= /\S/.test((n as Text).data);
+    if (n.nodeType !== Node.ELEMENT_NODE) return;
+    const el = n as Element;
+    if (el.localName === 'figcaption') return;
+    if (PASTE_MEDIA.includes(el.localName)) holds.media = true;
+    // A picture inside something else that is dropped (a button that enlarges it) is left out with it.
+    else if (el.namespaceURI !== HTML_NS || PASTE_DROP.has(el.localName)) holds.media ||= !!el.querySelector(PASTE_MEDIA.join());
+    else el.childNodes.forEach(walk);
+  };
+  figure.childNodes.forEach(walk);
+  return holds;
+}
+
+/** What a paste into the Posts writer left out that the author would miss. */
+export interface PasteLeftOut {
+  /** Figures left out with their captions: each held only a picture or the like, which a paste never brings. */
+  captions: number;
+  /** Whether the copy held nothing else, so its plain text (those captions) is not to be pasted in its place. */
+  nothingElse: boolean;
+}
+
+/**
+ * A pasted node as the small copy blocksFromDom reads: only what the writer can hold, every element a new one. A figure
+ * whose picture is all it held besides its caption is left out whole, and counted in `leftOut` when it had one: the
+ * caption alone would read as a paragraph of the article.
+ */
+function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: PasteLeftOut): RichDomNode[] {
   if (n.nodeType === Node.TEXT_NODE) {
     const text = (n as Text).data;
     if (!pre) return [text];
+    if (partsCodeLines(n as Text)) return [];
     // Preformatted text keeps its lines, as breaks.
     const out: RichDomNode[] = [];
     text.split(/\r?\n/).forEach((line, i) => {
@@ -291,9 +353,17 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null): RichDomNode
   if (n.nodeType !== Node.ELEMENT_NODE || el.namespaceURI !== HTML_NS) return [];
   const tag = el.localName;
   if (PASTE_DROP.has(tag)) return [];
+  if (leftOut && tag === 'figure') {
+    const holds = figureHolds(el);
+    if (holds.media && !holds.words) {
+      if ([...el.querySelectorAll('figcaption')].some((c) => /\S/.test(c.textContent ?? ''))) leftOut.captions++;
+      return [];
+    }
+  }
+  if (pre && isEmptyCodeLine(el)) return [{ tag: 'br', children: [] }];
   const inPre = pre || tag === 'pre';
-  const children = [...el.childNodes].flatMap((c) => pastedNodes(c, inPre, preview));
-  const out: Exclude<RichDomNode, string> = { tag: PASTE_KEEP.has(tag) ? tag : PASTE_AS_BLOCK.has(tag) ? 'div' : tag === 'a' ? 'a' : 'span', children };
+  const children = [...el.childNodes].flatMap((c) => pastedNodes(c, inPre, preview, leftOut));
+  const out: Exclude<RichDomNode, string> = { tag: pasteTag(tag), children };
   // Bold and italic as marks the element's own style can take back: Google Docs wraps a whole copy in
   // <b style="font-weight:normal"> and marks its bold words with a style instead.
   const style = (el as HTMLElement).style;
@@ -377,14 +447,14 @@ function pastedLinks(state: ProjectState): ArticleRead {
 const MAX_PASTED_ELEMENTS = 60_000;
 
 /** Copied HTML as the small copy blocksFromDom reads, or null when there is none or it is too large to read. */
-function pastedDom(html: string, preview: string | null): RichDomNode[] | null {
+function pastedDom(html: string, preview: string | null, leftOut?: PasteLeftOut): RichDomNode[] | null {
   if (!html || html.length > 2_000_000) return null;
   // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
   // conditional blocks) lands there too.
   const body = new DOMParser().parseFromString(`<body>${html}`, 'text/html').body;
   // Far more elements than a post's blocks need is more than it can hold, and too many to read in one go.
   if (body.getElementsByTagName('*').length > MAX_PASTED_ELEMENTS) return null;
-  return [...body.childNodes].flatMap((c) => pastedNodes(c, false, preview));
+  return [...body.childNodes].flatMap((c) => pastedNodes(c, false, preview, leftOut));
 }
 
 /**
@@ -427,10 +497,11 @@ function tableAsLines(n: RichDomNode): RichDomNode {
  * preview (at `preview`) goes to its page or post. Empty when it holds no words, and when it is more than a post can
  * hold (its words are then pasted as plain text, as before).
  */
-export function pastedArticle(html: string, state: ProjectState, preview: string | null = null): RichText {
-  const nodes = pastedDom(html, preview);
+export function pastedArticle(html: string, state: ProjectState, preview: string | null = null, leftOut: PasteLeftOut = { captions: 0, nothingElse: false }): RichText {
+  const nodes = pastedDom(html, preview, leftOut);
   if (!nodes) return [];
   const blocks = blocksFromDom(nodes, state.pages, pastedLinks(state)).blocks.filter((b) => !isImageBlock(b));
+  leftOut.nothingElse = !blocks.length && leftOut.captions > 0;
   const chars = blocks.reduce((n, b) => n + spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0), 0);
   // A table larger than a table holds is more than the post can keep too.
   return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS || blocks.some((b) => isTableBlock(b) && !tableFits(b.rows)) ? [] : blocks;
@@ -440,8 +511,8 @@ export function pastedArticle(html: string, state: ProjectState, preview: string
  * What a copy holds as blocks: its HTML, or with none, its plain text when that is written in Markdown (a draft copied
  * from a Markdown editor), the formatting its marks stand for. Plain text that is not Markdown holds none.
  */
-export function pastedClipboard(html: string, plain: string, state: ProjectState, preview: string | null = null): RichText {
-  if (html) return pastedArticle(html, state, preview);
+export function pastedClipboard(html: string, plain: string, state: ProjectState, preview: string | null = null, leftOut?: PasteLeftOut): RichText {
+  if (html) return pastedArticle(html, state, preview, leftOut);
   // A list of tasks is a check list, as the writer draws one (the words the copy holds are escaped, never a list).
   return pastedArticle(pastedMarkdownHtml(plain).replaceAll('<ul class="so-task-list">', `<ul class="${CHECK_CLASS}">`), state, preview);
 }
@@ -1233,7 +1304,7 @@ export function tableTab(root: HTMLElement, back: boolean): boolean {
 }
 
 /** The block of code the caret is in, as a block of `root`. */
-const caretPre = (root: HTMLElement) => {
+export const caretPre = (root: HTMLElement) => {
   const block = blockAtCaret(root);
   return block?.tagName === 'PRE' ? block : null;
 };

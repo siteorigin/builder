@@ -31,10 +31,10 @@ const state = {
  * The writer showing `html`, with the selection from the `from` character of the text to the `to` (a caret when it is
  * left out; counted over the text nodes in order), and `clip` pasted there. Returns the text read back and its markup.
  */
-async function paste(html: string, clip: string, from: number, to?: number, plain = ''): Promise<{ body: RichText; html: string; ok: boolean }> {
+async function paste(html: string, clip: string, from: number, to?: number, plain = ''): Promise<{ body: RichText; html: string; ok: boolean; leftOut: { captions: number; nothingElse: boolean } }> {
   await page.setContent(`<!doctype html><div id="body" contenteditable="true">${html}</div><script>${script}</script>`);
   // In the page's own words (this file is typed without the DOM).
-  return page.evaluate<{ body: RichText; html: string; ok: boolean }>(`(() => {
+  return page.evaluate<{ body: RichText; html: string; ok: boolean; leftOut: { captions: number; nothingElse: boolean } }>(`(() => {
     const { clip, from, to, state, plain } = ${JSON.stringify({ clip, from, to: to ?? from, state, plain })};
     const el = document.getElementById('body');
     document.execCommand('defaultParagraphSeparator', false, 'p');
@@ -53,8 +53,9 @@ async function paste(html: string, clip: string, from: number, to?: number, plai
     const [b, bo] = point(to);
     // A selection made backwards, from its end to its start, as dragging leftwards makes it.
     getSelection().setBaseAndExtent(b, bo, a, ao);
-    const ok = postDom.pasteArticle(el, postDom.pastedClipboard(clip, plain, state, 'http://127.0.0.1:5199/'), state, null, plain);
-    return { ok, body: postDom.readArticle(el, state), html: el.innerHTML };
+    const leftOut = { captions: 0, nothingElse: false };
+    const ok = postDom.pasteArticle(el, postDom.pastedClipboard(clip, plain, state, 'http://127.0.0.1:5199/', leftOut), state, null, plain);
+    return { ok, leftOut, body: postDom.readArticle(el, state), html: el.innerHTML };
   })()`);
 }
 
@@ -155,6 +156,41 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     const { body, html } = await paste('<p><br></p>', clip, 0);
     expect(body).toEqual([p('Kept words'), { type: 'table', rows: [[[{ text: 'Cell' }], [{ text: 'two' }]]] }, { type: 'pre', spans: [{ text: 'line one\n  line two' }] }, p('copied')]);
     expect(html).not.toMatch(/<img|<script|<iframe|style=|href/);
+  });
+
+  it('keeps a pasted block of code single-spaced when each of its lines is a block (#2221)', async () => {
+    const line = (text: string) => `<div class="code-line">${text}</div>`;
+    const clip = `<pre><code class="language-js">\n  ${line('const a = 1;')}\n  ${line('<br>')}\r\n  ${line('<span>go</span>(a);')}\n</code></pre>`;
+    expect((await paste('<p><br></p>', clip, 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'const a = 1;\n\ngo(a);' }], lang: 'js' }]);
+  });
+
+  it('keeps an empty line of a block of code as a line, only where the markup parts it from the others (#2221)', async () => {
+    expect((await paste('<p><br></p>', '<pre><div>one</div>\n<!--a--><div></div><!--b-->\n<div>three</div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\n\nthree' }] }]);
+    expect((await paste('<p><br></p>', '<pre><div>one</div><div></div><div>three</div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\nthree' }] }]);
+  });
+
+  it('keeps the lines of a block of code that its text and its breaks make (#2221)', async () => {
+    const clip = '<pre><span class="line">one</span>\n<span class="line">two</span>\n\n<div>three</div><br><div>four</div>\n<span>five</span></pre>';
+    expect((await paste('<p><br></p>', clip, 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\ntwo\n\nthree\n\nfour\n\nfive' }] }]);
+  });
+
+  it('leaves out the caption of a picture or embed it leaves out, and keeps the caption of what comes in (#2221)', async () => {
+    const substack = '<figure><a class="image-link" href="https://example.com/a.png"><div><picture><source srcset="a.webp"><img src="a.png"></picture><div><button><svg><title>Expand</title></svg></button></div></div></a><figcaption>Figure 4</figcaption></figure>';
+    const embed = '<figure>\n  <iframe src="https://example.com"></iframe>\n  <figcaption><p>The talk</p></figcaption>\n</figure>';
+    const gallery = `<figure><figure><img src="b.png"><figcaption>Left</figcaption></figure><figure><img src="c.png"></figure><figcaption>Both</figcaption></figure>`;
+    const kept = '<figure><blockquote>Said.</blockquote><img src="face.png"><figcaption>Ada</figcaption></figure><figure><pre>x</pre><figcaption>Listing 1</figcaption></figure><figure><figcaption>Alone <img src="icon.png"></figcaption></figure>';
+    const { body, leftOut } = await paste('<p><br></p>', `<p>Before</p>${substack}${embed}${gallery}${kept}<p>After</p>`, 0);
+    expect(body).toEqual([p('Before'), { type: 'blockquote', spans: [{ text: 'Said.' }] }, p('Ada'), { type: 'pre', spans: [{ text: 'x' }] }, p('Listing 1'), p('Alone'), p('After')]);
+    expect(leftOut).toEqual({ captions: 3, nothingElse: false });
+  });
+
+  it('says when a copy held only captioned pictures, so their captions are not pasted as plain text (#2221)', async () => {
+    const only = await paste('<p>keep</p>', '<meta charset="utf-8"><figure><img src="a.png"><figcaption>Figure 4</figcaption></figure>', 4, undefined, 'Figure 4');
+    expect(only.leftOut).toEqual({ captions: 1, nothingElse: true });
+    expect(only.html).toBe('<p>keep</p>');
+    // A picture with no caption has no words to leave out, and a copy too large for blocks is still pasted as its text.
+    expect((await paste('<p>keep</p>', '<figure><img src="a.png"></figure>', 4)).leftOut).toEqual({ captions: 0, nothingElse: false });
+    expect((await paste('<p>keep</p>', `<figure><img src="a.png"><figcaption>c</figcaption></figure>${'<p>x</p>'.repeat(2001)}`, 4)).leftOut).toEqual({ captions: 1, nothingElse: false });
   });
 
   it('keeps code, blocks of code, tables, rules and lists inside lists as Notion and Google Docs copy them (#1880)', async () => {

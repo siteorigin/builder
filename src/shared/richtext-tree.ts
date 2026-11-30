@@ -29,7 +29,7 @@ export interface ArticleRead {
 
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
 /** Elements that end a line of a block of code, as a browser shows them inside one. */
-const CODE_LINES = new Set(['div', 'p', 'li', 'tr']);
+export const CODE_LINES = new Set(['div', 'p', 'li', 'tr']);
 
 /** A block of code's text: its words exactly as written, a `<br>` or a line of its own (a typed `<div>`) a new line. */
 function preText(nodes: RichDomNode[]): string {
