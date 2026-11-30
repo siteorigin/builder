@@ -6658,13 +6658,10 @@ export class ProjectSession extends EventEmitter {
     // alone the removal moved (#2127): those are not what it changed.
     const all = Object.keys(entry.docs);
     const paths: string[] = [];
-    const flagged: Array<{ id: string; before: PageDoc; after: PageDoc }> = [];
     for (const p of all) {
       const e = entry.docs[p];
-      const id = p.match(PAGE_DOC)?.[1];
-      const [b, a] = id && e.before && e.after ? [await read(e.before), await read(e.after)] : [null, null];
-      if (all.length > 1 && id && b && a && reviewOnlyChange(b, a)) flagged.push({ id, before: b, after: a });
-      else paths.push(p);
+      if (all.length > 1 && PAGE_DOC.test(p) && e.before && e.after && reviewOnlyChange(await read(e.before), await read(e.after))) continue;
+      paths.push(p);
     }
     const path = paths[0];
     const pageId = path?.match(PAGE_DOC)?.[1];
@@ -6706,11 +6703,9 @@ export class ProjectSession extends EventEmitter {
     const taken = anchorsInUse(this.state, { kind: 'page', id: pageId });
     const clash = removal.ids.map((id) => before.nodes[id].anchor).find((a) => a && taken.has(a));
     if (clash) return refuse(`Something else on the page now uses its anchor “#${clash}”.`);
-    // The translation review the removal moved goes back too, where nothing has changed it since: the page and its
-    // versions in other languages wait on what they waited on before it (#2127).
-    const pages = { ...this.state.pages, [pageId]: withReview({ ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes }, revertedReview(page, before, after)) };
-    for (const f of flagged) if (Object.hasOwn(pages, f.id)) pages[f.id] = withReview(pages[f.id], revertedReview(pages[f.id], f.before, f.after));
-    const next: ProjectState = { ...this.state, pages };
+    // The translation review the removal moved on its own page goes back too, where nothing has changed it since
+    // (#2127). Its other versions keep what they were flagged for: a later edit of the page may have flagged them too.
+    const next: ProjectState = { ...this.state, pages: { ...this.state.pages, [pageId]: withReview({ ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes }, revertedReview(page, before, after)) } };
     // What it brings back must still make sense with everything changed since (a component or image it uses may be
     // gone). Diagnostics are told apart by where they are, as two missing images on one page share a message.
     const known = new Set(this.savingProblems(this.state).map(diagnosticKey));
@@ -6964,6 +6959,9 @@ export class ProjectSession extends EventEmitter {
       const page = withReview(next.pages[id], revertedReview(this.state.pages[id], v.before, v.after));
       if (page !== next.pages[id]) next.pages = { ...next.pages, [id]: page };
     }
+    // Nothing of it left to take back (a turn that only flagged a page since marked up to date): no step is made.
+    if (Object.keys(entry.docs).every((p) => (p.match(PAGE_DOC) ? sameValue(next.pages[p.match(PAGE_DOC)![1]], this.state.pages[p.match(PAGE_DOC)![1]]) : docs.get(p) === this.docs.get(p))))
+      return refuse('Nothing it changed is still there to take back. Undo it in History to go back to before it.');
     const pin = themePinProblem(next);
     if (pin) return refuse(pin);
     const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);

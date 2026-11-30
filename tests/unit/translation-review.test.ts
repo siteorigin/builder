@@ -334,6 +334,30 @@ describe('translation review in History (#2127)', () => {
     expect(toReview(session.state, en)).toEqual([fr]);
   });
 
+  it('keeps the flag a later edit gave when a section deletion is undone on its own', async () => {
+    const { session, en, fr } = await open();
+    const nodeId = section(session.state, en).id;
+    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
+    const other = Object.values(session.state.pages[en].nodes).find((n) => n.kind === 'instance' && n.id !== nodeId && typeof n.props.heading === 'string')!;
+    await session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: en }, nodeId: other.id, prop: 'heading', value: 'Prices from €110' }] }, { label: 'Edit', source: 'user' });
+    expect((await session.undoEntry(removed.entryId!)).ok).toBe(true);
+    expect(toReview(session.state, fr)).toEqual([en]);
+  });
+
+  it('refuses to take back on its own an AI turn with nothing of it left', async () => {
+    const { session, en, fr, de } = await open();
+    const heading = (section(session.state, en) as InstanceNode).props.heading as string;
+    await session.beginRun('run_gone');
+    await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false });
+    await session.apply({ operations: [editText(session.state, en, heading)] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false });
+    expect(await session.completeRun('AI: Try a price')).toBe(true);
+    for (const id of [fr, de]) await session.apply({ operations: [{ type: 'page.update', pageId: id, translationUpToDate: true }] }, { label: 'Mark', source: 'user' });
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_gone')!;
+    const revision = session.revision;
+    expect((await session.revertAiEntry(turn.id)).ok).toBe(false);
+    expect(session.revision).toBe(revision);
+  });
+
   it('takes back an AI turn that unlinked a version still waiting on a change', async () => {
     const { session, en, fr, de } = await open();
     await session.apply({ operations: [{ type: 'page.update', pageId: de, linkTranslationTo: null }] }, { label: 'Unlink', source: 'user' });
