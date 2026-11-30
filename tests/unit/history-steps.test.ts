@@ -330,6 +330,9 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
 
   it('never lets an AI request take back a guest’s step, however many it undoes', async () => {
     const { s, home } = await guestOnTop();
+    expect(await s.beginRun('run_top')).toBeNull();
+    expect(await s.stepHistoryForRun('run_top', 'undo', 1)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    await s.abortRun();
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site again' })).ok).toBe(true);
     expect(await s.beginRun('run_undo')).toBeNull();
     expect(await s.stepHistoryForRun('run_undo', 'undo', 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('“Title Home (Ann)”, a live-session guest’s change') } });
