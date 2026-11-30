@@ -195,7 +195,7 @@ describe('a font family’s licence in a live snapshot (#2329)', () => {
     const licence = 'Copyright Test JP Authors\n\nSIL Open Font License, Version 1.1\n' + 'x'.repeat(4000);
     for (let i = 0; i < 124; i++) state.assets.assets[`jp${i}`] = font(`jp${i}`, '@fontsource-variable/test-jp@2.0.0', licence);
     state.assets.assets.mono = font('mono', '@fontsource-variable/test-mono@1.0.0', 'Mono licence');
-    const snap = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [] }, []);
+    const snap = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] }, []);
     const sent = JSON.parse(JSON.stringify(snap)) as typeof snap;
     // On the wire: one copy of each package's licence.
     expect(JSON.stringify(sent).split('Copyright Test JP Authors')).toHaveLength(2);
