@@ -204,6 +204,26 @@ describe('locateField', () => {
       expect(videoHiddenProps(def, { url: { $prop: 'clip' } }, state.assets.assets)).toEqual([]);
       expect(videoHiddenProps(def, {}, state.assets.assets)).toEqual(['playback']);
     }
+    // A copy made unique keeps the rule: its provenance still names the theme's embed or video.
+    const copyOf = (componentId: string) => {
+      const def = state.components[installComponent(state, componentId)];
+      const copy = { ...structuredClone(def), id: `project.my-${componentId}`, componentId: `project.my-${componentId}`, provenance: { componentId } } as typeof def;
+      state.components[copy.id] = copy;
+      return copy;
+    };
+    const embedCopy = copyOf('media.embed');
+    expect(embedHiddenProps(embedCopy, { size: '16:9' })).toEqual(['height']);
+    expect(embedHiddenProps(embedCopy, { size: 'fixed' })).toEqual([]);
+    const videoCopy = copyOf('media.video');
+    expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual(['playback']);
+    const copied = makeInstance(videoCopy, { url: { url: 'https://vimeo.com/76979871' } });
+    about.nodes[copied.id] = copied;
+    about.rootIds.push(copied.id);
+    expect(locateField(state, { owner, nodeId: copied.id, prop: 'playback' }).ok).toBe(false);
+    // A copy rewritten so the props no longer have the shapes the player reads keeps every field.
+    videoCopy.properties.playback = { type: 'string', label: 'Caption', default: '' } as typeof videoCopy.properties.playback;
+    expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
+    expect(embedHiddenProps(undefined, {})).toEqual([]);
   });
 
   it('finds a field in the shared header from a page that shows it', () => {

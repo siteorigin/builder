@@ -5,7 +5,7 @@
  * The editor reads addresses here; the exported site runs its own copy of this reader (VIDEO_JS in
  * src/generator/video.ts), which tests keep in step with this one.
  */
-import { isBinding, type AssetRecord, type VideoValue } from './types';
+import { isBinding, type AssetRecord, type ComponentDefinition, type VideoValue } from './types';
 import { videoFormat, type VideoFormat } from './video-files';
 
 export type VideoProviderId = 'youtube' | 'vimeo';
@@ -342,8 +342,11 @@ export const isVideoContract = (componentId: string | undefined): boolean => com
  * No video, one it cannot play, and a YouTube or Vimeo video, which plays in its host's player, take none. The
  * playback keeps its value for a switch back, and a video bound to data, only known where the page renders, leaves it in.
  */
-export function videoHiddenProps(def: { componentId?: string; properties: Record<string, { default?: unknown }> } | undefined, props: Record<string, unknown>, assets: Record<string, AssetRecord>): string[] {
-  if (!def || !isVideoContract(def.componentId) || !Object.hasOwn(def.properties, 'playback') || !Object.hasOwn(def.properties, 'url')) return [];
+export function videoHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, assets: Record<string, AssetRecord>): string[] {
+  // The theme's video, or a copy of it made unique (its provenance names the video), with the video and playback it
+  // passes to the player.
+  if (!def || !(isVideoContract(def.componentId) || isVideoContract(def.provenance?.componentId))) return [];
+  if (def.properties.url?.type !== 'video' || def.properties.playback?.type !== 'enum') return [];
   const value = props.url ?? def.properties.url.default;
   if (isBinding(value)) return [];
   const check = checkVideoValue(value, assets);

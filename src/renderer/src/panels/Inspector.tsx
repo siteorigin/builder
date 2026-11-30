@@ -2805,7 +2805,13 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const reveal = useFieldReveal({ owner, instancePath: [], nodeId: node.id });
   // A refused edit that would empty a required value is said at its field, not in a toast.
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
-  const fields = groupFields(Object.entries(placedDef.properties).map(([key, schema]) => ({ key, schema: schema as PropSchema, data: null })));
+  // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
+  const hidden = contentHiddenProps(state, placedDef, node.props);
+  const fields = groupFields(
+    Object.entries(placedDef.properties)
+      .filter(([key]) => !hidden.includes(key))
+      .map(([key, schema]) => ({ key, schema: schema as PropSchema, data: null }))
+  );
   if (!fields.length) return null;
   return (
     <Section title="Content" id="content" level={LEVEL} scope="Same in every placement">

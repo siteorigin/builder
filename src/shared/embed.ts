@@ -5,7 +5,7 @@
  * visitor's browser loads it only when the visitor presses Show. The editor reads addresses here; the exported site
  * runs its own copy of this reader (EMBED_JS in src/generator/embed.ts), which tests keep in step with this one.
  */
-import { isBinding } from './types';
+import { isBinding, type ComponentDefinition } from './types';
 
 /** Embedded content, as its address names it. */
 export interface EmbedSource {
@@ -140,8 +140,11 @@ export const isEmbedContract = (componentId: string | undefined): boolean => com
  * height reads it (embedFrameStyle). The height keeps its value for a switch back, and a shape bound to data, only
  * known where the page renders, leaves it in.
  */
-export function embedHiddenProps(def: { componentId?: string; properties: Record<string, { default?: unknown }> } | undefined, props: Record<string, unknown>): string[] {
-  if (!def || !isEmbedContract(def.componentId) || !Object.hasOwn(def.properties, 'height') || !Object.hasOwn(def.properties, 'size')) return [];
+export function embedHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
+  // The theme's embed, or a copy of it made unique (its provenance names the embed), with the shape and height it
+  // passes to the frame.
+  if (!def || !(isEmbedContract(def.componentId) || isEmbedContract(def.provenance?.componentId))) return [];
+  if (def.properties.size?.type !== 'enum' || def.properties.height?.type !== 'number') return [];
   const size = props.size ?? def.properties.size.default;
   if (isBinding(size)) return [];
   const ratio = typeof size === 'string' && Object.hasOwn(EMBED_SIZES, size) ? EMBED_SIZES[size] : EMBED_SIZES['16:9'];
