@@ -857,6 +857,8 @@ export class Controller {
   private watchGeneration = 0;
   /** Look at what the watches were told while an AI request held the project, now that it has ended (#1533). */
   private lookAfterAi: () => void = () => undefined;
+  /** Every generated file the open project's watches cover is looked at soon, for an edit made outside the app (#2237). */
+  private lookAtGenerated: () => void = () => undefined;
   private assetTimer: NodeJS.Timeout | null = null;
   private assetPoll: NodeJS.Timeout | null = null;
   private folderTimer: NodeJS.Timeout | null = null;
@@ -1138,6 +1140,14 @@ export class Controller {
   broadcast() {
     this.sendSnapshot();
     this.live.editorChanged();
+  }
+
+  /**
+   * The editor window was brought to the front again: every generated file is compared with what the app wrote there,
+   * so one edited in another program while the watch was silent is named now (#2237). Costs a stat per file.
+   */
+  windowFocused() {
+    this.lookAtGenerated();
   }
 
   /** An AI request that held the project ended: what the file watches were told meanwhile is looked at. */
@@ -3350,25 +3360,59 @@ export class Controller {
     let owed = !!opts.owed;
     let blind = false;
     let looking: Promise<void> = Promise.resolve();
+    // The generated files (src/routes/, src/lib/siteorigin/generated/) the watch has named since the last look, and
+    // whether every one the app claims is owed a look (#2237): an edit made to one outside the app is named in Project
+    // health as soon as it is saved, or the editor window is focused again, never only at the next save.
+    let generatedNamed = new Set<string>();
+    // Watches put back owe a look at every one too: what the ones they replace had been told went with them.
+    let generatedOwed = !!opts.owed;
+    let generatedBlind = false;
     const look = async () => {
       if (!current() || this.aiBusy()) return;
       const paths = named;
       const whole = owed || blind;
       named = new Set();
       owed = false;
-      if (!paths.size && !whole) return;
-      const r = await (whole ? session.reloadFromDisk() : session.reloadChanged(paths)).catch((e: Error) => ({ ok: false, message: e.message }));
-      if (!r.ok) owed = true;
-      if (!r.ok && r.message && r.message !== 'Busy') this.send('runtime:status', this.runtimeStatus());
+      if (paths.size || whole) {
+        const r = await (whole ? session.reloadFromDisk() : session.reloadChanged(paths)).catch((e: Error) => ({ ok: false, message: e.message }));
+        if (!r.ok) owed = true;
+        if (!r.ok && r.message && r.message !== 'Busy') this.send('runtime:status', this.runtimeStatus());
+      }
+      // Looked at whatever became of the documents' look: generated files are the app's to compare, never to read in.
+      // An AI request asked for meanwhile has the project first; what was named waits for the look after it.
+      if (!current() || this.aiBusy()) return;
+      const files = generatedNamed;
+      const all = generatedOwed || generatedBlind;
+      generatedNamed = new Set();
+      generatedOwed = false;
+      if (!files.size && !all) return;
+      const g = await session.checkGeneratedFiles(all ? undefined : files).catch(() => 'checked' as const);
+      // An AI request took the project first: what was named waits for the look after it.
+      if (g === 'busy') {
+        if (all) generatedOwed = true;
+        for (const f of files) generatedNamed.add(f);
+      }
     };
     const onChange = (path: string | null) => {
       if (path === null) owed = true;
       else named.add(path);
       lookSoon();
     };
+    const onGeneratedChange = (path: string | null) => {
+      if (path === null) generatedOwed = true;
+      else generatedNamed.add(path);
+      lookSoon();
+    };
     // A change told while an AI request held the project waited for it, with no later one to bring it to a look.
     this.lookAfterAi = () => {
-      if (current() && (named.size || owed)) lookSoon();
+      if (current() && (named.size || owed || generatedNamed.size || generatedOwed)) lookSoon();
+    };
+    this.lookAtGenerated = () => {
+      if (!current()) return;
+      // A watch that ended, or a folder that was not there to watch, is put back once it can be: the full look that
+      // owes covers the generated files too.
+      if ([...this.unwatched].some((rel) => existsSync(join(session.dir, rel)))) this.watchExternalChanges(session, { owed: true, look: true });
+      else onGeneratedChange(null);
     };
     const lookSoon = () => {
       if (this.watchTimer) clearTimeout(this.watchTimer);
@@ -3382,37 +3426,60 @@ export class Controller {
         await looking;
       }, 400);
     };
-    // Watch src/lib/siteorigin (not just custom/) so a custom folder created later is still seen.
-    for (const [rel, accept] of [
+    // Watch src/lib/siteorigin (not just custom/) so a custom folder created later is still seen; its generated/ folder
+    // and src/routes/ hold generated files, which are only compared with what the app wrote there.
+    for (const [rel, accept, documents] of [
       // Only the generated manifest itself is left out: a collection or entry may have any name.
-      ['siteorigin', (f: string) => f !== 'generated-manifest.json'],
-      ['src/lib/siteorigin', (f: string) => f.startsWith('custom')]
+      ['siteorigin', (f: string) => f !== 'generated-manifest.json', true],
+      ['src/lib/siteorigin', (f: string) => f.startsWith('custom'), true],
+      ['src/routes', () => false, false]
     ] as const) {
       const dir = join(session.dir, rel);
+      const generated = rel !== 'siteorigin';
+      // What a watch of the documents could not tell of could be anywhere in them; one of generated files alone costs
+      // a look at every generated file instead.
+      const unseen = () => {
+        if (documents) blind = true;
+        if (generated) generatedBlind = true;
+      };
       try {
         if (!existsSync(dir)) {
-          blind = true;
+          unseen();
           this.unwatched.add(rel);
           continue;
         }
+        // A file rewritten in place by another program can leave the macOS watch of a whole tree silent: generated
+        // files are followed as the preview's copy follows them (watchStageSources), by the tree watch, which also
+        // looks at each file's stat every few seconds.
         const w = this.watchFolder(session, dir, (_e, f) => {
           // Told of a change without its name: the folder itself (which ends the watch, or comes under its own name),
           // or anything in it.
           if (!f || f === basename(dir)) {
-            if (f === '') blind = true;
-            return onChange(null);
+            if (f === '') {
+              unseen();
+              this.unwatched.add(rel);
+            }
+            if (generated) onGeneratedChange(null);
+            if (documents) onChange(null);
+            return;
           }
-          if (accept(f) && !f.endsWith('.tmp')) onChange(`${rel}/${f.split(sep).join('/')}`);
-        });
+          const name = f.split(sep).join('/');
+          if (name.endsWith('.tmp')) return;
+          if (accept(name)) onChange(`${rel}/${name}`);
+          // Anything else is compared only when the app claims it; a folder named stands for every file in it.
+          else if (generated) onGeneratedChange(`${rel}/${name}`);
+        }, generated && process.platform === 'darwin');
         // What it would have told of from now on is not known: looked at in full soon, and at every look after.
         w.on('error', () => {
-          blind = true;
-          onChange(null);
+          unseen();
+          this.unwatched.add(rel);
+          if (generated) onGeneratedChange(null);
+          if (documents) onChange(null);
         });
         this.watchers.push(w);
       } catch {
         /* watching is best-effort, and a folder not watched could hold anything */
-        blind = true;
+        unseen();
       }
     }
     if (opts.look) onChange(null);
@@ -3678,6 +3745,7 @@ export class Controller {
     this.watchGeneration++;
     // Its watches' look holds the closed session: let it go with them.
     this.lookAfterAi = () => undefined;
+    this.lookAtGenerated = () => undefined;
     if (this.watchTimer) clearTimeout(this.watchTimer);
     this.watchTimer = null;
     if (this.assetTimer) clearTimeout(this.assetTimer);

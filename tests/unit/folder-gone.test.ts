@@ -77,7 +77,7 @@ describe('an open project whose folder goes away', { timeout: 30_000 }, () => {
     const { c, session, inside, watchers } = await openProject();
     inside.watchStageSources(session);
     const all = [...watchers, ...inside.stageWatchers];
-    expect(watchers).toHaveLength(3);
+    expect(watchers).toHaveLength(4);
     expect(inside.stageWatchers.length).toBeGreaterThan(0);
     const look = watchLook(c);
     for (const w of all) {
@@ -181,7 +181,7 @@ describe('an open project whose folder goes away', { timeout: 30_000 }, () => {
     };
     await expect(c.closeProject()).rejects.toThrow('Not yet.');
     c.onSessionClosing = null;
-    expect(inside.watchers).toHaveLength(3);
+    expect(inside.watchers).toHaveLength(4);
     expect(inside.watchers.some((w) => watchers.includes(w))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
     // Told by the new watch's error, not by when the system gets round to reporting the removal.

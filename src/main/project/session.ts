@@ -1009,6 +1009,8 @@ export class ProjectSession extends EventEmitter {
    * scripts, whatever the documents say.
    */
   keptPageModules: string[] = [];
+  /** A publication found a generated file someone else's only as it was about to replace it (checkGeneratedFiles). */
+  private lateConflict = false;
   /** While the open's publication runs after the project is shown: the conflicts as they were before it (shownConflicts). */
   private conflictsBeforeOpen: Conflict[] | null = null;
   /**
@@ -2334,6 +2336,61 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * Whether generated files were edited outside the app, or put back, since the last publication named them (#2237):
+   * the preview's dev server shows such an edit at once, so Project health says so at once too, not at the next save.
+   * The watch names the files (or folders of them) as they are saved; with no `paths`, every file the app claims is
+   * looked at (the editor window brought to the front again). Only when a file's conflict would come or go is the
+   * publication run, as any save runs it; the app's own files, as it left them, cost a stat each. 'busy' while an AI
+   * request holds the project, so the caller asks again once it has ended.
+   */
+  checkGeneratedFiles(paths?: Iterable<string>): Promise<'busy' | 'checked'> {
+    const named = paths ? [...new Set(paths)] : null;
+    return this.serialize(async () => {
+      if (this.activeRun) return 'busy';
+      if (this.readOnly || this.unsettled || this.migrationDue || this.migrationFailed) return 'checked';
+      const prev = this.generated.files;
+      const inflight = this.generated.pending ?? {};
+      const held = new Set(this.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
+      const all = [...new Set([...Object.keys(prev), ...Object.keys(inflight), ...held])];
+      const looked = named ? all.filter((p) => named.some((n) => p === n || p.startsWith(`${n}/`))) : all;
+      // A conflict found as a file was about to be replaced came too late for the rest of that publication to allow
+      // for it (no page served as plain HTML while generated code is someone else's): the next one does.
+      let due = this.lateConflict;
+      const pass = new FolderPass();
+      const files = looked.flatMap((path) => {
+        try {
+          return [{ path, ...safeJoinLooking(this.dir, path, pass) }];
+        } catch {
+          return [];
+        }
+      });
+      const hashes = due ? [] : await inBatches(files, async (f) => (await this.seenHash(f.abs, f.st)) ?? (await this.readHash(f.abs)).hash);
+      for (const [i, hash] of hashes.entries()) {
+        const { path, abs } = files[i];
+        // Someone else's: anything there that is none of the app's own versions, nor what it would write there now (a
+        // held file put back as the app generates it today). A file gone is written again by the next save, as ever.
+        const edited = hash !== null && hash !== prev[path] && hash !== inflight[path] && hash !== this.contentHashes.get(abs)?.hash;
+        if (edited !== held.has(path)) {
+          due = true;
+          break;
+        }
+      }
+      if (!due || !(await this.stillOwner())) return 'checked';
+      const before = JSON.stringify([this.conflicts, this.keptPageModules]);
+      let changedFiles: string[];
+      try {
+        changedFiles = await this.publishInstalled();
+      } catch {
+        // The save is unfinished now (publishInstalled): the editor says so.
+        this.emit('history');
+        return 'checked';
+      }
+      if (changedFiles.length || JSON.stringify([this.conflicts, this.keptPageModules]) !== before) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Generated files checked', source: 'system' } satisfies SessionEvent);
+      return 'checked';
+    });
+  }
+
+  /**
    * Wait, without holding the project's lock, until the website's icons for the project as it is now are made or
    * cannot be: an export then finds them ready rather than going out with icons a save stopped waiting for.
    */
@@ -3376,6 +3433,7 @@ export class ProjectSession extends EventEmitter {
       return hash;
     };
     this.conflicts = this.conflicts.filter((c) => c.kind !== 'generated');
+    this.lateConflict = false;
     /** Files this app wrote that were edited outside it: a design's own may become a code component (see below). */
     const edited = new Set<string>();
     // The publication's stretches, one after another, for the benchmark's traces.
@@ -3591,6 +3649,8 @@ export class ProjectSession extends EventEmitter {
       const abs = safeJoin(this.dir, path);
       this.seenOnDisk.delete(abs);
       let theirs = false;
+      /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
+      let raced = false;
       // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
       // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
       const replace = async () => {
@@ -3609,6 +3669,7 @@ export class ProjectSession extends EventEmitter {
         }
         if (there !== null && ours(path, there)) return true;
         theirs = true;
+        raced = true;
         return false;
       };
       let written = false;
@@ -3628,6 +3689,8 @@ export class ProjectSession extends EventEmitter {
           edited.add(path);
         } else delete nextFiles[path];
         this.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+        // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
+        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) this.lateConflict = true;
         const variant = safeJoin(devRoot, path);
         await fs.rm(variant, { force: true });
         this.seenOnDisk.delete(variant);
