@@ -2488,7 +2488,7 @@ export function SiteStyles() {
             label="Build the website as"
             full
             value={deployTarget(site)}
-            options={DEPLOY_TARGETS.map((value) => ({ value, label: value === 'static' ? 'Static website' : 'Node.js server' }))}
+            options={DEPLOY_TARGETS.map((value) => ({ value, label: DEPLOY_TARGET_LABELS[value] }))}
             hint={DEPLOY_TARGET_HINTS[deployTarget(site)]}
             onChange={(target) => updSite({ deployTarget: target })}
           />

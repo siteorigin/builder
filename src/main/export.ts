@@ -2553,9 +2553,9 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
   const shown = routes.slice(0, 5);
   const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
-  const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Node.js server under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
+  const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Full site under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
   const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
-  // Deployment first: choosing a Node.js server exports every endpoint as it is; API endpoints is where one is made to prerender.
+  // Deployment first: choosing a full site exports every endpoint as it is; API endpoints is where one is made to prerender.
   const fixes: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
   return { message, warnings, details: read.report(message), fixes };
 }

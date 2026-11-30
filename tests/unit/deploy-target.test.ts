@@ -147,7 +147,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('names the endpoints and the two ways on, on a static website', () => {
     const r = explainBuildFailure(starter(), failed);
-    expect(r.message).toBe('The website is built as a static website, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Node.js server under Deployment in Site settings (with Developer mode on) to export them, then export again.');
+    expect(r.message).toBe('The website is built as a static website, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Full site under Deployment in Site settings (with Developer mode on) to export them, then export again.');
     // Another failure of a static build is said as before.
     expect(explainBuildFailure(starter(), { error: 'Something else broke', logs: ['  - src/routes/api/search'] }).message).not.toContain('Node.js server');
     expect(r.warnings[0]).toContain('export const prerender = true');
@@ -158,7 +158,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('is any other failure on a Node.js server, which builds them', () => {
     const node = explainBuildFailure(run(starter(), { type: 'site.update', deployTarget: 'node' }), failed);
-    expect(node.message).not.toContain('Choose Node.js server');
+    expect(node.message).not.toContain('Choose Full site');
     expect(node.fixes ?? []).not.toContainEqual({ kind: 'siteSection', section: 'site-deployment' });
   });
 });

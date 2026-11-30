@@ -1481,7 +1481,7 @@ export function ExportModal() {
                 <span className="export-blocker-text" id="export-server-endpoints-summary">
                   <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
                   <span>
-                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Full site under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
                   </span>
                 </span>
                 <span className="export-blocker-actions">

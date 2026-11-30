@@ -6268,12 +6268,12 @@ export class Controller {
   /**
    * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
    * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
-   * the dialog was shown in. None for a site built as a Node.js server, which answers them.
+   * the dialog was shown in. Named whichever way the site is set to build, since the Publish dialog says why Static site
+   * is unavailable for a site set to run as a server too (#2525).
    */
   async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }> {
     const s = this.session;
     if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-    if (runsOnNode(s.state.site)) return { ok: true, routes: [], complete: true };
     try {
       const found = await staticExportEndpoints(s.dir);
       if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
