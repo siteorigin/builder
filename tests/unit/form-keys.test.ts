@@ -117,7 +117,9 @@ describe('the editor computes the keys the exported form sends', () => {
     [{ label: 'Subject', name: '' }, { label: 'Other', name: 'subject-field' }],
     [{ label: '名前' }, { label: 'Email' }, { label: 'X', name: 'field-1' }],
     ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'].map((name) => ({ label: 'R', name })),
-    [{ label: 'Your Message!', name: '', type: 'textarea' }, { label: 'Note', name: 'REDIRECT', type: 'textarea' }]
+    [{ label: 'Your Message!', name: '', type: 'textarea' }, { label: 'Note', name: 'REDIRECT', type: 'textarea' }],
+    // Labels in other scripts keep their letters and numbers (#2218), full-width forms folded to their usual ones.
+    [{ label: 'お名前（漢字・ローマ字）' }, { label: 'メールアドレス' }, { label: '第1希望日' }, { label: 'البريد الإلكتروني' }, { label: 'ईमेल पता' }, { label: 'ＥＭＡＩＬ１' }, { label: '🙂' }]
   ];
 
   it('gives every field the same key in TypeScript as in the exported Svelte, old and new', () => {
@@ -128,6 +130,11 @@ describe('the editor computes the keys the exported form sends', () => {
       expect(rendered('current', fields).names).toEqual(expected);
       expect(rendered('legacy', fields).names).toEqual(expected);
     }
+  });
+
+  it('sends answers to fields labelled in other scripts under those words, not a position (issue #2218)', () => {
+    const fields = VECTORS.at(-1)!.map((f, i) => ({ id: `f${i}`, type: 'text', required: false, placeholder: '', name: '', ...f }));
+    expect(rendered('current', fields).names).toEqual(['お名前-漢字-ローマ字', 'メールアドレス', '第1希望日', 'البريد-الإلكتروني', 'ईमेल-पता', 'email1', 'field-7']);
   });
 
   it('refuses to send while two fields share a key, and says why', () => {
@@ -187,8 +194,8 @@ describe('keys stay distinct and stable through edits', () => {
     const s4 = edit(s3, nodeId, { type: 'instance.listInsert', index: 0, item: { label: 'Email', type: 'email' } });
     expect(fieldsOf(s4, nodeId)[0].name).toBe('email-2');
     const s5 = edit(s4, nodeId, { type: 'instance.listInsert', item: { label: 'Subject' } }, { type: 'instance.listInsert', item: { label: '件名' } });
-    // "field" is free again once Company took its own key; a label with nothing to slug starts from it.
-    expect(fieldsOf(s5, nodeId).slice(-2).map((f) => f.name)).toEqual(['subject-field', 'field']);
+    // A label in another script makes its key from its own words.
+    expect(fieldsOf(s5, nodeId).slice(-2).map((f) => f.name)).toEqual(['subject-field', '件名']);
     expect(clashWarnings(s5)).toEqual([]);
     // Adding fields moved no key already there.
     for (const [id, key] of Object.entries(keysOf(s3, nodeId))) expect(keysOf(s5, nodeId)[id]).toBe(key);
@@ -209,8 +216,8 @@ describe('keys stay distinct and stable through edits', () => {
 
   it('pins keys that came from a label or a position before a move, a removal or a translation could change them', () => {
     const legacy = [
-      { id: 'a', label: '名前', name: '', type: 'text', required: true, placeholder: '' },
-      { id: 'b', label: '電話', name: '', type: 'tel', required: false, placeholder: '' },
+      { id: 'a', label: '✎', name: '', type: 'text', required: true, placeholder: '' },
+      { id: 'b', label: '☎', name: '', type: 'tel', required: false, placeholder: '' },
       { id: 'c', label: 'Email', name: '', type: 'email', required: true, placeholder: '' },
       { id: 'd', label: 'Odd', name: '!!!', type: 'text', required: false, placeholder: '' }
     ];
@@ -236,12 +243,12 @@ describe('keys stay distinct and stable through edits', () => {
     // A blank, unsluggable label at position 2 and a field typed as "field-2": the form already sends both as field-2.
     const legacy = [
       { id: 'a', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' },
-      { id: 'b', label: '電話', name: '', type: 'tel', required: false, placeholder: '' },
+      { id: 'b', label: '☎', name: '', type: 'tel', required: false, placeholder: '' },
       { id: 'c', label: 'Other', name: 'field-2', type: 'text', required: false, placeholder: '' }
     ];
     const { s: s0, nodeId } = withForm(legacy, LEGACY);
     expect(clashWarnings(s0)).toHaveLength(1);
-    expect(clashWarnings(s0)[0].message).toContain('“電話” and “Other” fields are both sent as “field-2”, so the form service cannot tell those answers apart');
+    expect(clashWarnings(s0)[0].message).toContain('“☎” and “Other” fields are both sent as “field-2”, so the form service cannot tell those answers apart');
     const rewritten = edit(s0, nodeId, {
       type: 'instance.setProp',
       value: [
@@ -267,7 +274,7 @@ describe('keys stay distinct and stable through edits', () => {
         owner: owner(s),
         parentId: null,
         componentId: 'contact.form',
-        props: { fields: [{ label: 'Email', type: 'email' }, { label: 'Email', type: 'email' }, { label: '電話', type: 'tel' }, { label: 'Phone', name: 'tel', type: 'tel' }, { label: 'Same', name: 'tel' }] }
+        props: { fields: [{ label: 'Email', type: 'email' }, { label: 'Email', type: 'email' }, { label: '☎', type: 'tel' }, { label: 'Phone', name: 'tel', type: 'tel' }, { label: 'Same', name: 'tel' }] }
       } as EditOperation
     ]);
     const nodeId = r.results[0].nodeId as string;
@@ -308,6 +315,18 @@ describe('keys stay distinct and stable through edits', () => {
     // The generated name passes the field's own checks when the field is edited again.
     const s2 = edit(s1, nodeId, { type: 'instance.setProp', itemId: b.id, field: 'placeholder', value: 'More' });
     expect(fieldsOf(s2, nodeId).at(-1)!.name).toBe(b.name);
+  });
+
+  it('makes the keys of fields labelled in other scripts from their words (issue #2218)', () => {
+    const { s: s0, nodeId } = withForm();
+    const labels = ['お名前（漢字・ローマ字）', 'メールアドレス', '第1希望日', '第1診療科', '第1希望日', '★'];
+    const s1 = edit(s0, nodeId, ...labels.map((label) => ({ type: 'instance.listInsert', item: { label } })));
+    expect(fieldsOf(s1, nodeId).slice(-labels.length).map((f) => f.name)).toEqual(['お名前-漢字-ローマ字', 'メールアドレス', '第1希望日', '第1診療科', '第1希望日-2', 'field']);
+    expect(clashWarnings(s1)).toEqual([]);
+    // A long label is cut whole characters at a time, never through the middle of one.
+    const long = `a${'𠀋'.repeat(80)}`;
+    const s2 = edit(s1, nodeId, { type: 'instance.listInsert', item: { label: long } });
+    expect(fieldsOf(s2, nodeId).at(-1)!.name).toBe(`a${'𠀋'.repeat(59)}`);
   });
 
   it('names a clashing field by position when another field of the form has its label', () => {

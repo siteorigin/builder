@@ -45,8 +45,9 @@ export const RESERVED_SOURCE = `	// Names the services or the form itself use; a
 	const RESERVED = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'];`;
 export const FIELD_NAME_SOURCE = `	function fieldName(field, i) {
 		const slug = String(field.name || field.label || '')
+			.normalize('NFKC')
 			.toLowerCase()
-			.replace(/[^a-z0-9_]+/g, '-')
+			.replace(/[^\\p{L}\\p{M}\\p{N}_]+/gu, '-')
 			.replace(/^-+|-+$/g, '');
 		const name = slug || 'field-' + (i + 1);
 		return RESERVED.includes(name) ? name + '-field' : name;
@@ -323,10 +324,15 @@ function text(value: unknown): string {
   }
 }
 
+/**
+ * The words of a name or label joined by `-`: letters and numbers in any script, so a Japanese or Arabic label keeps
+ * its words (#2218), with full-width and other compatibility forms folded to their usual ones (`ＥＭＡＩＬ` → `email`).
+ */
 function slug(text: string): string {
   return text
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/[^\p{L}\p{M}\p{N}_]+/gu, '-')
     .replace(/^-+|-+$/g, '');
 }
 
