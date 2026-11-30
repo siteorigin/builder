@@ -152,9 +152,12 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     // Settles when the picture's time is up or the download ends, so a fetch still finding its host's address is not
     // waited for. Its own, and let go of once the fetch is done, so nothing keeps a picture's bytes after.
     const gaveUp = whenAborted(signal);
-    const fetching = fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem);
+    // Started inside the try, so a fetcher that throws at once is one picture's failure like any other.
+    const fetching = Promise.resolve().then(() => fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem));
     try {
       const got = await Promise.race([fetching, gaveUp.promise.then(() => 'gave up' as const)]);
+      // Stopped or past the deadline as it arrived: it is not kept, and is offered again.
+      if (ended.aborted) return null;
       if (got === 'gave up') {
         if (ended.aborted) return null;
         // Its time is up, but a fetch finding its host's address goes on: its place is kept until it ends, so no more

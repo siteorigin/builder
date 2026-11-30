@@ -256,6 +256,15 @@ describe('downloading the pictures the author asked for', () => {
     expect(urls.map((u) => s.outcomes.get(u))).toEqual(urls.map(() => ({ problem: 'stuck.example took too long to send it' })));
   });
 
+  it('takes a fetcher that throws at once as that picture’s failure', async () => {
+    const s = await store();
+    const throws: ImageFetcher = () => {
+      throw new AdapterError('network');
+    };
+    await downloadPictures(s, ['https://riverside.example/a.jpg'], { signal: new AbortController().signal, fetchImage: throws });
+    expect(s.outcomes.get('https://riverside.example/a.jpg')).toEqual({ problem: 'riverside.example could not be reached' });
+  });
+
   it('stops at its deadline, leaving the pictures not asked for to offer again', async () => {
     const s = await store();
     const bytes = await jpeg();
