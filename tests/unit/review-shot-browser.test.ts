@@ -88,6 +88,7 @@ beforeAll(async () => {
         <h3>Opening   hours</h3>
         <p>Phone us<a class="btn" href="#">Book now</a>today</p>
         <details><summary><h4>FAQ</h4></summary><p>Folded answer</p></details>
+        <div role="tabpanel" data-tab-label="Second tab" hidden><p>Second tab words</p><script>window.panel = "Panel script"</script><p aria-hidden="true">Panel decoration</p></div>
         <ul><li><h2 hidden>Gone</h2>Item under a hidden heading</li></ul>
         <ul><li>Parent <ol><li>Child</li></ol> tail</li></ul>
         <ul><li>Options<div><ul style="display:contents"><li>Basic</li></ul></div>Details</li></ul>
@@ -165,11 +166,14 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     expect(await shoot('blocked-style/', 800, {}, stylesheet)).toMatchObject({ ok: false, reason: 'assets' });
   });
 
-  it('reads the words of the main landmark it pictured, as laid out at its width, and nothing it does not show (#1863)', async () => {
+  it('reads the words of the page it pictured, as laid out at its width, with its shell, folded and tabbed copy, and nothing it does not show (#1863, #2139)', async () => {
     const desk = await shoot('copy/', 1440);
     expect(desk.ok).toBe(true);
     if (!desk.ok) return;
     const blocks = [
+      { type: 'group', text: 'Header' },
+      { type: 'text', text: 'Site menu' },
+      { type: 'group', text: 'Page content' },
       { type: 'heading', level: 1, text: 'Follow the covered route' },
       { type: 'text', text: 'Take the covered route from the car park, then the lift to level 2.' },
       { type: 'item', list: 0, ordered: false, text: 'Step-free entrance' },
@@ -183,6 +187,7 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'text', text: 'Before a box' },
       { type: 'text', text: 'after it' },
       { type: 'text', text: 'More' },
+      { type: 'text', text: 'Folded words' },
       { type: 'text', text: 'Wide directions' },
       { type: 'text', text: 'but this' },
       { type: 'text', text: 'Choose a time. Try this.' },
@@ -191,11 +196,16 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'heading', level: 3, text: 'Opening hours' },
       { type: 'text', text: 'Phone us Book now today' },
       { type: 'heading', level: 4, text: 'FAQ' },
+      { type: 'text', text: 'Folded answer' },
+      { type: 'group', text: 'Tab: Second tab' },
+      { type: 'text', text: 'Second tab words' },
       { type: 'item', list: 3, ordered: false, text: 'Item under a hidden heading' },
       { type: 'item', list: 4, ordered: false, text: 'Parent tail' },
       { type: 'item', list: 5, ordered: true, text: 'Child' },
       { type: 'item', list: 6, ordered: false, text: 'Options Details' },
-      { type: 'item', list: 7, ordered: false, text: 'Basic' }
+      { type: 'item', list: 7, ordered: false, text: 'Basic' },
+      { type: 'group', text: 'Footer' },
+      { type: 'text', text: 'Footer words' }
     ];
     expect(desk.copy).toEqual({ complete: true, blocks });
     // At a phone width, the phone's words in place of the desktop's, and the rest as they were.
