@@ -305,8 +305,9 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
- * crop to an aspect ratio, and Background image on a box whose background it lets authors change. An image is an
- * image node of a design, or any part of a release section written in code that offers an aspect ratio: the release
+ * crop to an aspect ratio (and before it Image fit, on a release section's picture part, which its code always crops,
+ * so the whole picture can show instead), and Background image on a box whose background it lets authors change. An
+ * image is an image node of a design, or any part of a release section written in code that offers an aspect ratio: the release
  * crops only pictures that way. A box is an element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree
  * says what other code draws. Derived rather than stored, so components already in a project offer them too.
  */
@@ -322,7 +323,10 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const release = def.kind === 'code' && def.owner === 'theme';
   const image = node?.kind === 'image' || (release && !node);
   const photoSection = partId === 'root' && release && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
-  const cropped = image ? after(list, 'aspectRatio', 'objectPosition') : list;
+  // A release picture is cropped by its own code (object-fit: cover), so it also offers showing the whole picture.
+  const fitted = release && image && partId !== 'root' ? after(list, 'aspectRatio', 'objectFit') : list;
+  const ratioAt = fitted.indexOf('aspectRatio');
+  const cropped = image ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
   return node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
 }
 

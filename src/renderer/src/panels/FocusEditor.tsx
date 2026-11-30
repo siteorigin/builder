@@ -24,6 +24,11 @@ export interface FocusImage {
   note?: string;
   /** Why there is no picture to show, when there is none. */
   missing?: string;
+  /**
+   * The picture is a code component's part, whose code gives its box a shape of its own (a release section's
+   * aspect ratio): with no ratio set in these rules, the box the canvas draws for it is its shape.
+   */
+  codeBox?: boolean;
 }
 
 const positive = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
@@ -51,6 +56,7 @@ export function FocusEditor({
   unreached,
   uncertain,
   custom,
+  bordered = false,
   ratio,
   fit,
   image,
@@ -73,6 +79,8 @@ export function FocusEditor({
   uncertain?: boolean;
   /** Custom CSS on these rules sets the crop too, so the site may not match the picture here. */
   custom?: boolean;
+  /** A border set on these rules takes room from the picture, so the box the canvas draws isn't its shape. */
+  bordered?: boolean;
   /** The box's width over height at that size, or null when the picture keeps its own shape. */
   ratio: number | null;
   /** The image fit at that size. */
@@ -298,6 +306,13 @@ export function FocusEditor({
         ? `The ${sizeName} preview has its own background image, so this crop isn’t drawn here.`
         : `The crop shows here while the preview is at ${sizeName} size.`;
   else if (backdrop && !cropped) caption = `${where}, the box has the picture’s shape, so the whole picture shows.`;
+  // The code shapes the box, and only the canvas shows that shape.
+  else if (image.codeBox && ratio === null)
+    caption = bordered
+      ? `${where}, the border takes room from the picture, so its crop can’t be shown here. Choose an aspect ratio to see and control it.`
+      : previewed
+        ? 'The crop shows here once the preview has drawn this picture.'
+        : `The crop shows here while the preview is at ${sizeName} size.`;
   else if (!cropped && uncertain) caption = `${where}, its height is set, so the site may crop it. Choose an aspect ratio to see and control the crop.`;
   else if (!cropped && ratio !== null) caption = `${where}, the aspect ratio matches the picture, so the whole picture shows. Choose a different one to crop it.`;
   else if (!cropped) caption = `${where}, the whole picture shows. Choose an aspect ratio to crop it.`;

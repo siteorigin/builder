@@ -73,7 +73,7 @@ import { ContentLanguageContext, contentLanguageOf } from '../lib/content-langua
 import type { EditOperation } from '@shared/ops';
 import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
-import type { UnlinkedButton } from '@generator/checks';
+import { codePartImage, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
@@ -2201,6 +2201,22 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
     return typeof t === 'string' && t.trim() ? `“${t.trim()}”` : `${listSchema?.itemLabel ?? 'Item'} ${i + 1}`;
   };
   const thisItem = canStyleItem ? itemName(listItems[itemIndex], itemIndex) : '';
+  // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one). The
+  // code's own rules are no style record, so nothing lies under the placement's; the release's code always crops its
+  // pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox).
+  // Only a release's code (or a Make unique copy of it, which keeps its pack) is known to crop its pictures that way.
+  const devUrl = useDevUrl();
+  const pictureOf = def.owner === 'theme' || def.provenance?.pack ? codePartImage(def, partId) : null;
+  const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
+    pictureOf
+      ? {
+          ...focusImage(state, devUrl, shownImage(state, selection, pictureOf), below, itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'),
+          codeBox: true,
+          ...(note ? { note } : {})
+        }
+      : undefined;
+  // The picture shown for every item is the selected one's, as the canvas draws it: under its own styles, if any.
+  const itemOwnNote = canStyleItem && countStyles(ownItemStyles) ? `${thisItem} has its own style, so its crop may differ.` : undefined;
   // Style reach, worded as a managed part's is.
   const styleReach = oneItem ? `this ${partName} only` : n === 1 ? `the 1 ${partName}` : `all ${n} ${partName}s`;
   const overrides = countStyles(oneItem ? ownItemStyles : inst.overrides?.[partId]);
@@ -2314,6 +2330,8 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 allowed={allowed}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
+                // One item's picture: the style every item shares is the strongest rule under the item's own.
+                image={codeImage([[inst.overrides?.[partId]]])}
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 onSet={(property, value, expectedRevision, inState) =>
@@ -2340,6 +2358,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 allowed={allowed}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
+                image={codeImage([], itemOwnNote)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
