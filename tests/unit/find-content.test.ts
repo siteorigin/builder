@@ -95,9 +95,12 @@ describe('finding content', () => {
     expect((after.components[def.id].properties.contact as { default: ListItem[] }).default).toEqual(defaults);
 
     // A contact form's service settings are not words on the page.
-    const form = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' } }]).state;
+    const form = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', submitLabel: 'Send message' } }]).state;
     expect(findContent(form, 'formspree')).toEqual([]);
     expect(findContent(form, 'Send message').map((m) => m.field.label)).toEqual(['Button label']);
+    // Left empty, as a form is placed, the button says the site's visitor text, which is no placement's copy (#2325).
+    const stock = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form' }]).state;
+    expect(findContent(stock, 'Send message')).toEqual([]);
   });
 
   it('lists only the words and destinations visitors see from the shipped code components', () => {
@@ -451,7 +454,7 @@ describe('what replacing keeps safe', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
     const owner = { kind: 'page' as const, id: contact.id };
-    const added = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries' } }]);
+    const added = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries', submitLabel: 'Send message' } }]);
     const formId = added.results[0].nodeId as string;
     const unique = applyOperations(added.state, [{ type: 'component.makeUnique', owner, nodeId: formId, name: 'Booking form' }]).state;
     expect(unique.components[(unique.pages[contact.id].nodes[formId] as InstanceNode).definitionId].owner).toBe('project');
@@ -642,7 +645,7 @@ describe('opening a match', () => {
   it('opens a code component’s field by selecting the placement and naming the field to open', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
-    const added = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'contact.form' }]);
+    const added = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'contact.form', props: { submitLabel: 'Send message' } }]);
     const m = findContent(added.state, 'Send message')[0];
     const formId = added.results[0].nodeId as string;
     expect(contentTarget(added.state, m.field, null)).toEqual({ pageId: contact.id, selection: { owner: { kind: 'page', id: contact.id }, instancePath: [], nodeId: formId }, section: 'content', focus: 'submitLabel' });

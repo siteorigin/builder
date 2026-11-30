@@ -15,12 +15,20 @@ import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE } from '@generator/search';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { P, prop } from '@catalogue/dsl';
+import { installComponent, makeInstance } from '@engine/install';
+import { builtInVisitorText } from '@shared/visitor-text';
 import { projectDesign } from './fixtures/packs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
 const BASE = '/my-site';
 const AT = `${BASE}/portfolio/find/`;
+
+/** Foundation's Site search, as a site installs it. */
+function siteSearchDefinition() {
+  const s = createStarterState('business', 'Test Studio', false);
+  return s.components[installComponent(s, 'site.search')];
+}
 
 /**
  * The exported site of a portfolio of 150 project pages, with Site search on a page of its own. Each page's words are
@@ -561,5 +569,55 @@ describe.skipIf(!browserInstalled)('site search through SearchSocket for a visit
         await expect(status(page).innerText()).resolves.toBe('');
       }
     );
+  });
+});
+
+describe.skipIf(!browserInstalled)('site search on a site in French, with its own wording left empty (#2325)', () => {
+  let browser: Browser;
+  let script: string;
+
+  beforeAll(async () => {
+    const [bundled, launched] = await Promise.allSettled([bundle([{ type: 'site.update', language: 'fr' }]), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    if (launched.status === 'fulfilled') browser = launched.value;
+    if (bundled.status === 'rejected') throw bundled.reason;
+    if (launched.status === 'rejected') throw launched.reason;
+    script = bundled.value;
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  it('names its box, its button and its clear button in the page’s language', async () => {
+    const fr = builtInVisitorText('fr');
+    const context = await browser.newContext({ viewport: { width: 1024, height: 740 } });
+    try {
+      const page = await context.newPage();
+      await page.route(`${ORIGIN}/**`, (route) =>
+        new URL(route.request().url()).pathname === `${BASE}/search.js` ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE })
+      );
+      await page.goto(`${ORIGIN}${AT}`);
+      // The props a Site search placed on the page and left alone has.
+      const props = Object.fromEntries(Object.entries(makeInstance(siteSearchDefinition(), {}).props).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      // Beside it, one whose author named the box and both buttons, and one with no labels at all but a clear button
+      // name of spaces alone, which says what the component itself falls back on.
+      const named = { heading: 'Chercher', label: 'Chercher un projet', buttonLabel: 'Go', clearLabel: 'Vider la case' };
+      const bare = { heading: 'Nu', clearLabel: '   ' };
+      await page.evaluate(`window.mountSearch(${JSON.stringify([{ ...props, heading: 'Trouver un projet' }, named, bare])}, [])`);
+      const boxes = page.getByRole('searchbox', { name: fr.searchLabel, exact: true });
+      await expect(boxes.count()).resolves.toBe(2);
+      await expect(page.getByRole('button', { name: fr.searchButton, exact: true }).count()).resolves.toBe(2);
+      await boxes.nth(0).fill('chêne');
+      await boxes.nth(1).fill('chêne');
+      await expect(page.getByRole('button', { name: fr.searchClear, exact: true }).count()).resolves.toBe(2);
+      await expect(page.getByRole('button', { name: 'Clear search' }).count()).resolves.toBe(0);
+      // The author's own words win.
+      await page.getByRole('searchbox', { name: 'Chercher un projet', exact: true }).fill('lin');
+      await expect(page.getByRole('button', { name: 'Go', exact: true }).count()).resolves.toBe(1);
+      await expect(page.getByRole('button', { name: 'Vider la case', exact: true }).count()).resolves.toBe(1);
+      await expect(page.getByRole('button', { name: fr.searchClear, exact: true }).count()).resolves.toBe(2);
+    } finally {
+      await context.close();
+    }
   });
 });
