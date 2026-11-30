@@ -816,3 +816,46 @@ describe('articles in other languages (#2212)', () => {
     expect(listedArticles(s, 'pg_ja')).toEqual([]);
   });
 });
+
+describe('news lists in other languages (#2212)', () => {
+  it('lists an English page’s news in English on an Arabic site, dated as English readers write it', () => {
+    const { s: base, nodeId, home } = market();
+    let s = base;
+    s.site.language = 'ar';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_en_news', title: 'News' },
+      { type: 'page.create', pageId: 'pg_beirut', title: 'Beirut exhibition', starter: 'article', articleDate: '2026-11-15' }
+    ]).state;
+    for (const id of ['pg_en_news', 'pg_beirut']) s.pages[id].language = 'en';
+    const r = applyOperations(s, [{ type: 'node.insert', owner: page('pg_en_news'), componentId: 'content.news', props: { heading: 'News' } }]);
+    s = r.state;
+    expect(cards(s, 'pg_en_news', r.results[0].nodeId as string)).toEqual([expect.objectContaining({ id: 'pg_beirut', date: '2026-11-15', dateLabel: 'November 15, 2026' })]);
+    // The Arabic Home page's list leaves the English article out, and dates its own in Arabic.
+    const arabic = cards(s, home, nodeId);
+    expect(arabic.map((c) => c.id)).toEqual(['pg_spring', 'pg_winter']);
+    expect(arabic[0].dateLabel).toBe(formatArticleDate('2027-03-02', 'ar'));
+  });
+
+  it('matches a whole language tag in any case, and reads a malformed one as the site’s', () => {
+    let s = createStarterState('business', 'Studio', false);
+    s.site.language = 'en';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_au', title: 'Sydney opening', starter: 'article', articleDate: '2026-10-01' },
+      { type: 'page.create', pageId: 'pg_en', title: 'Newer news', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_bad', title: 'Odd tag', starter: 'article', articleDate: '2026-11-01' },
+      { type: 'page.create', pageId: 'pg_au_home', title: 'Australia' }
+    ]).state;
+    s.pages.pg_au.language = 'en-AU';
+    s.pages.pg_au_home.language = 'EN-au';
+    s.pages.pg_bad.language = 'not a tag!';
+    expect(articleRows(s, 'articles', 'pg_au_home', 1).map((r) => [r.id, r.dateLabel])).toEqual([['pg_au', '1 October 2026']]);
+    expect(articleRows(s, 'articles', s.site.homePageId).map((r) => r.id)).toEqual(['pg_en', 'pg_bad']);
+    expect(articleRows(s, 'currentPage', 'pg_bad')[0].dateLabel).toBe('November 1, 2026');
+    // Without a page (the shared header or footer) every language is listed, each dated in its own.
+    expect(articleRows(s, 'articles', undefined).map((r) => [r.id, r.dateLabel])).toEqual([
+      ['pg_en', 'December 1, 2026'],
+      ['pg_bad', 'November 1, 2026'],
+      ['pg_au', '1 October 2026']
+    ]);
+  });
+});

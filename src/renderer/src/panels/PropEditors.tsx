@@ -40,7 +40,7 @@ import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { pagesToAdd, teaserFieldNote } from '../lib/page-teasers';
 import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
-import { articleRows, feedLimit, pageArticle } from '@shared/articles';
+import { articleListedOn, articleRows, feedLimit, pageArticle } from '@shared/articles';
 import { entryQuery, feedCollection, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { findEntry, hasDetailPages } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
@@ -3327,13 +3327,16 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
   const newsEmpty = (): ComputedEmpty => {
     const articles = Object.values(state.pages).filter((p) => pageArticle(p));
     if (!articles.length) return { text: `This site has no dated articles. ${RETIRED_ARTICLES}`, action: openPosts };
-    const others = articles.filter((p) => p.id !== pageId);
-    if (!others.length) return { text: `The only dated article is this page, and a news list leaves its own page out. ${RETIRED_ARTICLES}`, action: openPosts };
+    // A news list shows the articles in its page's language only.
+    const inLanguage = articles.filter((p) => articleListedOn(state, p, pageId));
+    if (!inLanguage.length) return { text: 'No dated article is in this page’s language. A news list shows only the articles in the language of the page it is on.', action: openPages };
+    const others = inLanguage.filter((p) => p.id !== pageId);
+    if (!others.length) return { text: `The only dated article${inLanguage.length < articles.length ? ' in this page’s language' : ''} is this page, and a news list leaves its own page out. ${RETIRED_ARTICLES}`, action: openPosts };
     const draft = (p: PageDoc) => p.draft === true && p.id !== state.site.homePageId;
     const hidden = (p: PageDoc) => pageArticle(p)!.hidden === true;
     const one = others.length === 1;
     // “Other” only when this page is an article too.
-    const other = others.length < articles.length ? ' other' : '';
+    const other = others.length < inLanguage.length ? ' other' : '';
     if (others.every((p) => draft(p) && !hidden(p))) return { text: `${one ? `The one${other} dated article is a draft. Publish it` : `All ${others.length}${other} dated articles are drafts. Publish one`} to show it here.`, action: one ? { label: 'Open page settings', run: () => openPageSettings(others[0].id) } : openPages };
     if (others.every((p) => hidden(p) && !draft(p))) return { text: `${one ? `The one${other} dated article is hidden from news lists.` : `All ${others.length}${other} dated articles are hidden from news lists.`} ${RETIRED_ARTICLES}`, action: openPosts };
     return { text: 'No dated article can show here: drafts, articles hidden from news lists and this page itself are left out.', action: openPages };

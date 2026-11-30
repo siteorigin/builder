@@ -5,6 +5,7 @@
  * whenever the site is generated. Nothing here runs in the exported site: the generator writes the results out.
  */
 import type { LinkValue, ListFeed, PageArticle, PageDoc, ProjectState } from './types';
+import { pageLanguage, sameLanguage } from './languages';
 
 /** Whether `s` is a real calendar date written as YYYY-MM-DD. */
 export function isArticleDate(s: unknown): s is string {
@@ -31,7 +32,7 @@ export function pageArticle(page: PageDoc | undefined): PageArticle | undefined 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /**
- * A publication date as readers of the site's language write it ("14 November 2026", "November 14, 2026"). The date
+ * A publication date as readers of a language write it ("14 November 2026", "November 14, 2026"). The date
  * is a calendar day, not an instant, so it is formatted in UTC and never moves a day with the computer's time zone.
  * A language tag the platform does not know falls back to English.
  */
@@ -56,18 +57,30 @@ export function formatArticleDate(date: string, language: string | undefined): s
 }
 
 /**
- * The articles a news list shows, newest first: every article the website publishes (not a draft) that is not
- * hidden from news lists, except `exceptPageId` (the page the list is on). Articles of the same day are ordered by
- * page ID, which no rename, move or reordering of the pages changes, so they never trade places on their own.
+ * Whether an article belongs on a news list placed on `hostPageId`: one in the same language as that page, so a
+ * list on the French Home page shows the French articles and not their translations. Without a page (the shared
+ * header or footer, written once for every page) every language belongs.
  */
-export function listedArticles(state: ProjectState, exceptPageId?: string): PageDoc[] {
+export function articleListedOn(state: ProjectState, article: PageDoc, hostPageId: string | undefined): boolean {
+  const host = hostPageId !== undefined && Object.hasOwn(state.pages, hostPageId) ? state.pages[hostPageId] : undefined;
+  return !host || sameLanguage(pageLanguage(state.site, article), pageLanguage(state.site, host));
+}
+
+/**
+ * The articles a news list shows, newest first: every article the website publishes (not a draft) that is not
+ * hidden from news lists, in the language of `hostPageId` (the page the list is on), except that page itself.
+ * Articles of the same day are ordered by page ID, which no rename, move or reordering of the pages changes, so they
+ * never trade places on their own.
+ */
+export function listedArticles(state: ProjectState, hostPageId?: string): PageDoc[] {
   const out: PageDoc[] = [];
   for (const id of Object.keys(state.pages)) {
     const page = state.pages[id];
     const a = pageArticle(page);
-    if (!a || a.hidden === true || id === exceptPageId) continue;
+    if (!a || a.hidden === true || id === hostPageId) continue;
     // A draft is not part of the website (the generator's isDraftPage): the Home page never is one.
     if (page.draft === true && id !== state.site.homePageId) continue;
+    if (!articleListedOn(state, page, hostPageId)) continue;
     out.push(page);
   }
   return out.sort((a, b) => {
@@ -91,7 +104,7 @@ export interface ArticleRow {
   title: string;
   /** YYYY-MM-DD, for the `datetime` of a time element; empty on a page that is not an article. */
   date: string;
-  /** The date as readers of the site's language write it. */
+  /** The date as readers of the article's own language write it, wherever the row shows. */
   dateLabel: string;
   byline: string;
   excerpt: string;
@@ -107,7 +120,7 @@ export function articleRow(state: ProjectState, page: PageDoc): ArticleRow {
     pageLink: { type: 'page', target: page.id },
     title: page.title,
     date: a?.date ?? '',
-    dateLabel: a ? formatArticleDate(a.date, state.site.language) : '',
+    dateLabel: a ? formatArticleDate(a.date, pageLanguage(state.site, page)) : '',
     // A hand-edited document may hold anything here: only text is shown.
     byline: typeof a?.byline === 'string' ? a.byline.trim() : '',
     excerpt: typeof a?.excerpt === 'string' ? a.excerpt.trim() : ''
@@ -115,8 +128,8 @@ export function articleRow(state: ProjectState, page: PageDoc): ArticleRow {
 }
 
 /**
- * The rows a computed list holds where it is placed. `articles`: the site's listed articles, newest first, leaving
- * out the page the list is on. `currentPage`: that page itself (its title, and its date, byline and excerpt while it
+ * The rows a computed list holds where it is placed. `articles`: the site's listed articles in the language of the
+ * page the list is on, newest first, leaving out that page itself. `currentPage`: that page itself (its title, and its date, byline and excerpt while it
  * is an article). `pageId` is the page the list renders on, through any designs in between; without one (a list in
  * the shared header or footer, written once for every page) `articles` lists every article and `currentPage` is
  * empty. `max` keeps the newest that many.
