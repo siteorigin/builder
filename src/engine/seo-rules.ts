@@ -30,6 +30,7 @@ import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-d
 import { inspectEntryStructuredData, typePhrase as entryTypePhrase, type EntryStructuredIssue } from '@shared/entry-structured-data';
 import { liveRedirects, publishedState } from '@generator/index';
 import { loopEntries } from '@generator/collection-loops';
+import { listedDocuments } from '@generator/llms';
 import { bodyImageProblems } from './collections';
 import type { SeoAuditContext, SeoAuditRule } from './seo-audit';
 
@@ -510,7 +511,8 @@ const agenticDiscovery: SeoAuditRule = {
         })
       ];
     }
-    if (documents.some((d) => d.visibility.llms)) return [];
+    // A collection's index the website publishes is listed too (generator/llms.ts).
+    if (documents.some((d) => d.visibility.llms) || listedDocuments(state).length) return [];
     return [
       finding('agentic', {
         severity: 'warning',

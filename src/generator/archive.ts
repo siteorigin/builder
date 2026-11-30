@@ -17,7 +17,8 @@ import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
 import type { NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { HEADER_NOTE, RUNTIME_DIR, breadcrumbContext, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { hasMarkdownMirror } from './llms';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
 
@@ -183,6 +184,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
   // address and, once the site has a public URL, the site's structured data with its trail from Home.
   const head = seoHead(state, archiveMetadata(state, here), { article: false, alternates: [] });
+  // A collection's index has a Markdown copy beside it for AI agents, while the site writes them (see generator/llms.ts).
+  if (!here.term && here.page === 1 && hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })) head.push(MARKDOWN_ALTERNATE);
   const graph = archiveGraphScript(state, collectionId, route);
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   if (here.prev) head.push(`\t<link rel="prev" href=${href(here.prev)} />`);
