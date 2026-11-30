@@ -2035,7 +2035,7 @@ const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload th
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
-const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301) to where it leads now, keeping the query of a move within the site, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
+const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
 
 \`\`\`sh
 node build/index.js
@@ -2194,7 +2194,7 @@ On a site with Home in more than one language, the page reads in the language of
 
 ### Redirects
 
-When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`) has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
+When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301), or a temporary one (302), instead. Where a redirect names a query of its own, it takes the place of the old link's on Cloudflare Pages and Netlify; check what another host does with the old link's query once the website is there. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`) has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
 
 ${README_HOSTS[host].redirects}
 
@@ -3226,7 +3226,7 @@ const NODE_ENGINES = { node: '>=22.17.0' };
 export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false): string {
   return `# ${name}
 
-This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301) to where it leads now, keeping the query of a move within the site, so the host needs no redirect rules.
+This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
 
 ## Starting it
 

@@ -22,7 +22,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
-import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
+import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { NOT_IN_FOLDER } from '@shared/api';
@@ -1140,7 +1140,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       target.notes.push(`Its old address (${target.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
     }
   };
-  const sentTo = (o: RouteOwner, route: string) => o.kind === 'redirect' && 'to' in o && typeof o.to === 'string' && lower(o.to) === lower(route);
+  const sentTo = (o: RouteOwner, route: string) => o.kind === 'redirect' && 'to' in o && typeof o.to === 'string' && redirectTargetKey(o.to) === lower(route);
   source.posts.forEach((p, i) => {
     const was = already.get(p.key);
     const at = was && !p.unread && p.oldPath ? onWebsite(mount, p.oldPath) : null;
@@ -1243,8 +1243,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       if (was) {
         // Followed through any other old addresses it leads on through, as the website follows them.
         let end = was;
-        for (let hops = 0; typeof end.to === 'string' && kept.has(lower(end.to)) && hops < 20; hops++) end = kept.get(lower(end.to))!;
-        if (typeof end.to === 'string' && lower(end.to) === lower(to)) return null;
+        for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++) end = kept.get(redirectTargetKey(end.to))!;
+        if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) return null;
         const holder = taken.get(k);
         return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
@@ -1284,7 +1284,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const earlierTerm = (address: string, tax: TaxonomyId): { id: string; keys: string[] } | undefined => {
       const from = websiteRoute(mount, address);
       const r = from === null ? undefined : kept.get(lower(from));
-      const to = r && r.archiveOf === collectionId && 'to' in r && typeof r.to === 'string' ? lower(r.to) : undefined;
+      const to = r && r.archiveOf === collectionId && 'to' in r && typeof r.to === 'string' ? redirectTargetKey(r.to) : undefined;
       const sent = to?.match(/\/([^/]+)\/$/)?.[1];
       const id = sent && to === lower(archiveRoute(route, { taxonomy: tax, id: sent }, 1)) ? sent : '';
       const fromSite = Object.values(existing?.entries ?? {}).some((e) => e.imported?.kind === 'wordpress' && e.imported.site === source.siteKey && !!e.terms?.[tax]?.includes(id));

@@ -1,6 +1,7 @@
 /**
  * The hosts' own rules for the old addresses kept working: an HTTP 301 (moved permanently) from each old address
- * straight to where it leads now, which search engines read as the page having moved. Each old address also keeps its
+ * straight to where it leads now, which search engines read as the page having moved, or an HTTP 302 for one that is
+ * only temporary. Each old address also keeps its
  * page (see generateRedirect), which sends visitors on from any host, but with HTTP 200, as a page that is there.
  *
  * `_redirects` (in static/, so a build puts it at the root of the website) is read by Cloudflare Pages and Netlify,
@@ -25,13 +26,13 @@
  * it, and a responsive copy shares its original's hash, so those addresses keep the host's own caching.
  *
  * A website built as a Node.js server (SiteDoc.deployTarget) is not served by these hosts' own static serving, so it
- * gets neither redirect file: the server answers each old address with the same HTTP 301 itself, from a route module
+ * gets neither redirect file: the server answers each old address with the same HTTP 301 or 302 itself, from a route module
  * beside the old address's page (generateRedirectModule), and a file's from the site's server hook
  * (generateSiteHandle).
  */
 import { isFileAddress, routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
-import { isExternalRedirect, resolveRedirects } from '@shared/redirects';
+import { encodedSuffix, isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived } from './cache';
@@ -65,19 +66,40 @@ export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost 
   return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' ? site.redirectHost : 'cloudflare';
 }
 
-/** Each old address the website keeps, and where it sends visitors in the end, as routes. */
-function redirectPairs(state: ProjectState): Array<[from: string, to: string]> {
-  return derived(state, 'redirectPairs', (s) => resolveRedirects(s).live.map((r): [string, string] => [r.from, r.to]));
+/** An old address the website keeps, where it sends visitors in the end, and the status that sends them. */
+type Rule = { from: string; to: string; suffix: string; status: 301 | 302 };
+
+function redirectRules(state: ProjectState): Rule[] {
+  return derived(state, 'redirectRules', (s) => resolveRedirects(s).live.map((r): Rule => ({ from: r.from, to: r.to, suffix: encodedSuffix(r.query, r.hash), status: r.temporary ? 302 : 301 })));
 }
 
 /** An address as the website has it: under its sub-path, escaped as a browser sends it. */
 const publicPath = (mount: string, route: string) => mount + routeUrl(route);
+
+/** Where a rule sends visitors, as the host writes it: another site's address as it is kept. */
+const destinationOf = (mount: string, r: Rule) => (isExternalRedirect(r.to) ? r.to : publicPath(mount, r.to) + r.suffix);
 
 /**
  * The paths an old address is asked for at, for a host that matches them exactly: a route with its trailing slash and
  * without, and a file's as it is, the only way its old website answered.
  */
 const spellings = (from: string, path: string): string[] => (isFileAddress(from) ? [path] : [path, path.replace(/\/$/, '')]);
+
+/** The longest line Cloudflare Pages reads in `_redirects`: it ignores a longer one. */
+const CLOUDFLARE_LINE_MAX = 1000;
+
+/**
+ * The old addresses whose rule is too long for Cloudflare Pages, which would leave it out without a word: a long
+ * address sent on with the queries and sections of a chain. Empty for another host, and for a Node.js server.
+ */
+export function overlongHostRules(state: ProjectState): string[] {
+  if (runsOnNode(state.site) || redirectHost(state.site) !== 'cloudflare') return [];
+  const mount = siteMount(state.site);
+  return redirectRules(state).flatMap((r) => (`${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}`.length > CLOUDFLARE_LINE_MAX ? [r.from] : []));
+}
+
+/** What Project health and the export say about one of them. */
+export const overlongRuleMessage = (from: string) => `The rule for the old address ${from} is too long for Cloudflare Pages, which leaves it out. Shorten where it sends visitors (its query or section, say) in Site settings, under Redirects.`;
 
 /**
  * The site's `_redirects`, for the host it names (see the top of this file): null while it keeps no old address.
@@ -86,17 +108,18 @@ const spellings = (from: string, path: string): string[] => (isFileAddress(from)
 export function generateHostRedirects(state: ProjectState): string | null {
   // A Node.js server reads no host's rules: it answers its old addresses itself (generateRedirectModule).
   if (runsOnNode(state.site)) return null;
-  const pairs = redirectPairs(state);
-  if (!pairs.length) return null;
+  const rules = redirectRules(state);
+  if (!rules.length) return null;
   const mount = siteMount(state.site);
   const netlify = redirectHost(state.site) === 'netlify';
-  const lines = pairs.flatMap(([from, to]) => {
-    const source = publicPath(mount, from);
-    const target = isExternalRedirect(to) ? to : publicPath(mount, to);
-    return netlify ? [`${source} ${target} 301!`] : spellings(from, source).map((s) => `${s} ${target} 301`);
+  const lines = rules.flatMap((r) => {
+    const source = publicPath(mount, r.from);
+    const target = destinationOf(mount, r);
+    return netlify ? [`${source} ${target} ${r.status}!`] : spellings(r.from, source).map((s) => `${s} ${target} ${r.status}`);
   });
+  const kinds = rules.some((r) => r.status === 302) ? 'a permanent (HTTP 301) or temporary (HTTP 302) redirect' : 'a permanent redirect (HTTP 301)';
   const header = [
-    '# Old addresses of this website, each sent on to where it is now with a permanent redirect (HTTP 301).',
+    `# Old addresses of this website, each sent on to where it is now with ${kinds}.`,
     `# Written for ${netlify ? 'Netlify' : 'Cloudflare Pages'} by SiteOrigin Builder from siteorigin/site.json.`
   ];
   return [...header, ...lines].join('\n') + '\n';
@@ -137,22 +160,21 @@ export function yieldsToOwnFile(path: string, content: string | Uint8Array): boo
 
 /**
  * The site's `vercel.json` while its host is Vercel, null otherwise: the caching rule of `_headers` (see
- * generateHostHeaders), and the HTTP 301 rules while the site keeps an old address.
+ * generateHostHeaders), and the HTTP 301 and 302 rules while the site keeps an old address.
  */
 export function generateVercelConfig(state: ProjectState): string | null {
   if (redirectHost(state.site) !== 'vercel' || runsOnNode(state.site)) return null;
-  const pairs = redirectPairs(state);
+  const rules = redirectRules(state);
   const mount = siteMount(state.site);
   const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
     // Under a sub-path the mount's own address, served without a trailing slash, takes the headers too.
     { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
   ];
-  if (!pairs.length) return JSON.stringify({ headers }, null, '\t') + '\n';
+  if (!rules.length) return JSON.stringify({ headers }, null, '\t') + '\n';
   // Vercel matches the address as given, so each old address has a rule for each way it is asked for (spellings).
-  const redirects = pairs.flatMap(([from, to]) => {
-    const source = publicPath(mount, from);
-    const destination = isExternalRedirect(to) ? to : publicPath(mount, to);
-    return spellings(from, source).map((s) => ({ source: s, destination, statusCode: 301 }));
+  const redirects = rules.flatMap((r) => {
+    const source = publicPath(mount, r.from);
+    return spellings(r.from, source).map((s) => ({ source: s, destination: destinationOf(mount, r), statusCode: r.status }));
   });
   return JSON.stringify({ headers, redirects }, null, '\t') + '\n';
 }

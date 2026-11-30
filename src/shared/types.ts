@@ -1426,8 +1426,11 @@ export interface SiteIdentity {
  * one the author added, rather than one a move recorded. `archiveOf` marks one a collection's move recorded for a page
  * of its archive (its index, a later page, a category's), by the collection's ID: the collection's later moves send
  * it on to the page's new address, and the collection takes the address back when it returns there (#1548).
+ *
+ * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). `temporary` marks one that is
+ * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
  */
-export type SiteRedirect = { from: string; custom?: true; archiveOf?: string } & (
+export type SiteRedirect = { from: string; custom?: true; temporary?: true; archiveOf?: string } & (
   | { pageId: string; entryId?: never; to?: never }
   | { entryId: string; pageId?: never; to?: never }
   | { to: string; pageId?: never; entryId?: never }

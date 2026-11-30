@@ -12,7 +12,7 @@ import { applyOps } from '../store';
 
 /** What each host choice writes beside the website, as the select's hint says it. */
 const HOST_HINTS: Record<RedirectHost, string> = {
-  cloudflare: 'Sends old addresses on with a permanent (301) redirect, written to _redirects as Cloudflare Pages reads it. Other hosts still send visitors on from each old address’s own page.',
+  cloudflare: 'Sends old addresses on with a 301 or 302 redirect, written to _redirects as Cloudflare Pages reads it. Other hosts still send visitors on from each old address’s own page.',
   netlify: 'Writes _redirects as Netlify reads it, with each rule forced past the old address’s page.',
   vercel: 'Writes vercel.json beside the website, and _redirects for Cloudflare Pages.'
 };
@@ -27,6 +27,7 @@ interface Draft {
   pageId: string;
   entryId: string;
   to: string;
+  temporary: boolean;
   revision?: number;
   /** The redirect as it was when the form opened: one changed or removed since is never written over. */
   was?: string;
@@ -59,7 +60,7 @@ function destination(state: ProjectState, r: SiteRedirect, live: LiveRedirect | 
  * Site settings, under Redirects: the old addresses the site keeps working, recorded when pages and posts move from an
  * address the website was exported with (or a published post's), or added
  * by the author, each with where it sends visitors and what Project health finds wrong with it, and the host the
- * website's 301 rules are written for. Each change is one step of the history, so Undo takes it back.
+ * website's redirect rules are written for. Each change is one step of the history, so Undo takes it back.
  */
 export function RedirectsFields({ state, problems, revision }: { state: ProjectState; problems: ReadonlyArray<{ site?: string; message: string; severity: string }>; revision?: number }) {
   const uid = useId();
@@ -111,7 +112,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
   const open = (r: SiteRedirect | null) => {
     setError(null);
     const kind: Kind = !r ? 'page' : r.pageId !== undefined ? 'page' : r.entryId !== undefined ? 'post' : 'path';
-    setDraft({ from: r?.from ?? null, typed: '', kind, pageId: r?.pageId ?? pages[0]?.id ?? '', entryId: r?.entryId ?? posts[0]?.entry.id ?? '', to: r?.to ?? '', revision, was: r ? JSON.stringify(r) : undefined, opened: ++openings.current });
+    setDraft({ from: r?.from ?? null, typed: '', kind, pageId: r?.pageId ?? pages[0]?.id ?? '', entryId: r?.entryId ?? posts[0]?.entry.id ?? '', to: r?.to ?? '', temporary: r?.temporary === true, revision, was: r ? JSON.stringify(r) : undefined, opened: ++openings.current });
   };
   const save = async () => {
     if (!draft) return;
@@ -123,8 +124,12 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
     // A page or post that has gone is never saved again as the destination: the form asks for its replacement.
     if (draft.kind === 'page' && !pages.some((p) => p.id === draft.pageId)) return setError({ field: 'target', message: 'Choose the page it sends visitors to now.' });
     if (draft.kind === 'post' && !posts.some((p) => p.entry.id === draft.entryId)) return setError({ field: 'target', message: 'Choose the entry it sends visitors to now.' });
-    const target = draft.kind === 'page' ? { pageId: draft.pageId } : draft.kind === 'post' ? { entryId: draft.entryId } : { to: to.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(to) ? to : `/${to}` };
-    const op: EditOperation = draft.from === null ? { type: 'redirect.add', from: typed.startsWith('/') ? typed : `/${typed}`, ...target } : { type: 'redirect.update', from: draft.from, ...target };
+    // A query or section alone is not taken for Home's: it is refused, asking for the address it follows.
+    const target = draft.kind === 'page' ? { pageId: draft.pageId } : draft.kind === 'post' ? { entryId: draft.entryId } : { to: /^[/?#]/.test(to) || /^[a-z][a-z0-9+.-]*:/i.test(to) ? to : `/${to}` };
+    const op: EditOperation =
+      draft.from === null
+        ? { type: 'redirect.add', from: typed.startsWith('/') ? typed : `/${typed}`, ...target, ...(draft.temporary ? { temporary: true } : {}) }
+        : { type: 'redirect.update', from: draft.from, ...target, temporary: draft.temporary };
     // Against the project as it was when the form opened: a redirect removed and made again meanwhile is not changed.
     const done = await applyOps([op], draft.from === null ? 'Add redirect' : 'Change redirect', undefined, draft.revision);
     // The list shows the change before the save is answered (on a slow disk, long before), so the author may already
@@ -217,10 +222,27 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
         </Field>
       )}
       {draft.kind === 'path' && (
-        <Field label="Address" info="An address of this site, or another site’s full https:// address." error={error?.field === 'to' ? error.message : undefined}>
+        <Field label="Address" info="An address of this site, which may end in a query or a section (/pricing/?term=annual, /docs/#sign-in), or another site’s full https:// address." error={error?.field === 'to' ? error.message : undefined}>
           <input id={`${uid}-path`} className="input" value={draft.to} placeholder="/blog/ or https://shop.example.com/" onChange={(e) => (setError(null), setDraft({ ...draft, to: e.target.value }))} />
         </Field>
       )}
+      <div className="so-redirect-kinds">
+        <span className="field-label" id={`${uid}-status`}>
+          Redirect type
+        </span>
+        <Segmented<'301' | '302'>
+          radio
+          full
+          labelledBy={`${uid}-status`}
+          value={draft.temporary ? '302' : '301'}
+          onChange={(v) => setDraft({ ...draft, temporary: v === '302' })}
+          options={[
+            { value: '301', label: 'Permanent (301)' },
+            { value: '302', label: 'Temporary (302)' }
+          ]}
+        />
+        <p className="field-hint">{draft.temporary ? 'For now only: browsers and search engines keep asking for the old address.' : 'For a move that is here to stay: browsers and search engines remember it.'}</p>
+      </div>
       <div className="so-redirect-actions">
         <button type="button" className="btn btn-sm" onClick={close}>
           Cancel
@@ -236,7 +258,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
     <div ref={root} className="so-redirects-fields">
       {/* A Node.js server reads no host's redirect rules: the server answers each old address itself (generator/host-redirects.ts). */}
       {runsOnNode(state.site) ? (
-        <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301). No host rules are needed.</p>
+        <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301){list.some((r) => r.temporary) ? ', or a temporary one (302)' : ''}. No host rules are needed.</p>
       ) : (
         <Field label="Published on" info={HOST_HINTS[host]}>
           <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
@@ -252,6 +274,8 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
         <ul className="so-redirects" aria-label="Redirects">
           {list.map((r) => {
             const where = destination(state, r, live.get(r.from));
+            // A permanent one that leads through a temporary one is sent as temporary.
+            const status = r.temporary ? 'Temporary (302)' : live.get(r.from)?.temporary ? 'Sent as temporary (302), through a temporary one' : '';
             const held = draftAt.get(r.from.toLowerCase());
             const found = findings(r.from);
             const tone = found.some((d) => d.severity === 'error') ? ' has-error' : found.length ? ' has-warning' : '';
@@ -264,6 +288,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
                   </div>
                   <div className="so-redirect-meta faint">
                     {r.custom ? 'Added by you' : 'Recorded when it moved'}
+                    {status ? ` · ${status}` : ''}
                     {where.draft ? ' · to a draft, not exported yet' : ''}
                   </div>
                   {held && <div className="so-redirect-meta faint">Draft “{held.title}” takes it over once published</div>}

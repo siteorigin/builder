@@ -3,6 +3,7 @@
  * every address held once across pages, old page addresses, collections and entries; links to entries kept or
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
+import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
@@ -291,7 +292,7 @@ function releaseArchiveAddresses(state: ProjectState, collectionId: string, pref
     if (tail === null) return false;
     if (!only) return true;
     const t = tail.toLowerCase();
-    return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && to.toLowerCase().endsWith(`/${t}`);
+    return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
   const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
   if (rest.length !== list.length) setKeptAddresses(state, rest);
@@ -374,13 +375,15 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
   };
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
-    // One leading to a page of the archive at the old address, or kept at one while the archive was off there.
-    const rest = archivePathTail(from, r.to, read) ?? archivePathTail(from, r.from, read);
+    // One leading to a page of the archive at the old address, or kept at one while the archive was off there. Its
+    // query and section go with it.
+    const target = splitRedirectTarget(r.to);
+    const rest = archivePathTail(from, target.path, read) ?? archivePathTail(from, r.from, read);
     if (rest === null) return [r];
     const to = `${prefix}${rest}`;
     if (to.toLowerCase() === r.from.toLowerCase()) return archived ? [] : [r];
     const occupied = held ?? (gone(rest) ? (index ??= routeIndex(state)) : undefined);
-    return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to }];
+    return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to: to + target.query + target.hash }];
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
@@ -1408,7 +1411,7 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const heir: { entryId: string } | { pageId: string } | null = op.replacementEntryId !== undefined ? { entryId: op.replacementEntryId } : op.replacementPageId !== undefined ? { pageId: op.replacementPageId } : null;
   const kept = keptAddresses(state);
   if (handed.length || (reclaimed && heir)) {
-    const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir }] : []));
+    const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir, ...(r.temporary ? { temporary: true as const } : {}) }] : []));
     if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       rest.push({ from: current!, ...heir });
