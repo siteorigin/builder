@@ -709,7 +709,8 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
         {
           operations: [
             { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/', starter: 'empty' },
-            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' }
+            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' },
+            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 1, componentId: 'cta.banner' }
           ]
         },
         { label: 'AI', source: 'ai', runId: 'run_workshops', history: false }
@@ -720,11 +721,13 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     expect(JSON.stringify(s.state.themeLock)).not.toBe(lockBefore);
     const hero = Object.values(s.state.components).find((d) => d.componentId === 'hero.centered')!;
     expect(hero.owner).toBe('theme');
+    const banner = Object.values(s.state.components).find((d) => d.componentId === 'cta.banner')!;
     const entryId = s.historyInfo().entries.find((e) => e.runId === 'run_workshops')!.id;
     const changes = (await s.reviewAiEntry(entryId)).review!.changes;
     expect(changes).toEqual([
       { owner: 'Workshops', property: 'Page', change: 'added', after: '/workshops/' },
-      { owner: 'Workshops', property: 'Section', change: 'added', after: hero.name }
+      { owner: 'Workshops', property: 'Section', change: 'added', after: hero.name },
+      { owner: 'Workshops', property: 'Section', change: 'added', after: banner.name }
     ]);
     // Taken back, the section is still named by the definition the turn wrote.
     await ok(s.undo());
@@ -732,26 +735,58 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     expect((await s.reviewAiEntry(entryId)).review!.changes).toEqual(changes);
   });
 
-  it('#2275: still says a theme switched, a theme section updated or removed, and a project component added', async () => {
+  it('#2275: still says a theme switched or refreshed, a theme section brought in but not placed, changed or removed, a project component, and a page added mid-order', async () => {
     const { s } = await make();
     const lock = s.state.themeLock;
     const pin = { componentId: 'hero.centered', version: '1.0.0', hash: 'abc' };
-    const at = (path: string, before: unknown, after: unknown) => stepChanges([{ path, before, after }], s.state);
     const LOCK = 'siteorigin/theme-lock.json';
-    // A pin added for a section brought in, the theme the same: nothing to say.
-    expect(at(LOCK, lock, { ...lock, components: { ...lock.components, theme_x: pin } })).toEqual([]);
-    expect(at(LOCK, lock, { ...lock, theme: { ...lock.theme, id: 'other' } })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
-    const [first] = Object.keys(lock.components);
-    expect(at(LOCK, lock, { ...lock, components: { ...lock.components, [first]: { ...lock.components[first], hash: 'new' } } })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
-    const { [first]: _gone, ...rest } = lock.components;
-    expect(at(LOCK, lock, { ...lock, components: rest })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
-    expect(at(LOCK, null, lock)).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'added' }]);
     const DOC = 'siteorigin/components/theme_x/component.json';
-    const theme = { id: 'theme_x', name: 'Centered hero', owner: 'theme' };
-    expect(at(DOC, null, theme)).toEqual([]);
+    const theme = { id: 'theme_x', name: 'Centered hero', owner: 'theme', dependencies: ['theme_dep'] };
+    const dep = { id: 'theme_dep', name: 'Badge', owner: 'theme' };
+    const PAGE = 'siteorigin/pages/pg_workshops.json';
+    const page = { title: 'Workshops', route: '/workshops/', rootIds: ['n_hero'], nodes: { n_hero: { id: 'n_hero', kind: 'instance', definitionId: 'theme_x', props: {} } } };
+    const pins: typeof lock = { ...lock, components: { ...lock.components, theme_x: pin, theme_dep: { ...pin, componentId: 'badge' } } };
+    const docs = [
+      { path: PAGE, before: null, after: page },
+      { path: DOC, before: null, after: theme },
+      { path: 'siteorigin/components/theme_dep/component.json', before: null, after: dep },
+      { path: LOCK, before: lock, after: pins }
+    ];
+    const placedRows = [
+      { owner: 'Workshops', property: 'Page', change: 'added', after: '/workshops/' },
+      { owner: 'Workshops', property: 'Section', change: 'added', after: 'Centered hero' }
+    ];
+    // Placed with what it needs, the theme the same: the page says it all.
+    expect(stepChanges(docs, s.state)).toEqual(placedRows);
+    // Brought in but placed nowhere (taken out again in the same turn): the definitions and the pins are news.
+    expect(stepChanges(docs.slice(1), s.state)).toEqual([
+      { owner: 'Centered hero', property: 'Component', change: 'added' },
+      { owner: 'Badge', property: 'Component', change: 'added' },
+      { owner: 'Site styles', property: 'Theme', change: 'changed' }
+    ]);
+    const withLock = (after: unknown) => stepChanges([...docs.slice(0, 3), { path: LOCK, before: lock, after }], s.state).slice(2);
+    const themeRow = [{ owner: 'Site styles', property: 'Theme', change: 'changed' }];
+    expect(withLock({ ...pins, theme: { ...lock.theme, id: 'other' } })).toEqual(themeRow);
+    expect(withLock({ ...pins, theme: { ...lock.theme, version: '9.9.9' } })).toEqual(themeRow);
+    expect(withLock({ ...pins, schemaVersion: lock.schemaVersion + 1 })).toEqual(themeRow);
+    const [first] = Object.keys(lock.components);
+    expect(withLock({ ...pins, components: { ...pins.components, [first]: { ...lock.components[first], hash: 'new' } } })).toEqual(themeRow);
+    const { [first]: _gone, ...rest } = pins.components;
+    expect(withLock({ ...pins, components: rest })).toEqual(themeRow);
+    // A pin for something no placement brought in, or one that isn't a pin.
+    expect(withLock({ ...pins, components: { ...pins.components, theme_other: pin } })).toEqual(themeRow);
+    expect(withLock({ ...lock, components: { ...lock.components, theme_x: null, theme_dep: pin } })).toEqual(themeRow);
+    expect(stepChanges([{ path: LOCK, before: null, after: lock }], s.state)).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'added' }]);
+    const at = (path: string, before: unknown, after: unknown) => stepChanges([{ path, before, after }], s.state);
     expect(at(DOC, theme, { ...theme, name: 'Centered hero 2' })).toEqual([{ owner: 'Centered hero 2', property: 'Component', change: 'changed' }]);
     expect(at(DOC, theme, null)).toEqual([{ owner: 'Centered hero', property: 'Component', change: 'removed' }]);
-    expect(at(DOC, null, { ...theme, owner: 'project', name: 'Shop' })).toEqual([{ owner: 'Shop', property: 'Component', change: 'added' }]);
+    // A project component is the author's own, placed or not.
+    expect(stepChanges([docs[0], { path: DOC, before: null, after: { ...theme, owner: 'project', name: 'Shop' } }], s.state)).toContainEqual({ owner: 'Shop', property: 'Component', change: 'added' });
+    // The site's page order: a page added at the end says nothing of it, one put in the middle does.
+    const site = (pageOrder: string[]) => ({ ...s.state.site, pageOrder });
+    const order = s.state.site.pageOrder;
+    expect(at('siteorigin/site.json', site(order), site([...order, 'pg_workshops']))).toEqual([]);
+    expect(at('siteorigin/site.json', site(order), site([order[0], 'pg_workshops', ...order.slice(1)]))).toEqual([{ owner: 'Site settings', property: 'Page order', change: 'changed' }]);
   });
 
   it('#1910: names a change to the not-found page’s wording, in any language, apart from the rest of the site’s wording', async () => {
