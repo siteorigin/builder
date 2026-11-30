@@ -203,7 +203,8 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
   const keep = new Set<number>();
   /** What each generated file was when checked here (null: nothing there), to be checked again just before it is acted on. */
   const seen = new Map<number, string | null>();
-  const hashAt = (abs: string) => fs.readFile(abs).then(sha, () => null);
+  // Something there that cannot be read is no file of the plan's either.
+  const hashAt = (abs: string) => fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'unreadable'));
   for (const [i, step] of plan.entries()) {
     // Only a file, or nothing yet, is replaced or taken away: never a folder or a pipe, which a read could wait on.
     const at = await fs.lstat(targets[i]).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
@@ -229,7 +230,7 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
     const there = copy ? null : await fs.readFile(targets[i]).catch(() => null);
     const bytes = copy ?? there;
     // A generated file that landed and was then taken away by someone else: left for the app to write again.
-    if (!bytes && step.was !== undefined) {
+    if (!staged && !bytes && step.was !== undefined) {
       keep.add(i);
       moves.push(false);
       continue;
@@ -246,18 +247,6 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
       // A page taken away takes its route's folder with it, unless something else is in it.
       if (isGeneratedPath(step.rel)) await removeEmptyDirs(dirname(targets[i]), join(realpathSync(dir), step.rel.split('/')[0]));
     } else if (moves[i]) await moveInto(join(pending, step.staged), targets[i]);
-  }
-  // A generated file kept where it was to be taken away stays claimed as SiteOrigin Builder's (the hash it had), so the
-  // app and the next sync still say it was changed rather than lose track of it.
-  const unremoved = plan.filter((step, i) => keep.has(i) && step.staged === null && typeof step.was === 'string');
-  if (unremoved.length) {
-    const path = await inside(dir, MANIFEST_PATH);
-    const manifest = JSON.parse(await fs.readFile(path, 'utf8').catch(() => 'null')) as { files?: Record<string, string> } | null;
-    if (manifest && typeof manifest === 'object' && manifest.files && typeof manifest.files === 'object') {
-      for (const step of unremoved) manifest.files[step.rel] = step.was as string;
-      manifest.files = Object.fromEntries(Object.entries(manifest.files).sort());
-      await fs.writeFile(path, toJson(manifest));
-    }
   }
   await fs.rm(pending, { recursive: true, force: true });
   return true;

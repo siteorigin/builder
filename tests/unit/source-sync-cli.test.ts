@@ -603,14 +603,11 @@ describe('an exported project with sources', () => {
     expect(readFileSync(join(dir, 'src/routes/y.svelte'), 'utf8')).toBe('y');
     expect(named).toEqual(['src/routes/x.svelte']);
     expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
-    // A removal kept for an edit stays claimed in the manifest as the app's, so it is still said to be changed.
+    // A removal kept for an edit leaves the file as it is.
     mkdirSync(join(dir, 'src/routes/team/cy-lee'), { recursive: true });
     writeFileSync(join(dir, page), 'edited');
-    mkdirSync(join(dir, 'siteorigin'), { recursive: true });
-    writeFileSync(join(dir, 'siteorigin/generated-manifest.json'), JSON.stringify({ files: { [page]: hash('generated') } }));
-    await commitWrites(dir, [{ rel: page, data: null, was: hash('generated') }, { rel: 'siteorigin/generated-manifest.json', data: JSON.stringify({ files: {} }) }]);
+    await commitWrites(dir, [{ rel: page, data: null, was: hash('generated') }]);
     expect(readFileSync(join(dir, page), 'utf8')).toBe('edited');
-    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toEqual({ [page]: hash('generated') });
     // One that landed and was then taken away before the plan was finished is left for the app; the rest lands.
     mkdirSync(join(dir, PENDING_DIR), { recursive: true });
     writeFileSync(join(dir, PENDING_DIR, '1'), 'z');
