@@ -5,7 +5,7 @@ import { checkLocalBaseURL, localContextWindow, localKeyProblem, type LocalToolM
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
-import { answerStart, envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
+import { afterThinking, answerStart, envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
 import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
 
@@ -786,9 +786,12 @@ export class LocalAdapter implements AgentModelAdapter {
     let shown = '';
     let statusOpen = constrained && showStatus;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const think = new ThinkFilter(thinksInPrompt(model));
-    // Where the JSON answer begins in `raw`, once reasoning before it has closed: the status shows only from there.
+    const implicit = thinksInPrompt(model);
+    const think = new ThinkFilter(implicit);
+    // Where the JSON answer begins in `raw`, once reasoning before it has closed: the status shows only from there. A
+    // model that opens its reasoning in the prompt may begin it with a draft object, so its answer waits for the close.
     let answerAt = -1;
+    let searched = 0;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -846,9 +849,12 @@ export class LocalAdapter implements AgentModelAdapter {
               const visible = think.push(content);
               if (visible) yield { type: 'text', delta: visible };
             } else if (statusOpen) {
-              if (answerAt < 0) answerAt = answerStart(raw);
+              if (answerAt < 0) {
+                answerAt = implicit ? afterThinking(raw, searched) : answerStart(raw, searched);
+                searched = Math.max(0, raw.length - '</think>'.length);
+              }
               if (answerAt >= 0 && raw.length - answerAt < 2000) {
-                const status = partialStatus(raw.slice(answerAt));
+                const status = partialStatus(raw, answerAt);
                 if (status && status.text.length > shown.length) {
                   yield { type: 'text', delta: status.text.slice(shown.length) };
                   shown = status.text;

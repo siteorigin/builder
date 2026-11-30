@@ -41,9 +41,10 @@ export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<Local
 
 /**
  * Model families whose chat template opens the `<think>` block in the prompt, so a reply starts inside the reasoning
- * and only its `</think>` shows where the answer begins. Only the last part of a path counts, as for the profiles.
+ * and only its `</think>` shows where the answer begins. Qwen3's coder and 2507 instruct models do not reason. Only
+ * the last part of a path counts, as for the profiles.
  */
-const THINKS_IN_PROMPT = /(?<![a-z0-9])(?:qwen[-_]?3(?![0-9])|qwq|deepseek[-_]?r1(?![0-9]))(?![^\\/]*[\\/])/i;
+const THINKS_IN_PROMPT = /(?<![a-z0-9])(?:qwen[-_]?3(?![0-9])(?![^\\/]*(?:coder|instruct[-_]?2507))|qwq|deepseek[-_]?r1(?![0-9]))(?![^\\/]*[\\/])/i;
 
 export function thinksInPrompt(id: string): boolean {
   return THINKS_IN_PROMPT.test(id);
