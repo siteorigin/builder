@@ -64,6 +64,7 @@ figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line)
 .copy h3,.copy h4,.copy h5,.copy h6{margin:16px 0 4px;line-height:1.3}
 .copy h3{font-size:19px}.copy h4{font-size:17px}.copy h5,.copy h6{font-size:15px}
 .copy p,.copy ul{margin:0 0 8px}
+.copy .copy-group{margin:20px 0 6px;color:var(--soft)}
 .ident{color:var(--soft);border-top:1px solid var(--line);padding-top:16px;font-size:13px}
 `;
 
@@ -117,6 +118,7 @@ async function pageCopy(i: number, title: string, captures: ReviewCapture[], wid
     }
     const text = escapeHtml(b.text);
     if (b.type === 'heading') out += `<h${sheetLevel(b.level)}>${text}</h${sheetLevel(b.level)}>`;
+    else if (b.type === 'group') out += `<p class="copy-group"><strong>${text}</strong></p>`;
     else out += b.type === 'item' ? `<li>${text}</li>` : `<p>${text}</p>`;
   }
   return `${out}${list ? `</${list.tag}>` : ''}${copy.complete ? '' : '<p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p>'}</div>`;

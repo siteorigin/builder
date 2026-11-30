@@ -147,6 +147,10 @@ describe('the offline review sheet', () => {
     copies.set(empty.file, { blocks: [], complete: true });
     copies.set(cut.file, { blocks: [{ type: 'heading', level: 1, text: 'Follow the covered route' }], complete: false });
     const sheet = (captures: ReviewEditionManifest['captures']) => reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images, copies });
+    // A group of the page's copy (its header, a tab's panel) is named in bold between the blocks around it.
+    const grouped = { file: 'text/grouped.json', sha256: 'a'.repeat(64) };
+    copies.set(grouped.file, { blocks: [{ type: 'group', text: 'Header' }, { type: 'text', text: 'Site menu' }, { type: 'group', text: 'Tab: Pricing' }, { type: 'text', text: 'Plans' }], complete: true });
+    expect(await sheet([{ ...desk, copy: grouped }, tablet])).toContain('<p class="copy-group"><strong>Header</strong></p><p>Site menu</p><p class="copy-group"><strong>Tab: Pricing</strong></p><p>Plans</p>');
     expect(await sheet([unavailable, tablet])).toContain('Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>');
     // The first width with any text read, past one whose text could not be read, or that read none.
     expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');

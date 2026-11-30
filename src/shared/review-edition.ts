@@ -107,10 +107,10 @@ export type ReviewCaptureReason = 'navigation' | 'fonts' | 'assets' | 'too-tall'
 /**
  * One block of a pictured page's readable text (#1863), in the page's order: a heading at its level, an item of a
  * list (numbered or not, with the list it belongs to counted in the page's order, so two lists side by side stay
- * two), or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
+ * two), a label that groups what follows (the page's header, a tab's panel), or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
  * not, read the picture.
  */
-export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item'; list: number; ordered: boolean; text: string } | { type: 'text'; text: string };
+export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item'; list: number; ordered: boolean; text: string } | { type: 'text'; text: string } | { type: 'group'; text: string };
 
 /**
  * A picture's readable text, kept in a file of its own beside the picture (so an edition's manifest stays small
@@ -141,7 +141,7 @@ export function isReviewCopy(v: unknown): v is ReviewCopy {
         ? keysAre(b, ['type', 'level', 'text']) && Number.isInteger(b.level) && (b.level as number) >= 1 && (b.level as number) <= 6
         : b.type === 'item'
           ? keysAre(b, ['type', 'list', 'ordered', 'text']) && Number.isInteger(b.list) && (b.list as number) >= 0 && typeof b.ordered === 'boolean'
-          : b.type === 'text' && keysAre(b, ['type', 'text']);
+          : (b.type === 'text' || b.type === 'group') && keysAre(b, ['type', 'text']);
     if (!ok) return false;
   }
   return chars <= MAX_REVIEW_COPY_CHARS;

@@ -123,12 +123,38 @@ const CHECK = `(async () => {
  * limits it keeps the first blocks and says it stopped.
  */
 const COPY = `(() => {
-  const root = document.querySelector('main#main') || document.querySelector('main') || document.body;
+  const main = document.querySelector('main#main') || document.querySelector('main');
   const none = { blocks: [], complete: true };
-  if (!root) return none;
-  for (let el = root; el; el = el.parentElement) if (el.getAttribute('aria-hidden') === 'true') return none;
+  const hiddenUp = (el) => {
+    for (let e = el; e; e = e.parentElement) if (e.getAttribute('aria-hidden') === 'true') return true;
+    return false;
+  };
   // A box-less main still lays its children out.
-  if (getComputedStyle(root).display !== 'contents' && root.checkVisibility && !root.checkVisibility({ opacityProperty: true })) return none;
+  const laidOut = (el) => getComputedStyle(el).display === 'contents' || !el.checkVisibility || el.checkVisibility({ opacityProperty: true });
+  // The text the picture cannot show (#2139): what a closed details holds, and what an inactive tab's panel holds, is
+  // laid out here so it can be read, once the picture is taken. Panels print as groups under their tab's label.
+  // (A named group of them keeps one open, so each is let out of its group first.)
+  for (const d of document.querySelectorAll('details')) {
+    d.removeAttribute('name');
+    d.open = true;
+  }
+  for (const p of document.querySelectorAll('[role="tabpanel"]')) {
+    p.removeAttribute('hidden');
+    p.classList.remove('so-state-off');
+  }
+  const disclose = document.createElement('style');
+  disclose.textContent = '[role="tabpanel"]:not(#so-print):not(#so-read){display:block!important;visibility:visible!important;content-visibility:visible!important;opacity:1!important}';
+  document.head.append(disclose);
+  // The page's own shell (#2139): the banner and footer landmarks outside the main one, read around it as groups of
+  // their own (a header's menu labels and notice, a footer's address and legal text).
+  const SECTIONED = 'main, article, section, aside, nav, [role="main"]';
+  const shell = !main
+    ? []
+    : [...document.querySelectorAll('header, footer, [role="banner"], [role="contentinfo"]')].filter((el) => !el.parentElement.closest(SECTIONED) && !main.contains(el) && !el.contains(main) && !el.parentElement.closest('header, footer, [role="banner"], [role="contentinfo"]') && !hiddenUp(el) && laidOut(el)).slice(0, 8);
+  const roots = (main ? [...shell, main] : [document.body]).filter((r) => r && !hiddenUp(r) && laidOut(r));
+  if (!roots.length) return none;
+  if (main) roots.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const groupOf = (r) => (r === main ? 'Page content' : r.localName === 'footer' || r.getAttribute('role') === 'contentinfo' ? 'Footer' : 'Header');
   const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'select', 'textarea', 'datalist', 'option', 'audio', 'video', 'math']);
   const TEXT = new Set(['p', 'blockquote', 'pre', 'dt', 'dd', 'figcaption', 'caption', 'th', 'td', 'address', 'summary', 'legend']);
   const styles = new Map();
@@ -157,7 +183,7 @@ const COPY = `(() => {
       .replace(/\\u0001/g, ' ')
       .trim();
     if (!text || !complete) return;
-    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
+    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS - 16} || chars + text.length > ${MAX_REVIEW_COPY_CHARS - 200}) return void (complete = false);
     chars += text.length;
     blocks.push({ ...block, text });
   };
@@ -212,6 +238,7 @@ const COPY = `(() => {
     }
     return out;
   };
+  const readRoot = (root) => {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept });
   /** On past everything inside the node the walker is at. */
   const past = () => {
@@ -241,6 +268,13 @@ const COPY = `(() => {
     }
     if (n.nodeType === Node.ELEMENT_NODE) {
       const tag = n.localName;
+      if (n.getAttribute('role') === 'tabpanel') {
+        flush();
+        const by = n.getAttribute('aria-labelledby');
+        const named = (by || '').split(/\\s+/).map((id) => document.getElementById(id)).filter((e) => e && !hiddenUp(e)).map((e) => e.innerText).join(' ');
+        const label = n.getAttribute('data-tab-label') || n.getAttribute('aria-label') || named || '';
+        add({ type: 'group' }, 'Tab: ' + label.trim());
+      }
       const heading = /^h[1-6]$/.test(tag);
       // A block holding a heading, or a list (a card of an archive's grid, a summary titled by a heading) is walked
       // into instead, so its headings and items stay so.
@@ -288,6 +322,15 @@ const COPY = `(() => {
     n = walker.nextNode();
   }
   flush();
+  };
+  const marks = [];
+  for (const r of roots) {
+    const start = blocks.length;
+    readRoot(r);
+    if (blocks.length > start) marks.push({ at: start, label: groupOf(r) });
+  }
+  // A page with a shell says where each part is from; one without reads as it always did.
+  if (main && marks.some((m) => m.label !== 'Page content')) for (const m of marks.reverse()) blocks.splice(m.at, 0, { type: 'group', text: m.label });
   return { blocks, complete };
 })()`;
 
