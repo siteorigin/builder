@@ -481,8 +481,10 @@ describe('publishing straight to a host', () => {
 describe('publishing to Cloudflare Pages through the controller (#2494)', () => {
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
-  /** What the app's Cloudflare adapter claims: static sites in Pages projects, and no Worker yet. */
+  /** What the app offers at Cloudflare with no full-site builder yet (#2524): static sites in Pages projects alone. */
   const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false } } };
+  /** With one: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -511,12 +513,15 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     controllers.push(fresh);
     c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
     try {
-      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, capabilities: CF_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, capabilities: CF_FULL_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
       const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'pages');
       expect(made).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
       expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });
-      // A Worker, for a full site, is not one the app can make there yet.
-      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toMatchObject({ ok: false, code: 'unsupported-target' });
+      // A Worker, for a full site, is made beside it under the same name: its own kind of target.
+      cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
+      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'worker', url: null } });
+      // Listed apart from the project of the same name: each is its own kind of target.
+      expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, sites: [{ id: 'bookshop', kind: 'pages' }, { id: 'bookshop', kind: 'worker' }] });
       const set = await c.hostingSetBinding({ provider: 'cloudflare', accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop', siteName: 'bookshop', mode: 'static' });
       if (!set.ok || !set.binding) throw new Error('not bound');
 

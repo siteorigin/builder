@@ -17,7 +17,7 @@ export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof 
 export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   vercel: 'Vercel',
   netlify: 'Netlify',
-  cloudflare: 'Cloudflare Pages'
+  cloudflare: 'Cloudflare'
 };
 
 /** The shortest and longest API token kept: no provider issues one shorter, and a value this long is no token. */
