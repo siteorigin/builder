@@ -8642,6 +8642,10 @@ export class Controller {
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };
       case 'cancelled':
         return { ok: false, code, message: name ? `${name} was not set on the host.` : 'The host was not asked.' };
+      case 'invalid':
+        // The host keeps the variable where the site's server code cannot read it: setting it again would change nothing.
+        if (name) return { ok: false, code, message: `The host keeps ${name} where the site’s server code cannot read it. Let its functions use it in the site’s settings at the host, then set it again.` };
+        return { ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' };
       case 'outcome-unknown':
         return { ok: false, code, message: name ? `The host stopped answering while ${name} was set, so it may or may not have the new value. Check it at the host, or set it again.` : 'The host could not say which variables are set on the site. Try again.' };
       default:

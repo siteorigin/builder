@@ -8,13 +8,19 @@
  * those itself. The token is sent only in the Authorization header of a request to Netlify's API, never kept, and no
  * message this adapter throws holds anything Netlify sent back but the few fields it reads.
  *
+ * A full site (#2528) goes the same way, with its server code as functions beside the files: each function's bundle
+ * (netlify-build.ts) is named by its SHA256 and routed by its `functions_config`, Netlify says which bundles it does not
+ * have yet (`required_functions`), and only those are uploaded. The site's environment variables are read as names
+ * only, and set or replaced one at a time on the site; a value goes in the request that sets it and nowhere else.
+ *
  * Whether a deployment can still go live once it was asked for decides what a stop is reported as (provider.ts): it
  * cannot when some content Netlify asked for was never sent, or Netlify confirms it called the deployment off. Anything
  * short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type HostingProviderAdapter } from './provider';
+import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { DeployListError } from './publish';
+import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { redactSecrets } from '../sources/redact';
 
 export const NETLIFY_API = 'https://api.netlify.com/api/v1';
@@ -45,6 +51,8 @@ export interface NetlifyAdapterOptions {
   retryWaitMs?: number;
   /** Files uploaded at once. */
   concurrency?: number;
+  /** Netlify's function runtime, put in each function's bundle: the one the app ships, unless a test gives another. */
+  bootstrap?: () => Promise<NetlifyBootstrap>;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -113,7 +121,7 @@ interface Track {
 }
 
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
   json?: unknown;
   bytes?: Buffer;
   /** The caller's signal (and deadline): it stops the call, and waiting to try again. */
@@ -123,6 +131,8 @@ interface CallOptions {
   attempts: number;
   once429?: boolean;
   track?: Track;
+  /** Its success is its status alone: its answer's body is never read, so a body cut off is no lost answer. */
+  statusOnly?: boolean;
 }
 
 /** Milliseconds Netlify asked to be left alone for, from Retry-After or X-RateLimit-Reset. */
@@ -156,7 +166,8 @@ const MESSAGES = {
   rateLimited: 'Netlify is limiting requests just now: it takes a few deployments a minute and up to 100 a day. Wait a few minutes, then try again.',
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
-  deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.'
+  deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
+  noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.'
 };
 
 /** What a refused or failed request tells the author, as a definite HostingError. */
@@ -195,6 +206,8 @@ interface Deploy {
   id: string;
   state: string;
   required: unknown;
+  /** The SHA256 of each function bundle Netlify does not have yet, when it says. */
+  requiredFunctions: unknown;
   publishedAt: string | null;
   sslUrl: string | null;
   /** The site's own netlify.app address, from the site's name, which serves it whatever its domain. */
@@ -208,6 +221,7 @@ const deployOf = (v: unknown): Deploy | null => {
     id: v.id as string,
     state: typeof v.state === 'string' ? v.state : '',
     required: v.required,
+    requiredFunctions: v.required_functions,
     publishedAt: typeof v.published_at === 'string' && !Number.isNaN(Date.parse(v.published_at)) ? v.published_at : null,
     sslUrl: httpsUrl(v.ssl_url) ?? httpsUrl(v.url),
     defaultUrl: typeof v.name === 'string' && NETLIFY_SITE_NAME_RE.test(v.name) ? `https://${v.name}.netlify.app/` : null,
@@ -220,6 +234,15 @@ const DIFFED = new Set(['prepared', 'uploading']);
 /** States past uploading: Netlify needs nothing more. */
 const PAST_UPLOAD = new Set(['uploaded', 'processing', 'processed', 'ready']);
 const SHA1_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+/** Function bundles Netlify did not take as they are (refused outright, never for want of a retry). */
+const BUNDLE_REFUSED = new Set([400, 413, 422]);
+/** The states a deployment called off is answered with: anything else may still go live. */
+const CALLED_OFF_STATES = new Set(['error', 'cancelled', 'canceled']);
+
+/** Whether a variable Netlify listed reaches the published site's functions: their scope, and a production value. */
+const reachesFunctions = (v: Record<string, unknown>): boolean =>
+  (!Array.isArray(v.scopes) || v.scopes.includes('functions')) && Array.isArray(v.values) && v.values.some((x) => isRecord(x) && (x.context === 'all' || x.context === 'production'));
 
 export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): HostingProviderAdapter {
   const doFetch: NetlifyFetch = options.fetch ?? ((url, init) => fetch(url, init));
@@ -231,6 +254,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const cleanupMs = options.cleanupMs ?? 5_000;
   const retryWaitMs = options.retryWaitMs ?? 30_000;
   const concurrency = Math.max(1, options.concurrency ?? 4);
+  const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
 
   /**
    * One request to Netlify's API with `token`, tried again on a refusal for too many requests, a server error or no
@@ -273,6 +297,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         await sleep(Math.min(retryWaitMs, 1000 * attempt), opts.signal ?? new AbortController().signal).catch(() => undefined);
         continue;
       }
+      if (res.ok && opts.statusOnly) {
+        await res.body?.cancel().catch(() => undefined);
+        return null;
+      }
       let text = '';
       try {
         text = await res.text();
@@ -295,7 +323,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
       if (res.ok) return parsed;
       if (opts.track) {
-        if (res.status >= 500) opts.track.ambiguous = true;
+        // A timeout's answer, like a server's error, says nothing of whether the request was taken.
+        if (res.status >= 500 || res.status === 408) opts.track.ambiguous = true;
         else opts.track.refused = true;
       }
       const wait = res.status === 429 ? retryAfter(res.headers) : null;
@@ -337,8 +366,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   return {
     id: 'netlify',
-    // Static sites for now: a full site and its variables come with Netlify's full-site deploy (#2528).
-    capabilities: { targets: { site: { modes: ['static'], env: false } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } },
 
     async verifyToken(token, signal) {
       try {
@@ -410,11 +438,92 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     deployFiles(token, request) {
       return deploy(token, request);
+    },
+
+    async deployServer(token, request) {
+      if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
+      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A full site goes to a Netlify site, so nothing was published.');
+      let payload: Awaited<ReturnType<typeof netlifyPayload>>;
+      try {
+        const stopped = () => {
+          if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
+        };
+        payload = await netlifyPayload(request.artifact, { bootstrap: await bootstrap(), stopped });
+      } catch (e) {
+        if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
+        if (e instanceof HostingError) throw e;
+        // A file changed after it was checked is said as publish.ts says it; anything else read is never quoted.
+        throw new HostingError('failed', e instanceof DeployListError ? e.message : 'The website’s server code could not be made ready for Netlify, so nothing was published.');
+      }
+      const { artifact: _artifact, kind: _kind, ...rest } = request;
+      return deploy(token, { ...rest, files: payload.files }, payload.functions);
+    },
+
+    async listEnv(token, target, names, signal) {
+      const { account, site } = envPath(target);
+      try {
+        const list = await api(token, `/accounts/${account}/env?site_id=${site}`, signal);
+        if (!Array.isArray(list)) throw new HostingError('failed', MESSAGES.noEnv);
+        // Names only: every value Netlify sent is dropped here.
+        const set = new Set(list.flatMap((v) => (isRecord(v) && typeof v.key === 'string' && reachesFunctions(v) ? [v.key] : [])));
+        return [...new Set(names)].filter((n) => set.has(n));
+      } catch (e) {
+        throw failure(e);
+      }
+    },
+
+    async setEnv(token, target, name, value, signal) {
+      const { account, site } = envPath(target);
+      const keyPath = `/accounts/${account}/env/${encodeURIComponent(name)}?site_id=${site}`;
+      // What the site has under the name now, if anything: its other contexts, scopes and secrecy are left as they are.
+      let existing: Record<string, unknown> | null;
+      try {
+        const got = await api(token, keyPath, signal);
+        if (!isRecord(got) || got.key !== name) throw new HostingError('failed', MESSAGES.noEnv);
+        existing = got;
+      } catch (e) {
+        if (!(e instanceof NetlifyHttpError && e.status === 404)) throw failure(e);
+        existing = null;
+      }
+      if (existing && Array.isArray(existing.scopes) && !existing.scopes.includes('functions'))
+        throw new HostingError('invalid', `${name} is kept at Netlify for other uses than the site’s functions, so they could not read it. Let functions use it in the site’s settings at Netlify, then set it again.`);
+      const track: Track = { sent: false, ambiguous: false };
+      try {
+        // The value the published site reads (its production context), sent once: a lost answer may mean it was set.
+        // Only a refusal for too many requests is sent again.
+        const once = { signal, timeoutMs: requestMs, attempts: 1, once429: true, track, statusOnly: true };
+        if (existing) await call(token, keyPath, { ...once, method: 'PATCH', json: { context: 'production', value } });
+        else await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, values: [{ context: 'production', value }] }] });
+      } catch (e) {
+        throw envSetFailure(e, name, track);
+      }
     }
   };
 
+  /** A target's account and site as they go in a variable's address: Netlify takes the team's ID for its account. */
+  function envPath(target: EnvTarget): { account: string; site: string } {
+    if (target.kind !== 'site') throw new HostingError('unsupported-target', 'Netlify keeps variables on a site.');
+    return { account: encodeURIComponent(target.accountId), site: encodeURIComponent(target.siteId) };
+  }
+
+  /**
+   * Why setting `name` failed, never with its value: definite when Netlify refused it or it was never sent, and
+   * `outcome-unknown` when it was sent and no answer, a timeout or Netlify's server error came back.
+   */
+  function envSetFailure(e: unknown, name: string, track: Track): HostingError {
+    if (e instanceof HostingError) return e;
+    const mayHave = track.sent && (track.ambiguous || !track.refused);
+    if (e instanceof Stopped) return mayHave ? unknownEnv(name) : new HostingError('cancelled', `${name} was not set on Netlify.`);
+    if (e instanceof NetlifyHttpError) {
+      if (e.status === 408 || e.status >= 500) return unknownEnv(name);
+      if (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 429) return failure(e);
+      return new HostingError('failed', `Netlify did not set ${name} (error ${e.status}). Try again, or set it in the site’s settings at Netlify.`);
+    }
+    return mayHave ? unknownEnv(name) : failure(e);
+  }
+
   /** See provider.ts for what each way it ends means. */
-  async function deploy(token: string, request: DeployRequest): Promise<DeployOutcome> {
+  async function deploy(token: string, request: DeployRequest, functions: readonly NetlifyFunction[] = []): Promise<DeployOutcome> {
     const { files, signal: caller } = request;
     if (caller.aborted) throw new HostingError('cancelled', CALLED_OFF);
     // Netlify takes no file named with # or ?, however the name is sent (as its own command line refuses them).
@@ -429,13 +538,17 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       //    may mean Netlify has it, and with nothing to upload it goes live at once.
       const digests: Record<string, string> = {};
       for (const f of files) digests[`/${f.path}`] = f.sha1;
+      // A full site's functions, each named by its bundle's SHA256 and routed by its config.
+      const withFunctions = functions.length
+        ? { functions: Object.fromEntries(functions.map((fn) => [fn.name, fn.sha256])), functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config])) }
+        : {};
       const track: Track = { sent: false, ambiguous: false };
       let deployment: Deploy | null;
       try {
         const made = await call(token, `/sites/${encodeURIComponent(request.siteId)}/deploys`, {
           ...base,
           method: 'POST',
-          json: { files: digests, draft: false, async: files.length > NETLIFY_ASYNC_OVER },
+          json: { files: digests, ...withFunctions, draft: false, async: files.length + functions.length > NETLIFY_ASYNC_OVER },
           attempts: 1,
           once429: true,
           track
@@ -443,24 +556,25 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         deployment = deployOf(made);
       } catch (e) {
         // Refused outright, or stopped before it went (or while waiting to ask again once refused): Netlify has none.
-        if (e instanceof NetlifyHttpError && e.status < 500) throw failure(e);
+        // A timeout's answer may come after Netlify took it, as no answer may.
+        if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) throw failure(e);
         if (e instanceof Stopped && (!track.sent || (track.refused && !track.ambiguous))) throw e.by === 'caller' ? new HostingError('cancelled', CALLED_OFF) : new HostingError('failed', MESSAGES.deployTooLong);
         throw unknownOutcome();
       }
       if (!deployment) throw unknownOutcome();
-      return await follow(token, request, deployment, base);
+      return await follow(token, request, functions, deployment, base);
     } finally {
       clearTimeout(timer);
     }
   }
 
   /** A deployment Netlify has: its files uploaded, and it followed until it is live, or called off when it cannot be. */
-  async function follow(token: string, request: DeployRequest, first: Deploy, base: Run): Promise<DeployOutcome> {
+  async function follow(token: string, request: DeployRequest, functions: readonly NetlifyFunction[], first: Deploy, base: Run): Promise<DeployOutcome> {
     const { files, signal: caller } = request;
     const deployId = first.id;
     const siteId = encodeURIComponent(request.siteId);
     const deployPath = `/sites/${siteId}/deploys/${encodeURIComponent(deployId)}`;
-    /** Each content Netlify asked for, and whether it may have it now. Filled in once it said. */
+    /** Each content (`file:` and its SHA1) and function bundle (`fn:` and its SHA256) Netlify asked for, and whether it may have it now. Filled in once it said. */
     const needed = new Map<string, Track & { done: boolean }>();
     let diffed = false;
     /** Live, as Netlify said of it: returned whatever stopped the run meanwhile. */
@@ -481,43 +595,66 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       const required = PAST_UPLOAD.has(current.state) ? [] : current.required;
       if (!Array.isArray(required) || !required.every((s) => typeof s === 'string' && SHA1_RE.test(s)))
         throw new HostingError('failed', 'Netlify’s list of the files it needs could not be read. Try publishing again.');
+      // Netlify leaves the list out, or sends null, when it needs no function: as its own command line reads it.
+      const requiredFns = PAST_UPLOAD.has(current.state) || current.requiredFunctions == null ? [] : current.requiredFunctions;
+      if (!Array.isArray(requiredFns) || !requiredFns.every((s) => typeof s === 'string' && SHA256_RE.test(s)))
+        throw new HostingError('failed', 'Netlify’s list of the functions it needs could not be read. Try publishing again.');
       const bySha = new Map<string, DeployFile[]>();
       for (const f of files) bySha.set(f.sha1, [...(bySha.get(f.sha1) ?? []), f]);
-      for (const sha of required) {
+      const fnBySha = new Map(functions.map((fn) => [fn.sha256, fn]));
+      /** One upload for each content and each function bundle Netlify needs, and how many of the deployment's items it brings. */
+      type Item = { key: string; count: number } & ({ file: DeployFile } | { fn: NetlifyFunction });
+      const queue: Item[] = [];
+      for (const sha of new Set(required as string[])) {
         if (!bySha.has(sha)) throw new HostingError('failed', 'Netlify asked for a file that is not part of the website. Try publishing again.');
-        needed.set(sha, { sent: false, ambiguous: false, done: false });
+        queue.push({ key: `file:${sha}`, count: bySha.get(sha)!.length, file: bySha.get(sha)![0]! });
       }
+      for (const sha of new Set(requiredFns as string[])) {
+        const fn = fnBySha.get(sha);
+        if (!fn) throw new HostingError('failed', 'Netlify asked for a function that is not part of the website. Try publishing again.');
+        queue.push({ key: `fn:${sha}`, count: 1, fn });
+      }
+      for (const item of queue) needed.set(item.key, { sent: false, ambiguous: false, done: false });
       diffed = true;
 
-      // 3. Upload one file for each content Netlify needs, a few at a time: it keeps contents by digest, so a copy of the
-      //    same bytes at another path needs none. The first failure stops the rest, and every upload and file read under
-      //    way is waited for.
-      const queue = [...needed.keys()].map((sha) => bySha.get(sha)![0]!);
-      const total = files.length;
-      let done = total - [...needed.keys()].reduce((n, sha) => n + bySha.get(sha)!.length, 0);
+      // 3. Upload one file for each content Netlify needs, and each function bundle it needs, a few at a time: it keeps
+      //    contents by digest, so a copy of the same bytes at another path needs none. The first failure stops the
+      //    rest, and every upload and file read under way is waited for.
+      const total = files.length + functions.length;
+      let done = total - queue.reduce((n, item) => n + item.count, 0);
       request.onProgress?.(done, total);
       let failed: unknown = null;
       let next = 0;
       const worker = async () => {
         while (failed === null && !base.signal.aborted && next < queue.length) {
-          const file = queue[next++]!;
-          const entry = needed.get(file.sha1)!;
+          const item = queue[next++]!;
+          const entry = needed.get(item.key)!;
+          let path: string;
           let bytes: Buffer;
-          try {
-            bytes = await file.read();
-          } catch (e) {
-            // The file changed after it was checked: said as publish.ts says it, never anything else read.
-            failed ??= new HostingError('failed', e instanceof DeployListError ? e.message : 'A file of the website could not be read, so it was not uploaded.');
-            return;
+          if ('fn' in item) {
+            bytes = item.fn.bytes;
+            path = `/deploys/${encodeURIComponent(deployId)}/functions/${encodeURIComponent(item.fn.name)}?runtime=${encodeURIComponent(item.fn.runtime)}&invocation_mode=stream`;
+          } else {
+            try {
+              bytes = await item.file.read();
+            } catch (e) {
+              // The file changed after it was checked: said as publish.ts says it, never anything else read.
+              failed ??= new HostingError('failed', e instanceof DeployListError ? e.message : 'A file of the website could not be read, so it was not uploaded.');
+              return;
+            }
+            path = `/deploys/${encodeURIComponent(deployId)}/files/${item.file.path.split('/').map(encodeURIComponent).join('/')}`;
           }
           if (failed !== null || base.signal.aborted) return;
           try {
-            await call(token, `/deploys/${encodeURIComponent(deployId)}/files/${file.path.split('/').map(encodeURIComponent).join('/')}`, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry });
+            await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry });
             entry.done = true;
-            done += bySha.get(file.sha1)!.length;
+            done += item.count;
             request.onProgress?.(done, total);
           } catch (e) {
-            failed ??= e;
+            // A bundle Netlify refused outright, every time it was sent: its server code is not one Netlify takes.
+            if ('fn' in item && e instanceof NetlifyHttpError && BUNDLE_REFUSED.has(e.status) && !entry.ambiguous)
+              failed ??= new HostingError('failed', `Netlify refused the website’s server code (its function ${item.fn.name}, error ${e.status}), so nothing was published. Check the site’s deploy log at Netlify.`);
+            else failed ??= e;
           }
         }
       };
@@ -574,7 +711,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     try {
       const d = deployOf(await call(token, `/deploys/${encodeURIComponent(deployId)}/cancel`, { method: 'POST', timeoutMs: cleanupMs, attempts: 1 }));
       if (d && d.id === deployId && d.state === 'ready' && d.publishedAt) live = d;
-      calledOff = !!d && d.id === deployId && d.state !== 'ready' && !d.publishedAt;
+      calledOff = !!d && d.id === deployId && CALLED_OFF_STATES.has(d.state) && !d.publishedAt;
     } catch {
       // Best effort: a call-off that fails decides nothing.
     }
@@ -593,6 +730,11 @@ type Run = CallOptions & { signal: AbortSignal };
 class Final extends HostingError {}
 
 const CALLED_OFF = 'Called off before Netlify published anything.';
+
+/** A variable sent to Netlify whose answer never came: it may or may not have it now. */
+function unknownEnv(name: string): HostingError {
+  return new HostingError('outcome-unknown', `Netlify may or may not have the new value of ${name}. Check the site’s variables at Netlify, or set it again.`);
+}
 
 function unknownOutcome(): HostingError {
   return new HostingError('outcome-unknown', 'Netlify may or may not have the new version. Check the site at Netlify before publishing again.');

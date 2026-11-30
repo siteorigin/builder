@@ -226,6 +226,15 @@ describe('connecting to a hosting provider', () => {
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
   });
+
+  it('has Netlify’s own adapter, which takes a full site and its variables once the app can build one', async () => {
+    const c = new Controller(() => null);
+    const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
+    expect(c.hostingProviders.netlify?.id).toBe('netlify');
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false } } });
+    c.hostingServerBuilder = fixtureServerBuilder();
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+  });
 });
 
 describe('publishing straight to a host', () => {
@@ -844,6 +853,18 @@ describe('a full site’s variables on its host (#2522)', () => {
     };
     const definite = await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value });
     expect(definite).toEqual({ ok: false, code: 'failed', message: 'The host did not set SEARCH_KEY. Try again.' });
+    // Kept where the site's server code cannot read it: said as what to change, still never in the host's words.
+    host.duringEnv = async (call) => {
+      throw new HostingError('invalid', `Scoped away: ${call.name}=${call.value} ${TOKEN}`);
+    };
+    expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toEqual({
+      ok: false,
+      code: 'invalid',
+      message: 'The host keeps SEARCH_KEY where the site’s server code cannot read it. Let its functions use it in the site’s settings at the host, then set it again.'
+    });
+    host.duringEnv = async (call) => {
+      throw new HostingError('failed', call.name ? `Rejected ${call.name}=${call.value} with token ${TOKEN}` : `Listing failed near HOST_ONLY=${HOST_SECRET}`);
+    };
     const listed = await c.hostingEnv(binding.id);
     expect(listed).toEqual({ ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' });
     // Anything but the host's definite answer leaves it open whether it took the value.
