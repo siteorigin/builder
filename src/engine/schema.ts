@@ -1,7 +1,7 @@
 /**
  * Property schema validation for component definitions, and where a managed definition binds its properties.
  */
-import type { BindingRef, ComponentDefinition, Comparison, GraphNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
+import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
 import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isComparison, isStateRef } from '@shared/types';
 import { feedRowFields } from '@shared/entry-feed';
 import { PAGE_TEASER_TYPES, PAGE_TEASER_VALUES, type PageTeaserValue } from '@shared/page-teasers';
@@ -14,6 +14,7 @@ import { fail, findParent } from './tree';
 import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
+import { resolveAssetIcon } from '@shared/asset-icons';
 
 const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
 /** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts). */
@@ -897,16 +898,16 @@ export function booleanStateGuard(def: Pick<ComponentDefinition, 'state' | 'prop
 
 /**
  * What is wrong with a divider's shape and icon as stored, or null: a hand-edited document can name a shape there is
- * no drawing for, or an icon the bundled set lacks. The site still shows a plain rule, or the default icon.
+ * no drawing for, or an icon neither the bundled set nor the library's SVGs (`assets`, #2112) has. The site still shows a plain rule, or the default icon.
  */
-export function dividerProblem(node: GraphNode): string | null {
+export function dividerProblem(node: GraphNode, assets: Readonly<Record<string, AssetRecord>> = {}): string | null {
   if (node.kind !== 'divider') return null;
   const { shape, icon } = node as { shape?: unknown; icon?: unknown };
   if (shape !== undefined && (typeof shape !== 'string' || !(DIVIDER_SHAPES as readonly string[]).includes(shape)))
     return `has a shape that is not one of ${DIVIDER_SHAPES.join(', ')}, so it shows as a plain line.`;
   if (icon === undefined) return null;
   if (shape !== 'icon') return 'names an icon, which only a divider of shape "icon" shows.';
-  if (typeof icon !== 'string' || !Object.hasOwn(ICONS, icon)) return 'names an icon that is not available, so it shows the default icon.';
+  if (typeof icon !== 'string' || !(Object.hasOwn(ICONS, icon) || resolveAssetIcon(assets, icon))) return 'names an icon that is not available, so it shows the default icon.';
   return null;
 }
 

@@ -10,6 +10,7 @@ import { newId } from '@shared/ids';
 import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
+import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/asset-icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
@@ -557,6 +558,16 @@ export function requireValue<T>(schema: PropSchema, v: T, label: string, stored?
   return v;
 }
 
+/**
+ * Why `v` can't be an icon, or undefined when it can: one of the bundled icons by name, or a single-colour SVG from the
+ * project's Assets as `asset:<assetId>` (#2112). Every place that takes an icon checks it here, so the rule is one rule.
+ */
+export function iconProblem(state: ProjectState, v: unknown): string | undefined {
+  if (typeof v === 'string' && Object.hasOwn(ICONS, v)) return undefined;
+  if (typeof v === 'string' && v.startsWith(ASSET_ICON_PREFIX)) return assetIconProblem(state.assets.assets, v);
+  return unknownIconMessage(v);
+}
+
 function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
   switch (schema.type) {
     case 'string': {
@@ -599,8 +610,12 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       return normalizeAudio(v, state, label);
     case 'icon':
       // An unknown name would silently render a fallback icon, so a new one is refused with close valid names.
-      if (typeof v === 'string' && v === stored && /^[a-z0-9-]{1,40}$/.test(v)) return v;
-      if (typeof v !== 'string' || !Object.hasOwn(ICONS, v)) fail(`${label}: ${unknownIconMessage(v)}`);
+      // A library SVG (#2112) that has gone, or been given a file that is no SVG, stays while it is not being changed too.
+      if (typeof v === 'string' && v === stored && (/^[a-z0-9-]{1,40}$/.test(v) || parseAssetIcon(v) !== undefined)) return v;
+      {
+        const problem = iconProblem(state, v);
+        if (problem) fail(`${label}: ${problem}`);
+      }
       return v;
     case 'choices':
       return normalizeChoices(v, label, stored);

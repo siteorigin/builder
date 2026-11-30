@@ -18,13 +18,11 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { findVariant } from '@shared/variants';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
 import { isCarouselTrack } from '@generator/card-links';
-import { ICONS } from '@shared/icons';
-import { unknownIconMessage } from '@shared/icon-suggest';
 import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, instancesOf } from './tree';
 import { clone, makeInstance } from './install';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
-import { normalizeImage, normalizeLink, normalizeProp, normalizeRichText } from './values';
+import { iconProblem, normalizeImage, normalizeLink, normalizeProp, normalizeRichText } from './values';
 import { tagKindProblem } from './semantic-tags';
 import { slotDeclProblem } from './slots';
 import {
@@ -388,7 +386,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
   const link = (v: unknown) => (bound(v) ? clone(v) : normalizeLink(v, state, label));
   // An unknown name would render a stand-in icon, so a literal one is refused as an icon property's value is.
   const icon = (v: string) => {
-    if (!Object.hasOwn(ICONS, v)) refuse(unknownIconMessage(v));
+    const problem = iconProblem(state, v);
+    if (problem) refuse(problem);
     return v;
   };
   switch (s.kind) {

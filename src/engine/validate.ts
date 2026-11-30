@@ -545,7 +545,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   visit(tree.rootIds);
   for (const n of Object.values(tree.nodes)) {
     // Every tree, a theme's copy too: the site shows a plain line, or the default icon, for what cannot be drawn.
-    const divider = dividerProblem(n);
+    const divider = dividerProblem(n, state.assets.assets);
     if (divider) out.push({ severity: 'error', code: 'DIVIDER_INVALID', message: `${label}: ${nodeLabel(n)} ${divider}`, owner, nodeId: n.id, site: `${n.id}|shape` });
     // A language's own header or footer (src/shared/shell-languages.ts) is marked on that part's top-level nodes alone.
     if (Object.hasOwn(n, 'language')) {

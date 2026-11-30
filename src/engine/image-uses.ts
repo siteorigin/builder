@@ -1,4 +1,5 @@
-import type { BackgroundImageValue, ImageUseTarget, ImageValue, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
+import type { BackgroundImageValue, GraphNode, ImageUseTarget, ImageValue, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
+import { parseAssetIcon } from '@shared/asset-icons';
 import { allTrees } from './tree';
 import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
@@ -33,7 +34,42 @@ export type ImageUse = {
   /** A style rule's background image, and the rule that holds it, where a replacement writes its new value. */
   background?: true;
   holder?: Record<string, unknown>;
-} & ({ place: ValuePlace; value: ImageValue } | { place?: undefined; value?: undefined });
+} & (
+  | { place: ValuePlace; value: ImageValue; icon?: undefined }
+  | { place?: undefined; value?: undefined; icon?: undefined }
+  /** An SVG shown as an icon (#2112): the `asset:<id>` string at `key` of `in`, where a replacement writes the new one. */
+  | { place: ValuePlace; value?: undefined; icon: { in: Record<string, unknown> | unknown[]; key: string | number } }
+);
+
+/** Each string in `v`, at any depth, that names a library SVG as an icon (`asset:<id>`, #2112), with what holds it. */
+export function iconTokens(v: unknown, visit: (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void): void {
+  if (Array.isArray(v)) {
+    v.forEach((x, i) => {
+      const id = parseAssetIcon(x);
+      if (id !== undefined) visit(id, v, i);
+      else iconTokens(x, visit);
+    });
+  } else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      const id = parseAssetIcon(x);
+      if (id !== undefined) visit(id, v as Record<string, unknown>, k);
+      else iconTokens(x, visit);
+    }
+  }
+}
+
+/**
+ * The library SVGs a node shows as icons (#2112): its own icon (an icon, a button, a divider), and any value a
+ * placement is given, which a property of any type may pass on to an icon. Text that happens to read alike is no icon.
+ */
+export function iconTokenPlaces(n: GraphNode, visit: (assetId: string) => void): void {
+  const own = parseAssetIcon((n as { icon?: unknown }).icon);
+  if (own !== undefined) visit(own);
+  if (n.kind === 'instance') iconTokens(n.props, visit);
+}
+
+/** Whether a node's value at `path` is a place an icon can come from (iconTokenPlaces). */
+const iconPlace = (node: GraphNode, path: ReadonlyArray<string | number>) => (path.length === 1 && path[0] === 'icon') || (node.kind === 'instance' && path[0] === 'props');
 
 /**
  * Whether a path from an element reaches a style rule's background image (`styles.base.backgroundImage`, a part's
@@ -79,7 +115,17 @@ function targetOf(place: ValuePlace): ImageUseTarget | null {
 export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   const out: ImageUse[] = [];
   const idOf = (x: unknown) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined);
-  const walk = (v: unknown, at: { owner: OwnerRef; nodeId: string } | { definitionId: string }, path: Array<string | number>, holder?: Record<string, unknown>) => {
+  const token = `asset:${assetId}`;
+  // An SVG shown as an icon (#2112): a string in a place an icon comes from, which is the use's own value.
+  const iconAt = (x: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, parent: Record<string, unknown> | unknown[], key: string | number) => {
+    if (x !== token) return false;
+    if ('node' in at && !iconPlace(at.node, path)) return true;
+    const where = 'node' in at ? { owner: at.owner, nodeId: at.nodeId } : at;
+    const place: ValuePlace = { ...where, path };
+    out.push({ place, target: targetOf(place), icon: { in: parent, key } });
+    return true;
+  };
+  const walk = (v: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, holder?: Record<string, unknown>) => {
     if (Array.isArray(v)) {
       // A list item is reached by its ID only when no other item of the list has it; otherwise by position, so it
       // is never mistaken for the other one.
@@ -88,19 +134,20 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
       for (const id of ids) if (id !== undefined) seen.set(id, (seen.get(id) ?? 0) + 1);
       v.forEach((x, i) => {
         const id = ids[i];
-        walk(x, at, [...path, id && seen.get(id) === 1 ? id : i]);
+        const step = [...path, id && seen.get(id) === 1 ? id : i];
+        if (!iconAt(x, at, step, v, i)) walk(x, at, step);
       });
     } else if (v && typeof v === 'object') {
       if ((v as { assetId?: unknown }).assetId === assetId) {
-        const place: ValuePlace = { ...at, path };
+        const place: ValuePlace = 'node' in at ? { owner: at.owner, nodeId: at.nodeId, path } : { ...at, path };
         // Only an element's own style rules hold a background image; a starting value's path is a property's.
         const background = 'nodeId' in at && holder && isBackgroundPath(path);
         out.push({ place, value: v as ImageValue, target: targetOf(place), ...(background ? { background: true as const, holder } : {}) });
       }
-      for (const [k, x] of Object.entries(v)) walk(x, at, [...path, k], v as Record<string, unknown>);
+      for (const [k, x] of Object.entries(v)) if (!iconAt(x, at, [...path, k], v as Record<string, unknown>, k)) walk(x, at, [...path, k], v as Record<string, unknown>);
     }
   };
-  for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) walk(n, { owner: t.owner, nodeId: n.id }, []);
+  for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) walk(n, { owner: t.owner, nodeId: n.id, node: n }, []);
   for (const d of Object.values(state.components)) for (const [prop, schema] of Object.entries(d.properties)) walk(schema, { definitionId: d.id }, [prop]);
   // A design's variant options hold background images for its elements (only those: a variant styles, never fills in
   // content). Each is placed at its element, but has no target: one changes only with every other use.
