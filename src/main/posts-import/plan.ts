@@ -855,7 +855,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
     const at = oldAt(p);
-    const frontPage = at === '/';
+    // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
+    const frontPage = at === '/' && !!p.frontPage;
     if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
@@ -870,7 +871,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       // A draft keeps its old address as a published page does: the website sends visitors there once it is published.
       // An old address may be deeper than a page's can be (see redirectSourceProblem), but kept only as it is spelled.
       const why =
-        normalizeRoute(at) !== at
+        at === '/'
+          ? 'it is the Home page'
+          : normalizeRoute(at) !== at
             ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
             : withPosts && !target && k === lower(route)
             ? `it is the address of the ${name} collection`

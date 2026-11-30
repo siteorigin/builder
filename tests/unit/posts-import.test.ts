@@ -2169,7 +2169,10 @@ describe('last review: what a draft setting, an address or a name can hide', () 
         item(3, { title: 'Written', ...day, 'excerpt:encoded': 'The written excerpt.' }, 'Teaser.<!--more-->Rest.'),
         // No marker, or nothing but markup before it: no excerpt.
         item(4, { title: 'Plain', ...day }, '<p>Just text.</p>'),
-        item(5, { title: 'Picture', ...day }, '<p><img src="https://old.example/a.jpg"></p><!--more-->Rest.')
+        item(5, { title: 'Picture', ...day }, '<p><img src="https://old.example/a.jpg"></p><!--more-->Rest.'),
+        // The More block alone marks the teaser too; a comment that only mentions more does not.
+        item(6, { title: 'Block alone', ...day }, '<!-- wp:paragraph --><p>Lead.</p><!-- /wp:paragraph --><!-- wp:more /--><!-- wp:paragraph --><p>Rest.</p><!-- /wp:paragraph -->'),
+        item(7, { title: 'Aside', ...day }, '<p>Text.</p><!-- more below --><!--moreover--><p>Rest.</p>')
       ]),
       {}
     );
@@ -2178,7 +2181,9 @@ describe('last review: what a draft setting, an address or a name can hide', () 
       ['Blocks', 'Spring opening hours.'],
       ['Written', 'The written excerpt.'],
       ['Plain', undefined],
-      ['Picture', undefined]
+      ['Picture', undefined],
+      ['Block alone', 'Lead.'],
+      ['Aside', undefined]
     ]);
     // The marker takes nothing out of the post’s own text.
     expect(text(source.posts[0].body).join(' ')).toContain('The full menu.');
@@ -2645,6 +2650,29 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const preview = postImportPreview('r', plan);
     expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 4 });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps only the old site’s own front page with Home on a website published in a folder (#2279)', async () => {
+    const s = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://old.example/news' }]).state;
+    /** The export of a WordPress site installed at `home` on old.example. */
+    const exported = (home: string, items: string[]) => {
+      const file = wxr(items);
+      writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', `<link>https://old.example${home}</link>`));
+      return file;
+    };
+    const rows = (plan: ReturnType<typeof planPostImport>) => plan.pages.map((p) => [p.title, p.route, p.lostAddress ?? null, p.frontPage ?? false, p.notes]);
+    // WordPress in the same folder: its front page is the website's own address, which Home keeps.
+    const folder = commit(s, await read(exported('/news', [page(10, live('Welcome', 'welcome', 'https://old.example/news/'), '<p>Hello.</p>')]), s)).plan;
+    expect(rows(folder)).toEqual([['Welcome', '/welcome/', null, true, ['It was the old website’s front page. Its old address (/news/) stays with the Home page, so this page is at /welcome/.']]]);
+    expect(postImportPreview('r', folder).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
+    // WordPress at the host's root: a page that happens to be at the folder was never its front page, and its front page
+    // is outside the website.
+    const root = commit(s, await read(exported('', [page(10, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hello.</p>'), page(11, live('News', 'news', 'https://old.example/news/'), '<p>Latest.</p>')]), s)).plan;
+    expect(rows(root)).toEqual([
+      ['Welcome', '/welcome/', '/', false, ['Its old address (/) can’t keep working, because it is outside /news/, where the website is published.']],
+      ['News', '/news/', '/news/', false, ['Its old address (/news/) can’t keep working, because it is the Home page.']]
+    ]);
+    expect(postImportPreview('r', root).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 2 });
   });
 
   it('takes a page’s old address as routes spell it, and keeps a draft’s working once it is published', async () => {

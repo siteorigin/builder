@@ -415,6 +415,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const { item, key, status } = acceptedPages.shift()!;
     const ownLink = childText(item, 'link').trim();
     const oldPath = oldPathOf(ownLink, siteOrigin);
+    // WordPress's static front page is at the site's own address.
+    const { url } = ownUrl(item);
+    const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
     const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
     const read = readText(item, true);
@@ -431,6 +434,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
       ...(oldPath ? { oldPath } : {}),
+      ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes]
     });
@@ -458,7 +462,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
  * WordPress showed as the post's teaser when it had no excerpt of its own: empty without one.
  */
 function teaser(content: string): string {
-  const marker = /<!--\s*(?:wp:)?more\b/i.exec(content);
+  const marker = /<!--(?:more|\s*wp:more)\b/.exec(content);
   if (!marker) return '';
   const lead = content.slice(0, Math.min(marker.index, 200 * FIELD_CHARS));
   try {
