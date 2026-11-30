@@ -922,6 +922,7 @@ describe('Vercel: a full site', () => {
       // Server code where Vercel would serve it to anyone, said as a server file of a part with no folder.
       ['server code among the served files', { ...vercelArtifact(), server: { ...vercelArtifact().server, dir: '', files: [...vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })), ...filesOf({ 'static/server.mjs': 'export const db = 1;' }).files], links: [] } }, 'has static/server.mjs where Vercel would not read it'],
       ['the host’s settings among the served files', { ...vercelArtifact(), config: { dir: '', files: [...vercelArtifact().config.files, ...filesOf({ 'static/settings.json': '{}' }).files] } }, 'has static/settings.json where'],
+      ['a server link among the served files', { ...vercelArtifact(), server: { ...vercelArtifact().server, dir: '', files: vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })), links: filesOf({ 'static/fn.func': '../functions/fn.func' }).files.map((f) => ({ ...f, link: true as const })) } }, 'has static/fn.func where'],
       ['a served file among the functions', { ...vercelArtifact(), assets: { dir: '', files: filesOf({ 'functions/page.html': 'x' }).files } }, 'has functions/page.html where'],
       [
         'a link to a folder with no function',
@@ -1005,8 +1006,8 @@ describe('Vercel: production environment variables', () => {
   it('names which of the asked names production has, across pages, never asking for a value', async () => {
     const net = withEnvs();
     net.envPerPage = 2;
-    const names = await adapterFor(net).listEnv!(TOKEN, TARGET, ['SHARED', 'API_KEY', 'PREVIEW_ONLY', 'BRANCH_ONLY', 'MISSING', 'AS_STRING', 'CUSTOM_ONLY', 'VERCEL_URL']);
-    expect(names).toEqual(['SHARED', 'API_KEY', 'AS_STRING', 'VERCEL_URL']);
+    const names = await adapterFor(net).listEnv!(TOKEN, TARGET, ['SHARED', 'API_KEY', 'PREVIEW_ONLY', 'BRANCH_ONLY', 'MISSING', 'AS_STRING', 'CUSTOM_ONLY', 'WITH_CUSTOM', 'VERCEL_URL']);
+    expect(names).toEqual(['SHARED', 'API_KEY', 'AS_STRING', 'WITH_CUSTOM', 'VERCEL_URL']);
     const reads = net.requests.filter((r) => r.path === '/v10/projects/prj_books/env');
     expect(reads.map((r) => `${r.query}`)).toEqual(['decrypt=false&teamId=team_books', 'decrypt=false&until=2&teamId=team_books', 'decrypt=false&until=4&teamId=team_books', 'decrypt=false&until=6&teamId=team_books', 'decrypt=false&until=8&teamId=team_books']);
     expect(mutations(net)).toEqual([]);
@@ -1062,7 +1063,10 @@ describe('Vercel: production environment variables', () => {
     const odd = withEnvs();
     odd.envs.prj_books!.push({ id: 'env_y', key: 'ODD', value: 'o', type: 'encrypted', target: [7] as unknown as string[] });
     expect(await rejection(adapterFor(odd).setEnv!(TOKEN, TARGET, 'ODD', VALUE))).toMatchObject({ code: 'failed' });
-    for (const net of [twice, system, odd]) expect(mutations(net)).toEqual([]);
+    const unnamed = withEnvs();
+    unnamed.envs.prj_books!.push({ id: '', key: 'NO_ID', value: 'n', type: 'encrypted', target: ['production'] });
+    expect(await rejection(adapterFor(unnamed).setEnv!(TOKEN, TARGET, 'NO_ID', VALUE))).toMatchObject({ code: 'failed' });
+    for (const net of [twice, system, odd, unnamed]) expect(mutations(net)).toEqual([]);
   });
 
   it('settles a write Vercel may have taken as unknown, and one it changed meanwhile as nothing set', async () => {
@@ -1071,6 +1075,9 @@ describe('Vercel: production environment variables', () => {
       ['an answer that confirms nothing', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [], failed: [] } } : undefined), 'outcome-unknown'],
       ['an answer that says both', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: [{ error: { code: 'x' } }] } } : undefined), 'outcome-unknown'],
       ['a replacement answered for another record', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_other', key: 'API_KEY' } } : undefined), 'outcome-unknown'],
+      ['a replacement answered for another name', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_a', key: 'OTHER_KEY' } } : undefined), 'outcome-unknown'],
+      ['a replacement Vercel limited: not tried again', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 429, headers: { 'retry-after': '0' } } : undefined), 'failed'],
+      ['an answer whose refusals cannot be read', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: { error: 'x' } } } : undefined), 'outcome-unknown'],
       ['a record deleted since it was read', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 404, json: { error: { code: 'not_found', message: 'gone' } } } : undefined), 'failed', 'changed at Vercel'],
       ['a variable made since they were read, refused as Vercel refuses one', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 403, json: { error: { code: 'ENV_ALREADY_EXISTS', message: `exists: ${VALUE}` } } } : undefined), 'failed', 'changed at Vercel']
     ];
@@ -1188,7 +1195,8 @@ describe('Vercel: a full site’s build published end to end', () => {
     expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6 });
     const body = net.deployments.get('dpl_1')!.body as { files: { file: string; mode?: number }[] };
     expect(body.files.find((f) => f.file === '.vercel/output/functions/api/hello.func')).toMatchObject({ mode: 0o120777 });
-    expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/tool')).toMatchObject({ mode: 0o100755 });
+    // Windows keeps no bit to run a file by.
+    if (process.platform !== 'win32') expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/tool')).toMatchObject({ mode: 0o100755 });
     expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/index.js')!.mode).toBeUndefined();
     expect(net.uploads.some((u) => u.bytes.toString('utf8') === '../fn.func')).toBe(true);
   });
@@ -1206,8 +1214,8 @@ describe('Vercel: a full site’s build published end to end', () => {
 
   it('refuses a link to a folder it is in, and one changed after it was checked', async () => {
     const s = staged();
-    // fn.func/alias.func → . is the function folder itself, which holds listed files: only being its own folder refuses it.
-    symlinkSync('.', join(s.root, 'functions/fn.func/alias.func'));
+    // fn.func/alias.func → ../fn.func is the function folder it is in, which holds listed files: only that refuses it.
+    symlinkSync('../fn.func', join(s.root, 'functions/fn.func/alias.func'));
     const looped = await publish(fakeVercel(), { ...s, build: { ...s.build, server: { ...s.build.server, links: ['fn.func/alias.func'] } } });
     expect(looped).toMatchObject({ ok: false, message: expect.stringContaining('fn.func/alias.func, a link that does not lead') });
 

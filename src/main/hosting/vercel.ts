@@ -539,10 +539,11 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           if (own.type === 'system') throw new HostingError('failed', 'Vercel provides this variable itself, so it cannot be set. Rename it in the site’s endpoints.');
           if (!own.id) throw new HostingError('failed', MESSAGES.unreadable);
           // Replaced in place, keeping its type (Vercel's sensitive or encrypted). Its environments are said again as
-          // production's alone, so one added to it since it was read never gets the value.
+          // production's alone, so one added to it since it was read never gets the value; and it is sent at once, with
+          // no wait to try again, so as little as possible can change in between.
           let got: unknown;
           try {
-            got = await api(token, withScope(`/v9/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(own.id)}`, scope), signal, { ...once, method: 'PATCH', json: { value, target: ['production'] } });
+            got = await api(token, withScope(`/v9/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(own.id)}`, scope), signal, { attempts: 1, track, method: 'PATCH', json: { value, target: ['production'] } });
           } catch (e) {
             // Gone since it was read: nothing was set, and the project is still there.
             if (e instanceof VercelHttpError && e.status === 404) throw new HostingError('failed', ENV_CHANGED);
@@ -561,6 +562,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           if (e instanceof VercelHttpError && e.status < 500 && e.status !== 429 && ENV_EXISTS_CODES.has(errorOf(e.body).code ?? '')) throw new HostingError('failed', ENV_CHANGED);
           throw e;
         }
+        // A `failed` in a shape not known here settles nothing.
+        if (isRecord(got) && got.failed !== undefined && got.failed !== null && !Array.isArray(got.failed)) throw new HostingError('outcome-unknown', ENV_UNKNOWN);
         const failed = isRecord(got) && Array.isArray(got.failed) ? got.failed : [];
         const created = isRecord(got) ? (Array.isArray(got.created) ? got.created : [got.created]) : [];
         const made = created.some((c) => isRecord(c) && c.key === name);
