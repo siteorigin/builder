@@ -25,10 +25,10 @@ export interface FakeProject {
   subdomain: string;
 }
 
-export const envelope = (result: unknown, info?: Record<string, number>, status = 200, headers: Record<string, string> = {}) =>
+export const envelope = (result: unknown, info?: Record<string, number>, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify({ success: status < 400, errors: [], messages: [], result, ...(info ? { result_info: info } : {}) }), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-export const refusal = (status: number, code: number, message: string, headers: Record<string, string> = {}) =>
+export const refusal = (status: number, code: number, message: string, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify({ success: false, errors: [{ code, message }], messages: [], result: null }), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 /** An upload token as Cloudflare makes one: a JWT whose payload says when it expires (seconds since 1970). */
