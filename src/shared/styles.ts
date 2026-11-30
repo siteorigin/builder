@@ -1071,7 +1071,9 @@ export function linkShapeError(propId: string, value: StyleTokenRef): string | n
  */
 export function isScrim(raw: string): boolean {
   const s = raw.trim();
-  if (s.length > 400 || !isSafeCssValue(s)) return false;
+  // Plain printable text only: a space CSS doesn't count as one (a no-break space inside var()) would make the browser
+  // drop the scrim's declaration as it reads the stylesheet, and another rule's scrim show in its place.
+  if (s.length > 400 || /[^\x20-\x7e]/.test(s) || !isSafeCssValue(s)) return false;
   const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
   if (!m) return isScrimColor(s);
   // An empty argument (two commas together, or one at either end) is no gradient a browser draws.
@@ -1088,16 +1090,48 @@ export function isScrim(raw: string): boolean {
 }
 
 /**
- * A scrim's colours, fully spelled out: hex of 3, 4, 6 or 8 digits, rgb() or hsl() of plain numbers, or a few
- * keywords. No variable, which could name nothing (or the picture itself) and make the browser drop the picture, and
- * nothing a colour function would only read at run time.
+ * A scrim's colours: hex of 3, 4, 6 or 8 digits, rgb(), hsl(), oklch(), oklab(), lch() or lab() of plain numbers, a
+ * few keywords, a site colour's variable (`var(--so-color-background)`, which follows the dark palette), or a
+ * color-mix() of two of those. No other variable, which could name the picture itself, and nothing a colour function
+ * would only read at run time (relative colours, calc()). The engine refuses a site colour's variable the site doesn't
+ * have; one a browser still can't paint leaves the scrim a clear layer, never the picture gone (see the generator's
+ * SCRIM_PROPERTY_CSS).
  */
 /** A plain number, a percentage, or an angle in degrees, as one colour channel. */
-const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,6})?|\\.\\d{1,6})';
+const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})';
 const SCRIM_CHANNEL = { number: new RegExp(`^${SCRIM_NUMBER}%?$`), percent: new RegExp(`^${SCRIM_NUMBER}%$`), hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`) };
-function isScrimColor(raw: string): boolean {
+function isScrimColor(raw: string, mixed = false): boolean {
   const c = raw.trim();
-  if (/^(#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|transparent)$/i.test(c) || isNamedColor(c)) return true;
+  if (/^(#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|transparent)$/i.test(c) || isNamedColor(c) || SCRIM_VAR_RE.test(c)) return true;
+  // One mix of two colours, each at an optional share; a mix inside a mix is more than an overlay needs.
+  const mix = /^color-mix\((.*)\)$/is.exec(c);
+  if (mix) {
+    if (mixed) return false;
+    // An empty argument (two commas together, or one at either end) is no mix a browser takes.
+    if (/(^|,)\s*(,|$)/.test(mix[1])) return false;
+    const parts = splitTop(mix[1], (ch) => ch === ',').map((x) => x.trim());
+    if (parts.length !== 3 || !SCRIM_MIX_SPACE_RE.test(parts[0])) return false;
+    const shares: number[] = [];
+    for (const part of parts.slice(1)) {
+      const [color, share, ...more] = splitTop(part, (ch) => /\s/.test(ch)).filter(Boolean);
+      if (more.length || !color || !isScrimColor(color, true)) return false;
+      if (share === undefined) continue;
+      const m = SCRIM_SHARE_RE.exec(share);
+      if (!m || Number(m[1]) > 100) return false;
+      shares.push(Number(m[1]));
+    }
+    // Two shares that add up to nothing mix no colour at all, and a browser drops the whole value.
+    return !(shares.length === 2 && shares[0] + shares[1] === 0);
+  }
+  // The perceptual spaces, written with spaces and an optional alpha after a slash: lightness, then two numbers or a
+  // chroma and a hue.
+  const wide = /^(oklch|oklab|lch|lab)\(([^()]*)\)$/i.exec(c);
+  if (wide) {
+    const [channels, alpha, ...more] = wide[2].split('/');
+    const parts = channels.trim().split(/\s+/);
+    const hued = /ch$/i.test(wide[1]);
+    return !more.length && !wide[2].includes(',') && parts.length === 3 && parts.every((x, i) => (hued && i === 2 ? SCRIM_CHANNEL.hue : SCRIM_CHANNEL.number).test(x)) && (alpha === undefined || SCRIM_CHANNEL.number.test(alpha.trim()));
+  }
   const m = /^(rgba?|hsla?)\(([^()]*)\)$/i.exec(c);
   if (!m) return false;
   // Each channel by its place: red, green and blue are numbers or percentages; a hue a number or degrees, then
@@ -1113,6 +1147,17 @@ function isScrimColor(raw: string): boolean {
   }
   const [rgb, alpha, ...more] = m[2].split('/');
   return !more.length && fits(rgb.trim().split(/\s+/), alpha?.trim(), true);
+}
+/** A site colour's variable, alone: what a token of the colour group writes (see tokenVar), with no fallback. */
+const SCRIM_VAR_RE = /^var\(\s*--so-color-[A-Za-z0-9-]+\s*\)$/;
+const SCRIM_VARS_RE = /var\(\s*(--so-color-[A-Za-z0-9-]+)\s*\)/g;
+/** The space a color-mix() mixes in, without a hue method. */
+const SCRIM_MIX_SPACE_RE = /^in\s+(srgb|srgb-linear|display-p3|oklab|oklch|lab|lch|hsl|xyz|xyz-d50|xyz-d65)$/i;
+const SCRIM_SHARE_RE = /^(\d{1,3}(?:\.\d{1,4})?)%$/;
+
+/** The site colour variables a scrim names (`--so-color-background`), each once. */
+export function scrimVars(scrim: string): string[] {
+  return [...new Set([...scrim.matchAll(SCRIM_VARS_RE)].map((m) => m[1]))];
 }
 const SCRIM_DIRECTION_RE = /^(to (top|bottom)( (left|right))?|to (left|right)( (top|bottom))?|-?(\d+(\.\d+)?|\.\d+)(deg|turn|rad|grad))$/i;
 /** A radial gradient's shape and extent, each at most once and in either order, then where it is centred. */

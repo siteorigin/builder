@@ -1,7 +1,8 @@
 import { useId, useState, type CSSProperties } from 'react';
-import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue } from '@shared/types';
+import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
-import { isScrim } from '@shared/styles';
+import { isScrim, linkOf, scrimVars, tokenVar } from '@shared/styles';
+import { ColorPick } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { normalizeColorText } from '@shared/color-names';
 import { assetUrl } from '../lib/model';
@@ -12,8 +13,10 @@ import { ImageEditor } from './PropEditors';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 
-/** Why an overlay typed can't be used: it is drawn over the picture, so only colours and gradients spelled out in full. */
-const OVERLAY_REFUSED = 'An overlay is a color, such as #00000080, black or rgba(0, 0, 0, 0.5), or a linear-gradient() or radial-gradient() of such colors.';
+/** Why an overlay typed can't be used: it is drawn over the picture, so only colours and gradients spelled out in full, or the site's own colours. */
+const OVERLAY_REFUSED =
+  'An overlay is a color, such as #00000080, rgba(0, 0, 0, 0.5) or oklch(0.2 0 0 / 0.5), a site color such as color-mix(in srgb, var(--so-color-background) 75%, transparent), or a linear-gradient() or radial-gradient() of such colors.';
+const overlayProblem = (text: string) => (isScrim(normalizeColorText(text)) ? null : { message: OVERLAY_REFUSED });
 
 /** A typed tile width, with or without "px": undefined for an empty field, NaN for anything but a whole number. */
 const readTileWidth = (text: string) => {
@@ -54,11 +57,15 @@ function TileWidthInput({ id, className, value, ariaLabel, onSave }: { id: strin
   );
 }
 
-/** Overlays to start from: a colour or gradient over the picture, so text on top stays readable. Stored as its `scrim`. */
+/**
+ * Overlays to start from: a colour or gradient over the picture, so text on top stays readable. Stored as its `scrim`.
+ * Fading toward the page's background follows its colour into the dark palette, where the text turns light too, so
+ * the site's own text stays readable on it in both (offered only on a site with that colour).
+ */
 export const SCRIM_PRESETS: Array<{ value: string; label: string }> = [
   { value: 'rgba(0, 0, 0, 0.45)', label: 'Darken' },
   { value: 'rgba(0, 0, 0, 0.65)', label: 'Darken strongly' },
-  { value: 'rgba(255, 255, 255, 0.75)', label: 'Lighten' },
+  { value: `color-mix(in srgb, var(${tokenVar('color.background')}) 75%, transparent)`, label: 'Fade to the page background' },
   { value: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', label: 'Darken toward the bottom' },
   { value: 'linear-gradient(to right, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0))', label: 'Darken from the left' }
 ];
@@ -73,6 +80,35 @@ export function describeBackgroundImage(v: StyleValue | undefined): string {
 
 /** An overlay as a background layer: a gradient as it is, a colour as a flat gradient, so it can sit over another layer. */
 const overlayLayer = (scrim: string) => (/gradient\(/i.test(scrim) ? scrim : `linear-gradient(${scrim}, ${scrim})`);
+
+/** The colour a site colour paints, its links followed; undefined for one the site doesn't have (or a loop of links). */
+function siteColor(tokens: TokenDef[], id: string): string | undefined {
+  const seen = new Set<string>();
+  for (let cur: string | null = id; cur && !seen.has(cur); ) {
+    seen.add(cur);
+    const t = tokens.find((x) => x.id === cur);
+    if (!t || t.group !== 'color') return undefined;
+    if (typeof t.value === 'string') return t.value;
+    cur = linkOf(t.value, 'color');
+  }
+  return undefined;
+}
+
+/**
+ * An overlay as the panel paints it: each site colour it names written out as the light palette has it, since the
+ * site's variables are not defined in the editor. Undefined for one naming a colour the site doesn't have.
+ */
+export function overlayPaint(scrim: string, tokens: TokenDef[]): string | undefined {
+  const colors = new Map(tokens.flatMap((t) => (t.group === 'color' ? [[tokenVar(t.id), t.id] as const] : [])));
+  let out = scrim;
+  for (const name of scrimVars(scrim)) {
+    const id = colors.get(name);
+    const color = id === undefined ? undefined : siteColor(tokens, id);
+    if (color === undefined) return undefined;
+    out = out.replace(new RegExp(`var\\(\\s*${name}\\s*\\)`, 'g'), color);
+  }
+  return out;
+}
 
 /**
  * The Background image control, across the whole row: the picture, chosen from the library as a site image is (no
@@ -90,6 +126,7 @@ export function BackgroundImageControl({
   describedBy,
   scope,
   size,
+  tokens,
   previewed,
   onSet
 }: {
@@ -103,6 +140,8 @@ export function BackgroundImageControl({
   scope: StyleScope;
   /** The size whose crop the focus shows: the one being edited, or the previewed one under All sizes. */
   size: Size;
+  /** The site's styles, for the colours an overlay can follow. */
+  tokens: TokenDef[];
   /** Whether the canvas shows this value at that size, so the box's shape can be measured there. */
   previewed: boolean;
   /** May return the change's promise, settling to the result (with the revision it made), or null when refused. */
@@ -112,9 +151,13 @@ export function BackgroundImageControl({
   const runtime = useStore((s) => s.runtime);
   const boxRatio = useOverlay(selectedRatio);
   const ids = { fit: useId(), tile: useId(), scrim: useId(), scrimText: useId(), focus: useId() };
-  // Custom just chosen: the field shows, seeded with the overlay there is, until a colour is saved or another is picked.
-  const [drafting, setDrafting] = useState(false);
+  // Custom chosen, or a colour picked from its swatch: the overlay there was then. The field and its swatch stay open,
+  // as Custom, until another overlay is chosen in the picker or it is emptied, so a drag through a colour a preset
+  // also has never closes them under the pointer (the inspector starts again for each selection). Nothing saved
+  // since is a draft: the overlay there still applies.
+  const [draftFrom, setDraftFrom] = useState<string | null>(null);
   const value = isBackgroundImageValue(raw) ? raw : undefined;
+  const drafting = draftFrom !== null && draftFrom === ((value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '');
   if (!state) return null;
   const write = (next: BackgroundImageValue, expectedRevision?: number) => onSet(canonicalBackgroundImage(next), expectedRevision);
   // A picture showing through (from All sizes, Default or the design) is shown with its settings, quietly, as any style
@@ -123,14 +166,18 @@ export function BackgroundImageControl({
   const shown = value ?? inherited;
   const scrim = shown?.scrim ?? '';
   // Custom chosen over a preset keeps the field open, seeded with that preset, until something is saved.
-  const preset = drafting ? 'custom' : SCRIM_PRESETS.some((p) => p.value === scrim) ? scrim : scrim ? 'custom' : '';
+  // A preset following a site colour is offered only on a site that has it (one chosen already stays named).
+  const presets = SCRIM_PRESETS.filter((p) => p.value === scrim || overlayPaint(p.value, tokens) !== undefined);
+  const preset = draftFrom !== null ? 'custom' : presets.some((p) => p.value === scrim) ? scrim : scrim ? 'custom' : '';
   const asset = shown && Object.hasOwn(state.assets.assets, shown.assetId) ? state.assets.assets[shown.assetId] : undefined;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   // Only a picture filling the box is cropped, so only it has a point to keep in view.
   const cropped = !shown?.size || shown.size === 'cover';
   // The box the picture fills, measured on the canvas where it shows this size.
   const ratio = previewed ? boxRatio : null;
-  const swatch = scrim && isScrim(scrim) ? ({ '--overlay': overlayLayer(scrim) } as CSSProperties) : undefined;
+  // What the overlay paints, its site colours written out: the swatch, the thumbnail's overlay and the picker show it.
+  const paint = scrim && isScrim(scrim) ? overlayPaint(scrim, tokens) : undefined;
+  const swatch = paint ? ({ '--overlay': overlayLayer(paint) } as CSSProperties) : undefined;
   // Removing this picture brings back the one under it, when there is one: the action says which.
   // In a container width it may be the previewed size's own ("From Desktop").
   const backLabel = !isBackgroundImageValue(under) ? 'Remove' : underFrom === 'From the design' || !underFrom?.startsWith('From ') ? 'Use the design' : `Use ${underFrom.slice(5)}`;
@@ -176,13 +223,13 @@ export function BackgroundImageControl({
               value={preset}
               onChange={(e) => {
                 const next = e.target.value;
-                setDrafting(next === 'custom');
+                setDraftFrom(next === 'custom' ? scrim : null);
                 if (next === 'custom') return;
                 write({ ...shown, scrim: next || undefined });
               }}
             >
               <option value="">None</option>
-              {SCRIM_PRESETS.map((p) => (
+              {presets.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>
@@ -194,24 +241,40 @@ export function BackgroundImageControl({
           {preset === 'custom' && (
             <div className="style-media-custom">
               <label htmlFor={ids.scrimText}>Color or gradient</label>
-              <ColorTextInput
-                id={ids.scrimText}
-                className={`input sm style-input mono${mark(!!value?.scrim)}`}
-                errorClassName="style-media-error"
-                value={scrim}
-                autoFocus={drafting}
-                placeholder="rgba(0, 0, 0, 0.5)"
-                ariaLabel={`${label}: overlay color or gradient`}
-                problemOf={(text) => (isScrim(normalizeColorText(text)) ? null : { message: OVERLAY_REFUSED })}
-                onSave={(s) => {
-                  setDrafting(false);
-                  return write({ ...shown, scrim: s });
-                }}
-                onClear={() => {
-                  setDrafting(false);
-                  return write({ ...shown, scrim: undefined });
-                }}
-              />
+              <div className="style-media-custom-row">
+                {/* The picker starts from the overlay as it paints; a gradient it can't read is replaced by the colour picked. */}
+                <ColorPick
+                  className="md"
+                  value={paint ?? scrim}
+                  label={`${label} overlay`}
+                  propId="background"
+                  problemOf={overlayProblem}
+                  text={scrim}
+                  presets={tokens.flatMap((t) => {
+                    const color = t.group === 'color' ? siteColor(tokens, t.id) : undefined;
+                    return color !== undefined && isScrim(color) ? [{ id: t.id, label: t.label, value: color }] : [];
+                  })}
+                  onPick={(next) => {
+                    setDraftFrom((from) => from ?? scrim);
+                    return write({ ...shown, scrim: normalizeColorText(next) });
+                  }}
+                />
+                <ColorTextInput
+                  id={ids.scrimText}
+                  className={`input sm style-input mono${mark(!!value?.scrim)}`}
+                  errorClassName="style-media-error"
+                  value={scrim}
+                  autoFocus={drafting}
+                  placeholder="rgba(0, 0, 0, 0.5)"
+                  ariaLabel={`${label}: overlay color or gradient`}
+                  problemOf={overlayProblem}
+                  onSave={(s) => write({ ...shown, scrim: s })}
+                  onClear={() => {
+                    setDraftFrom(null);
+                    return write({ ...shown, scrim: undefined });
+                  }}
+                />
+              </div>
             </div>
           )}
           {/* Nothing is cropped while the picture shows whole or tiled: the point is kept for when it fills the box again. */}

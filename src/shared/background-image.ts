@@ -35,7 +35,7 @@ export function backgroundImageError(v: unknown, scrimOk: (s: string) => boolean
     return `Background image tileSize is the width of one tile: a whole number of CSS pixels from ${TILE_SIZE.min} to ${TILE_SIZE.max}.`;
   if (b.position !== undefined && parseFocus(b.position) === null) return 'Background image position must be center, top, bottom, left, right, or two percentages across and down such as "50% 20%".';
   if (b.scrim !== undefined && (typeof b.scrim !== 'string' || b.scrim.trim().length > MAX_SCRIM || (b.scrim.trim() !== '' && !scrimOk(b.scrim.trim()))))
-    return 'Background image scrim must be a color such as rgba(0, 0, 0, 0.55) or #0008, or one linear-gradient() or radial-gradient() of such colors.';
+    return 'Background image scrim must be a color such as rgba(0, 0, 0, 0.55), #0008, oklch(0.2 0 0 / 0.5) or color-mix(in srgb, var(--so-color-background) 75%, transparent) (a site color that follows the dark palette), or one linear-gradient() or radial-gradient() of such colors.';
   return null;
 }
 

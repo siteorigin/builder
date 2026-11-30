@@ -125,7 +125,10 @@
   .style-media-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .style-media-custom { grid-column: 2; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .style-media-custom > label { color: var(--text-2); }
-  .style-media-custom > .style-media-error { min-width: 0; }
+  /* A custom overlay's swatch, then its text; a refusal under both. */
+  .style-media-custom-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .style-media-custom-row > .input { flex: 1; min-width: 0; }
+  .style-media-custom-row > .style-media-error { flex: 1 0 100%; min-width: 0; }
   .style-media-focus { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 2px; }
   .style-media-focus > .focus-editor { margin: 0; }
   /* A shorter stage than an image's: the row keeps the styles under it in reach. */

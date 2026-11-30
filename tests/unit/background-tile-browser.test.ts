@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateSiteCss, pageNodeClass } from '@generator/index';
+import { effectiveTokens, generateSiteCss, generateTokensCss, pageNodeClass } from '@generator/index';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://tile.test';
@@ -64,15 +64,15 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     await browser?.close();
   }, 60_000);
 
-  /** The colours the site paints at these points of a band 100 wide, 100 tall unless said. */
-  async function paint(s: ProjectState, points: Array<[number, number]>, height = 100): Promise<Rgb[]> {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  /** The colours the site paints at these points of a band 100 wide, 100 tall unless said, on a light device or a dark one. */
+  async function paint(s: ProjectState, points: Array<[number, number]>, height = 100, dark = false): Promise<Rgb[]> {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
     try {
       await page.route(`${SITE}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/assets/dots.svg') return route.fulfill({ contentType: 'image/svg+xml', body: DOTS_SVG });
         if (path === '/assets/grain.png') return route.fulfill({ contentType: 'image/png', body: grainPng() });
-        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>` });
+        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${generateTokensCss(s)}</style><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>` });
       });
       await page.goto(`${SITE}/`, { waitUntil: 'networkidle' });
       const shot = (await page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 100 } })).toString('base64');
@@ -115,6 +115,25 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     expect(await paint(covered, [[5, 10], [40, 20], [70, 10], [20, 45], [83, 53]], 60)).toEqual([BLUE, BLUE, WHITE, WHITE, WHITE]);
   });
 
+  it('paints a scrim that follows a site colour in each palette, and the picture under one a browser can’t paint (#2330)', async () => {
+    const s = studio();
+    s.tokens.overrides['color.background'] = '#ff0000';
+    s.tokens.colorSchemeMode = 'system';
+    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, 'color.background': '#00ff00' };
+    const faded = setBg(s, { assetId: 'a_grain', size: 'tile', scrim: 'color-mix(in srgb, var(--so-color-background) 50%, transparent)' });
+    const near = (got: Rgb[], want: Rgb[]) => got.every((c, i) => c.every((v, k) => Math.abs(v - want[i][k]) <= 2));
+    // Half red over the grain's blue and white corners; in dark, half green.
+    const light = await paint(faded, [[2, 2], [6, 2]]);
+    expect(near(light, [[128, 0, 128], [255, 128, 128]]), JSON.stringify(light)).toBe(true);
+    const dark = await paint(faded, [[2, 2], [6, 2]], 100, true);
+    expect(near(dark, [[0, 128, 128], [128, 255, 128]]), JSON.stringify(dark)).toBe(true);
+    // A dark value the colour field lets through but no browser paints: the scrim is a clear layer, the picture stays.
+    faded.tokens.darkOverrides = { ...faded.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
+    expect(await paint(faded, [[2, 2], [6, 2], [10, 2]], 100, true)).toEqual([BLUE, WHITE, BLUE]);
+    // So does a scrim of colour syntax a browser refuses (comma channels of mixed kinds).
+    expect(await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'rgba(0%, 0, 0, 0.5)' }), [[2, 2], [6, 2]])).toEqual([BLUE, WHITE]);
+  });
+
   it('draws the scrim once over the whole box while the tile repeats under it', async () => {
     const s = setBg(studio(), { assetId: 'a_dots', size: 'tile', scrim: 'linear-gradient(rgba(0, 0, 0, 0), #000000)' });
     // The same point of the white part of a tile, down the box: ever darker, never starting over.
@@ -142,7 +161,7 @@ const ENTRY = [
   'function Host() {',
   "  const inherited = location.search === '?inherited';",
   "  const [value, setValue] = useState(inherited ? undefined : { assetId: 'a_grain', position: '30% 20%', scrim: '#0008' });",
-  "  return h(BackgroundImageControl, { label: 'Background image', value, underText: '', under: inherited ? { assetId: 'a_grain', size: 'tile', tileSize: 64 } : undefined, underFrom: 'From All sizes', scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });",
+  "  return h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', under: inherited ? { assetId: 'a_grain', size: 'tile', tileSize: 64 } : undefined, underFrom: 'From All sizes', scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -181,10 +200,11 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
     page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     const project = JSON.stringify(studio()).replace(/</g, '\\u003c');
+    const tokens = JSON.stringify(effectiveTokens(studio())).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   }, 180_000);
