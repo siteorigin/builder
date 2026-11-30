@@ -896,12 +896,22 @@ function collectionLayoutGuidance(run: RunTools): string {
   return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.`;
 }
 
+/**
+ * What a run that can make a collection is told about a page for each item of a list already on the site (#2536): it
+ * is the author's choice between a collection and separate pages, so the run asks first (an exception to rule 5), and
+ * a collection made from live items keeps them live.
+ */
+function perItemPagesGuidance(connect: boolean): string {
+  const show = connect ? 'connect the list to it with connect_collection_list, mapping each item field to its entry field and the item\'s link to entryLink' : 'show them in the list with connect_collection_list, its item link mapped to entryLink';
+  return `\n- A page for each item of a list on the site ("a page for each one of these", "a page for every team member") can be made two ways, so before changing anything ask with request_clarification, unless the request already says which: "Structured collection" (one shared page layout, entries managed in Content so new ones are easy to add, and the list shown from the collection, linking to each entry's page) or "Individual custom pages" (separate pages in Pages, each designed on its own). For a collection, read the list's items, then ask once more, proposing the fields you read from them (a portrait as its featuredImage, a role, a short bio, the full profile as the entry's text) and the address its pages start with ("/team/", or under the current page, "/about/team/"), with a first choice to use them as proposed (the author can type changes). Then define_collection (kind "structured", pages detail true), write every item the list shows with upsert_collection_entry in its order, its text and pictures as they are and draft: false (the items are live: a draft entry is left out of the exported site, with its page and its row in the list), put them in the list's order with reorder_collection_entries (entries written together share a date, which otherwise orders them), and ${show}. For individual pages, ask where they go (under the current page, "/about/<name>/", or at the top level, "/team/<name>/"), create them, and link each item of the list to its page.`;
+}
+
 /** What a site or page run with collections is told about entries: how to read and write them, and where a feed goes. */
 function entryGuidance(run: RunTools): string {
   const define = run.tools.some((t) => t.name === 'define_collection');
   const connect = run.tools.some((t) => t.name === 'connect_collection_list');
   const collections = define
-    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields; upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.`
+    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields; upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${perItemPagesGuidance(connect)}`
     : connect
       ? '\n- connect_collection_list shows a collection\'s entries in a placed section\'s list (fields maps entry fields to item fields), or changes which entries a collection loop repeats.'
       : '';

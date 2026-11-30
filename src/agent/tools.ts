@@ -65,7 +65,7 @@ import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
 import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
-import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
+import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionHasList, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
 import { LIST_VERSIONS_ARGS, LIST_VERSIONS_BRIEF, LIST_VERSIONS_DESCRIPTION, RESTORE_VERSION_ARGS, RESTORE_VERSION_BRIEF, RESTORE_VERSION_DESCRIPTION, REVIEW_VERSION_ARGS, REVIEW_VERSION_BRIEF, REVIEW_VERSION_DESCRIPTION, runListVersions, runRestoreVersion, runReviewVersion, type VersionToolHost } from './version-tools';
@@ -931,6 +931,17 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 }
 
 /**
+ * Whether a request asks for a page of its own for each of several things ("add a page for each one of these", "create
+ * a new page for every team member", "give each one its own page"), never one page per language: that is a translation.
+ */
+export function asksForPagePerItem(text: string): boolean {
+  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+)?(?:supported\s+|site'?s?\s+)?(?:languages?|locales?|translations?)\b)`;
+  const perItem = new RegExp(String.raw`\b(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:(?:a|one|new|own|separate|individual|custom|dedicated|detail|profile|single)\s+){0,4}pages?\s+(?:for\s+(?:each|every|all)\s+|per\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
+  if (perItem.test(text)) return true;
+  return new RegExp(String.raw`\b(?:each|every)\b(?:(?!\b(?:languages?|locales?|translations?)\b)[^.?!\n]){0,40}?\b(?:its|their)\s+own\s+(?:(?:detail|profile|separate|individual)\s+)?pages?\b`, 'iu').test(text);
+}
+
+/**
  * Whether a request typed into the chat asks for a collection or its entries, which a small site or page run is then
  * offered the tools for: in so many words, by asking for a blog, news or announcements, or to write posts (the ready-made "posts" collection,
  * #1423; a post office or fence posts are no blog), by naming one of the project's collections (its ID, its name or
@@ -940,6 +951,8 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
   // News and announcements are posts too (#2318), never dated article pages.
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging|news|announcements?)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
+  // A page for each item of a list (#2536): a collection is one of its two answers, so a small run is offered one.
+  if (asksForPagePerItem(text)) return true;
   // A collection's index settings and terms (#1953), in a project that has one to change.
   // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
   if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
@@ -1290,7 +1303,8 @@ function runTools(opts: {
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return { tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
-  const defines = !focused || !!opts.collectionRequest;
+  // Widened from a section that lists items (#2536), the run may be asked to move them into a collection.
+  const defines = !focused || !!opts.collectionRequest || selectionHasList(state, opts.widened);
   const macros: ToolDefinition[] = [
     { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest) },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
