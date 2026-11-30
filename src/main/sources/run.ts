@@ -155,12 +155,26 @@ function textsOf(records: unknown): Set<string> {
 
 export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncReply> {
   const secrets = Object.values(req.secrets ?? {});
+  /**
+   * The records the source sent, once a sample has read them: a sample that fails after the source answered still
+   * shows the first few as they were sent, so the mapping or converter that refused them can be written against them.
+   */
+  let fetched: unknown[] | undefined;
+  const fetchedView = (): { raw?: unknown[] } => {
+    if (req.mode !== 'sample' || !fetched) return {};
+    try {
+      return { raw: fetched.slice(0, SAMPLE_SIZE).map(sampleView) };
+    } catch {
+      return {};
+    }
+  };
   const failed = (code: SyncFailure, detail?: string): SyncReply => ({
     id: req.id,
     ok: false,
     code,
     // Taken out before it is cut short, so no part of a secret is left at the cut.
-    ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {})
+    ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
+    ...fetchedView()
   });
   const signal = deps.signal ?? new AbortController().signal;
   const adapter = Object.hasOwn(deps.adapters, req.adapter) ? deps.adapters[req.adapter] : undefined;
@@ -238,7 +252,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               return reply;
             }
           },
-          items
+          items,
+          { onInput: (input) => void (Array.isArray(input) && (fetched = input)) }
         );
         read = out.items;
         if (!Array.isArray(out.records)) return failed('converter', 'its convert gave no list of records');
@@ -250,6 +265,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const wrong = mappingFieldsProblem(mapping, fields);
         if (wrong) return failed('invalid', wrong);
         read = await items();
+        if (Array.isArray(read)) fetched = read;
         shaped = read.map((item, i) => {
           // A page address that holds a secret the source was sent (a server echoing its token into its links), in
           // any way it can be spelled, is never read from: its query would ride along into the entry's links.

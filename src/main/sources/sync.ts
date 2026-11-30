@@ -226,14 +226,17 @@ export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | '
     result = await deps.runner.run(source.name, { ...sourceRequest(state, source), mode: 'sample', secrets, known: {}, ...(opts.offline ? { offline: true } : {}) }, { signal: deps.signal, timeoutMs: SAMPLE_TIMEOUT_MS });
   } catch (e) {
     const message = e instanceof SyncError ? redactSecrets(e.message, values) : syncFailureMessage(source.name, 'failed');
-    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested') };
+    // What the source sent before its records were refused is shown, to write the mapping or converter against, unless
+    // any of it is one of the user's secrets.
+    const raw = e instanceof SyncError && e.raw && !holdsSecret(textOf(e.raw), values) ? { raw: e.raw } : {};
+    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested'), ...raw };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))
     return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.` };
   const now = (deps.now ?? (() => new Date()))().toISOString();
   const problem = syncPreflight(state, source, result.records, now, values);
   if (problem === SECRET_IN_RECORDS) return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: ${SECRET_IN_RECORDS}.` };
-  if (problem) return { ok: false, code: 'invalid', message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}` };
+  if (problem) return { ok: false, code: 'invalid', message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}`, ...(result.raw ? { raw: result.raw } : {}) };
   const plan = planSourceSync(state, source, result.records, now);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
   return { ok: true, raw: result.raw ?? [], records: result.records.slice(0, SAMPLE_SIZE), total: result.records.length, created: c.created, updated: c.updated, unchanged: c.unchanged, unpublished: c.unpublished, removed: c.removed, kept: c.kept, ...droppedLinksOf(result, values) };

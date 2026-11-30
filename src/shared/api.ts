@@ -1853,7 +1853,8 @@ export interface SourceDroppedLinks {
 /** What a Test of a source's settings found: the first few records as the source sent them and as entries, and what a sync would do. */
 export type SourceSampleResult =
   | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
-  | { ok: false; message: string; code?: string };
+  /** `raw`: the first few records as the source sent them, when it answered before the Test failed. */
+  | { ok: false; message: string; code?: string; raw?: unknown[] };
 
 /**
  * How a source's syncs in the editor last went (#1859): when one last brought its records in, and the failure of any
