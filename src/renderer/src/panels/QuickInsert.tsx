@@ -18,6 +18,16 @@ const LIST_MAX_PICTURED = 362;
 /** The window's edge, kept clear on every side. */
 const EDGE = 8;
 
+/** Whether any of `el` can still be seen where it is: not scrolled out of what holds it, or under what stays put over
+ *  it (the Inspector's heading). Asked at its middle and just inside its top and bottom, past the list and its veil. */
+function inSight(el: Element) {
+  const r = el.getBoundingClientRect();
+  return [r.top + 1, r.top + r.height / 2, r.bottom - 1].some((y) => {
+    const at = document.elementsFromPoint(r.left + r.width / 2, y).find((n) => !n.closest('.quick-insert, .quick-insert-veil'));
+    return !!at && el.contains(at);
+  });
+}
+
 /**
  * The short list an Add button opens, on the canvas (#387) or on a slot in the Inspector (#654): what fits at its
  * place, searched as it is typed, beside the button. `title` heads it and names it; `search` names its search box.
@@ -27,11 +37,13 @@ const EDGE = 8;
  * click adds the one clicked. Escape puts it away and hands focus back to its button; Tab puts it away and moves on
  * from its button, as from any other control; a press anywhere else only puts it away, and a press on its own words
  * leaves the cursor in search. While it is open the editor's own shortcuts stay out of the way, as for a menu.
- * `anchor`: its button's box on screen as it opened, followed while `trigger` stays on the page. `under`: what it
+ * `anchor`: its button's box on screen as it opened, followed while `trigger` stays on the page, as it scrolls too; the
+ * list is put away once its button scrolls out of sight. `under`: what it
  * opens below, when that is more than its button (a slot's row, whose words say what the slot takes). `refused`: why
  * the last choice can't go there, said on that choice's row. When nothing fits it says so, and why when `empty` says
  * (a full slot), with a way to put the list away; without a reason it offers Insert, the full catalog. When nothing
- * matches the search it offers to clear it, or Insert opened on the words searched for.
+ * matches the search it offers to clear it, or Insert opened on the words searched for: the arrows move between search
+ * and those two, and Enter from search moves to the first.
  */
 export function QuickInsert({ title, search, items, anchor, trigger, under, empty, refused, onChoose, onClose }: { title: string; search: string; items: QuickItem[]; anchor: Box; trigger?: HTMLElement | null; under?: HTMLElement | null; empty?: string | null; refused: string | null; onChoose: (it: QuickItem) => void; onClose: (back: boolean) => void }) {
   const [q, setQ] = useState('');
@@ -44,6 +56,11 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const insertRef = useRef<HTMLButtonElement>(null);
+  // Clear search, then Open Insert: what is offered when nothing matches.
+  const actionsRef = useRef<HTMLSpanElement>(null);
+  // The latest `onClose`, for a listener that outlives the render it was added in.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const [pos, setPos] = useState<{ left: number; top: number; listMax: number } | null>(null);
   const shown = q.trim() ? searchItems(items, q) : items;
   const none = !items.length;
@@ -73,7 +90,7 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Below what it opens under, else above its button, kept inside the window, and placed again as the window or the
-  // list changes size. Where neither side holds all of it, it takes the roomier side and the list scrolls within it.
+  // list changes size, or as its button scrolls. Where neither side holds all of it, it takes the roomier side and the list scrolls within it.
   // Until it is measured it is drawn unseen below the button, never hidden, so search can take the cursor at once.
   useLayoutEffect(() => {
     const place = () => {
@@ -97,9 +114,20 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
       const top = down ? below : Math.max(EDGE, a.top - 6 - chrome - listMax);
       setPos((p) => (p && p.left === left && p.top === top && p.listMax === listMax ? p : { left, top, listMax }));
     };
+    // Whatever holds its button scrolling moves the button: the list goes with it, and is put away, focus back on the
+    // button without scrolling to it, once none of the button shows. Other scrolls (its own list's too) leave it be.
+    const scrolled = (e: Event) => {
+      if (!trigger?.isConnected || !(e.target instanceof Node) || !e.target.contains(trigger)) return;
+      if (inSight(trigger)) place();
+      else closeRef.current(true);
+    };
     place();
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    window.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', scrolled, { capture: true });
+    };
   }, [anchor, trigger, under, q, shown.length, refusedKey]);
 
   const choose = (it: QuickItem) => {
@@ -129,13 +157,23 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
     if (isImeComposing(e)) return;
     const n = shown.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (e.target !== inputRef.current) return;
+      const actions = [...(actionsRef.current?.querySelectorAll('button') ?? [])];
+      const at = actions.indexOf(e.target as HTMLButtonElement);
+      if (e.target !== inputRef.current && at < 0) return;
       e.preventDefault();
-      if (n) setActive((a) => (e.key === 'ArrowDown' ? (a + 1) % n : (a - 1 + n) % n));
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      if (n) setActive((a) => (a + step + n) % n);
+      else if (actions.length) {
+        // Search, then each action, round and round, as the list's rows go.
+        const stops = [inputRef.current, ...actions];
+        stops[(at + 1 + step + stops.length) % stops.length]?.focus();
+      }
     } else if (e.key === 'Enter') {
       if (e.target !== inputRef.current) return;
       e.preventDefault();
+      // With nothing matching, Enter only moves to the first action, so it never drops the words searched for unasked.
       if (shown[active]) choose(shown[active]);
+      else actionsRef.current?.querySelector('button')?.focus();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -297,7 +335,7 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
               <div className="qi-empty">
                 <strong>No matches for “{q.trim()}”</strong>
                 <span>Only what fits here is listed. Insert has everything.</span>
-                <span className="qi-actions">
+                <span ref={actionsRef} className="qi-actions">
                   <button
                     type="button"
                     className="link-btn"
