@@ -92,7 +92,10 @@ describe('a page’s part of the performance report', () => {
     expect(soft).toEqual([expect.objectContaining({ code: 'PERF_IMAGE_UNDERSIZED', message: 'The widest copy of c-320.jpg is 320px wide for a space 900px wide, so it may look soft. A larger picture would fill it sharply.' })]);
     const heavy = pagePerformance('/', 'Home', sample({ images: [{ ...wide, copyWidths: [1280, 2400] }] }), undefined, generated).findings;
     expect(heavy).toEqual([expect.objectContaining({ code: 'PERF_IMAGE_OVERSIZED', message: 'The narrowest copy of a-1280.jpg is 1280px wide for a space 420px wide: a copy near that width would download far less.' })]);
-    expect(codes(sample({ images: [{ ...wide, copyWidths: [160, 1600] }] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);
+    expect(pagePerformance('/', 'Home', sample({ images: [{ ...wide, copyWidths: [160, 1600] }] }), undefined, generated).findings[0].message).toMatch(/^The closest copy of a-1280\.jpg is 1600px wide for a space 420px wide/);
+    // A copy of the file that fits its space says nothing of the same file shown plainly in the same space after it.
+    const plain = image('/assets/a-1280.jpg', { neededWidth: 420, fileWidth: 1280, slotWidth: null, sizes: null });
+    expect(codes(sample({ images: [{ ...wide, copyWidths: [480, 1280] }, plain] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);
     // A file far wider or narrower than its space with a sizes that fits is still the picture's own finding.
     expect(codes(sample({ images: [image('/assets/tiny.jpg', { neededWidth: 800, fileWidth: 400, slotWidth: 800, sizes: '800px' })] }), generated)).toEqual(['PERF_IMAGE_UNDERSIZED']);
     expect(codes(sample({ images: [image('/assets/big.jpg', { neededWidth: 400, fileWidth: 3000, slotWidth: 400, sizes: '400px' })] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);

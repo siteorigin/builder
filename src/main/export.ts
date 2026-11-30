@@ -2684,7 +2684,7 @@ function readTags(source: string, name: string, flags = 'g'): ReadTag[] {
           value = literal ? { kind: 'text', value: literal[2] } : { kind: 'expr', expr };
           i = end;
         } else {
-          const bare = /^[^\s>]*/.exec(source.slice(i, i + 400))![0];
+          const bare = /^(?:[^\s>/]|\/(?!>))*/.exec(source.slice(i, i + 400))![0];
           value = { kind: 'text', value: unescaped(bare) };
           i += Math.max(1, bare.length);
         }
@@ -2713,7 +2713,9 @@ interface SizesWriting {
   bare: boolean;
 }
 
-function sizesWriting(source: string, helpers: readonly string[] = helperNames(source)): SizesWriting {
+/** What `text` writes as pictures' sizes, read past its HTML comments, which show nothing. */
+function sizesWriting(text: string, helpers: readonly string[] = helperNames(text)): SizesWriting {
+  const source = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
   const out: SizesWriting = { texts: new Set(), exprs: [], helperDefault: false, bare: false };
   const take = (tag: ReadTag, viaHelper: boolean) => {
     if (tag.sizes.kind === 'text') out.texts.add(tag.sizes.value);
@@ -2746,10 +2748,10 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
  * nobody. So does a value the website's own markup (its generated files, made from `live` only when a value needs
  * checking) or a theme's code could have written too, wherever it is: the picture can't be told apart from one of those,
  * and is never said to be the author's when it may not be. A sizes a component builds from parts it does not write whole
- * is not known as its own either. A theme's code that works its sizes out as it runs (the header's logo) is the one
- * writer this can't see.
+ * is not known as its own either. A theme's code that works a sizes out as it runs (the header's logo, a single width
+ * from the picture's shape) writes values no file shows: where one is shown, a single width names nobody either.
  */
-export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null) => string[] {
+export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null, assetId?: string) => string[] {
   const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : [])));
   let site: SizesWriting | null | undefined;
   /** What the website's own markup writes; null when it could not be made, when every value may be its. */
@@ -2770,6 +2772,9 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
     return site;
   };
   const themes = Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []));
+  // Each code component's sizes, read once for every page that shows it.
+  const writings = new Map<string, SizesWriting>();
+  const writingOf = (d: ComponentDefinition) => writings.get(d.id) ?? writings.set(d.id, sizesWriting(d.source ?? '')).get(d.id)!;
   const generated = (sizes: string | null) => {
     const w = siteWriting();
     if (!w) return true;
@@ -2777,16 +2782,50 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
     return w.texts.has(sizes) || (sizes.trim() === '100vw' && w.helperDefault) || themes.some((source) => quotesWhole(source, sizes));
   };
   return (route) => {
-    const by = routeSizesWriters(live, route);
-    return (sizes) => {
+    // Read only when a picture of the page needs its sizes' writer.
+    let by: ((sizes: string | null) => string[]) | undefined;
+    let computed: { pictured: boolean; strings: Set<string> } | undefined;
+    return (sizes, assetId) => {
+      by ??= routeSizesWriters(live, route, writingOf);
       const names = by(sizes);
-      return names.length && !generated(sizes) ? names : [];
+      if (!names.length || generated(sizes)) return [];
+      if (sizes === null || !SINGLE_WIDTH.test(sizes)) return names;
+      // A theme's section on the page that works its sizes out as it runs (the header's logo) may have written any single
+      // width for a picture it is given: such a picture's names nobody.
+      computed ??= computedPictures(live, route, writingOf);
+      return computed.pictured && (assetId === undefined || computed.strings.has(assetId)) ? [] : names;
     };
   };
 }
 
+/**
+ * What the placements on `route` of a theme's code that works a sizes out as it runs are given: every string (a library
+ * picture's ID among them), and whether any picture is.
+ */
+function computedPictures(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): { pictured: boolean; strings: Set<string> } {
+  const trees = routeTrees(live, route);
+  const rendered = definitionsRenderedBy(live, trees);
+  const computing = new Set([...rendered].filter((id) => live.components[id]?.kind === 'code' && live.components[id].owner === 'theme' && writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e))));
+  const strings = new Set<string>();
+  let pictured = false;
+  for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
+    for (const n of Object.values(tree.nodes))
+      if (n.kind === 'instance' && computing.has(n.definitionId)) {
+        stringsIn(n.props, strings);
+        // A picture is an image value with a library picture or an address: an empty one shows none.
+        pictured ||= /"(?:assetId|src)":"[^"]/.test(JSON.stringify(n.props ?? {}));
+      }
+  return { pictured, strings };
+}
+
+/** A sizes expression whose value is worked out as the page runs: a variable, a call, or a string built from parts. */
+const COMPUTED = /^[A-Za-z_$][\w$.]*$|\$\{|\(/;
+
+/** A sizes that is one width at every window, as a theme's code can work one out. */
+const SINGLE_WIDTH = /^\s*\d+(?:\.\d+)?(?:px|r?em|vw)\s*$/i;
+
 /** The project's own code components shown at `route` whose code writes `sizes` (see sizesWriters). */
-function routeSizesWriters(live: ProjectState, route: string): (sizes: string | null) => string[] {
+function routeSizesWriters(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): (sizes: string | null) => string[] {
   const trees = routeTrees(live, route);
   const rendered = definitionsRenderedBy(live, trees);
   const writers = [...rendered]
@@ -2794,7 +2833,7 @@ function routeSizesWriters(live: ProjectState, route: string): (sizes: string | 
     .filter((d) => d?.kind === 'code' && d.owner === 'project' && typeof d.source === 'string')
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((d) => {
-      const writing = sizesWriting(d.source!);
+      const writing = writingOf(d);
       // The properties its sizes expressions read, and what each placement on the page gives them.
       const reads = new Set(writing.exprs.flatMap((e) => e.match(/[A-Za-z_$][\w$]*/g) ?? []));
       const given = new Set<string>();

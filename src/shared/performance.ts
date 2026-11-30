@@ -230,7 +230,7 @@ const quotedNames = (names: readonly string[]) => {
 /**
  * A page's part of the report from what its visit downloaded and showed. `assetFor` names the library picture a file
  * of the website's is (or is a copy of), so a finding can say which picture to change. `sizesBy` names the project's
- * own code components that write a picture's `sizes` (null: none written), for the author to change (#2341). Every other
+ * own code components that write a picture's `sizes` (null: none written) for the file `url`, for the author to change (#2341). Every other
  * picture's sizes is written by SiteOrigin Builder (a theme's section, an element, an archive, an article), which
  * neither the author nor the assistant can change, so a mismatch there is not reported, and its file, chosen by that
  * sizes, is not blamed either.
@@ -240,7 +240,7 @@ export function pagePerformance(
   title: string,
   sample: PageSample,
   assetFor: (url: string) => string | undefined = () => undefined,
-  sizesBy: (sizes: string | null) => readonly string[] = () => []
+  sizesBy: (sizes: string | null, url: string) => readonly string[] = () => []
 ): PagePerformance {
   const { totals, counts } = tally(sample.resources);
   const findings: PerformanceFinding[] = [];
@@ -317,7 +317,7 @@ export function pagePerformance(
       const ratio = img.slotWidth / img.neededWidth;
       if (ratio > SIZES_OVER || ratio < SIZES_UNDER) {
         sizesTooWide = ratio > SIZES_OVER;
-        const writers = sizesBy(img.sizes);
+        const writers = sizesBy(img.sizes, img.url);
         const key = `${space} ${img.sizes} ${Math.round(img.slotWidth)}`;
         if (writers.length && !seenSizes.has(key)) {
           seenSizes.add(key);
@@ -344,10 +344,13 @@ export function pagePerformance(
         }
       }
     }
+    // Claimed only by a finding: a copy of the file that fits its space says nothing of another that does not.
     if (fileWidth === null || seenFiles.has(space)) continue;
-    seenFiles.add(space);
     const copy = fitted ? `The ${fitted} copy of ${name}` : null;
-    if (!sizesTooWide && fileWidth > needed * OVERSIZED && fileWidth - needed >= OVERSIZED_PX)
+    const oversized = !sizesTooWide && fileWidth > needed * OVERSIZED && fileWidth - needed >= OVERSIZED_PX;
+    const undersized = !oversized && fileWidth < needed * UNDERSIZED && needed - fileWidth >= UNDERSIZED_PX;
+    if (oversized || undersized) seenFiles.add(space);
+    if (oversized)
       findings.push({
         code: 'PERF_IMAGE_OVERSIZED',
         severity: 'warning',
@@ -355,7 +358,7 @@ export function pagePerformance(
         message: `${copy ?? `${name}${size}`} is ${px(fileWidth)} wide for a space ${px(needed)} wide: a copy near that width would download far less.`,
         ...at(img.url)
       });
-    else if (fileWidth < needed * UNDERSIZED && needed - fileWidth >= UNDERSIZED_PX)
+    else if (undersized)
       findings.push({
         code: 'PERF_IMAGE_UNDERSIZED',
         severity: 'info',

@@ -539,7 +539,7 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     ]);
     return r.state;
   };
-  const writersAt = (s: ProjectState, route: string) => sizesWriters(publishedState(s))(route);
+  const writersAt = (s: ProjectState, route: string) => (sizes: string | null, assetId?: string) => sizesWriters(publishedState(s))(route)(sizes, assetId);
 
   it('names the project’s code components on the page whose code writes the sizes a picture carries', () => {
     const s = placed();
@@ -592,6 +592,21 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     expect(writersAt(article, '/')('(min-width: 48rem) 42rem, 100vw')).toEqual([]);
     // And when the website’s markup can’t be read, nothing is said to be the author’s.
     expect(sizesWriters(publishedState(s), () => { throw new Error('no'); })('/')('(min-width: 1024px) 50vw, 100vw')).toEqual([]);
+  });
+
+  it('names nobody for a single width a theme’s section works out as it runs, for a picture it is given', () => {
+    const s = placed([{ name: 'Wide card', source: helper('SoImage', '<SoImage {image} sizes="160px" />\n<!-- <img src="/x.jpg" srcset="/x-480.jpg 480w" sizes="333px"> -->'), route: '/' }]);
+    expect(writersAt(s, '/')('160px', 'a_logo')).toEqual(['Wide card']);
+    // The header works its logo’s sizes out from the picture’s shape: given that picture, the 160px may be its.
+    const header = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
+    (header as { props: Record<string, unknown> }).props.logo = { assetId: 'a_logo', alt: 'Harbour Lane' };
+    expect(writersAt(s, '/')('160px', 'a_logo')).toEqual([]);
+    expect(writersAt(s, '/')('160px')).toEqual([]);
+    expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
+    // A sizes it works out with more than one width is still the author’s.
+    expect(writersAt(s, '/')('(min-width: 1024px) 50vw, 100vw', 'a_logo')).toEqual(['Promo card']);
+    // What a comment holds shows nothing.
+    expect(writersAt(s, '/')('333px', 'a_photo')).toEqual([]);
   });
 
   it('names only a component whose own <img> leaves its sizes out for a picture with none', () => {
