@@ -35,22 +35,28 @@ function destinations(state: ProjectState): Destination[] {
   return [...pages, ...indexes];
 }
 
-/** One answer for each state: the fields and the card ask about the same one, and finding the search page reads every published page. */
-const waysOn = new WeakMap<ProjectState, NotFoundRecovery>();
+/**
+ * One answer for each state and language (the site's under ''): the fields and the card ask about the same one, and
+ * finding the search page reads every published page.
+ */
+const waysOn = new WeakMap<ProjectState, Map<string, NotFoundRecovery>>();
 
-/** The search box and recovery links the built page shows, as the generator works them out. */
-function recoveryOf(state: ProjectState): NotFoundRecovery {
-  let ways = waysOn.get(state);
-  if (!ways) waysOn.set(state, (ways = notFoundRecovery(state)));
+/** The search box and recovery links the built page shows in a language (the site's when not given), as the generator works them out. */
+function recoveryOf(state: ProjectState, language?: string): NotFoundRecovery {
+  let byLanguage = waysOn.get(state);
+  if (!byLanguage) waysOn.set(state, (byLanguage = new Map()));
+  let ways = byLanguage.get(language ?? '');
+  if (!ways) byLanguage.set(language ?? '', (ways = notFoundRecovery(state, language)));
   return ways;
 }
 
 /**
  * What follows the Home link in Site styles' picture of the page ("How the page reads"): its search box, worded in the
- * language shown, then its recovery links. A picture only: nothing in it can be typed in or followed.
+ * language shown, then its recovery links as they read in that language. A picture only: nothing in it can be typed in
+ * or followed.
  */
 export function NotFoundCardWays({ state, language }: { state: ProjectState; language: string }) {
-  const { search, links } = recoveryOf(state);
+  const { search, links } = recoveryOf(state, language);
   const { words, english } = resolveVisitorText(state.site, language);
   // Built-in English on a page in another language is marked as English, as the built page marks it.
   const marked = (key: 'searchLabel' | 'searchButton') => (english.includes(key) ? NOT_FOUND_ENGLISH : {});
@@ -68,7 +74,9 @@ export function NotFoundCardWays({ state, language }: { state: ProjectState; lan
       {links.length > 0 && (
         <ul className="nf-links-shown">
           {links.map((l, i) => (
-            <li key={i} className="nf-link">{l.label}</li>
+            <li key={i} className="nf-link" lang={l.lang} dir={l.dir}>
+              {l.label}
+            </li>
           ))}
         </ul>
       )}

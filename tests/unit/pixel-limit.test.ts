@@ -54,8 +54,8 @@ describe('a picture too large to make copies of (#1444)', () => {
     s.assets.assets.a_both = image('a_both', 12_000, 9_000, { name: 'Both', bytes: 2_000_000 });
     const both = expect.stringMatching(/^Both is 12,000 × 9,000 pixels/);
     const poster = expect.stringMatching(/^Poster is 20,000 × 6,000 pixels, too large to make smaller web copies of/);
-    expect(assetSizeWarnings(s, [], new Set())).toEqual([poster, 'Heavy is 2.0 MB; consider a smaller image.', both]);
-    expect(assetSizeWarnings(s, [s.assets.assets.a_poster], new Set())).toEqual(['Heavy is 2.0 MB; consider a smaller image.', both]);
+    expect(assetSizeWarnings(s, [], new Set())).toEqual([poster, 'Heavy is 1.9 MB. Consider a smaller image for faster pages.', both]);
+    expect(assetSizeWarnings(s, [s.assets.assets.a_poster], new Set())).toEqual(['Heavy is 1.9 MB. Consider a smaller image for faster pages.', both]);
     expect(assetSizeWarnings(s, [], new Set(['a_poster', 'a_heavy', 'a_both']))).toEqual([]);
   });
 });

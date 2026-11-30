@@ -2102,9 +2102,9 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
 /**
  * A number property's field. Text that is not a number in range ("12px") is never sent: it stays in the field with
  * the reason under it until it is corrected or put back with Escape. An emptied field sends nothing, and the saved
- * value comes back. The reason belongs to this field alone, so it goes with it.
+ * value comes back, unless it is `clearable`: then it sends null, for its default. The reason belongs to this field alone, so it goes with it.
  */
-function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLabel }: { schema: NumberProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string }) {
+function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLabel, placeholder, clearable }: { schema: NumberProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; clearable?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = `${useId()}-problem`;
   return (
@@ -2123,9 +2123,11 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
         // since a commit made after the AI ran is the one built when typing began, and the engine checks the range.
         onCommit={(t, edit) => {
           const read = readNumberDraft(t);
-          return 'value' in read ? onChange(read.value, edit) : 'empty' in read ? undefined : false;
+          // Emptied, a value that can go back to its default (`clearable`) sends null; any other keeps the saved one.
+          return 'value' in read ? onChange(read.value, edit) : 'empty' in read ? (clearable ? onChange(null, edit) : undefined) : false;
         }}
         ariaLabel={ariaLabel}
+        placeholder={placeholder}
       />
       {problem && (
         <div className="field-error" id={problemId} role="alert">
@@ -2140,7 +2142,7 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
-export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, placeholder, everywhere, copyOnly }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean }) {
+export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, placeholder, everywhere, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean; clearable?: boolean }) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
@@ -2166,7 +2168,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
         />
       );
     case 'number':
-      return <NumberInput schema={schema} value={value} onChange={onChange} id={id} describedBy={describedBy} invalid={invalid} ariaLabel={name} />;
+      return <NumberInput schema={schema} value={value} onChange={onChange} id={id} describedBy={describedBy} invalid={invalid} ariaLabel={name} placeholder={placeholder} clearable={clearable} />;
     case 'boolean':
       return <Switch id={id} describedBy={describedBy} checked={!!value} onChange={onChange} label={name ?? schema.label} />;
     case 'enum':
@@ -2612,7 +2614,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2682,7 +2684,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
     );
   return (
     <Field label={named} infoLabel={shown} hint={note} info={info} error={error} controlId={id}>
-      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} placeholder={placeholder} everywhere={everywhere} copyOnly={copyOnly} />
+      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} placeholder={placeholder} everywhere={everywhere} copyOnly={copyOnly} clearable={clearable} />
     </Field>
   );
 }

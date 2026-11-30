@@ -641,7 +641,7 @@ describe('#1934: ways on from the not-found page', () => {
     }
   });
 
-  it('is made again by a cached generation when its search page or links change, and not for other page edits', () => {
+  it('is made again by a cached generation when its search page or links change, and not for other page edits', async () => {
     const cache = new GenerationCache();
     const made = (s: ProjectState) => {
       const out = generateProject(s, {}, cache);
@@ -651,12 +651,12 @@ describe('#1934: ways on from the not-found page', () => {
     const linked = run(withPages(), { type: 'page.create', pageId: 'pg_visit', title: 'Visit', route: '/visit-us/' });
     const s = run(searchOn(linked, 'pg_courses'), { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Visit', link: { type: 'page', target: 'pg_visit' } }] });
     made(s);
-    expect(generateProject(s).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/courses/")}>');
-    expect(generateProject(s).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/visit-us/")}>');
+    expect((await renderNotFound(s)).body).toMatch(/<li><a href="\.\/courses\/">Courses<\/a><\/li>\s*<li><a href="\.\/visit-us\/">Visit<\/a><\/li>/);
     const moved = run(s, { type: 'page.update', pageId: 'pg_courses', route: '/classes/' });
     expect(made(moved)).toContain('not-found');
-    expect(generateProject(moved).get(NOT_FOUND_COMPONENT)).toContain('action={resolve("/classes/")}');
-    expect(generateProject(moved).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/classes/")}>');
+    const shown = (await renderNotFound(moved)).body;
+    expect(shown).toContain('action="./classes/"');
+    expect(shown).toContain('<li><a href="./classes/">Courses</a></li>');
     const retitled = run(moved, { type: 'page.update', pageId: 'pg_old', title: 'Old things' });
     expect(made(retitled)).not.toContain('not-found');
   });

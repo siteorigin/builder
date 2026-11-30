@@ -169,8 +169,14 @@ describe('the browse index', () => {
       { label: 'Bedrooms', value: '2' },
       { label: 'Status', value: 'For sale' }
     ]);
-    // No price (zero) is left out, as its page leaves it out, and the next fact takes its place.
+    // No price (the field's default, zero) is left out, as its page leaves it out, and the next fact takes its place.
     expect(rows.find((r) => r.id === 'en_orchard')!.facts.map((f) => f.label)).toEqual(['Bedrooms', 'Status', 'Seller motive']);
+    // A zero the entry gives is a value like any other (#2227): a free home with no bedrooms says so.
+    expect(rows.find((r) => r.id === 'en_quay')!.facts).toEqual([
+      { label: 'Price', value: '0' },
+      { label: 'Bedrooms', value: '0' },
+      { label: 'Status', value: 'For sale' }
+    ]);
     expect(cliff.values).toEqual({ 'terms.region': ['north'], 'field.status': ['sale'], 'field.garden': true, 'field.price': 450000, 'field.bedrooms': 2, publishedAt: '2026-01-01', title: 'Cliff Cottage', 'field.agent': 'Zoë', 'field.listed': '2026-01-05' });
     // Defaults read as the entry's own: no status is the default, no garden is no.
     expect(rows.find((r) => r.id === 'en_dune')!.values).toMatchObject({ 'field.status': ['sale'], 'field.garden': true, 'field.agent': '', 'field.listed': '2026-03-02' });

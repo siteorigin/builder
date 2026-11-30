@@ -550,6 +550,8 @@ describe('posts in site search', () => {
     expect(index.at(-1)).toEqual({
       route: '/blog/spring-pottery-classes/',
       title: 'Spring pottery classes',
+      language: 'en',
+      dir: 'ltr',
       alias: 'Book a spring class · Riverside',
       description: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.',
       text: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nOur spring classes open for bookings this week. What you will make Three glazed bowls on a shelf Bowls and cups Every student leaves with a set. When'

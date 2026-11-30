@@ -15,7 +15,7 @@ import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameL
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
-import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage } from '@engine/validate';
+import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
@@ -968,8 +968,8 @@ export function assetSizeWarnings(state: ProjectState, omitted: readonly AssetRe
     else if (a.kind === 'video') {
       if (a.bytes > VIDEO_LARGE_BYTES) out.push(largeVideoMessage(a));
     }
-    // A recording loads only as far as a visitor plays it: no picture to make smaller.
-    else if (a.kind !== 'audio' && a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
+    // A recording loads only as far as a visitor plays it, and a download is the size it is.
+    else if (a.kind !== 'audio' && a.kind !== 'document' && a.bytes > 1_500_000) out.push(largeFileMessage(a));
   }
   return out;
 }

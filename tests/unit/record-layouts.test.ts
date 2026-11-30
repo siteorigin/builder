@@ -281,9 +281,22 @@ describe('a records index (#1857)', () => {
   it('skips the facts a record leaves empty, shows a date field of its own, and keeps an article\u2019s date', () => {
     let s = run(properties(), { type: 'collection.update', collectionId: 'properties', fields: { ...structuredClone(FIELDS), listed: { type: 'date', label: 'Listed', default: '' } } as never });
     s = run(s, { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', values: { price: '', bedrooms: 0, status: 'for-sale', listed: '2026-09-15' } } as EditOperation);
+    // A zero the record gives is a fact like any other (#2227), on its card and on its page.
+    const facts = (st: ProjectState) => {
+      const page = materializeTemplate(st, st.collections.properties, st.collections.properties.entries.en_bastide, {});
+      return (named(page, 'Details') as ElementNode).children.map((id) => {
+        const value = page.nodes[(page.nodes[id] as ElementNode).children[1]] as { text?: unknown };
+        return `${page.nodes[id].name}: ${String(value.text)}`;
+      });
+    };
+    expect(index(s)).toContain('<dl class="so-archive__facts"><div><dt>{"Bedrooms"}</dt><dd>{"0"}</dd></div><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>');
+    expect(facts(s)).toEqual(['Bedrooms: 0', 'Availability: For sale', 'Listed: September 15, 2026']);
+    // Left at the field's default of zero, it is a fact the record never gave: on neither.
+    s = run(s, { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', values: { bedrooms: null } } as unknown as EditOperation);
     const html = index(s);
     expect(html).toContain('<dl class="so-archive__facts"><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>');
     expect(html).not.toContain('October 20, 2026');
+    expect(facts(s)).toEqual(['Availability: For sale', 'Listed: September 15, 2026']);
     // An article's card is as it was: its date, and no facts, whatever fields its collection has.
     const posts = run(
       site(),
