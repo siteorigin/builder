@@ -12,6 +12,10 @@ import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+// The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to it pick this test.
+import '../../src/renderer/src/panels/Inspector.tsx?raw';
+import '../../src/renderer/src/lib/component-reach.ts?raw';
+import '../../src/renderer/src/lib/slot-overview.ts?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-component-reach.test';
@@ -46,7 +50,7 @@ const ENTRY = [
   // A later change arriving before the answer does, as an Undo can.
   'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
   'window.selection = () => useStore.getState().selection;',
-  'window.modal = () => useStore.getState().modal;',
+  "window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));",
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -102,7 +106,7 @@ function project() {
     { type: 'node.insert', owner: { kind: 'page', id: contact }, parentId: null, definitionId }
   ]);
   s = r.state;
-  return { s, about, definitionId, placed: r.results[0].nodeId as string };
+  return { s, about, contact, definitionId, placed: r.results[0].nodeId as string };
 }
 
 describe.skipIf(!browserInstalled)('a shared component placement in the Inspector (#2147)', { timeout: 30_000 }, () => {
@@ -111,7 +115,7 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, about, definitionId, placed } = project();
+  const { s, about, contact, definitionId, placed } = project();
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -139,26 +143,35 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     expect(errors).toEqual([]);
   });
 
-  type Editor = { show: (s: unknown, p: unknown) => void; selection: () => unknown };
-  const showAbout = () =>
-    page.evaluate(
-      ([st, patch]) => (globalThis as unknown as Editor).show(st, patch),
-      [s, { leftTab: null, pageId: about, selection: { owner: { kind: 'page', id: about }, instancePath: [], nodeId: placed } }] as const
-    );
+  type Editor = { show: (s: unknown, p: unknown) => void; change: (ops: unknown) => void };
+  const aboutRef = { owner: { kind: 'page', id: about }, instancePath: [], nodeId: placed };
+  const show = (st: ProjectState, patch: Record<string, unknown> = {}) => page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [st, { leftTab: null, pageId: about, selection: aboutRef, ...patch }] as const);
+  const scope = () => page.locator('#dock-panel-inspect .insp-head .insp-scope > .grow').first().textContent();
+  const contentNote = () => page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Content/ }) }).locator('.section-body .insp-note').first().textContent();
 
   it('says at the top where its design is used, and that settings here are this page’s alone', async () => {
-    await showAbout();
-    const scope = page.locator('.insp-scope .grow').first();
-    await expect.poll(() => scope.textContent()).toBe('Shared component. Used on 3 pages: Home, About and Contact. Edit everywhere changes every one; settings here are only on the About page.');
+    await show(s);
+    await expect.poll(scope).toBe('Shared component. Used on 3 pages: Home, About and Contact. Edit everywhere changes every one. Settings here are only on the About page.');
+  });
+
+  it('follows the placements as they go, back to page-only once About holds the last one', async () => {
+    await show(s);
+    const onPage = (id: string) => Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
+    await page.evaluate((ops) => (globalThis as unknown as Editor).change(ops), [{ type: 'node.remove', owner: { kind: 'page', id: contact }, nodeId: onPage(contact) }]);
+    await expect.poll(scope).toBe('Shared component. Used on 2 pages: Home and About. Edit everywhere changes every one. Settings here are only on the About page.');
+    await page.evaluate((ops) => (globalThis as unknown as Editor).change(ops), [{ type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: onPage(s.site.homePageId) }]);
+    await expect.poll(scope).toBe('Only on the About page');
   });
 
   it('points an empty Content at Edit everywhere and Make unique, not at Insert', async () => {
-    await showAbout();
-    const note = page.locator('#dock-panel-inspect .insp-note').first();
-    await expect.poll(() => note.textContent()).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere to change it on every page that uses it, or Make unique to change a copy for this placement alone.');
+    await show(s);
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone, from More actions above.');
     expect(await page.getByText(/from Insert/).count()).toBe(0);
-    await page.getByRole('button', { name: 'Edit everywhere…' }).first().click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { modal: () => unknown }).modal())).toMatchObject({ kind: 'edit-definition' });
-    expect(definitionId).toBeTruthy();
+  });
+
+  it('offers no actions in a project open read-only', async () => {
+    await show(s);
+    await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
   });
 });

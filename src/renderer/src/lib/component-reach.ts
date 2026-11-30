@@ -13,32 +13,46 @@ function listed(names: string[]): string {
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
 
-/**
- * Where a project component placed on a page is used, in a sentence, when Edit everywhere would change more than that
- * one placement: "Used on 3 pages: Home, About and Contact." Null for a single placement, a theme or code design (whose
- * placements hold their own content), and a placement anywhere but a page, whose own scope line already says who it
- * reaches. Places are told apart by tree, so two placements on one page count as two uses of one page.
- */
-export function sharedReach(state: ProjectState, def: ComponentDefinition, owner: OwnerRef): string | null {
-  if (owner.kind !== 'page' || def.kind !== 'managed' || def.owner !== 'project') return null;
-  const uses = instancesOf(state, def.id).length;
-  if (uses < 2) return null;
-  const places = placesOf(state, def.id);
-  const names = places.map((p) => (p.owner.kind === 'shell' ? `the shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `inside ${p.label}` : p.label));
-  const onPages = places.every((p) => p.owner.kind === 'page');
-  if (onPages && places.length === uses) return `Used on ${uses} pages: ${listed(names)}.`;
-  return `Used ${uses} times, on ${listed(names)}.`;
+/** What the Inspector's scope line says of a design placed on more than one place: its name, and its reach. */
+export interface SharedReach {
+  /** "Shared component." for the project's own, "Theme design." for one from the theme. */
+  title: string;
+  /** "Used on 3 pages: Home, About and Contact. Edit everywhere changes every one." */
+  text: string;
 }
 
 /**
- * What an empty Content section says of a placement with no settings of its own. Insert or Slots fill a slot with
- * room; a design with none is changed everywhere or made unique, never by adding elements "inside" it, which Insert
- * would put beside it instead.
+ * Where a component placed on a page is used, when Edit everywhere would change more than that one placement:
+ * "Used on 3 pages: Home, About and Contact." Null for a single placement, a code component (which has no Edit
+ * everywhere), and a placement anywhere but a page, whose own scope line already says who it reaches. A theme design's
+ * uses inside the theme's own designs stay on the original when Edit everywhere copies it, so they are not counted, as
+ * the Edit component dialog counts them. Two placements on one page are two placements, on one page.
  */
-export function emptyContentNote({ noun, slots, managed, canMakeUnique }: { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean }): string {
-  if (slots.some((s) => !s.closed && !s.damaged)) return `This ${noun} has no settings of its own. Add elements inside it with Add in Slots.`;
-  if (slots.length) return `This ${noun} has no settings of its own, and its slots take nothing more. What they hold is listed in Slots.`;
-  const ways = [managed && 'Edit everywhere to change it on every page that uses it', canMakeUnique && 'Make unique to change a copy for this placement alone'].filter(Boolean);
-  if (!ways.length) return `This ${noun} has no settings of its own.`;
-  return `This ${noun} has no settings of its own: its content is part of its design. Choose ${ways.join(', or ')}.`;
+export function sharedReach(state: ProjectState, def: ComponentDefinition, owner: OwnerRef): SharedReach | null {
+  if (owner.kind !== 'page' || def.kind !== 'managed') return null;
+  const theme = def.owner !== 'project';
+  const places = placesOf(state, def.id).filter((p) => !(theme && p.owner.kind === 'component' && state.components[p.owner.id]?.owner !== 'project'));
+  const uses = places.reduce((n, p) => n + p.nodeIds.length, 0);
+  if (uses < 2) return null;
+  const names = places.map((p) => (p.owner.kind === 'shell' ? `the shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `inside ${p.label}` : p.label));
+  const onPages = places.every((p) => p.owner.kind === 'page');
+  const used = onPages && places.length === uses ? `Used on ${uses} pages: ${listed(names)}.` : `${uses} placements, on ${listed(names)}.`;
+  return theme
+    ? { title: 'Theme design.', text: `${used} Edit everywhere makes your own copy and changes every one.` }
+    : { title: 'Shared component.', text: `${used} Edit everywhere changes every one.` };
+}
+
+/**
+ * What an empty Content section says of a placement with no settings of its own. A slot with room is filled from
+ * Slots, and a full one lists what it holds there. A design with neither is changed everywhere or made unique, from the
+ * placement's menu, never by adding elements "inside" it, which Insert would put beside it instead. Read-only, it only
+ * says where the content is.
+ */
+export function emptyContentNote({ noun, slots, managed, canMakeUnique, readOnly }: { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; readOnly: boolean }): string {
+  const none = `This ${noun} has no settings of its own`;
+  if (slots.some((s) => !s.closed && !s.damaged)) return readOnly ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
+  if (slots.some((s) => !s.damaged && s.children.length)) return `${none}, and its slots are full. What they hold is listed in Slots.`;
+  const ways = readOnly ? [] : [managed && 'Edit everywhere… to change it on every page that uses it', canMakeUnique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
+  if (!ways.length) return managed ? `${none}: its content is part of its design.` : `${none}.`;
+  return `${none}: its content is part of its design. Choose ${ways.join(', or ')}, from More actions above.`;
 }
