@@ -6,6 +6,7 @@ import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
+import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 
@@ -41,7 +42,8 @@ function go(id: FirstStepId) {
   if (!snap || !s.firstSteps) return;
   if (id === 'heading') {
     const h = headingTarget(snap.state);
-    if (h) return openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop });
+    // The list is in the Pages view, which stays while the field opens in the Inspector.
+    if (h) return keepingPages(() => openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages'));
     // No section on the home page has a heading now: the page opens, to add one.
     if (s.mode !== 'edit') setMode('edit');
     return selectPage(snap.state.site.homePageId, null);
