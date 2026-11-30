@@ -29,7 +29,7 @@ import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -1543,13 +1543,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               // anything else keeps only its words, and pictures come from the library. One undo step, either way.
               e.preventDefault();
               const now = getState().snapshot?.state ?? state;
-              const text = e.clipboardData.getData('text/plain');
-              const pasted = pastedClipboard(e.clipboardData.getData('text/html'), text, now, devUrl);
-              if (!pasted.length && !text) return;
-              command(() => {
-                if (pasted.length && root.current && pasteArticle(root.current, pasted, now, devUrl, text)) return;
-                if (text) document.execCommand('insertText', false, text);
-              });
+              const { clipboardData } = e;
+              if (root.current) pasteClipboard(root.current, clipboardData.getData('text/html'), clipboardData.getData('text/plain'), now, devUrl, command, (message) => toast(message, 'info'));
             }}
             // Image files from the desktop are imported and offered in the picture dialog, to go in where they were dropped,
             // shown by a line between the blocks as they are dragged over the text. Words dragged keep the browser's own.
