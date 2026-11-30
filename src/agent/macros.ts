@@ -85,9 +85,9 @@ export const RETIRED_PAGE_ARGS = ['articleDate', 'byline', 'excerpt', 'newsHidde
  *  escaped as three characters, and their slashes. */
 const SLUG_CHARS = 1500;
 
-/** What the page is for search engines (Service, Product, Event, How-to), with the facts its author gave. */
+/** What the page is for search engines (Service, Product, Event), with the facts its author gave. */
 export const STRUCTURED_DATA_DESCRIPTION =
-  'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl), Event (startDate, endDate, venue, address) or HowTo (steps); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" or [] clears a fact; steps replaces the whole list.';
+  'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl) or Event (startDate, endDate, venue, address); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" clears a fact.';
 
 export const UPSERT_ARGS = z.object({
   slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
@@ -129,7 +129,7 @@ export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSE
 const UPSERT_BRIEF_HEAD =
   'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.';
 const UPSERT_BRIEF_TAIL =
-  'Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list. News and blog posts are entries of the "posts" collection, never pages.';
+  'Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. News and blog posts are entries of the "posts" collection, never pages.';
 export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
 export const UPSERT_BLOCKS_BRIEF = `${UPSERT_BRIEF_HEAD} Blocks (callout, key facts, signup) go in a section's slots, such as layout.section "content"; a slot sent sets them. ${UPSERT_BRIEF_TAIL}`;
 

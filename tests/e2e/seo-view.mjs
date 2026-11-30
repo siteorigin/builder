@@ -1458,7 +1458,7 @@ await row('About').click();
 await surface('Structured data').click();
 await eventually(async () => assert.equal(await problem.getAttribute('data-code'), 'SEO_PAGE_STRUCTURED_DATA_INCOMPLETE'), 20000);
 assert.match(await problem.innerText(), /marked as a Product.*Add the currency\./s, 'it says what the product still needs');
-assert.match(await problem.innerText(), /compare services, products, events and guides/, 'and why it matters');
+assert.match(await problem.innerText(), /compare services, products and events/, 'and why it matters');
 assert.equal(await entity('Product').count(), 0, 'and the product is not described until then');
 assert.match(await entity('This page').innerText(), /This is a web page\./);
 assert.match(await entity('Publisher').innerText(), /Riverside Studio, an organization, publishes the site\./);

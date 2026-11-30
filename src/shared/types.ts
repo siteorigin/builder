@@ -1065,7 +1065,7 @@ export interface PageSeo {
   canonical?: string;
   /**
    * What the page is, beyond a web page, for search engines and AI answer engines (shared/page-structured-data.ts): an
-   * About or Contact page, or the page of one of the publisher's own services, products, events or guides, with the
+   * About or Contact page, or the page of one of the publisher's own services, products or events, with the
    * facts that describe it. Absent: a web page.
    */
   structuredData?: PageStructuredData;
@@ -1083,8 +1083,7 @@ export type PageStructuredData =
   | { type: 'ContactPage' }
   | { type: 'Service'; serviceType?: string; areaServed?: string }
   | { type: 'Product'; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string }
-  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string }
-  | { type: 'HowTo'; steps?: string[] };
+  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string };
 
 /** A page's structured type: a plain web page, or one a PageStructuredData record makes it. */
 export type PageStructuredType = 'WebPage' | PageStructuredData['type'];

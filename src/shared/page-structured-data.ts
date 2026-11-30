@@ -1,7 +1,7 @@
 /**
  * What a page is for search engines and AI answer engines, beyond a web page (`PageSeo.structuredData`): an About or a
- * Contact page, or the page of one of the publisher's own services, products, events or guides, with the facts that
- * describe it (a product's price, an event's date and venue, a guide's steps). The page's structured data names that
+ * Contact page, or the page of one of the publisher's own services, products or events, with the facts that
+ * describe it (a product's price, an event's date and venue). The page's structured data names that
  * entity (generator/structured-data.ts) only once the facts it needs are there; until then the editor and the SEO
  * audit say which are missing, and the rest of the page's structured data is written as before.
  *
@@ -12,8 +12,8 @@ import type { PageStructuredData, PageStructuredType, ProductAvailability } from
 import { isArticleDate } from './articles';
 import { checkProfileUrl, type Checked } from './site-identity';
 
-export const PAGE_STRUCTURED_TYPES = ['WebPage', 'AboutPage', 'ContactPage', 'Service', 'Product', 'Event', 'HowTo'] as const satisfies readonly PageStructuredType[];
-export const PAGE_STRUCTURED_TYPE_LABELS: Record<PageStructuredType, string> = { WebPage: 'Web page', AboutPage: 'About page', ContactPage: 'Contact page', Service: 'Service', Product: 'Product', Event: 'Event', HowTo: 'How-to guide' };
+export const PAGE_STRUCTURED_TYPES = ['WebPage', 'AboutPage', 'ContactPage', 'Service', 'Product', 'Event'] as const satisfies readonly PageStructuredType[];
+export const PAGE_STRUCTURED_TYPE_LABELS: Record<PageStructuredType, string> = { WebPage: 'Web page', AboutPage: 'About page', ContactPage: 'Contact page', Service: 'Service', Product: 'Product', Event: 'Event' };
 export const isPageStructuredType = (v: unknown): v is PageStructuredType => typeof v === 'string' && (PAGE_STRUCTURED_TYPES as readonly string[]).includes(v);
 
 export const PRODUCT_AVAILABILITY = ['InStock', 'OutOfStock', 'PreOrder', 'BackOrder', 'LimitedAvailability', 'MadeToOrder', 'SoldOut', 'Discontinued'] as const satisfies readonly ProductAvailability[];
@@ -29,9 +29,9 @@ export const PRODUCT_AVAILABILITY_LABELS: Record<ProductAvailability, string> = 
 };
 
 /** The most each fact holds. */
-export const STRUCTURED_LIMITS = { text: 160, address: 300, price: 32, url: 300, step: 500, steps: 50 } as const;
+export const STRUCTURED_LIMITS = { text: 160, address: 300, price: 32, url: 300 } as const;
 
-export type StructuredFact = 'serviceType' | 'areaServed' | 'price' | 'currency' | 'availability' | 'offerUrl' | 'startDate' | 'endDate' | 'venue' | 'address' | 'steps';
+export type StructuredFact = 'serviceType' | 'areaServed' | 'price' | 'currency' | 'availability' | 'offerUrl' | 'startDate' | 'endDate' | 'venue' | 'address';
 
 /** The facts each type states, in the order the Inspector shows them. */
 export const STRUCTURED_FACTS: Record<PageStructuredData['type'], readonly StructuredFact[]> = {
@@ -39,8 +39,7 @@ export const STRUCTURED_FACTS: Record<PageStructuredData['type'], readonly Struc
   ContactPage: [],
   Service: ['serviceType', 'areaServed'],
   Product: ['price', 'currency', 'availability', 'offerUrl'],
-  Event: ['startDate', 'endDate', 'venue', 'address'],
-  HowTo: ['steps']
+  Event: ['startDate', 'endDate', 'venue', 'address']
 };
 export const STRUCTURED_FACT_NAMES: readonly StructuredFact[] = Object.values(STRUCTURED_FACTS).flat();
 
@@ -55,16 +54,15 @@ export const STRUCTURED_FACT_LABELS: Record<StructuredFact, string> = {
   startDate: 'Starts',
   endDate: 'Ends',
   venue: 'Venue',
-  address: 'Address',
-  steps: 'Steps'
+  address: 'Address'
 };
 
 /**
  * A change to a page's structured data. `type` chooses what the page is: "WebPage" removes the record, another type
  * starts a fresh one (dropping the facts of the type before it), and the type it already is keeps its facts. Each fact
- * given takes its value, or is cleared by "" (or [] for the steps); facts not given stay.
+ * given takes its value, or is cleared by ""; facts not given stay.
  */
-export type StructuredDataPatch = { type?: PageStructuredType } & { [K in StructuredFact]?: K extends 'steps' ? string[] : string };
+export type StructuredDataPatch = { type?: PageStructuredType } & { [K in StructuredFact]?: string };
 
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
 const no = <T>(message: string): Checked<T> => ({ ok: false, message });
@@ -172,24 +170,8 @@ export function endsBeforeStart(start: string, end: string): boolean {
   return moments(b)[1] + (local(b) ? widen : 0) < moments(a)[0] - (local(a) ? widen : 0);
 }
 
-/** A guide's steps, one per line (or as a list): blank ones left out, each on one line. */
-export function checkSteps(input: string | readonly unknown[]): Checked<string[]> {
-  const lines = typeof input === 'string' ? input.split(/\r?\n/) : input;
-  const steps: string[] = [];
-  for (const line of lines) {
-    if (typeof line !== 'string') return no('Each step is text.');
-    const step = oneLine(line);
-    if (!step) continue;
-    if ([...step].length > STRUCTURED_LIMITS.step) return no(`Step ${steps.length + 1} is longer than ${STRUCTURED_LIMITS.step} characters: split it in two.`);
-    steps.push(step);
-  }
-  if (steps.length > STRUCTURED_LIMITS.steps) return no(`A guide can list at most ${STRUCTURED_LIMITS.steps} steps.`);
-  return ok(steps);
-}
-
-/** One fact checked, as it is stored: "" (or no steps) when it is left empty. */
-export function checkFact(key: StructuredFact, value: unknown): Checked<string | string[]> {
-  if (key === 'steps') return Array.isArray(value) || typeof value === 'string' ? checkSteps(value) : no('The steps are a list of text.');
+/** One fact checked, as it is stored: "" when it is left empty. */
+export function checkFact(key: StructuredFact, value: unknown): Checked<string> {
   if (typeof value !== 'string') return no(`${STRUCTURED_FACT_LABELS[key]} is text.`);
   switch (key) {
     case 'price':
@@ -211,12 +193,11 @@ export function checkFact(key: StructuredFact, value: unknown): Checked<string |
   }
 }
 
-const isEmpty = (v: unknown) => v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
-/** A stored fact left unsaid: no value, empty text, or (for the steps alone) an empty list. */
-const unsaid = (key: StructuredFact, v: unknown) => v === undefined || v === '' || (key === 'steps' && Array.isArray(v) && v.length === 0);
+/** A stored fact left unsaid: no value, or empty text. */
+const unsaid = (v: unknown) => v === undefined || v === '';
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-/** A type's name in a sentence: "a Product", "an Event", "a How-to guide". */
-export const typePhrase = (type: PageStructuredType) => `${/^[AEIOU]/.test(PAGE_STRUCTURED_TYPE_LABELS[type]) ? 'an' : 'a'} ${type === 'HowTo' ? 'how-to guide' : PAGE_STRUCTURED_TYPE_LABELS[type]}`;
+/** A type's name in a sentence: "a Product", "an Event". */
+export const typePhrase = (type: PageStructuredType) => `${/^[AEIOU]/.test(PAGE_STRUCTURED_TYPE_LABELS[type]) ? 'an' : 'a'} ${PAGE_STRUCTURED_TYPE_LABELS[type]}`;
 
 /** A stored record's type and the facts that type states, leaving out anything else written into it by hand. */
 function ownFacts(stored: Record<string, unknown> & { type: PageStructuredData['type'] }): Record<string, unknown> {
@@ -241,14 +222,14 @@ export function patchPageStructuredData(current: unknown, patch: StructuredDataP
   } else if (!given.length) {
     return no('Choose a page type or give a fact to change.');
   } else if (!stored) {
-    return no('Choose what the page is first: a service, a product, an event or a how-to guide.');
+    return no('Choose what the page is first: a service, a product or an event.');
   } else next = ownFacts(stored);
   const type = next.type as PageStructuredData['type'];
   for (const key of given) {
     if (!STRUCTURED_FACTS[type].includes(key)) return no(`${STRUCTURED_FACT_LABELS[key]} is not said of ${typePhrase(type)}.`);
     const c = checkFact(key, patch[key]);
     if (!c.ok) return c;
-    if (isEmpty(c.value)) delete next[key];
+    if (!c.value) delete next[key];
     else next[key] = c.value;
   }
   return ok(next as PageStructuredData);
@@ -267,7 +248,7 @@ export interface StructuredInspection {
   /** What the page is: a web page when it has no record, or one whose type is unusable. */
   type: PageStructuredType;
   /** The facts that pass their checks, as stored. */
-  facts: Partial<Record<Exclude<StructuredFact, 'steps'>, string>> & { steps?: string[] };
+  facts: Partial<Record<StructuredFact, string>>;
   issues: StructuredIssue[];
   /** Whether the page's structured data names its entity: nothing it needs is missing. */
   ready: boolean;
@@ -279,8 +260,7 @@ const MISSING: Partial<Record<StructuredFact, string>> = {
   price: 'Add the price.',
   currency: 'Add the currency.',
   startDate: 'Add when it starts.',
-  venue: 'Add where it takes place: a venue or an address.',
-  steps: 'Add at least one step.'
+  venue: 'Add where it takes place: a venue or an address.'
 };
 
 /**
@@ -299,10 +279,10 @@ export function inspectPageStructuredData(raw: unknown): StructuredInspection {
   const facts: StructuredInspection['facts'] = {};
   const issues: StructuredIssue[] = [];
   for (const key of STRUCTURED_FACTS[type]) {
-    if (unsaid(key, raw[key])) continue;
+    if (unsaid(raw[key])) continue;
     const c = checkFact(key, raw[key]);
     if (!c.ok) issues.push({ field: key, message: `The saved ${STRUCTURED_FACT_LABELS[key].toLowerCase()} can’t be used. ${c.message}`, blocking: false });
-    else if (!isEmpty(c.value)) (facts as Record<string, unknown>)[key] = c.value;
+    else if (c.value) facts[key] = c.value;
   }
   const need = (key: StructuredFact, has: boolean) => {
     if (!has) issues.push({ field: key, message: MISSING[key]!, blocking: true });
@@ -317,7 +297,6 @@ export function inspectPageStructuredData(raw: unknown): StructuredInspection {
     need('venue', !!facts.venue || !!facts.address);
     if (facts.startDate && facts.endDate && endsBeforeStart(facts.startDate, facts.endDate)) issues.push({ field: 'endDate', message: 'It ends before it starts: correct the start or the end.', blocking: true });
   }
-  if (type === 'HowTo') need('steps', !!facts.steps?.length);
   // In the order the Inspector shows the fields, so a hint reads top to bottom.
   const order = (i: StructuredIssue) => STRUCTURED_FACTS[type].indexOf(i.field as StructuredFact);
   issues.sort((a, b) => order(a) - order(b));

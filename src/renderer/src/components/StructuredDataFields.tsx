@@ -30,15 +30,14 @@ type SetFact = (patch: StructuredDataPatch, label: string) => unknown;
 type TextFact = Exclude<StructuredFact, 'availability' | 'startDate' | 'endDate'>;
 
 /** How each text fact is labelled and explained. Examples live in the hint, never in the field, where they would read as saved. */
-const FACT_FIELDS: Record<TextFact, { label: string; hint?: string; multiline?: boolean; wrap?: boolean }> = {
+const FACT_FIELDS: Record<TextFact, { label: string; hint?: string; wrap?: boolean }> = {
   serviceType: { label: 'Service type', hint: 'What kind of service it is, such as Pottery classes.' },
   areaServed: { label: 'Area served', hint: 'Where it is offered, such as Cape Town.' },
   price: { label: 'Amount' },
   currency: { label: 'Currency' },
   offerUrl: { label: 'Where to buy it', hint: 'The address of the page it is sold on, when it is not this one.' },
   venue: { label: 'Venue' },
-  address: { label: 'Address', hint: 'Street, town and postcode, as one line.', wrap: true },
-  steps: { label: 'Steps', multiline: true }
+  address: { label: 'Address', hint: 'Street, town and postcode, as one line.', wrap: true }
 };
 
 /** What each needed fact is called in the line saying what is still missing ("Not included yet · add the price"). */
@@ -47,8 +46,7 @@ const NEEDS: Partial<Record<StructuredFact | 'type', string>> = {
   price: 'the price',
   currency: 'the currency',
   startDate: 'when it starts',
-  venue: 'a venue or an address',
-  steps: 'at least one step'
+  venue: 'a venue or an address'
 };
 
 /** The currencies most prices on these sites are in, offered first; the rest follow in order. */
@@ -124,20 +122,8 @@ const OFFSETS = [
 const offsetLabel = (o = '') => (o === '' ? 'local time' : o === 'Z' ? 'UTC' : `UTC${o.replace('-', '−')}`);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-/**
- * A stored fact as its field shows it: text, or anything else written by hand as JSON to correct. The steps show one
- * per line as the website reads them, each on its line; only their text, when the list holds something else too.
- */
-function factText(fact: StructuredFact, v: unknown): string {
-  if (fact === 'steps' && (Array.isArray(v) || typeof v === 'string')) {
-    const lines = typeof v === 'string' ? v.split(/\r?\n/) : v.filter((x): x is string => typeof x === 'string');
-    return lines
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .join('\n');
-  }
-  return typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
-}
+/** A stored fact as its field shows it: text, or anything else written by hand as JSON to correct. */
+const factText = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v));
 
 /** The currencies a sign or a marker beside an amount can stand for. A three-letter code stands for itself. */
 const SIGNS: Record<string, string[]> = {
@@ -228,8 +214,8 @@ interface FactProps {
  * Returns the field's control and what to say under it, for a Field or a group to place.
  */
 function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabel?: string, opts: { unit?: string; describe?: boolean } = {}) {
-  const { label, multiline, wrap } = FACT_FIELDS[fact];
-  const value = factText(fact, stored[fact]);
+  const { label, wrap } = FACT_FIELDS[fact];
+  const value = factText(stored[fact]);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const handle = useRef<DraftHandle | null>(null);
@@ -248,12 +234,12 @@ function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabe
   // What is wrong with the saved value (its check, or how the website reads it) describes the field only while it shows that value.
   const dirty = draft !== null;
   const shown = problem ?? (!dirty ? ((value ? check(value) : null) ?? (saved ? { message: saved } : null)) : null);
-  // A saved value the website can't use, shown as text it can (a list holding something else beside its steps, a
-  // number where text belongs): saving it as shown repairs it, which leaving the field unchanged would not.
+  // A saved value the website can't use, shown as text it can (a number where text belongs): saving it as shown
+  // repairs it, which leaving the field unchanged would not.
   // A saved value that isn't text at all (a record written by hand): showing it as text and saving that would publish
   // its punctuation, so the repair clears it to be typed again, whatever its text would make of it.
   const raw = stored[fact];
-  const shapeless = isRecord(raw) || (Array.isArray(raw) && fact !== 'steps');
+  const shapeless = isRecord(raw) || Array.isArray(raw);
   const repair = !problem && !dirty && !!saved && (shapeless || !(value && check(value)));
   /** A repair of the saved value, then the cursor back in the field, where the author carries on. */
   const repairWith = (text: string) => {
@@ -266,7 +252,7 @@ function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabe
     const c = checkFact(fact, v);
     if (!c.ok) return false;
     // Nothing to send when it would store what is stored; anything else (a value saved in another shape) is written.
-    if (JSON.stringify(c.value) === JSON.stringify(Object.hasOwn(stored, fact) ? stored[fact] : fact === 'steps' ? [] : '')) return;
+    if (JSON.stringify(c.value) === JSON.stringify(Object.hasOwn(stored, fact) ? stored[fact] : '')) return;
     return set({ [fact]: c.value } as StructuredDataPatch, `Change ${(fact === 'price' ? 'price' : label).toLowerCase()}`);
   };
   const fix = suggestion ? (
@@ -306,10 +292,8 @@ function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabe
     <DraftInput
       id={`page-structured-${fact}`}
       value={value}
-      multiline={multiline}
       wrap={wrap}
       className={wrap ? 'input sd-oneline' : undefined}
-      rows={multiline ? 4 : undefined}
       ariaLabel={ariaLabel}
       // Marked here as well as by a Field around it, since a group's Field can't mark the controls inside it.
       aria-invalid={shown ? true : undefined}
@@ -324,16 +308,13 @@ function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabe
       keepWhile={factAlive(pageId, type)}
     />
   );
-  return { control, error, text: draft ?? value };
+  return { control, error };
 }
 
 /** A text fact as a field of its own, its requiredness in its label. */
 function FactField(props: FactProps & { required?: boolean; hint?: ReactNode }) {
   const { label, hint } = FACT_FIELDS[props.fact];
-  const { control, error, text } = useFact(props);
-  // The steps say how many there are, so where a wrapped line ends and a new step starts can be checked.
-  const count = props.fact === 'steps' ? text.split(/\r?\n/).filter((l) => l.trim()).length : 0;
-  const shownHint = props.hint ?? (props.fact === 'steps' ? `One step per line, in the order they are done.${count ? ` ${count === 1 ? '1 step' : `${count} steps`}.` : ''}` : hint);
+  const { control, error } = useFact(props);
   return (
     <Field
       label={
@@ -342,7 +323,7 @@ function FactField(props: FactProps & { required?: boolean; hint?: ReactNode }) 
           {props.required && <RequiredMark />}
         </>
       }
-      hint={shownHint}
+      hint={props.hint ?? hint}
       error={error}
     >
       {control}
@@ -389,7 +370,7 @@ function PriceGroup(
           >
             {unusable && (
               <option value=":saved" disabled>
-                {factText('currency', stored.currency)}
+                {factText(stored.currency)}
               </option>
             )}
             {!unusable && !code && (
@@ -417,7 +398,7 @@ function PriceGroup(
       {/* The currency's own problem, under the amount's: each starts with its glyph and describes its own control. */}
       {unusable && (
         <div className="field-error" id="page-structured-currency-error">
-          The saved currency <bdi>“{factText('currency', stored.currency)}”</bdi> isn’t a currency code. Choose one from the list.
+          The saved currency <bdi>“{factText(stored.currency)}”</bdi> isn’t a currency code. Choose one from the list.
         </div>
       )}
     </div>
@@ -475,7 +456,7 @@ function EventDate(props: {
   // A saved value these controls can't show is said, and can be cleared, rather than shown as an empty date.
   const unreadable = !parts && (
     <span>
-      The saved {noun} <bdi>“{factText(fact, raw)}”</bdi> isn’t a date. Choose the date again.
+      The saved {noun} <bdi>“{factText(raw)}”</bdi> isn’t a date. Choose the date again.
       <button type="button" className="link-btn field-fix" onClick={() => void set({ [fact]: '' } as StructuredDataPatch, `Clear event ${noun}`)}>
         Clear it
       </button>
@@ -644,7 +625,6 @@ const FIXES: Partial<Record<StructuredFact | 'type', string>> = {
   startDate: 'the start',
   endDate: 'the end',
   venue: 'the venue or address',
-  steps: 'the steps',
   areaServed: 'the area served',
   availability: 'the availability',
   offerUrl: 'where to buy it',
@@ -733,7 +713,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
     <div className="sd-fields">
       <Field
         label="Page type"
-        info="Tells search engines what the page is. Service, Product, Event and How-to guide add details such as a price or a date."
+        info="Tells search engines what the page is. Service, Product and Event add details such as a price or a date."
         hint={
           unusable ? undefined : choosing && removes ? (
             <>
@@ -795,7 +775,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
             error={
               badAvailability && (
                 <>
-                  <bdi>“{factText('availability', stored.availability)}”</bdi> isn’t an availability. Choose one, or Not stated.
+                  <bdi>“{factText(stored.availability)}”</bdi> isn’t an availability. Choose one, or Not stated.
                 </>
               )
             }
@@ -803,7 +783,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
             <select id="page-structured-availability" className="select" value={availability} onChange={(e) => !e.target.value.startsWith(':') && set({ availability: e.target.value as ProductAvailability | '' }, 'Change availability')}>
               {badAvailability && (
                 <option value=":saved" disabled>
-                  {factText('availability', stored.availability)}
+                  {factText(stored.availability)}
                 </option>
               )}
               <option value="">Not stated</option>
@@ -818,7 +798,6 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
         </>
       )}
       {type === 'Event' && <EventFields key="Event" {...common} found={found} />}
-      {type === 'HowTo' && <FactField key="HowTo:steps" {...common} fact="steps" saved={savedProblem('steps')} required />}
     </div>
   );
 }

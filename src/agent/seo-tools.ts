@@ -120,8 +120,8 @@ export const SITE_SEO_ARGS = z
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
 
 export const PAGE_SEO_DESCRIPTION =
-  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product, Event or How-to, only from facts the author gave). Send only what changes; "" restores a default.';
-export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it; steps replaces the whole list.';
+  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product or Event, only from facts the author gave). Send only what changes; "" restores a default.';
+export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it.';
 
 /**
  * A large model's description: it sets the favicon and Site search with apply_operations (site.update), so only a focused
