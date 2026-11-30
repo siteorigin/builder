@@ -136,6 +136,9 @@ describe('reading Page Builder’s serialized layouts', () => {
   it('takes a damaged layout for one, never for no layout, and a longer block name for another block', () => {
     expect(pageBuilderParts('<p>Mirror</p>', 'a:1:{broken}')).toEqual([{ html: '<p>Mirror</p>' }, { widgets: [], damaged: true }]);
     expect(pageBuilderParts('', JSON.stringify({ widgets: 7 }))).toEqual([{ widgets: [], damaged: true }]);
+    // Page Builder turned on and off again leaves an empty layout: no layout at all.
+    expect(pageBuilderParts('<p>Plain</p>', 'a:0:{}')).toBeNull();
+    expect(pageBuilderParts('<p>Plain</p>', ser({ grids: [] }))).toBeNull();
     expect(layoutBlockParts('<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":7}} /-->')).toEqual([{ widgets: [], damaged: true }]);
     const meta = ser(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'From meta' }]));
     expect(pageBuilderParts('<!-- wp:siteorigin-panels/layout-block-other /-->', meta)).toEqual([{ widgets: [{ kind: 'text', title: '', html: 'From meta', autop: true }] }]);

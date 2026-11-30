@@ -404,7 +404,11 @@ export function panelsMetaLayout(serialized: string): SoWidget[] | 'damaged' | n
   if (!trimmed) return null;
   // Written as JSON by some tools, serialized by WordPress.
   const data = trimmed.startsWith('{') ? layoutData(trimmed) : phpUnserialize(trimmed);
-  return isLayout(data) ? layoutWidgets(data) : 'damaged';
+  if (isLayout(data)) return layoutWidgets(data);
+  // An empty one, or one with no widgets at all (Page Builder turned off again), is no layout; one that can't be read,
+  // or whose widgets are something else, is a damaged one.
+  if ((Array.isArray(data) && !data.length) || (isObj(data) && !('widgets' in data))) return null;
+  return 'damaged';
 }
 
 const LAYOUT_BLOCK = '<!-- wp:siteorigin-panels/layout-block';
