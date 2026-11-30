@@ -61,6 +61,8 @@ const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { secretInFile } = await import('../../src/main/hosting/publish');
+const { createCloudflarePagesAdapter } = await import('../../src/main/hosting/cloudflare');
+const { fakeCloudflare } = await import('./fake-cloudflare');
 type HostingProviderAdapter = import('../../src/main/hosting/provider').HostingProviderAdapter;
 type DeployRequest = import('../../src/main/hosting/provider').DeployRequest;
 type HostingProgress = import('@shared/hosting').HostingProgress;
@@ -497,6 +499,49 @@ describe('publishing straight to a host', () => {
     c.pageCheck = async (url) => (url.includes('/about/') ? { status: 'unchecked', detail: 'It did not start in time.' } : { status: 'working' });
     const r = await publish(c, 'p');
     expect(r).toMatchObject({ ok: true, browserCheck: { unchecked: [expect.objectContaining({ route: '/about/', detail: 'it did not start in time' })] } });
+  });
+});
+
+describe('publishing to Cloudflare Pages through the controller (#2494)', () => {
+  const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
+  const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
+
+  it('is available in a new controller, without a request to Cloudflare', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const c = new Controller(() => null);
+    controllers.push(c);
+    expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false }]) });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('connects, makes and chooses a project, and publishes the built website live at the project’s address', async () => {
+    const cf = fakeCloudflare({ token: CF_TOKEN });
+    cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
+    const { c, dir, progress, sent } = await site();
+    c.hostingProviders = { cloudflare: createCloudflarePagesAdapter({ fetch: cf.fetch, sleep: async () => undefined }) };
+    expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+    const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop');
+    expect(made).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, url: 'https://bookshop-7qx.pages.dev/' } });
+    expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, url: 'https://bookshop-7qx.pages.dev/' }] });
+    const set = await c.hostingSetBinding({ provider: 'cloudflare', accountId: ACCOUNT, siteId: 'bookshop', siteName: 'bookshop' });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+
+    const r = await publish(c, 'cf-1');
+    if (!r.ok) throw new Error(r.message);
+    expect(r.receipt).toMatchObject({ url: 'https://bookshop-7qx.pages.dev/', deployId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: { ...set.binding, receipt: r.receipt } });
+    const [deployed] = cf.deployments;
+    expect(Object.keys(deployed.manifest)).toEqual(expect.arrayContaining(['/index.html', '/about/index.html', '/404.html', '/robots.txt', '/sitemap.xml']));
+    expect(Object.keys(deployed.manifest).some((p) => p === '/_headers' || p === '/_redirects')).toBe(false);
+    expect(deployed.parts._headers).toContain('Cache-Control');
+    const uploads = progress.filter((p) => p.stage === 'upload');
+    expect(uploads.at(-1)).toMatchObject({ done: uploads.at(-1)!.total });
+    // The token went only in the Authorization header to Cloudflare's API, and is nowhere in the project or what the editor was sent.
+    expect(cf.requests.every((q) => !q.path.includes(CF_TOKEN) && !JSON.stringify(q.json ?? null).includes(CF_TOKEN))).toBe(true);
+    expect(holds(dir, CF_TOKEN)).toEqual([]);
+    expect(JSON.stringify([r, sent])).not.toContain(CF_TOKEN);
+    expect(stagingLeft()).toEqual([]);
   });
 });
 
