@@ -493,6 +493,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.getAttribute('#role', 'data-role')).toBe('copy-editor');
       expect(await s.tab.textContent('#site-role')).toBe('Copy editor');
       expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re a copy editor: you can change the words and pictures/);
+      await expect.poll(said).toContain('as a copy editor, and can change its words and pictures');
       await expect.poll(said).toContain('You can now change the words and pictures');
       await s.tab.click('#copy-invite');
       expect(await s.tab.isVisible('#handoff')).toBe(true);
@@ -504,8 +505,16 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       setRole('collaborator');
       await expect.poll(() => s.tab.textContent('#role')).toBe('Collaborator');
       expect(await s.tab.textContent('#site-role')).toBe('Collaborator');
-      expect(await s.tab.textContent('#handoff-text')).toContain('edit the site with the host');
+      expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re a collaborator/);
+      expect(await s.tab.textContent('#handoff-text')).toContain('choose Join live session and paste this invite link to edit the site with the host');
+      expect(await s.tab.textContent('#handoff-text')).toContain('makes you a collaborator');
       await expect.poll(said).toContain('You can now edit this site with the host');
+      await expect.poll(said).toContain('as a collaborator, and can edit it with the host');
+      // A change to the guest's time sends its role again, which is nothing new to say.
+      const heard = (await said()).length;
+      s.host.send('host-to-relay', { type: 'guest:set-expiry', guestId, guestExpiresAt: Date.now() + 30 * 60_000 });
+      await expect.poll(() => s.tab.textContent('#time')).toContain('Your access ends in');
+      expect((await said()).slice(heard)).not.toContain('You can now');
       setRole('copy-editor');
       await expect.poll(() => s.tab.textContent('#handoff-text')).toContain('change the words and pictures');
       await expect.poll(said).toContain('You can now change only the words and pictures');
@@ -516,6 +525,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.isVisible('#handoff')).toBe(false);
       expect(await s.tab.isVisible('#copy-invite')).toBe(false);
       expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re watching as a viewer\./);
+      await expect.poll(said).toContain('can no longer edit this site');
     } finally {
       await s.done();
     }
@@ -534,9 +544,47 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
       await s.tab.click('#bar-more');
       expect(await s.tab.isVisible('#copy-invite')).toBe(true);
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBeNull();
+      // Between the roles that edit, and with the options already open, there is nothing new to point to.
+      const setRole = async (role: 'viewer' | 'copy-editor' | 'collaborator', label: string) => {
+        s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role });
+        await expect.poll(() => s.tab.textContent('#role')).toBe(label);
+      };
+      await s.tab.click('#bar-more');
+      await setRole('collaborator', 'Collaborator');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBeNull();
+      await setRole('viewer', 'Viewer');
+      await s.tab.click('#bar-more');
+      await setRole('copy-editor', 'Copy editor');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBeNull();
+      await s.tab.click('#bar-more');
+      // A dot not yet looked at goes with the role it was about.
+      await setRole('viewer', 'Viewer');
+      await setRole('copy-editor', 'Copy editor');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
+      await setRole('viewer', 'Viewer');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBeNull();
+      await setRole('copy-editor', 'Copy editor');
       s.host.send('host-to-relay', { type: 'room:end' });
       await s.tab.waitForSelector('[data-phase="ended"]');
       expect(await s.tab.isVisible('#site-role')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('marks the way to edit, without announcing a change, for a guest let in as a copy editor (#2183)', async () => {
+    const s = await scene();
+    try {
+      await s.tab.setViewportSize({ width: 390, height: 800 });
+      await s.tab.evaluate(`window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`);
+      const guestId = await ask(s);
+      await admit(s, guestId, 'copy-editor');
+      expect(await s.tab.textContent('#role')).toBe('Copy editor');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
+      const said = () => s.tab.evaluate<string>(`window.said.join('\\n')`);
+      await expect.poll(said).toContain('as a copy editor');
+      expect(await said()).not.toContain('You can now');
     } finally {
       await s.done();
     }

@@ -131,14 +131,14 @@ const ROLES = {
     label: 'Copy editor',
     panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Builder.',
     live: ' as a copy editor, and can change its words and pictures',
-    handoff: 'Open this invite link in SiteOrigin Builder on your computer to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
+    handoff: 'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
     gained: 'You can now change the words and pictures on this site’s pages. How to edit says how.'
   },
   collaborator: {
     label: 'Collaborator',
     panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.',
     live: ' as a collaborator, and can edit it with the host',
-    handoff: 'Open this invite link in SiteOrigin Builder on your computer to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
+    handoff: 'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
     gained: 'You can now edit this site with the host. How to edit says how.'
   }
 };
@@ -430,14 +430,15 @@ function onStatus(frame) {
       setPhase('admitted');
       // The host's notes are read on coming in, and again on coming back: changes may have been missed meanwhile.
       if (!notesList || back) void loadNotes();
-      // A guest given a role that edits is told what they can now do; the bar's "How to edit" says how.
+      // A guest whose role the host changes is told what they can do now; the bar's "How to edit" says how.
       const { gained } = ROLES[guest.role];
-      if (gained && before !== guest.role) {
-        if (before) announce(before === 'collaborator' ? 'You can now change only the words and pictures on this site’s pages. How to edit says how.' : gained);
-        // On a phone the way to edit is in the view options: their button carries a dot until it is opened. A change
-        // between the roles that edit puts nothing new there.
-        if (!before || before === 'viewer') ui.barMore.dataset.attention = 'true';
+      if (before && before !== guest.role) {
+        if (!gained) announce('You’re now watching as a viewer, and can no longer edit this site.');
+        else announce(before === 'collaborator' ? 'You can now change only the words and pictures on this site’s pages. How to edit says how.' : gained);
       }
+      // On a phone the way to edit is in the view options: their button carries a dot until it is opened. A change
+      // between the roles that edit puts nothing new there, and options already open show it.
+      if (gained && (!before || before === 'viewer') && ui.bar.dataset.open !== 'true') ui.barMore.dataset.attention = 'true';
       return;
     }
     case 'declined':
@@ -1282,7 +1283,7 @@ function renderRoom() {
     else if (!veil && focusWasInVeil) ui.title.focus({ preventScroll: true });
     veilShown = shown;
   }
-  ui.siteRole.hidden = !canEdit;
+  ui.siteRole.hidden = !canEdit || state === 'time-up';
   ui.siteRole.textContent = label;
   announceState(state === 'live' ? `Live: you’re watching ${guest.projectName}${live}.` : state === 'host-away' ? ui.hostNote.textContent : `${veil?.title}. ${veil?.text}`);
   layout();
