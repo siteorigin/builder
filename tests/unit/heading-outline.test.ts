@@ -16,7 +16,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/migrations';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, pageOutline } from '../../src/renderer/src/lib/outline';
+import { headingLevelOps, headingTarget, levelField, pageOutline } from '../../src/renderer/src/lib/outline';
 import { removeRendered, serverHtml } from './generated-site';
 
 const { managed } = FOUNDATION_AUTHOR;
@@ -231,6 +231,12 @@ describe('heading outline', () => {
     expect(at('Build')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['b'] });
     // A heading its section's contract declares no part for is selected through its placement.
     expect(at('Ada')).toEqual({ owner, instancePath: [], nodeId: team });
+    // The section's level is still opened in the Inspector on its placement, now that its heading selects the part.
+    expect(levelField(r, own(r, home).find((h) => h.text === 'Services')!)).toEqual({ owner, nodeId: grid, prop: 'headingLevel', label: 'Heading level' });
+    // Cards a collection fills are its entries, which the canvas cannot pick one by one: the section is selected.
+    const design = own(r, home).find((h) => h.text === 'Design')!;
+    (r.pages[home].nodes[grid] as InstanceNode).listSources = { items: {} } as InstanceNode['listSources'];
+    expect(headingTarget(r, design)).toEqual({ owner, instancePath: [], nodeId: grid });
   });
 
   it('selects a shipped section placed inside a design through that design’s placement', () => {

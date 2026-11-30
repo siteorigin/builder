@@ -2,7 +2,7 @@
  * The page outline: the headings a page renders, in the order a screen reader's heading list reads them, with what
  * each one asks its author to review (a second page title, a skipped level) and the edit that settles it.
  */
-import type { ElementRef, ProjectState } from '@shared/types';
+import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
 import { isCodePart, partIdFor } from './model';
@@ -92,11 +92,11 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   const node = tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   // A code component (each of Foundation's sections) has no tree: its heading is the part its contract declares, as a
-  // click on the canvas selects it, for the one card it is shown in. One its contract does not declare (or an item its
-  // list no longer shows) selects the placement, or the part across its items.
+  // click on the canvas selects it, for the one card it is shown in. One its contract does not declare, or an item the
+  // canvas cannot pick (a collection's entry), selects the placement.
   if (def?.kind === 'code' && h.partId && Object.hasOwn(def.parts, h.partId)) {
     const part: ElementRef = { owner: h.owner, instancePath: [h.nodeId], nodeId: def.parts[h.partId].nodeId, partId: h.partId };
-    if (h.itemPath?.length && isCodePart(state, { ...part, itemPath: h.itemPath })) return { ...part, itemPath: h.itemPath };
+    if (h.itemPath?.length) part.itemPath = h.itemPath;
     return isCodePart(state, part) ? part : page;
   }
   if (!def?.tree || !Object.hasOwn(def.tree.nodes, h.defNodeId)) return page;
@@ -105,6 +105,16 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   if (partId) part.partId = partId;
   if (h.itemPath?.length) part.itemPath = h.itemPath;
   return part;
+}
+
+/** The placement field that sets a heading's level, for the Inspector to open with focus on it, when it can. */
+export function levelField(state: ProjectState, h: OutlineHeading): { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null {
+  const src = h.levelSource;
+  const target = headingTarget(state, h);
+  // Set on the placement the heading is selected as, or on the code placement whose declared part it is (#2304).
+  const placed = target.instancePath.length === 0 ? target.nodeId === h.nodeId : target.instancePath.length === 1 && target.instancePath[0] === h.nodeId && isCodePart(state, target);
+  if (src?.kind !== 'prop' || !placed) return null;
+  return { owner: h.owner, nodeId: h.nodeId, prop: src.prop, ...(src.itemId !== undefined ? { itemId: src.itemId, field: src.field } : {}), label: 'Heading level' };
 }
 
 /**
