@@ -499,6 +499,18 @@ describe('a structured collection with a reference and facts on its cards (#2228
     return run(out, { type: 'collection.update', collectionId: 'workshops', browse } as EditOperation);
   }
 
+  it('shows and finds by only the facts the collection chose for its cards (#2165)', () => {
+    const s = run(workshops({ search: true }), { type: 'collection.update', collectionId: 'workshops', cardFields: ['glaze'] } as EditOperation);
+    const bowls = buildBrowseIndex(publishedState(s), 'workshops').find((r) => r.id === 'en_bowls')!;
+    expect(bowls.facts).toEqual([{ label: 'Glaze', value: 'Celadon' }]);
+    expect(bowls.text).toContain('Celadon');
+    expect(bowls.text).not.toContain('Mei-Ling Zhou');
+    const two = run(s, { type: 'collection.update', collectionId: 'workshops', cardFields: ['glaze', 'instructor'] } as EditOperation);
+    const both = buildBrowseIndex(publishedState(two), 'workshops').find((r) => r.id === 'en_bowls')!;
+    expect(both.text).toContain('Celadon');
+    expect(both.text).toContain('Mei-Ling Zhou');
+  });
+
   it('lets visitors filter by the entry a reference field names', () => {
     const s = workshops({ filters: ['field.instructor', 'field.assistants'] });
     expect(s.collections.workshops.settings.browse).toEqual({ filters: ['field.instructor', 'field.assistants'] });

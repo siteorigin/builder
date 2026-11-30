@@ -598,6 +598,8 @@ export function collectionsSummary(state: ProjectState) {
         ...(s?.termArchives === false ? { termArchives: false } : {}),
         ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
+        // The facts its record cards show, where it chooses them (define_collection's cardFields).
+        ...(Array.isArray(s?.cardFields) ? { cardFields: s.cardFields } : {}),
         // What its entries' pages are about for search engines, and the fields that state each type's facts
         // (define_collection's structuredData replaces it whole).
         ...(s ? { entryType: collectionEntryType(s) } : {}),
