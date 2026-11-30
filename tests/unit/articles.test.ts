@@ -19,12 +19,13 @@ import { headingOutline, renderedContent } from '@generator/checks';
 import { UTIL_JS } from '@generator/runtime-files';
 import { headerMenu } from '@engine/tree';
 import { pageText } from '@generator/search';
-import { articleRows, formatArticleDate, isArticleDate, listedArticles, todayArticleDate } from '@shared/articles';
+import { articleRows, formatArticleDate, isArticleDate, listedArticles, pageArticle, todayArticleDate } from '@shared/articles';
 import { compactPropsSchema, propsJsonSchema } from '@agent/propschema';
 import { selectionTools } from '@agent/selection';
 import { describeSelection } from '@agent/context';
 import { repeatedPartList } from '@shared/item-styles';
 import { describeOps, pagesTouched } from '@agent/report';
+import { visibleReach } from '@agent/preview-check';
 import { readField } from '../../src/renderer/src/lib/held';
 import { computedAt, shownValue } from '../../src/renderer/src/lib/model';
 
@@ -782,5 +783,97 @@ describe('articles in the editor and the AI tools', () => {
     s.components[headerNode.definitionId] = structuredClone(s.components[headerNode.definitionId]);
     (s.components[headerNode.definitionId].properties.links as ListProp).feed = 'articles';
     expect(headerMenu(s)).toBeNull();
+  });
+});
+
+describe('articles in other languages (#2212)', () => {
+  /** A German site with German, Japanese and French articles, and an ordinary page in Japanese to hold a News list. */
+  function multilingual() {
+    let s = createStarterState('business', 'Galerie', false);
+    s.site.language = 'de';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_de', title: 'Neue Ausstellung', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_ja', title: '新しい展覧会', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_fr', title: 'Nouvelle exposition', starter: 'article', articleDate: '2026-11-15' },
+      { type: 'page.create', pageId: 'pg_ja_home', title: 'ホーム' }
+    ]).state;
+    s.pages.pg_ja.language = 'ja';
+    s.pages.pg_ja_home.language = 'JA';
+    s.pages.pg_fr.language = 'fr';
+    return s;
+  }
+
+  it('dates an article’s own header in the article’s language', () => {
+    const s = multilingual();
+    expect(articleRows(s, 'currentPage', 'pg_ja')[0].dateLabel).toBe('2026年12月1日');
+    expect(articleRows(s, 'currentPage', 'pg_fr')[0].dateLabel).toBe('15 novembre 2026');
+    expect(articleRows(s, 'currentPage', 'pg_de')[0].dateLabel).toBe('1. Dezember 2026');
+  });
+
+  it('lists only the articles in the language of the page the list is on', () => {
+    const s = multilingual();
+    expect(articleRows(s, 'articles', 'pg_ja_home').map((r) => [r.id, r.dateLabel])).toEqual([['pg_ja', '2026年12月1日']]);
+    expect(articleRows(s, 'articles', s.site.homePageId).map((r) => r.id)).toEqual(['pg_de']);
+    expect(listedArticles(s, 'pg_ja')).toEqual([]);
+  });
+});
+
+describe('news lists in other languages (#2212)', () => {
+  it('lists an English page’s news in English on an Arabic site, dated as English readers write it', () => {
+    const { s: base, nodeId, home } = market();
+    let s = base;
+    s.site.language = 'ar';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_en_news', title: 'News' },
+      { type: 'page.create', pageId: 'pg_beirut', title: 'Beirut exhibition', starter: 'article', articleDate: '2026-11-15' }
+    ]).state;
+    for (const id of ['pg_en_news', 'pg_beirut']) s.pages[id].language = 'en';
+    const r = applyOperations(s, [{ type: 'node.insert', owner: page('pg_en_news'), componentId: 'content.news', props: { heading: 'News' } }]);
+    s = r.state;
+    expect(cards(s, 'pg_en_news', r.results[0].nodeId as string)).toEqual([expect.objectContaining({ id: 'pg_beirut', date: '2026-11-15', dateLabel: 'November 15, 2026' })]);
+    // The Arabic Home page's list leaves the English article out, and dates its own in Arabic.
+    const arabic = cards(s, home, nodeId);
+    expect(arabic.map((c) => c.id)).toEqual(['pg_spring', 'pg_winter']);
+    expect(arabic[0].dateLabel).toBe('2 مارس 2027');
+  });
+
+  it('matches a whole language tag in any case, and reads a malformed one as the site’s', () => {
+    let s = createStarterState('business', 'Studio', false);
+    s.site.language = 'de';
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_au', title: 'Sydney opening', starter: 'article', articleDate: '2026-10-01' },
+      { type: 'page.create', pageId: 'pg_au_old', title: 'Sydney plans', starter: 'article', articleDate: '2026-09-01' },
+      { type: 'page.create', pageId: 'pg_en', title: 'Newer news', starter: 'article', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_bad', title: 'Odd tag', starter: 'article', articleDate: '2026-11-01' },
+      { type: 'page.create', pageId: 'pg_au_home', title: 'Australia' }
+    ]).state;
+    for (const id of ['pg_au', 'pg_au_old']) s.pages[id].language = 'en-AU';
+    s.pages.pg_en.language = 'en';
+    s.pages.pg_au_home.language = 'EN-au';
+    s.pages.pg_bad.language = 'not a tag!';
+    expect(articleRows(s, 'articles', 'pg_au_home', 1).map((r) => [r.id, r.dateLabel])).toEqual([['pg_au', '1 October 2026']]);
+    expect(articleRows(s, 'articles', 'pg_au_home').map((r) => r.id)).toEqual(['pg_au', 'pg_au_old']);
+    // A malformed tag is the site's German, for the list it joins and for its date.
+    expect(articleRows(s, 'articles', s.site.homePageId).map((r) => [r.id, r.dateLabel])).toEqual([['pg_bad', '1. November 2026']]);
+    // Without a page (the shared header or footer) every language is listed, each dated in its own.
+    expect(articleRows(s, 'articles', undefined).map((r) => [r.id, r.dateLabel])).toEqual([
+      ['pg_en', 'December 1, 2026'],
+      ['pg_bad', '1. November 2026'],
+      ['pg_au', '1 October 2026'],
+      ['pg_au_old', '1 September 2026']
+    ]);
+  });
+
+  it('tells the AI a page in another language changes the News lists it is on and shows', () => {
+    const { s } = market();
+    const about = Object.values(s.pages).find((p) => !pageArticle(p) && p.id !== s.site.homePageId)!.id;
+    // An article in another language leaves the News lists of this language for that one's.
+    expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', language: 'fr' }], s)).toBe('all');
+    expect(visibleReach([{ type: 'page.update', pageId: 'pg_winter', language: 'en-AU' }], s).shared).toBe(true);
+    // An ordinary page's own News list now lists that language's articles.
+    expect([...visibleReach([{ type: 'page.update', pageId: about, language: 'en-AU' }], s).pages]).toEqual([about]);
+    expect(visibleReach([{ type: 'page.update', pageId: about, language: 'en-AU' }], s).shared).toBe(false);
+    // The language it already has changes nothing.
+    expect([...visibleReach([{ type: 'page.update', pageId: about, language: 'EN-gb' }], s).pages]).toEqual([]);
   });
 });

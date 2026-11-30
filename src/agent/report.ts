@@ -778,6 +778,9 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
     } else if (op.type === 'page.update' && (['articleDate', 'byline', 'excerpt', 'newsHidden', 'article'] as const).some((k) => op[k] !== undefined)) {
       // News lists elsewhere show an article's date, byline and excerpt, and only while it is listed.
       return 'all';
+    } else if (op.type === 'page.update' && op.language !== undefined && article(op.pageId)) {
+      // An article in another language leaves the News lists of its old language's pages for its new one's (#2212).
+      return 'all';
     } else if (op.type === 'page.update' && op.draft !== undefined) {
       // Publishing or drafting an article changes the News lists elsewhere.
       if (article(op.pageId)) return 'all';
