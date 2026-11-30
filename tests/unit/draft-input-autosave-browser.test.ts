@@ -15,7 +15,8 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 
 // Two fields that save as the author pauses (the second refuses an empty value before it is left, as a title does, and
 // counts against a limit), and one that does not ask to. Each is a site style of a project the store holds, so a typed
-// save is checked against the project as the post writer's are. The project trims what it keeps, as the writer does.
+// save is checked against the project as the post writer's are. The project trims what it keeps, and a commit never
+// skips text that looks unchanged, as the writer's do.
 const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -27,15 +28,16 @@ const ENTRY = [
   "window.values = { excerpt: 'Spring', title: 'Hours', plain: 'Plain' };",
   'window.revision = 0;',
   '/** The project as this window holds it: the fields at a revision. */',
-  'window.project = () => flushSync(() => setState({ snapshot: { workspaceKey: "w", revision: window.revision, aiBusy: false, state: { site: { themeId: "default" }, tokens: { overrides: {}, custom: Object.entries(window.values).map(([id, value]) => ({ id, label: id, value })) } } } }));',
-  'window.snapshotNow = () => getState().snapshot;',
+  '/** The project as main holds it now. */',
+  'window.snapshotNow = () => ({ workspaceKey: "w", revision: window.revision, aiBusy: false, state: { site: { themeId: "default" }, tokens: { overrides: {}, custom: Object.entries(window.values).map(([id, value]) => ({ id, label: id, value })) } } });',
+  'window.project = () => flushSync(() => setState({ snapshot: window.snapshotNow() }));',
   'window.toastCount = () => getState().toasts.length;',
   'window.heldCount = () => getState().heldEdits.length;',
   'window.project();',
   'function App() {',
   '  const snap = useStore((s) => s.snapshot);',
   '  const value = (name) => snap.state.tokens.custom.find((t) => t.id === name).value;',
-  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: value(name), onCommit: (v) => (name === 'title' && !v.trim() ? false : v.trim() === value(name) ? undefined : applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name)), ...props });",
+  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: value(name), onCommit: (v) => (name === 'title' && !v.trim() ? false : applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name)), ...props });",
   "  return h(AutosaveFields, { value: fields }, field('excerpt', { autosave: true, multiline: true }), field('title', { autosave: (v) => !!v.trim(), limit: 20 }), field('plain', {}));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -74,6 +76,16 @@ const BRIDGE = `
     window.revision++;
     window.deliver = () => window.project();
     s.resolve({ ok: true, revision: window.revision, results: [{}] });
+  };
+  /** Let the oldest save through, the project's copy here at once and its answer only with \`answer\`. */
+  window.projectFirst = () => {
+    const s = window.saves.shift();
+    const op = s.batch.operations[0];
+    window.values = { ...window.values, [op.tokenId]: op.value };
+    window.revision++;
+    window.project();
+    const revision = window.revision;
+    window.answer = () => s.resolve({ ok: true, revision, results: [{}] });
   };
   window.refuse = () => window.saves.shift().resolve({ ok: false, error: { code: 'INVALID', message: 'That cannot be saved.' } });
   /** A change made somewhere else: the project's copy changes with no save of this window's. */
@@ -322,7 +334,6 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await page.keyboard.press('Tab');
     await page.evaluate('window.answerFirst()');
     await page.clock.runFor(500);
-    expect(await sent()).toEqual([]);
     await page.evaluate('window.deliver()');
     await page.clock.runFor(100);
     await landAll();
@@ -334,7 +345,9 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await page.keyboard.press('End');
     await page.keyboard.type(' ');
     await page.clock.runFor(700);
-    expect(await sent()).toEqual([]);
+    expect((await sent()).map((s) => s.value)).toEqual(['Spring']);
+    await land();
+    expect(await field('excerpt').inputValue()).toBe('Spring ');
     expect(await page.evaluate<number>('window.savedCalls')).toBe(1);
     await page.evaluate(`window.elsewhere('excerpt', 'Archive')`);
     expect(await field('excerpt').inputValue()).toBe('Archive');
@@ -352,14 +365,16 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     expect(await sent()).toEqual([]);
   });
 
-  it('left with the text a save made as the author paused is sending, a refusal of that save sends it again as leaving would', async () => {
+  it('left with the text a save made as the author paused is sending, a refusal of that save loses nothing: leaving sent it again', async () => {
     await typeInto('excerpt', 'Winter');
     await page.clock.runFor(700);
     await page.keyboard.press('Tab');
-    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter', 'Winter']);
     await page.evaluate('window.refuse()');
-    await expect.poll(async () => (await sent()).map((s) => s.value)).toEqual(['Winter']);
-    await land();
+    await page.clock.runFor(100);
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
+    expect(await page.evaluate<number>('window.toastCount()')).toBe(0);
+    await landAll();
     expect(await saved('excerpt')).toBe('Winter');
   });
 
@@ -377,5 +392,48 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     expect(second.value).toBe('Winter hours');
     expect(second.key).toBeTruthy();
     expect(second.key).not.toBe(first.key);
+  });
+
+  it('left with the text a save made as the author paused is still sending, the field sends it again itself, so saving waits for that and hears its answer', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await page.keyboard.press('Tab');
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter', 'Winter']);
+    await landAll();
+    expect(await saved('excerpt')).toBe('Winter');
+    expect(await page.evaluate<number>('window.heldCount()')).toBe(0);
+  });
+
+  it('left as it was last saved after a change made elsewhere, the field shows that change at once', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await land();
+    await page.keyboard.type('x');
+    await page.evaluate(`window.elsewhere('excerpt', 'Archive')`);
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    expect(await field('excerpt').inputValue()).toBe('Archive');
+    await field('excerpt').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    await page.keyboard.press('Tab');
+    await landAll();
+    expect(await saved('excerpt')).toBe('Archive!');
+  });
+
+  it('text typed on while the save made as the author paused is shown but not answered yet is saved as the field is left, not held', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await page.keyboard.type(' notes');
+    // The project as that save left it is here; its answer is still to come.
+    await page.evaluate('window.projectFirst()');
+    await page.keyboard.press('Tab');
+    await page.clock.runFor(100);
+    expect(await page.evaluate<number>('window.heldCount()')).toBe(0);
+    await page.evaluate('window.answer()');
+    await page.clock.runFor(100);
+    await landAll();
+    expect(await page.evaluate<number>('window.heldCount()')).toBe(0);
+    expect(await saved('excerpt')).toBe('Winter notes');
   });
 });

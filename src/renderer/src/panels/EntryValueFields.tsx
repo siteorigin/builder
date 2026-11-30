@@ -89,7 +89,10 @@ function EntryValueField({
   if (schema.type === 'reference') return <ReferenceValue key={schema.collection} state={state} schema={schema} value={value} self={self} disabled={readOnly} onSet={(v) => set(name, v, label)} />;
   if (schema.type === 'gallery') return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
   // A link to a section can come with the change that gives the section its anchor (`edit`): sent together.
-  return <ScalarField schema={schema as ScalarPropSchema} value={value} state={state} onChange={(v, edit) => (JSON.stringify(v) === JSON.stringify(value) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
+  // which can be behind a save still on its way.
+  const text = schema.type === 'string' || schema.type === 'richtext';
+  return <ScalarField schema={schema as ScalarPropSchema} value={value} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(value) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
 }
 
 /**

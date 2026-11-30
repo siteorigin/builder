@@ -1628,6 +1628,9 @@ const latestOwnSave = new Map<string, number>();
 
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
+/** Typed saves on their way, by opening and field, with the control each was typed in: one this window may already show
+ *  the result of before its answer comes (see writeTyped). */
+const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
 
 /** A typed edit's fields as they were when typing began: what it is checked against before it is written. */
 function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): { base: ProjectSnapshot; before: unknown[] } | null {
@@ -1675,6 +1678,7 @@ async function writeTyped(
       // Checked on this window's copy: a write it is behind for is refused as stale, and checked again then.
     }
   }
+  let waited = 0;
   for (let tries = 0; ; tries++) {
     // The project closed (or another opened): sent as it is, for the project to refuse.
     if (!snap || snap.workspaceKey !== base.workspaceKey) return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
@@ -1700,16 +1704,43 @@ async function writeTyped(
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
       const asShown = typed.shown !== undefined && typeof now === 'string' && words(now) === words(typed.shown);
+      // Changed by a save of this field from the same control that has not been answered yet (one sent as the author
+      // paused, its project already here): checked again once it is, when it counts as the author's own.
+      const sending = [...(ownSending.get(field) ?? [])].filter((o) => !o.control || !typed.control || o.control === typed.control);
+      if (!typed.review && check.kind === 'changed' && !ownOnly && !ownRowName && sending.length && waited++ < 3) {
+        await Promise.all(sending.map((o) => o.sent));
+        snap = getState().snapshot;
+        tries--;
+        continue;
+      }
       if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName) return hold({ phase: 'changed', current });
     }
-    const r = await sendEdit({ operations, expectedRevision: expected ?? snap.revision }, { label, coalesceKey, opening: base.workspaceKey }, typed.text);
+    // Answered once its answer is recorded (ownSaves), so an edit waiting on it reads that.
+    let answered!: () => void;
+    const mine = { sent: new Promise<void>((done) => (answered = done)), control: typed.control };
+    const all = ownSending.get(field) ?? new Set();
+    ownSending.set(field, all.add(mine));
+    const settled = () => {
+      all.delete(mine);
+      if (!all.size && ownSending.get(field) === all) ownSending.delete(field);
+      answered();
+    };
+    let r: ApplyResult;
+    try {
+      r = await sendEdit({ operations, expectedRevision: expected ?? snap.revision }, { label, coalesceKey, opening: base.workspaceKey }, typed.text);
+    } catch (e) {
+      settled();
+      throw e;
+    }
     if (r.ok) {
       const [op] = operations;
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
       latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
+      settled();
       return { held: false, result: r };
     }
+    settled();
     const code = r.error?.code;
     // Built on a revision of the caller's: its refusal is the caller's to answer.
     if (expected !== undefined || (code !== 'STALE_REVISION' && code !== 'CONFLICT')) return { held: false, result: r };
