@@ -66,7 +66,9 @@ const BRIDGE = `
       { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true },
       { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false },
       { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false },
-      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true }
+      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true },
+      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true },
+      ...(window.extraFamilies ?? [])
     ] })
   };
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
@@ -233,5 +235,108 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await dialog.waitFor({ state: 'hidden' });
     expect(await chosen()).toEqual([inter.stack]);
     expect(await calls()).toEqual([]);
+  });
+
+  it('finds serif families without the sans-serif ones, offers Fontsource when nothing included matches, and moves through the rows by keyboard (#2285)', async () => {
+    await open();
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const search = dialog.getByRole('searchbox', { name: 'Search fonts' });
+    const kinds = dialog.getByRole('group', { name: 'Kind of font' });
+    const serifs = FONT_LIBRARY.filter((f) => f.category === 'serif').map((f) => f.id);
+    const sans = FONT_LIBRARY.filter((f) => f.category === 'sans-serif').map((f) => f.id);
+    // `serif` is a kind of its own, not the end of `Sans-serif`; `sans` and `sans serif` still find the sans-serif families.
+    await search.fill('serif');
+    await expect.poll(ids).toEqual(serifs);
+    for (const q of ['sans', 'sans serif', 'Sans-serif']) {
+      await search.fill(q);
+      await expect.poll(ids).toEqual(sans);
+    }
+    // A search across the name and the kind, part of a name, and a phrase of a description find their family; a
+    // name with the wrong kind finds nothing.
+    await search.fill('ewsrea');
+    await expect.poll(ids).toEqual(['newsreader']);
+    await search.fill('newsreader serif');
+    await expect.poll(ids).toEqual(['newsreader']);
+    await search.fill('newsreader monospace');
+    await expect.poll(ids).toEqual([]);
+    await search.fill('code, specs');
+    await expect.poll(ids).toEqual(['jetbrains-mono']);
+    // A family the app does not ship is one click from Fontsource, still searched for, whatever kind was chosen.
+    await kinds.getByRole('button', { name: 'Serif', exact: true }).click();
+    await search.fill('zeta');
+    await expect.poll(() => dialog.locator('.font-library-state').textContent()).toContain('No serif families match “zeta”.');
+    await dialog.getByRole('button', { name: 'Search all of Fontsource' }).click();
+    await expect.poll(ids).toEqual(['zeta-sans']);
+    expect(await dialog.getByRole('radio', { name: 'All of Fontsource' }).isChecked()).toBe(true);
+    expect(await kinds.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    // Lora is a serif by its kind alone.
+    await search.fill('serif');
+    await expect.poll(ids).toEqual(['alpha-serif', 'lora']);
+    await search.fill('works offline');
+    await expect.poll(ids).toEqual(['noto-sans-jp', 'fira-code']);
+    await search.fill('');
+    const all = ['alpha-serif', 'zeta-sans', 'noto-sans-jp', 'source-code-pro', 'fira-code', 'hand-script', 'inter', 'lora'];
+    await expect.poll(ids).toEqual(all);
+    const pressed = () => dialog.locator('[aria-pressed="true"][data-font-library]').getAttribute('data-font-library');
+    const stops = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.filter((r) => (r as unknown as { tabIndex: number }).tabIndex >= 0).map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const focused = () => page.evaluate<string | null>('document.activeElement?.getAttribute("data-font-library") ?? document.activeElement?.textContent ?? null');
+    // From the search box the arrows move the choice and the typing goes on there.
+    expect(await pressed()).toBe('alpha-serif');
+    await search.press('ArrowDown');
+    await expect.poll(pressed).toBe('zeta-sans');
+    await search.press('ArrowDown');
+    await expect.poll(pressed).toBe('noto-sans-jp');
+    await search.press('ArrowUp');
+    await expect.poll(pressed).toBe('zeta-sans');
+    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    // The list is one Tab stop, the row chosen; in it the arrows, Home and End move the choice and focus together.
+    expect(await stops()).toEqual(['zeta-sans']);
+    await dialog.locator('[data-font-library="zeta-sans"]').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(pressed).toBe('noto-sans-jp');
+    expect(await focused()).toBe('noto-sans-jp');
+    await page.keyboard.press('End');
+    await expect.poll(pressed).toBe('lora');
+    expect(await focused()).toBe('lora');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(pressed).toBe('inter');
+    expect(await focused()).toBe('inter');
+    await page.keyboard.press('Home');
+    await expect.poll(pressed).toBe('alpha-serif');
+    expect(await focused()).toBe('alpha-serif');
+    await page.keyboard.press('ArrowUp');
+    expect(await pressed()).toBe('alpha-serif');
+    expect(await stops()).toEqual(['alpha-serif']);
+    // One Tab leaves the list for the dialog's buttons.
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Cancel');
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Add and use for Display font');
+    // Enter in the search box adds the family chosen.
+    await search.focus();
+    await search.press('ArrowDown');
+    await expect.poll(pressed).toBe('zeta-sans');
+    await search.press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await calls()).toEqual([[{ source: 'fontsource', id: 'zeta-sans' }, 'opening-1']]);
+    expect(await chosen()).toEqual(["'Zeta Sans', system-ui, sans-serif"]);
+  });
+
+  it('chooses and focuses the first family Show more lists (#2285)', async () => {
+    await open();
+    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false }))");
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
+    const more = dialog.getByRole('button', { name: /^Show 18 more of 18$/ });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => dialog.locator('[data-font-library]').count()).toBe(138);
+    const next = await dialog.locator('[data-font-library]').nth(120).getAttribute('data-font-library');
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.getAttribute("data-font-library") ?? null')).toBe(next);
+    expect(await dialog.locator('[aria-pressed="true"][data-font-library]').getAttribute('data-font-library')).toBe(next);
   });
 });

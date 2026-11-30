@@ -1,10 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Library } from 'lucide-react';
 import { FONT_LIBRARY, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
 import { api, getState, toast, useStore } from '../store';
 import { Modal, Segmented, Spinner } from '../components/ui';
+import { isImeComposing } from '../lib/ime';
 
 /** What adding a family answered: the family the project now has and the stack that uses it. */
 export interface AddedLibraryFont {
@@ -45,6 +46,23 @@ function fontsourceRow(f: FontsourceListing): Row {
 
 /** Search text: case and runs of spaces ignored. */
 const searchText = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+/** Whether `part` is in `text` at the start of a word: `Sans-serif` is one word, so `serif` is not in it. */
+function startsWord(text: string, part: string): boolean {
+  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) if (i === 0 || /[\s·,(]/.test(text[i - 1])) return true;
+  return false;
+}
+/**
+ * Whether a row is one a search (already `searchText`) finds: the family's name has it anywhere, or its details (kind,
+ * description and notes) have it from the start of a word, or each of its words is in one or the other that way.
+ */
+function rowMatches(r: Row, q: string): boolean {
+  if (!q) return true;
+  const name = searchText(r.name);
+  const detail = searchText(r.detail);
+  // How a person may type the kind written `Sans-serif`.
+  const query = q.replace(/\bsans serif\b/g, 'sans-serif');
+  return name.includes(query) || startsWord(detail, query) || query.split(' ').every((t) => name.includes(t) || startsWord(detail, t));
+}
 const sameRef = (a: LibraryFontRef | undefined, b: LibraryFontRef | undefined) => !!a && !!b && a.source === b.source && a.id === b.id;
 
 type Preview = { status: 'loading' } | { status: 'ready'; alias: string; sample: string } | { status: 'failed'; message: string };
@@ -160,7 +178,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
   const rows = useMemo(() => {
     const q = searchText(query);
     const all = source === 'bundled' ? bundledRows : listing.status === 'ready' ? listing.families.map(fontsourceRow) : [];
-    return all.filter((r) => (category === 'all' || r.category === category) && (!q || searchText(`${r.name} ${r.detail}`).includes(q)));
+    return all.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q));
   }, [source, query, category, listing]);
   const shown = rows.slice(0, shownCount);
   const current = adding ?? shown.find((r) => sameRef(r.ref, selected)) ?? shown[0];
@@ -214,6 +232,37 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
 
   const addLabel = !current ? 'Add font' : themeFont ? (onAdded && purpose ? purpose : `${current.name} comes with your theme`) : onAdded && purpose ? (inProject ? purpose : `Add and ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`) : inProject ? `Add any missing ${current.name} files` : `Add ${current.name}`;
   const listId = `${id}-list`;
+  const list = useRef<HTMLUListElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  /** The first row Show more listed, which takes focus once it is drawn. */
+  const revealed = useRef<number | null>(null);
+  useEffect(() => {
+    if (revealed.current === null) return;
+    list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[revealed.current]?.focus();
+    revealed.current = null;
+  }, [shownCount]);
+  const switchSource = (v: Source) => {
+    setSource(v);
+    setShownCount(PAGE);
+    setError(null);
+  };
+  /** The row that is the list's one Tab stop: the one shown, else the first. */
+  const at = Math.max(0, shown.findIndex((r) => sameRef(r.ref, current?.ref)));
+  /**
+   * Arrow keys, Home and End move the choice through the rows shown, from the list or from the search box; in the list
+   * focus moves with it, from the search box the row is scrolled to and the typing goes on.
+   */
+  const step = (e: KeyboardEvent, focus: boolean) => {
+    if (busy || !shown.length || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const to = e.key === 'ArrowDown' ? Math.min(at + 1, shown.length - 1) : e.key === 'ArrowUp' ? Math.max(at - 1, 0) : focus && e.key === 'Home' ? 0 : focus && e.key === 'End' ? shown.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    setSelected(shown[to].ref);
+    setError(null);
+    const row = list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[to];
+    if (focus) row?.focus();
+    else row?.scrollIntoView?.({ block: 'nearest' });
+  };
   return (
     <Modal
       title="Font library"
@@ -242,11 +291,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
         <div className="font-library-tools">
           <Segmented<Source>
             value={source}
-            onChange={(v) => {
-              setSource(v);
-              setShownCount(PAGE);
-              setError(null);
-            }}
+            onChange={switchSource}
             label="Where fonts come from"
             options={[
               { value: 'bundled', label: 'Included', title: 'Families that come with SiteOrigin Builder and work offline', disabled: busy },
@@ -256,14 +301,27 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
           <input
             className="input sm grow"
             type="search"
+            ref={searchBox}
             placeholder="Search fonts"
             aria-label="Search fonts"
             aria-controls={listId}
             value={query}
-            disabled={busy}
+            // Read-only, not disabled, while a family is added: a disabled box loses focus, and an error would leave it lost.
+            readOnly={busy}
             onChange={(e) => {
               setQuery(e.target.value);
               setShownCount(PAGE);
+            }}
+            onKeyDown={(e) => {
+              // Keys that compose a character are the input method's.
+              if (isImeComposing(e)) return;
+              // Enter adds the family shown, as the Add button would.
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (!e.repeat && current && !busy && !(themeFont && !onAdded)) void add();
+                return;
+              }
+              step(e, false);
             }}
           />
           <input className="input sm grow" type="text" placeholder="Type your own sample text" aria-label="Sample text" value={sampleText} maxLength={200} onChange={(e) => setSampleText(e.target.value)} />
@@ -292,7 +350,16 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
           </p>
         )}
         <div className="font-library-body">
-          <ul className="font-library-list" id={listId} aria-label="Font families" aria-busy={busy || undefined}>
+          <ul
+            ref={list}
+            className="font-library-list"
+            id={listId}
+            aria-label="Font families"
+            aria-busy={busy || undefined}
+            onKeyDown={(e) => {
+              if ((e.target as HTMLElement).classList.contains('font-library-row')) step(e, true);
+            }}
+          >
             {source === 'fontsource' && listing.status === 'loading' && (
               <li className="muted font-library-state">
                 <Spinner decorative /> Loading Fontsource’s families…
@@ -306,10 +373,23 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
                 </button>
               </li>
             )}
-            {!shown.length && (source === 'bundled' || listing.status === 'ready') && <li className="muted font-library-state">{query.trim() ? `No ${category === 'all' ? '' : `${categoryLabel(category).toLowerCase()} `}families match “${query.trim()}”.` : category === 'all' ? 'No families here.' : `No ${categoryLabel(category).toLowerCase()} families here.`}</li>}
-            {shown.map((r) => (
+            {!shown.length && (source === 'bundled' || listing.status === 'ready') && (
+              <li className="muted font-library-state">
+                {query.trim() ? `No ${category === 'all' ? '' : `${categoryLabel(category).toLowerCase()} `}families match “${query.trim()}”.` : category === 'all' ? 'No families here.' : `No ${categoryLabel(category).toLowerCase()} families here.`}
+                {/* The included families are a handful: the one searched for is most likely on Fontsource. */}
+                {source === 'bundled' && query.trim() && (
+                  <>
+                    {' '}
+                    <button className="link-btn" disabled={busy} onClick={() => (switchSource('fontsource'), setCategory('all'), searchBox.current?.focus())}>
+                      Search all of Fontsource
+                    </button>
+                  </>
+                )}
+              </li>
+            )}
+            {shown.map((r, i) => (
               <li key={`${r.ref.source}:${r.ref.id}`}>
-                <button type="button" className="font-library-row" aria-pressed={sameRef(current?.ref, r.ref)} data-font-library={r.ref.id} disabled={busy} onClick={() => (setSelected(r.ref), setError(null))}>
+                <button type="button" className="font-library-row" aria-pressed={sameRef(current?.ref, r.ref)} data-font-library={r.ref.id} tabIndex={i === at ? 0 : -1} disabled={busy} onClick={() => (setSelected(r.ref), setError(null))}>
                   <span className="font-library-name">
                     {r.name}
                     {have.has(r.name.toLowerCase()) && <span className="badge">In your fonts</span>}
@@ -320,7 +400,17 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
             ))}
             {rows.length > shown.length && (
               <li className="font-library-state">
-                <button className="link-btn" disabled={busy} onClick={() => setShownCount((n) => n + PAGE)}>
+                <button
+                  className="link-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    // The first row listed is chosen and focused, so the list's Tab stop is where the reading goes on.
+                    revealed.current = shown.length;
+                    setSelected(rows[shown.length].ref);
+                    setError(null);
+                    setShownCount(shown.length + PAGE);
+                  }}
+                >
                   Show {Math.min(PAGE, rows.length - shown.length)} more of {rows.length - shown.length}
                 </button>
               </li>
