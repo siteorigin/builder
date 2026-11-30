@@ -86,7 +86,7 @@ describe('sharedReach (#2147)', () => {
 });
 
 const slot = (over: Partial<SlotOverview>): SlotOverview => ({ slot: 'content', label: 'Content', description: '', contract: '', children: [], count: 0, max: undefined, closed: null, damaged: null, shared: null, ...over });
-const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, readOnly: false, ...over });
+const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, ...over });
 const FULL = 'Full. Take something out to add more.';
 
 describe('emptyContentNote (#2147)', () => {
@@ -101,9 +101,9 @@ describe('emptyContentNote (#2147)', () => {
     expect(note({ noun: 'component', managed: false, canMakeUnique: false })).toBe('This component has no settings of its own.');
   });
 
-  it('offers no actions read-only', () => {
-    expect(note({ readOnly: true })).toBe('This section has no settings of its own: its content is part of its design.');
-    expect(note({ readOnly: true, slots: [slot({})] })).toBe('This section has no settings of its own. What it holds is listed in Slots.');
+  it('offers no actions when the design is locked', () => {
+    expect(note({ locked: true })).toBe('This section has no settings of its own: its content is part of its design.');
+    expect(note({ locked: true, slots: [slot({})] })).toBe('This section has no settings of its own. What it holds is listed in Slots.');
   });
 
   it('sends a placement with a slot that has room to Slots', () => {
@@ -111,7 +111,11 @@ describe('emptyContentNote (#2147)', () => {
   });
 
   it('lists what full slots hold rather than offering to add to them', () => {
-    expect(note({ slots: [slot({ closed: FULL, children: ['n1'] }), slot({ damaged: 'What “Aside” holds is damaged.' })] })).toBe('This section has no settings of its own, and its slots are full. What they hold is listed in Slots.');
+    expect(note({ slots: [slot({ closed: FULL, children: ['n1'], count: 1, max: 1 }), slot({ damaged: 'What “Aside” holds is damaged.' })] })).toBe('This section has no settings of its own, and its slots are full. What they hold is listed in Slots.');
+  });
+
+  it('does not call a slot the placement hides full', () => {
+    expect(note({ slots: [slot({ closed: 'This component doesn’t show this slot here, so nothing added to it would appear.', children: ['n1'], count: 1 })] })).toMatch(/its content is part of its design/);
   });
 
   it('treats slots that can never take content as no slots', () => {

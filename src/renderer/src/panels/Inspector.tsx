@@ -113,6 +113,7 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { emptyContentNote, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
+import { isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1273,6 +1274,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const scope = useStore((s) => s.styleScope);
   const dev = useStore((s) => !!s.settings?.developerMode);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  // Its design can't be changed from here: read-only, in Content mode (#2403), or as a live session's guest.
+  const designLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot) || isRemoteShell(s));
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
@@ -1523,7 +1526,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       </Problems>
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
-        {fields.length === 0 && <p className="faint insp-note">{emptyContentNote({ noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, readOnly })}</p>}
+        {fields.length === 0 && <p className="faint insp-note">{emptyContentNote({ noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked })}</p>}
         <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
           <FieldGroups
             groups={fields}

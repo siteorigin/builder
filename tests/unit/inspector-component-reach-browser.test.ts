@@ -169,6 +169,11 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     expect(await page.getByText(/from Insert/).count()).toBe(0);
   });
 
+  it('offers no design actions in Content mode, which keeps the design as it is', async () => {
+    await show({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+  });
+
   it('offers no actions in a project open read-only', async () => {
     await show(s);
     await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());

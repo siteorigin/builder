@@ -45,14 +45,14 @@ export function sharedReach(state: ProjectState, def: ComponentDefinition, owner
 /**
  * What an empty Content section says of a placement with no settings of its own. A slot with room is filled from
  * Slots, and a full one lists what it holds there. A design with neither is changed everywhere or made unique, from the
- * placement's menu, never by adding elements "inside" it, which Insert would put beside it instead. Read-only, it only
- * says where the content is.
+ * placement's menu, never by adding elements "inside" it, which Insert would put beside it instead. `locked`: the design
+ * can't be changed from here (read-only, Content mode, a live session's guest), so it only says where the content is.
  */
-export function emptyContentNote({ noun, slots, managed, canMakeUnique, readOnly }: { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; readOnly: boolean }): string {
+export function emptyContentNote({ noun, slots, managed, canMakeUnique, locked }: { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; locked: boolean }): string {
   const none = `This ${noun} has no settings of its own`;
-  if (slots.some((s) => !s.closed && !s.damaged)) return readOnly ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
-  if (slots.some((s) => !s.damaged && s.children.length)) return `${none}, and its slots are full. What they hold is listed in Slots.`;
-  const ways = readOnly ? [] : [managed && 'Edit everywhere… to change it on every page that uses it', canMakeUnique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
+  if (slots.some((s) => !s.closed && !s.damaged)) return locked ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
+  if (slots.some((s) => !s.damaged && s.children.length && s.max !== undefined && s.count >= s.max)) return `${none}, and its slots are full. What they hold is listed in Slots.`;
+  const ways = locked ? [] : [managed && 'Edit everywhere… to change it on every page that uses it', canMakeUnique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
   if (!ways.length) return managed ? `${none}: its content is part of its design.` : `${none}.`;
   return `${none}: its content is part of its design. Choose ${ways.join(', or ')}, from More actions above.`;
 }
