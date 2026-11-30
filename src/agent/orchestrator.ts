@@ -5,7 +5,7 @@ import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, replayedChoices, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { type ArchiveTerm } from '@shared/archives';
@@ -2624,7 +2624,8 @@ export class Orchestrator {
               continue;
             }
             const images = savedImages(q.images);
-            const choices = [...images.map(imageLabel), ...(Array.isArray(q.choices) ? q.choices.filter((c) => typeof c === 'string') : [])];
+            // A choice's line on what it entails is heard with it, so a follow-up can weigh the trade-off again (#2537).
+            const choices = [...images.map(imageLabel), ...replayedChoices(q)];
             items.push({ kind: 'assistant', text: choices.length ? `${q.text}\nChoices: ${choices.join(' | ')}` : q.text, toolCalls: [] });
             // An image answer names the image it chose; a very long pasted answer is replayed in part, as a live tool
             // result would be.
@@ -2918,7 +2919,7 @@ export class Orchestrator {
      * app's own question, asked while the run checks its work, goes back to checking. `own`: the app's own question (a
      * source connection #1964, an endpoint save or test #1974), never saveable, shown with what it would do (`detail`).
      */
-    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own?: { detail?: string }) =>
+    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own?: { detail?: string }, descriptions?: (string | null)[]) =>
       new Promise<string>((resolve) => {
         // Stopped before the question could be shown: there is nothing to wait for.
         if (signal.aborted) return resolve(STOPPED_ANSWER);
@@ -2951,7 +2952,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -3333,7 +3334,7 @@ export class Orchestrator {
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
-      ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
+      ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
       // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
       // question was worded, and the author allows exactly what it shows.

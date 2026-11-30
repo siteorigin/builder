@@ -1229,7 +1229,13 @@ export interface ChatQuestion {
   /** Names the question an answer is for. Questions stored before it existed have none. */
   id?: string;
   text: string;
+  /** The labels offered, as asked; a chosen one is the answer. */
   choices: string[];
+  /**
+   * One line under each choice on what it entails (#2537), aligned with `choices`: null where a choice has none. Absent
+   * when no choice has one. The answer is still the label alone.
+   */
+  choiceDescriptions?: (string | null)[];
   answered?: string;
   /** Only its choices grant it: a scope-widening question. */
   widen?: boolean;
@@ -1300,6 +1306,26 @@ export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answere
   if (picked) return picked;
   const own = q.answeredImage;
   return own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string' ? { assetId: id, name: own.name } : null;
+}
+
+/** The longest label a model's question may offer, and the longest line it may say under one (#2537). */
+export const CHOICE_LABEL_MAX = 80;
+export const CHOICE_DESCRIPTION_MAX = 160;
+
+/** A choice's line under its label, when it has one: read back from disk, so anything malformed is none. */
+export function choiceDescription(q: Pick<ChatQuestion, 'choiceDescriptions'>, i: number): string | null {
+  const d = Array.isArray(q.choiceDescriptions) ? q.choiceDescriptions[i] : null;
+  return typeof d === 'string' && d.trim() ? d : null;
+}
+
+/** A question's choices as a later request hears them: each label, with what it entails after it when it says. */
+export function replayedChoices(q: Pick<ChatQuestion, 'choices' | 'choiceDescriptions'>): string[] {
+  if (!Array.isArray(q.choices)) return [];
+  return q.choices.flatMap((c, i) => {
+    if (typeof c !== 'string') return [];
+    const d = choiceDescription(q, i);
+    return [d ? `${c} (${d})` : c];
+  });
 }
 
 /** A turn's questions in order, including one stored by an earlier version as `question`. */

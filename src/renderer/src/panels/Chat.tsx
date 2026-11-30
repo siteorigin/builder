@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
@@ -44,6 +44,7 @@ import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
+import { QuestionChoice } from '../components/QuestionChoice';
 import { CopyText } from '../components/CopyText';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
@@ -2306,19 +2307,19 @@ export function Chat() {
                       globe of the note above it. The answers sent are the choices as asked. */}
                   {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
                     const widens = !!asking.question.widen && i === 0;
+                    // A described choice answers with its label alone (#2537).
                     return (
-                      <button
+                      <QuestionChoice
                         key={`${i}:${c}`}
-                        className={`choice${widens ? ' widens' : ''}`}
-                        aria-describedby={widens ? 'ai-question-scope' : undefined}
-                        onClick={() => {
+                        label={c}
+                        description={asking.question.widen ? null : choiceDescription(asking.question, i)}
+                        widens={widens}
+                        scopeId="ai-question-scope"
+                        onChoose={() => {
                           void answer(asking, c, false);
                           focusComposer();
                         }}
-                      >
-                        {widens && <Globe aria-hidden="true" />}
-                        <span>{c}</span>
-                      </button>
+                      />
                     );
                   })}
                 </div>

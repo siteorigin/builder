@@ -162,6 +162,8 @@ describe('composer headroom for a local model', () => {
     expect(warn(draft, { contextWindow: 8192, history: replayed, pageTools: false })?.kind).toBe('history');
     // A conversation saved before several questions existed asked its one question in `question`.
     expect(replayedWords([msg('assistant', 'Done.', { question: { id: 'q', text: 'Which page?', choices: ['Home'], answered: 'Home' } as never })])).toEqual(['Which page?', 'Home', 'Home', 'Done.']);
+    // A choice's line on what it entails is replayed with it, so it is counted (#2537).
+    expect(replayedWords([msg('assistant', 'Done.', { questions: [{ id: 'q', text: 'How?', choices: ['A Collection', 'Pages'], choiceDescriptions: ['One shared template.', null], answered: 'Pages' } as never] })])).toEqual(['How?', 'A Collection (One shared template.)', 'Pages', 'Pages', 'Done.']);
     // An answer long enough to tip a follow-up over is counted.
     const history = replayedWords([msg('assistant', 'Done.', { questions: [{ id: 'q', text: 'Paste it?', choices: [], answered: answer } as never] })]);
     expect(warn(a(3000), { contextWindow: 8192 })).toBeNull();
