@@ -2599,14 +2599,22 @@ export function routeCodeComponents(live: ProjectState, route: string): Array<{ 
 /** Whether `source` writes `value` whole as a string, in any of JavaScript's quotes (an attribute's value is one too). */
 const quotesWhole = (source: string, value: string) => ['"', "'", '`'].some((q) => source.includes(`${q}${value}${q}`));
 
-/**
- * Whether a code component's source shows a picture through the website's picture helper (the runtime's Image.svelte)
- * without saying its sizes, which the helper then writes as 100vw. A spread may pass one, and says nothing.
- */
-function helperWithoutSizes(source: string): boolean {
-  const names = [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
-  return names.some((name) => [...source.matchAll(new RegExp(`<${name}\\b([^>]*)>`, 'g'))].some((m) => !/(?:^|\s)sizes\s*=|\{\s*sizes\s*\}|\{\s*\.\.\./.test(m[1])));
-}
+/** What between a tag's name and its closing bracket says it has a sizes: its own, one passed on, or a spread that may pass one. */
+const HAS_SIZES = /(?:^|\s)sizes\s*=|\{\s*sizes\s*\}|\{\s*\.\.\./;
+/** A sizes written as a string: `sizes="…"`, or the same in braces. */
+const SIZES_TEXT = /(?:^|\s)sizes=\{?\s*(["'`])([^"'`]*)\1/;
+
+/** What follows the name of each of a source's tags `name` (a pattern), up to its closing bracket. */
+const tagsOf = (source: string, name: string, flags = 'g') => [...source.matchAll(new RegExp(`<${name}\\b([^>]*)>`, flags))].map((m) => m[1]);
+
+/** The names a source imports the website's picture helper (the runtime's Image.svelte) by, ready for a pattern. */
+const helperNames = (source: string) => [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
+
+/** Whether a source shows a picture through the picture helper without saying its sizes, which the helper writes as 100vw. */
+const helperWithoutSizes = (source: string, names = helperNames(source)) => names.some((name) => tagsOf(source, name).some((t) => !HAS_SIZES.test(t)));
+
+/** Whether a source writes an <img> or <source> with a srcset and no sizes, which browsers take as 100vw. */
+const bareSrcset = (source: string) => tagsOf(source, '(?:img|source)', 'gi').some((t) => /\bsrcset\b/i.test(t) && !HAS_SIZES.test(t));
 
 /** Every string in a placement's properties, however deep (a list's items, a link's parts). */
 function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
@@ -2615,14 +2623,41 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
 }
 
 /**
- * Who wrote the `sizes` a picture the website shows at `route` carries (#2341): the names of the project's own code
- * components shown there whose code writes it, for the author to change. That is a value their source writes whole as a
- * string, or one a placement of theirs on the page is given; no sizes at all from one that writes a srcset of its own;
- * and the 100vw the picture helper writes for one that shows a picture through it without a sizes. Anything else (a
- * theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names nobody: a sizes a
- * component builds from parts it does not write whole is not known as its own either, so it is never said to be.
+ * Who wrote the `sizes` a picture the website shows carries (#2341), page by page: the names of the project's own code
+ * components shown at a route whose code writes it, for the author to change. That is a value their source writes whole
+ * as a string, or one a placement of theirs on the page is given; no sizes at all from one that writes a srcset without
+ * one; and the 100vw the picture helper writes for one that shows a picture through it without a sizes.
+ *
+ * Anything else (a theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names
+ * nobody. So does a value the website's own markup (`files`, the website's generated files) or a theme's code could have
+ * written too, wherever it is: the picture can't be told apart from one of those, and is never said to be the author's
+ * when it may not be. A sizes a component builds from parts it does not write whole is not known as its own either.
  */
-export function routeSizesWriters(live: ProjectState, route: string): (sizes: string | null) => string[] {
+export function sizesWriters(live: ProjectState, files: ReadonlyMap<string, string> = generateProject(live, { instrument: false })): (route: string) => (sizes: string | null) => string[] {
+  const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d)] : [])));
+  const written = new Set<string>();
+  let helperDefault = false;
+  let bare = false;
+  for (const [path, text] of files) {
+    if (!path.endsWith('.svelte') || own.has(path)) continue;
+    for (const name of new Set(['SoImage', ...helperNames(text)]))
+      for (const tag of tagsOf(text, name)) {
+        const value = tag.match(SIZES_TEXT);
+        if (value) written.add(value[2]);
+        else if (!HAS_SIZES.test(tag)) helperDefault = true;
+      }
+    bare ||= bareSrcset(text);
+  }
+  const themes = Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []));
+  const generated = (sizes: string | null) => (sizes === null ? bare : written.has(sizes) || (sizes.trim() === '100vw' && helperDefault) || themes.some((source) => quotesWhole(source, sizes)));
+  return (route) => {
+    const by = routeSizesWriters(live, route);
+    return (sizes) => (generated(sizes) ? [] : by(sizes));
+  };
+}
+
+/** The project's own code components shown at `route` whose code writes `sizes` (see sizesWriters). */
+function routeSizesWriters(live: ProjectState, route: string): (sizes: string | null) => string[] {
   const trees = routeTrees(live, route);
   const rendered = definitionsRenderedBy(live, trees);
   const writers = [...rendered]
@@ -2641,7 +2676,7 @@ export function routeSizesWriters(live: ProjectState, route: string): (sizes: st
       }
   const writes = (d: ComponentDefinition, sizes: string | null): boolean => {
     const source = d.source!;
-    if (sizes === null) return /<(?:img|source)\b[^>]*\bsrcset\b/i.test(source);
+    if (sizes === null) return bareSrcset(source);
     return quotesWhole(source, sizes) || !!given.get(d.id)?.has(sizes) || (sizes.trim() === '100vw' && helperWithoutSizes(source));
   };
   return (sizes) => writers.filter((d) => writes(d, sizes)).map((d) => d.name);

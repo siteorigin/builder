@@ -82,6 +82,10 @@ describe('a page’s part of the performance report', () => {
     // A file far wider or narrower than its space with a sizes that fits is still the picture's own finding.
     expect(codes(sample({ images: [image('/assets/tiny.jpg', { neededWidth: 800, fileWidth: 400, slotWidth: 800, sizes: '800px' })] }), generated)).toEqual(['PERF_IMAGE_UNDERSIZED']);
     expect(codes(sample({ images: [image('/assets/big.jpg', { neededWidth: 400, fileWidth: 3000, slotWidth: 400, sizes: '400px' })] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);
+    // The same file in the same space, once with the website’s sizes and once with the author’s: the author’s is said.
+    const theirs = (sizes: string | null) => (sizes === '1100px' ? ['Promo card'] : []);
+    const twice = [image('/assets/a-1280.jpg', { neededWidth: 400, fileWidth: 1280, slotWidth: 1280, sizes: '100vw' }), image('/assets/a-1280.jpg', { neededWidth: 400, fileWidth: 1280, slotWidth: 1100, sizes: '1100px' })];
+    expect(codes(sample({ images: twice }), theirs)).toEqual(['PERF_SIZES_MISMATCH']);
   });
 
   it('says a file far wider than its space is too large, and one far narrower may look soft, each once per file and space', () => {

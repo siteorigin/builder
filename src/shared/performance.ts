@@ -300,8 +300,9 @@ export function pagePerformance(
   const bytesOf = new Map(sample.resources.map((r) => [r.url, r.bytes] as const));
   const seen = new Set<string>();
   for (const img of sample.images) {
-    // One finding for each file and space: the same picture repeated in a list is said once.
-    const key = `${img.url} ${Math.round(img.neededWidth)}`;
+    // One finding for each file, space and sizes: the same picture repeated in a list is said once, but one whose sizes
+    // another component writes is not taken for it.
+    const key = `${img.url} ${Math.round(img.neededWidth)} ${img.sizes}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const size = bytesOf.has(img.url) ? ` (${bytesText(bytesOf.get(img.url)!)})` : '';
