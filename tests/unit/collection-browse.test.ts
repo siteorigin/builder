@@ -542,7 +542,7 @@ describe('a structured collection with a reference and facts on its cards (#2228
     const fields = s.collections.homes.settings.fields;
     (fields.status as { options: Array<{ value: string; label: string }> }).options.push({ value: '', label: 'Unlisted' });
     s.collections.homes.entries.en_quay.values.status = '';
-    expect(browseControls(s, 'homes').filters[0].kind === 'choice' && browseControls(s, 'homes').filters[0].options.map((o) => o.label)).toContain('Unlisted');
+    expect(browseControls(s, 'homes').filters[0]).toMatchObject({ key: 'field.status', options: expect.arrayContaining([{ value: '', label: 'Unlisted' }]) });
     expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_quay')!.values['field.status']).toEqual(['']);
   });
 
