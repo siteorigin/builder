@@ -21,7 +21,7 @@ import { linkQuery } from './richtext';
 import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkProfileUrl, checkTelephone, type Checked } from './site-identity';
 
-export const ENTRY_STRUCTURED_TYPES = ['Article', 'BlogPosting', 'Product', 'Service', 'Event', 'Person', 'Course', 'LocalBusiness', 'WebPage'] as const satisfies readonly EntryStructuredType[];
+export const ENTRY_STRUCTURED_TYPES = ['Article', 'BlogPosting', 'Product', 'Service', 'Event', 'Person', 'Course', 'LocalBusiness', 'CreativeWork', 'WebPage'] as const satisfies readonly EntryStructuredType[];
 export const ENTRY_STRUCTURED_TYPE_LABELS: Record<EntryStructuredType, string> = {
   Article: 'Article',
   BlogPosting: 'Blog post',
@@ -31,6 +31,7 @@ export const ENTRY_STRUCTURED_TYPE_LABELS: Record<EntryStructuredType, string> =
   Person: 'Person',
   Course: 'Course',
   LocalBusiness: 'Local business',
+  CreativeWork: 'Creative work / Project',
   WebPage: 'Web page'
 };
 export const isEntryStructuredType = (v: unknown): v is EntryStructuredType => typeof v === 'string' && (ENTRY_STRUCTURED_TYPES as readonly string[]).includes(v);
@@ -42,6 +43,7 @@ export const isEntryStructuredFact = (v: unknown): v is EntryStructuredFact => t
 export const ENTRY_TYPE_FACTS: Record<EntryStructuredType, readonly EntryStructuredFact[]> = {
   Article: [],
   BlogPosting: [],
+  CreativeWork: [],
   WebPage: [],
   Product: ['price', 'availability', 'offerUrl'],
   Service: ['serviceType', 'areaServed'],
@@ -98,12 +100,12 @@ export const ENTRY_FACT_FIELD_TYPES: Record<EntryStructuredFact, readonly Collec
 };
 
 /** The types whose facts are read from fields. */
-export type MappedType = Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>;
+export type MappedType = Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'CreativeWork' | 'WebPage'>;
 export const MAPPED_TYPES = ENTRY_STRUCTURED_TYPES.filter((t): t is MappedType => ENTRY_TYPE_FACTS[t].length > 0);
 
-/** A type as a sentence names it: "a product", "an event". */
+/** A type as a sentence names it: "a product", "an event"; one whose label offers two names by its first ("a creative work"). */
 export const typePhrase = (type: EntryStructuredType): string => {
-  const label = ENTRY_STRUCTURED_TYPE_LABELS[type].toLowerCase();
+  const label = ENTRY_STRUCTURED_TYPE_LABELS[type].split(' / ')[0].toLowerCase();
   return `${/^[aeio]/.test(label) ? 'an' : 'a'} ${label}`;
 };
 

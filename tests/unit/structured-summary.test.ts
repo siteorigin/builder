@@ -213,6 +213,9 @@ describe('the sections of a graph', () => {
     expect(rows(person)).toEqual({ Name: 'Ana Ruiz', Image: `${ROOT}ana.jpg`, 'Job title': 'Potter' });
     const shop = at(entity({ '@type': 'LocalBusiness', '@id': `${SERVICES}#localbusiness`, name: 'Dock Road shop', address: '42 Dock Rd', telephone: '+1 555 0100' }), 'Local business');
     expect(rows(shop)).toEqual({ Name: 'Dock Road shop', Address: '42 Dock Rd', Telephone: '+1 555 0100' });
+    const work = at(entity({ '@type': 'CreativeWork', '@id': `${SERVICES}#creativework`, name: 'Harbour pavilion', description: 'A timber pavilion.' }), 'Creative work');
+    expect(work.statement).toBe('The page is about the creative work “Harbour pavilion”.');
+    expect(rows(work)).toEqual({ Name: 'Harbour pavilion', Description: 'A timber pavilion.' });
   });
 });
 

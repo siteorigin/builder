@@ -2,8 +2,8 @@
  * The structured data a generated page or collection entry carries: one connected Schema.org graph (seo-graph.ts)
  * with what the website itself says about the document. The Home page is about the site's publisher; an entry's page
  * says when it was last revised, and is about a blog posting (or another editorial collection's article) with its
- * headline, dates, author, description and image, or the product, service, event, person, course or local business its
- * collection says its records are, with the facts its fields state;
+ * headline, dates, author, description and image, or the product, service, event, person, course, local business or
+ * creative work its collection says its records are, with the facts its fields state;
  * a page's FAQ makes it an FAQ page with its questions in order, and each contact section it shows is a part of the
  * page with the contact details it gives (who they belong to is not said, since a page can show a venue's box office
  * as well as the publisher's own); a page the author says is an About or Contact page is one, and a page about one of
@@ -55,7 +55,8 @@ const revised: GraphContributor = ({ state, meta, ids }) => {
  *
  * A record is what its collection (or the entry itself) says it is, named by its title, with the facts its fields
  * state: a Product with its offer, a Service, an Event with its place, a Person with their role, a Course with its
- * offer (its price, or only where to enrol when it states none), a LocalBusiness with its address. Who sells, provides
+ * offer (its price, or only where to enrol when it states none), a LocalBusiness with its address, a CreativeWork
+ * (a portfolio work or case study) with no facts. Who sells, provides
  * or organizes it is said only when its collection says the entries are the publisher's own (`byPublisher`): then the
  * publisher is a product offer's seller, a service's or a course's provider and an event's organizer, as on a page
  * about one of its own (typedPage). Otherwise nothing says so: a collection may list other people's events or a
@@ -105,7 +106,9 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
     Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), ...publisher('provider') }),
     Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) }, ...publisher('organizer') }),
     Person: () => ({ ...opt('jobTitle', facts.jobTitle) }),
-    LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) })
+    LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) }),
+    // A portfolio work or case study states no facts of its own.
+    CreativeWork: () => ({})
   };
   return {
     nodes: [
