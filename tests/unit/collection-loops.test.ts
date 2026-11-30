@@ -264,6 +264,25 @@ describe('collection loops', () => {
     expect((html2.match(/<p/g) ?? []).length).toBe((html.match(/<p/g) ?? []).length - 1);
   });
 
+  it('shows a number a row gives as zero, and leaves out one left at its default of zero (#2227)', async () => {
+    let { s, client } = withLoop(studio(), { collectionId: 'projects', sort: [{ field: 'publishedAt', direction: 'asc' }] });
+    const fields = { ...structuredClone(s.collections.projects.settings.fields), seats: { type: 'number', label: 'Open seats', default: 0 } };
+    s = run(
+      s,
+      { type: 'collection.update', collectionId: 'projects', fields } as unknown as EditOperation,
+      { type: 'entry.update', collectionId: 'projects', entryId: 'en_mill', values: { seats: 0 } },
+      { type: 'node.setBinding', owner: home(s), nodeId: client, field: 'text', binding: { $item: 'field.seats' } },
+      { type: 'node.setBinding', owner: home(s), nodeId: client, field: 'when', binding: { $item: 'field.seats' } }
+    );
+    expect(errors(s)).toEqual([]);
+    const paragraphs = (html: string) => [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((m) => m[1]);
+    // The Old Mill is sold out; Dockside never said, and shows no paragraph for it.
+    const before = paragraphs(await serverHtml(generateProject(publishedState(s)), 'loops-zero-'));
+    expect(before.filter((t) => t === '0')).toHaveLength(1);
+    const unset = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_mill', values: { seats: null } });
+    expect(paragraphs(await serverHtml(generateProject(publishedState(unset)), 'loops-zero2-')).filter((t) => t === '0')).toHaveLength(0);
+  });
+
   it('marks each row in the editor preview, so an element of any row selects the element of the loop', () => {
     const { s, title } = withLoop(studio(), { collectionId: 'projects' });
     const dev = generateProject(s, { instrument: true }).get(pageFile(s.pages[s.site.homePageId]))!;

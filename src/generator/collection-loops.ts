@@ -10,7 +10,7 @@
  */
 import type { Collection, ComponentDefinition, Condition, EntryDoc, GraphNode, InstanceNode, ListProp, NodeTree, ProjectState, PropSchema, RepeatNode } from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop } from '@shared/types';
-import { ENTRY_CONTENT_FIELDS, entryValuePresent, isEntryDateField } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryFieldPresent, isEntryDateField } from '@shared/entry-fields';
 import { CURRENT_COLLECTION, queryCollection, type QueryPlace } from '@shared/collection-query';
 import { connectedItems, normalizeConnection, projectField, rowFieldSchema, rowFieldValue } from '@shared/collection-rows';
 import { queriedEntries } from './collection-query';
@@ -155,7 +155,7 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
           delete r[key];
           continue;
         }
-        r[key] = { ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (e) => conditionHolds(c as Condition, rowFieldValue(state, collection, e, field, 'raw'), entryValuePresent)), eq: true };
+        r[key] = { ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (e) => conditionHolds(c as Condition, rowFieldValue(state, collection, e, field, 'raw'), (v) => entryFieldPresent({ collection, entry: e }, field, v))), eq: true };
       }
       if (n.kind === 'instance') {
         const def = own(state.components, n.definitionId);
