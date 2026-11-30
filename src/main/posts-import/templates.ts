@@ -120,7 +120,7 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
   }
   flush();
   // A post that uses Liquid's tags outside its code is read by Liquid, so its `{{ name }}` is a value the site filled in.
-  const liquid = liquidSeen || out.some((o) => typeof o !== 'string' && LIQUID_TAG.test(keepCode(o.prose, () => '')));
+  const liquid = liquidSeen || out.some((o) => typeof o !== 'string' && LIQUID_TAG.test(keepCode(o.prose, () => ' ')));
   read.text = out.map((o) => (typeof o === 'string' ? o : inlineTags(o.prose, read, liquid, ref))).join('\n');
   return read;
 }
@@ -369,9 +369,12 @@ function refTarget(tag: Tag, ref: (path: string) => string | null): string | nul
   // A ref to a section of the post itself.
   if (!path) return section || null;
   path = path.replace(/\/+$/, '');
-  if (!/\.[A-Za-z0-9]{1,10}$/.test(path)) path = `${path}.md`;
-  // Only a post's file is looked for among the posts; a page's address (`/help.html`) is the site's.
-  return `${(/\.(md|markdown)$/i.test(path) && ref(path)) || path}${section}`;
+  // A Hugo ref names a content file, its `.md` left off or not (`release.v2`); Liquid's link names any file, and only a
+  // post's file is looked for among the posts: a page's address (`/help.html`) is the site's.
+  const post = /\.(md|markdown)$/i.test(path);
+  const file = post ? path : `${path}.md`;
+  const found = post || tag.kind === 'hugo' ? ref(file) : null;
+  return `${found ?? (/\.[A-Za-z0-9]{1,10}$/.test(path) ? path : file)}${section}`;
 }
 
 /** What tag `tag`, at `at` in `t`, becomes. */

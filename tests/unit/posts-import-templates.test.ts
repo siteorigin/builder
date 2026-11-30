@@ -140,6 +140,10 @@ describe('a Markdown post titled by its first heading', () => {
     const source = await readMarkdownFolder(mdFolder({ 'long.md': `# Title${' '.repeat(7000)}continued ##\n\nText.` }), {});
     expect(performance.now() - started).toBeLessThan(2000);
     expect(source.posts[0].title).toMatch(/^Title\s+continued$/);
+    // An empty heading before a long run of blank lines is no heading, read once; a heading ends at any line break.
+    const blank = await readMarkdownFolder(mdFolder({ 'blank.md': `#  ${'\n'.repeat(200_000)}Text.`, 'sep.md': '# Title\u2028Body words.' }), {});
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(blank.posts.map((p) => p.title)).toEqual(['blank', 'Title']);
   });
 
   it('is titled by its name when its heading is only tags, and keeps its first paragraph', async () => {
@@ -199,6 +203,7 @@ describe('readTemplates', () => {
 
   it('reads a post as Liquid by its tags outside code, a highlight read as code among them', () => {
     expect(readTemplates('Use `{% include x %}` literally. Keep {{ name }}.').text).toBe('Use `{% include x %}` literally. Keep {{ name }}.');
+    expect(readTemplates('{`sample`% include menu %} and {{ name }}.').text).toBe('{`sample`% include menu %} and {{ name }}.');
     expect(readTemplates('{% highlight js %}\nx\n{% endhighlight %}\n\nBy {{ name }}.')).toMatchObject({ text: '```js\nx\n```\n\nBy .', removed: ['{{ name }}'] });
   });
 
@@ -207,8 +212,8 @@ describe('readTemplates', () => {
   });
 
   it('looks for a post’s file among the posts, never a page’s, and reads a path address filter', () => {
-    const ref = (path: string) => (path === 'winter.md' ? '../winter.md' : 'wrong.md');
-    expect(readTemplates('[Help]({% link /help.html %}) [W]({{< ref "winter" >}}) [A]({{ "/a/" | absolute_url }})', ref).text).toBe('[Help](/help.html) [W](../winter.md) [A](/a/)');
+    const ref = (path: string) => ({ 'winter.md': '../winter.md', 'release.v2.md': 'release.v2.md' })[path] ?? (path.endsWith('.html.md') ? null : 'wrong.md');
+    expect(readTemplates('[Help]({% link /help.html %}) [W]({{< ref "winter" >}}) [R]({{< ref "release.v2" >}}) [A]({{ "/a/" | absolute_url }})', ref).text).toBe('[Help](/help.html) [W](../winter.md) [R](release.v2.md) [A](/a/)');
   });
 
   it('takes a figure with words after it on its line, however far, for one in a line of text', () => {

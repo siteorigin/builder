@@ -264,13 +264,14 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     if (!title) {
       // A file without a title in its settings is titled by its first heading, which then leaves the text.
       // Its words are read to the line's end, less any closing hashes: one pass, however many spaces the line holds.
-      const h1 = /^\s*#[ \t]+(\S[^\n]*)$/m.exec(body);
-      if (h1 && !body.slice(0, h1.index).trim()) {
+      const start = body.search(/\S/);
+      const h1 = start < 0 ? null : /^#[ \t]+(\S[^\n\r\u2028\u2029]*)/.exec(body.slice(start));
+      if (h1) {
         try {
           const words = h1[1].trimEnd();
           const hashes = /\s#+$/.exec(words);
           title = htmlToPlain(markdownToHtml(hashes ? words.slice(0, hashes.index) : words)).slice(0, FIELD_CHARS);
-          body = body.slice(h1.index + h1[0].length);
+          body = body.slice(start + h1[0].length);
         } catch {
           // Titled by its name instead, the heading left in its text.
         }
