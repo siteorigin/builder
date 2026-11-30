@@ -248,12 +248,25 @@ const rpcResponse = <E extends z.ZodRawShape, N extends typeof method | typeof l
  * The host's editor events guests follow. Payloads are the host's own, made safe to share before they are sent.
  * `ai:access` (whether the host lets a collaborator use its AI, and how many requests are left) and `ai:turn` (that
  * collaborator's own AI request as it runs) go only to the one guest they are about, never to everyone (shared/live/ai.ts).
- * `notes:changed` says the project's pinned notes changed (#770), to everyone.
+ * `notes:changed` says the project's pinned notes changed (#770), to everyone. `history:undone` tells one guest the host
+ * undid a History step of theirs (#2192).
  */
-export const LIVE_EVENTS = ['project:changed', 'runtime:status', 'ai:access', 'ai:turn', 'notes:changed'] as const;
+export const LIVE_EVENTS = ['project:changed', 'runtime:status', 'ai:access', 'ai:turn', 'notes:changed', 'history:undone'] as const;
 /** The events the host sends one guest alone: a frame of one with no guest named is never sent, nor passed on. */
-export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn'];
+export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn', 'history:undone'];
 export type LiveEvent = (typeof LIVE_EVENTS)[number];
+
+/** The longest step name a `history:undone` event carries. */
+export const LIVE_UNDONE_LABEL_MAX = 200;
+/** The `history:undone` payload: the step the host undid, named as the host's History names it. */
+export interface LiveHistoryUndone {
+  label: string;
+}
+/** A `history:undone` payload as the guest reads it, or null when it is not one. */
+export function readHistoryUndone(payload: unknown): LiveHistoryUndone | null {
+  const label = (payload as { label?: unknown } | null)?.label;
+  return typeof label === 'string' && label.trim() ? { label: label.trim().slice(0, LIVE_UNDONE_LABEL_MAX) } : null;
+}
 const rpcEvent = <E extends z.ZodRawShape>(extra: E) => msg('rpc:event', { ...extra, event: z.enum(LIVE_EVENTS), payload: z.unknown() });
 
 // ---------------------------------------------------------------------------

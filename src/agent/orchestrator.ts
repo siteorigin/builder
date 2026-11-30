@@ -170,10 +170,10 @@ export interface RunSession {
   local(...parts: string[]): string;
   beginRun(runId: string): Promise<string | null>;
   /**
-   * `guestName`: the live-session guest the run was for (#769), named on its History step. `stillWanted`: asked last
+   * `guest`: the live-session guest the run was for (#769), named on its History step, and their admission. `stillWanted`: asked last
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
-  completeRun(label: string, guestName?: string, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
+  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
   /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
   abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
@@ -2403,7 +2403,7 @@ export class Orchestrator {
     const completeRun = async (named: string, versions: string[] = []) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
-      if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
+      if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), { name: delegation.guestName, grant: delegation.grantId }, () => !run.abort.signal.aborted && !delegation.check());
       // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it: only those that still
       // change something, so Undo never reopens a note someone else resolved meanwhile.
       const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => this.deps.notes!.list()) : [];

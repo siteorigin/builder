@@ -444,6 +444,8 @@ export interface HistoryEntry {
   revertsRunId?: string;
   /** The live-session guest who made this change, by the name the host let them in under (#765); on an AI step, the guest the AI ran for (#769). */
   guestName?: string;
+  /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
+  guestGrant?: string;
   /**
    * A saved version's restore (#1474). It may rewrite a synced collection's entries, as no edit may, so taking it back
    * or putting it back again may too: Undo returns what the last sync wrote, Redo the version's own.
@@ -750,8 +752,9 @@ export interface CommitOptions {
   history?: boolean;
   /** The AI run this change takes back on its own (see HistoryEntry.revertsRunId). */
   revertsRunId?: string;
-  /** The live-session guest the change is from (see HistoryEntry.guestName). */
+  /** The live-session guest the change is from (see HistoryEntry.guestName), and their admission (HistoryEntry.guestGrant). */
   guestName?: string;
+  guestGrant?: string;
   /**
    * A live-session guest's grant (#765), asked with the project as the change would leave it, as the last thing before
    * anything is written: a refusal then leaves the project, its files and History as they were, with no failed save.
@@ -4591,6 +4594,7 @@ export class ProjectSession extends EventEmitter {
         runId: opts.runId,
         ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
         ...(opts.guestName ? { guestName: opts.guestName } : {}),
+        ...(opts.guestName && opts.guestGrant ? { guestGrant: opts.guestGrant } : {}),
         ...(opts.restore ? { restore: true as const } : {}),
         ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
         ...(opts.notes?.length ? { notes: opts.notes } : {}),
@@ -6177,14 +6181,25 @@ export class ProjectSession extends EventEmitter {
     return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}), ...(kept.length ? { kept } : {}) };
   }
 
-  undo(): Promise<ApplyResult> {
+  /**
+   * Undo the latest applied History step. A live-session guest's step (#2192) is taken back only when the author
+   * confirmed that very step as it stands (`confirmedGuest`: its id and revision, as History showed it): a guest's
+   * change saved after the author pressed Undo, or one that grew since they confirmed, is refused, changing nothing,
+   * so Undo never takes back someone else's change unasked. `undone` hears of a guest's step once it is taken back.
+   */
+  undo(confirmedGuest?: { entryId: string; revision: number }, undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void): Promise<ApplyResult> {
     return this.serialize(async () => {
       if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } };
       const blocked = await this.writeBlocked();
       if (blocked) return blocked;
       const entry = this.history.entries[this.history.cursor - 1];
       if (!entry) return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } };
-      return this.travel(this.history.cursor - 1);
+      const guestName = entry.guestName;
+      if (guestName && (confirmedGuest?.entryId !== entry.id || confirmedGuest.revision !== entry.revision))
+        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Nothing was undone: the latest change, “${entry.label}”, is a guest’s. Undo again to review it.`, recoverable: true } };
+      const r = await this.travel(this.history.cursor - 1);
+      if (r.ok && guestName) undone?.({ label: entry.label, guestName, ...(entry.guestGrant ? { guestGrant: entry.guestGrant } : {}) });
+      return r;
     });
   }
 
@@ -6856,13 +6871,13 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Commit the run as one history group; `guestName` is the live-session guest it ran for (#769), if any.
+   * Commit the run as one history group; `guest` is the live-session guest it ran for (#769), if any: their name and admission.
    * `stillWanted` is asked before the run is decided and again as its journal is about to take its place, the moment
    * it is decided: false keeps the run open, so it is rolled back (abortRun), and throws a cancellation (a guest's access
    * taken away while it finished).
    */
-  completeRun(label: string, guestName?: string, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
-    return this.serialize(() => this.commitRun(label, guestName, stillWanted, notes));
+  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+    return this.serialize(() => this.commitRun(label, guest, stillWanted, notes));
   }
 
   /**
@@ -6891,7 +6906,7 @@ export class ProjectSession extends EventEmitter {
   }
 
   /** completeRun's work, run inside serialize. */
-  private async commitRun(label: string, guestName?: string, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+  private async commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
     {
       const run = this.activeRun;
       if (!run) return false;
@@ -6918,7 +6933,7 @@ export class ProjectSession extends EventEmitter {
       // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
       // still has a step, so its turn can be undone.
       const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
-      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
+      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;

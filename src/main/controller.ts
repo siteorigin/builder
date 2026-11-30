@@ -1279,7 +1279,7 @@ export class Controller {
     const label = `${normalizeDisplayName(batch.label, LIVE_BATCH_LABEL_MAX) ?? 'Edit'} (${guest.displayName})`;
     const r = await session.apply(
       { operations: batch.operations, ...(batch.expectedRevision !== undefined ? { expectedRevision: batch.expectedRevision } : {}) },
-      { label, source: 'user', guestName: guest.displayName, codeAllowed: false, guard }
+      { label, source: 'user', guestName: guest.displayName, ...(guest.grantId ? { guestGrant: guest.grantId } : {}), codeAllowed: false, guard }
     );
     if (refusal) return shared(refusal);
     if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
@@ -4097,6 +4097,23 @@ export class Controller {
    * Undo one history entry for the notification that offered it. `key` is the opening of the project the change was
    * made in (from its snapshot): an Undo left over from a project that has since closed never reaches another one.
    */
+  /**
+   * Undo the latest History step (see ProjectSession.undo). A live-session guest's step is taken back only as the
+   * author confirmed it (`confirmed`, in the opening `confirmed.workspaceKey`), and the guest is told (#2192).
+   */
+  undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }): Promise<ApplyResult> | undefined {
+    const session = this.session;
+    if (!session) return undefined;
+    if (confirmed && this.workspaceKey !== confirmed.workspaceKey)
+      return Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+    return session.undo(confirmed && { entryId: confirmed.entryId, revision: confirmed.revision }, (entry) => {
+      // Named for the guest without the name History adds for the host: it is their own change.
+      const suffix = ` (${entry.guestName})`;
+      const label = entry.label.endsWith(suffix) ? entry.label.slice(0, -suffix.length) : entry.label;
+      if (entry.guestGrant && this.session === session) this.live.historyUndone(entry.guestGrant, label);
+    });
+  }
+
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {
     if (!this.session || !key || this.workspaceKey !== key)
       return Promise.resolve({ ok: false, revision: this.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });

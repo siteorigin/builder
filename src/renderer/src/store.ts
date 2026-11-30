@@ -33,7 +33,8 @@ import { changedPages, historyNotice } from './lib/history-notice';
 import type { TemplateMode } from './lib/template-view';
 import type { DefinitionMode } from './lib/studio';
 import type { ChatFocusRequest } from './lib/page-start';
-import type { RelayClock } from './lib/live-session';
+import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
+import { guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
 import { createMemoryRelease } from './lib/release-memory';
 
@@ -1049,11 +1050,36 @@ let historyBusy = false;
  * saved and shown: a press made meanwhile, in either direction, is dropped, never kept for later, so letting go stops
  * within a step of what the editor shows instead of undoing on for seconds, and nothing pressed before an edit is
  * taken after it.
+ *
+ * An Undo that would take back a live-session guest's change (#2192) asks first, naming it, and sends nothing unless
+ * the author confirms; it then takes back only that step as it was shown, and the project refuses it once History has
+ * moved on. Presses made while the question is open are dropped, as above.
  */
 export function projectHistory(action: 'undo' | 'redo') {
   if (historyBusy) return;
-  const before = getState().snapshot;
-  const run = trackHistory(() => (action === 'redo' ? api.project.redo() : api.project.undo()));
+  const shown = getState();
+  const guest = action === 'undo' && shown.snapshot ? guestUndo(shown.snapshot.history?.entries ?? [], hasRoom(liveFor(shown.live, shown.snapshot.workspaceKey))) : null;
+  if (!guest) return sendHistory(action, shown.snapshot);
+  const workspaceKey = shown.snapshot!.workspaceKey;
+  historyBusy = true;
+  // The project it was asked about closing takes the question with it.
+  const stop = useStore.subscribe((s) => void (s.snapshot?.workspaceKey !== workspaceKey && withdrawConfirm(GUEST_UNDO_KEY)));
+  void confirmDialog({ title: guest.title, body: guest.body, subject: guest.label, confirmLabel: 'Undo their change', cancelLabel: 'Keep it', tone: 'caution', icon: 'revert', key: GUEST_UNDO_KEY }).then((ok) => {
+    stop();
+    historyBusy = false;
+    const now = getState().snapshot;
+    // Answered for the project it was asked in, or not at all.
+    if (ok !== true || now?.workspaceKey !== workspaceKey) return;
+    sendHistory('undo', now, { workspaceKey, entryId: guest.entryId, revision: guest.revision });
+  });
+}
+
+/** Names the question an Undo of a guest's change asks (projectHistory). */
+const GUEST_UNDO_KEY = 'guest-undo';
+
+/** Send an Undo or Redo (projectHistory), followed until the editor shows it. */
+function sendHistory(action: 'undo' | 'redo', before: ProjectSnapshot | null, confirmed?: { workspaceKey: string; entryId: string; revision: number }) {
+  const run = trackHistory(() => (action === 'redo' ? api.project.redo() : confirmed ? api.project.undo(confirmed) : api.project.undo()));
   historyBusy = true;
   void run.then(
     (r) => {

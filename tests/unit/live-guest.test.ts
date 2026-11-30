@@ -69,6 +69,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
   const reloads: Array<{ joinId: string; revision: number | null }> = [];
   const presence: unknown[] = [];
   const ai: RemoteAi[] = [];
+  const undone: unknown[] = [];
   const redeemed: Array<{ origin: string; ticket: string }> = [];
   const preview = { started: 0, closed: 0, targets: [] as unknown[] };
   let redeemAnswer: (ticket: string) => Promise<{ ok: true; cookie: string } | { ok: false; message: string }> = async (ticket) => ({ ok: true, cookie: `so_preview=${ticket}` });
@@ -80,6 +81,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
         if (channel === 'remote:reload') reloads.push(payload as never);
         if (channel === 'remote:presence') presence.push(payload);
         if (channel === 'remote:ai') ai.push(payload as RemoteAi);
+        if (channel === 'remote:undone') undone.push(payload);
       }
     },
     {
@@ -109,6 +111,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
   manager.onPreviewAccess = (a) => access.push(a);
   managers.push(manager);
   return {
+    undone,
     manager,
     sockets,
     states,
@@ -272,6 +275,20 @@ describe('editing the host’s project', () => {
     await until(() => g.sockets.length === 2, 'the reconnect');
     g.sockets[1].open();
     expect(g.sockets[1].sent.filter((f) => f.type === 'rpc:request' && f.method === 'project.apply')).toHaveLength(0);
+  });
+});
+
+describe('a change of the guest’s the host undid (#2192)', () => {
+  it('tells the editor which, for the join it was made in, and nothing for a payload that names none', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload: { label: '  Rename Home  ' } });
+    for (const payload of [null, {}, { label: 7 }, { label: '   ' }]) g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload });
+    g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload: { label: 'x'.repeat(500) } });
+    expect(g.undone).toEqual([
+      { joinId, label: 'Rename Home' },
+      { joinId, label: 'x'.repeat(200) }
+    ]);
   });
 });
 

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { appliedCount, historyStep } from '../../src/renderer/src/lib/history-steps';
+import { appliedCount, guestUndo, historyStep } from '../../src/renderer/src/lib/history-steps';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -270,5 +270,84 @@ describe('what choosing a row in History does', () => {
     expect(appliedCount(every.slice(0, 2))).toBe(2);
     expect(appliedCount([])).toBe(0);
     expect(historyStep(none, 2)).toMatchObject({ direction: 'redo', count: 3, name: 'Redo 3 changes, up to “Edit Heading on About”' });
+  });
+});
+
+describe('Undo of a live-session guest’s step (#2192)', () => {
+  /** Rename the site as the author, then the Home title as the guest Ann, under the admission `grant-ann`. */
+  async function guestOnTop() {
+    const dir = mkdtempSync(join(tmpdir(), 'so-guest-undo-'));
+    dirs.push(dir);
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Steps', false));
+    const home = s.state.site.homePageId;
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Ann’s title' }] }, { label: 'Title Home (Ann)', guestName: 'Ann', guestGrant: 'grant-ann' })).ok).toBe(true);
+    const top = s.historyInfo().entries.at(-1)!;
+    return { s, home, top };
+  }
+
+  it('refuses a plain Undo when the latest step is a guest’s, changing nothing', async () => {
+    const { s, home, top } = await guestOnTop();
+    const before = unchanged(s);
+    const undone: unknown[] = [];
+    expect(await s.undo(undefined, (e) => undone.push(e))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: 'Nothing was undone: the latest change, “Title Home (Ann)”, is a guest’s. Undo again to review it.' } });
+    // Confirmed for another step, or for this one at another revision, the same.
+    expect((await s.undo({ entryId: 'h-else', revision: top.revision })).ok).toBe(false);
+    expect((await s.undo({ entryId: top.id, revision: top.revision + 1 })).ok).toBe(false);
+    expect(unchanged(s)).toEqual(before);
+    expect(s.state.pages[home].seo.title).toBe('Ann’s title');
+    expect(undone).toEqual([]);
+  });
+
+  it('takes back a guest’s step confirmed as shown, says whose it was, and asks nothing for the author’s own', async () => {
+    const { s, home, top } = await guestOnTop();
+    const undone: unknown[] = [];
+    expect((await s.undo({ entryId: top.id, revision: top.revision }, (e) => undone.push(e))).ok).toBe(true);
+    expect(s.state.pages[home].seo.title).not.toBe('Ann’s title');
+    expect(undone).toEqual([{ label: 'Title Home (Ann)', guestName: 'Ann', guestGrant: 'grant-ann' }]);
+    // The author's own step needs no confirmation, and one given for something else is no obstacle.
+    expect((await s.undo(undefined, (e) => undone.push(e))).ok).toBe(true);
+    expect(s.state.site.name).not.toBe('Renamed');
+    expect(undone).toHaveLength(1);
+    // Redo brings the guest's step back as it was, and Undo of it again asks again.
+    expect((await s.redo()).ok).toBe(true);
+    expect((await s.redo()).ok).toBe(true);
+    expect((await s.undo()).ok).toBe(false);
+  });
+
+  it('keeps who made the step and under which admission across reopening', async () => {
+    const { s, top } = await guestOnTop();
+    const dir = s.dir;
+    await s.close();
+    const again = await ProjectSession.open(dir, 'test');
+    expect((await again.undo()).ok).toBe(false);
+    const undone: unknown[] = [];
+    expect((await again.undo({ entryId: top.id, revision: top.revision }, (e) => undone.push(e))).ok).toBe(true);
+    expect(undone).toEqual([{ label: 'Title Home (Ann)', guestName: 'Ann', guestGrant: 'grant-ann' }]);
+    await again.close();
+  });
+});
+
+describe('the question an Undo of a guest’s step asks (#2192)', () => {
+  const entry = (id: string, applied: boolean, more: { guestName?: string; source?: string } = {}) => ({ id, label: id, source: 'user', time: '2026-11-24T10:00:00.000Z', revision: 7, applied, ...more });
+
+  it('names the guest whose step the next Undo takes back, and says who else it reaches while a session runs', () => {
+    const entries = [entry('Mine', true), entry('Ann’s edit', true, { guestName: 'Ann' }), entry('Undone', false, { guestName: 'Bob' })];
+    expect(guestUndo(entries, true)).toEqual({
+      entryId: 'Ann’s edit',
+      revision: 7,
+      label: 'Ann’s edit',
+      title: 'Undo Ann’s change?',
+      body: 'The latest change is Ann’s, not yours. Undo takes it back for everyone in the live session and tells Ann. Redo puts it back.'
+    });
+    expect(guestUndo(entries, false)?.body).toBe('The latest change is Ann’s, not yours. Undo takes it back. Redo puts it back.');
+    // An AI step made for a guest is theirs too.
+    expect(guestUndo([entry('AI for Ann: Retone', true, { guestName: 'Ann', source: 'ai' })], false)).toMatchObject({ title: 'Undo the AI’s change for Ann?', body: 'The latest change is the AI’s, made for Ann, not yours. Undo takes it back. Redo puts it back.' });
+  });
+
+  it('asks nothing when the next Undo takes back the author’s own step, or nothing at all', () => {
+    expect(guestUndo([entry('Ann’s edit', true, { guestName: 'Ann' }), entry('Mine', true)], true)).toBeNull();
+    expect(guestUndo([entry('Ann’s edit', false, { guestName: 'Ann' })], true)).toBeNull();
+    expect(guestUndo([], true)).toBeNull();
   });
 });

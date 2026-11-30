@@ -184,6 +184,9 @@ export function loadedRevision(s: Pick<State, 'snapshot' | 'remote'>): number {
   return isRemoteShell(s) && s.remote.phase === 'admitted' && s.remote.previewRevision !== null ? s.remote.previewRevision : revision;
 }
 
+/** What a guest is told when the host undid one of their changes, named as the host's History names it (#2192). */
+export const undoneByHost = (label: string) => `The host undid your change “${label}”.`;
+
 /**
  * Follow this app's place in another computer's live session: its state, the host's project, reloads of its preview
  * and the others' presence. Returns the unsubscribers.
@@ -213,6 +216,10 @@ export function followRemote(): Array<() => void> {
     // The host's pinned notes (#770) reach the editor as the shown project's own.
     api.on('remote:notes', ({ joinId, notes }) => {
       if (shown?.joinId === joinId) transport.emit(shown.remote, 'notes:changed', notes);
+    }),
+    // The host undid one of this guest's changes (#2192): the guest sees it go, and is told why.
+    api.on('remote:undone', ({ joinId, label }) => {
+      if (shown?.joinId === joinId) toast(undoneByHost(label), 'info');
     })
   ];
   let gone = false;
