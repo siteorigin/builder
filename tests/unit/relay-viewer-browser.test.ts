@@ -369,6 +369,57 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('keeps the page on screen when the guest follows a link while the host is away, and opens it once they are back (#2185)', async () => {
+    // A site with its own client-side router, as SvelteKit's: a link asks for the page's data, and an answer that is
+    // not ok replaces the page with the router's error page.
+    const router = `<script>
+      document.addEventListener('click', async (event) => {
+        const link = event.target.closest('a');
+        if (!link || event.defaultPrevented) return;
+        event.preventDefault();
+        const response = await fetch(new URL('__data.json', link.href)).catch(() => null);
+        if (!response || !response.ok) document.body.innerHTML = '<h1>500</h1><p>Internal Error</p>';
+        else {
+          history.pushState({}, '', link.href);
+          document.querySelector('h1').textContent = await response.text();
+        }
+      });
+    </script>`;
+    const site = new Map([
+      ['/', page('Home', router)],
+      ['/about/', page('About', router)],
+      ['/about/__data.json', 'About']
+    ]);
+    const s = await scene({ site });
+    try {
+      const guestId = await ask(s);
+      let frame = await admit(s, guestId);
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      const asked = s.server.asked.length;
+
+      // The click is held: the page stays as it was, and the band says the other pages open once the host is back.
+      await frame.click('a[href="/about/"]');
+      await wait(300);
+      frame = await preview(s);
+      expect(await frame.textContent('h1')).toBe('Home');
+      expect(new URL(frame.url()).pathname).toBe('/');
+      expect(await s.tab.textContent('#host-note')).toContain('once they’re back');
+
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      // The page is loaded again now the host is back, and its links are the site's own again.
+      for (let i = 0; i < 100 && !s.server.asked.slice(asked).includes('/'); i++) await wait(25);
+      frame = await preview(s);
+      await frame.waitForFunction(`document.readyState === 'complete'`);
+      await frame.click('a[href="/about/"]');
+      await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      expect(new URL(frame.url()).pathname).toBe('/about/');
+    } finally {
+      await s.done();
+    }
+  });
+
   it('takes its place back after its connection drops, and after the page is reloaded', async () => {
     const s = await scene();
     try {
