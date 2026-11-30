@@ -172,6 +172,24 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     });
   }
 
+  it('is a tab stop only while its script measures that it scrolls (#2334)', async () => {
+    const { page, problems } = await open(1000);
+    try {
+      const tabindex = () => page.$eval('.so-carousel__list', (ul) => ul.getAttribute('tabindex'));
+      await expect.poll(tabindex).toBe('0');
+      // Narrow slides fit the list: nothing to scroll, so no tab stop.
+      const narrow = await page.addStyleTag({ content: '.slide { width: 20%; }' });
+      await expect.poll(() => page.$eval('.so-carousel__list', (ul) => ul.scrollWidth - ul.clientWidth)).toBeLessThanOrEqual(1);
+      await expect.poll(tabindex).toBe(null);
+      // Wide again, and it scrolls again.
+      await narrow.evaluate((style) => style.remove());
+      await expect.poll(tabindex).toBe('0');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('brings the slide into view at once, as the browser’s own focus scroll does, and right to left', async () => {
     for (const dir of ['ltr', 'rtl']) {
       const { page, problems } = await open(390, { dir });

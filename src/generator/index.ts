@@ -3879,8 +3879,6 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const pageClasses = ctx.def || (code && Object.hasOwn(def.properties, 'class')) ? [] : detachedClasses(node);
   /** The key each property is passed under: a design's file takes its names as the design renamed them (propKey). */
   const keyed: ComponentDefinition = design ? { ...def, kind: 'managed' } : def;
-  /** The lists of images from Assets the placement is given, for the editor's cue while they are empty (shippedEmptyListCue). */
-  const imageLists: Array<{ prop: string; schema: PropSchema; expr: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
     const raw = Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default;
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
@@ -3913,7 +3911,6 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // The shared header's menu ends with the links to the site's other languages, for the page shown.
     if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
     attrs.push(propAttr(propKey(keyed, propName), expr));
-    if (code && !feed && !connected && pickImagesField(def, propName, schema)) imageLists.push({ prop: propName, schema, expr });
   }
   const chosen = Object.entries(selectedVariants(def, node.variants));
   const axes = new Map(axesOf(def));
@@ -4100,8 +4097,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const c = ctx.def ? '{__so}' : attrJs(ctx.ctxExpr);
     // Which item of which repeated part each item class names, so the canvas picks one card (see codeItemMarks).
     const marks = partItems && Object.keys(partItems).length ? ` data-so-part-items=${attrJs(JSON.stringify(partItems))}` : '';
-    const cue = shippedEmptyListCue(ctx, def, imageLists);
-    markup = `${p}<div style="display: contents" data-so-ctx=${c} data-so-node="${node.id}"${itemsAttr(ctx, node.id)}${marks} data-so-code="true">\n${renderErrorBoundary(ctx, def, indentBlock(markup), `${p}\t`)}${cue ? `\n${cue}` : ''}\n${p}</div>`;
+    markup = `${p}<div style="display: contents" data-so-ctx=${c} data-so-node="${node.id}"${itemsAttr(ctx, node.id)}${marks} data-so-code="true">\n${renderErrorBoundary(ctx, def, indentBlock(markup), `${p}\t`)}\n${p}</div>`;
   }
   return markup;
 }
@@ -4184,7 +4180,7 @@ function emptyImageListMarker(ctx: EmitCtx, node: GraphNode & { kind: 'element' 
   return imageListPlaceholder(listProp, schema);
 }
 
-/** The placeholder for an empty list of images from Assets (see emptyImageListMarker and shippedEmptyListCue). */
+/** The placeholder for an empty list of images from Assets (see emptyImageListMarker and withEmptyListCue). */
 function imageListPlaceholder(listProp: string, schema: PropSchema): string {
   // A definition saved by hand may have lost its label.
   const label = ((typeof schema.label === 'string' && schema.label.trim()) || 'Images').toLowerCase();
@@ -4192,18 +4188,58 @@ function imageListPlaceholder(listProp: string, schema: PropSchema): string {
 }
 
 /**
- * The same placeholder for a code Gallery or Carousel as Foundation ships it (rendersAsShipped), whose markup shows
- * nothing at all while its list of images is empty (`{#if has(slides)}`), so the canvas would show its heading over
- * blank space (#2334). Its code has no tree to write the placeholder into, so the placement's editor wrapper shows it
- * after the section, only while editing and only while the list it is given is empty. A list filled by a feed or a
- * collection has no images to choose, and code changed from the release decides for itself what it shows.
+ * The editor's variant of a code Gallery or Carousel as Foundation ships it (rendersAsShipped), whose markup shows
+ * nothing at all while its list of images is empty (`{#if has(slides)}`), so the canvas showed its heading over blank
+ * space (#2334). Its code has no tree to write the placeholder into, so the editor's copy of the file gains the same
+ * `{:else if so_editing}` branch a managed design's list has, in the section where the list goes. Only the release's
+ * own markup is read this way: code changed from it decides for itself what it shows, and the website's copy is the
+ * code as written.
  */
-function shippedEmptyListCue(ctx: EmitCtx, def: ComponentDefinition, lists: Array<{ prop: string; schema: PropSchema; expr: string }>): string {
-  if (!ctx.instrument || def.kind !== 'code' || !rendersAsShipped(def)) return '';
-  const p = pad(ctx);
-  const cues = lists.map(({ prop, schema, expr }) => `${p}\t{#if so_editing && !(${expr})?.length}\n${p}\t\t${imageListPlaceholder(prop, schema)}\n${p}\t{/if}`);
-  if (cues.length) ctx.usesEditing = true;
-  return cues.join('\n');
+function withEmptyListCue(def: ComponentDefinition, source: string): string {
+  if (def.kind !== 'code' || !rendersAsShipped(def)) return source;
+  let out = source;
+  for (const [prop, schema] of Object.entries(def.properties)) {
+    if (schema.type !== 'list' || schema.feed || !pickImagesField(def, prop, schema)) continue;
+    const open = `{#if has(${prop})}`;
+    const at = out.indexOf(open);
+    if (at < 0 || out.indexOf(open, at + 1) >= 0) continue;
+    const close = matchingIfClose(out, at + open.length);
+    if (close < 0) continue;
+    const indent = /[\t ]*$/.exec(out.slice(0, at))![0];
+    out = `${out.slice(0, close)}{:else if so_editing}\n${indent}\t${imageListPlaceholder(prop, schema)}\n${indent}${out.slice(close)}`;
+  }
+  if (out === source) return out;
+  // The component's own script, never a module script before it.
+  const end = out.indexOf('</script>');
+  if (end < 0 || /<script\b[^>]*\b(module|context=)/.test(out.slice(0, end))) return source;
+  const state = [
+    '\t// The editor\'s preview only: whether the editor shows the page in Edit, for the empty list\'s placeholder.',
+    '\tlet so_editing = $state(false);',
+    '\t$effect(() => {',
+    '\t\tconst html = globalThis.document.documentElement;',
+    "\t\tconst sync = () => (so_editing = html.hasAttribute('data-so-editing'));",
+    '\t\tsync();',
+    '\t\tconst watch = new globalThis.MutationObserver(sync);',
+    "\t\twatch.observe(html, { attributes: true, attributeFilter: ['data-so-editing'] });",
+    '\t\treturn () => watch.disconnect();',
+    '\t});'
+  ].join('\n');
+  return `${out.slice(0, end)}${state}\n${out.slice(end)}`;
+}
+
+/** Where the `{/if}` that closes an `{#if}` block opened just before `from` starts, when the block has no `{:else}` of its own; -1 otherwise. */
+function matchingIfClose(source: string, from: number): number {
+  const tag = /\{#if\b|\{:else\b|\{\/if\}/g;
+  tag.lastIndex = from;
+  let depth = 0;
+  for (let m = tag.exec(source); m; m = tag.exec(source)) {
+    if (m[0] === '{#if') depth++;
+    else if (m[0] === '{:else') {
+      if (!depth) return -1;
+    } else if (!depth) return m.index;
+    else depth--;
+  }
+  return -1;
 }
 
 /**
@@ -6572,7 +6608,12 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   for (const def of sortedDefs(state)) {
     if (def.kind === 'managed' && def.tree) put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
     // A theme component installed before links had relationships renders them too (see withAuthoredRel).
-    else if (def.kind === 'code' && def.source) put(defFile(def), () => (def.owner === 'theme' ? withAuthoredRel(def.source!) : def.source!));
+    else if (def.kind === 'code' && def.source) {
+      put(defFile(def), () => {
+        const source = def.owner === 'theme' ? withAuthoredRel(def.source!) : def.source!;
+        return opts.instrument ? withEmptyListCue(def, source) : source;
+      });
+    }
   }
   // While the site declares WebMCP tools, each contact form's code that can declare one has a copy that does, which the
   // visitor's website places (see generator/webmcp.ts). Never in the editor's preview, and never with WebMCP off.

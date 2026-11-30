@@ -49,7 +49,7 @@ const LISTS = [
 ] as const;
 
 describe('an empty list of images in Foundation as it ships', () => {
-  for (const [componentId, prop] of LISTS) {
+  for (const [componentId, prop, label] of LISTS) {
     it(`leaves a ${componentId} with no ${prop} a page that compiles while editing, and exports nothing of the editor’s`, () => {
       const { s, file } = withSection(componentId, prop);
       const src = generateProject(s, { instrument: true }).get(file)!;
@@ -58,32 +58,30 @@ describe('an empty list of images in Foundation as it ships', () => {
       for (const [p, out] of generateProject(s)) expect(out, p).not.toMatch(EDITOR_ONLY);
     });
 
-    // The release's code has no tree to write the placeholder into, so its placement's editor wrapper shows it (#2334).
-    it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing and empty`, () => {
-      const { s } = withSection(componentId, prop);
-      const page = generateProject(s, { instrument: true }).get(HOME)!;
-      expect(page).toMatch(new RegExp(`\\{#if so_editing && !\\(\\[\\]\\)\\?\\.length\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\}>`));
-      expect(page).toContain('Visitors won’t see this box.');
-      expect(page.match(/let so_editing = \$state\(false\);/g)).toHaveLength(1);
-      // Inside the placement's own wrapper, so a click on it selects the section.
-      expect(page.slice(page.lastIndexOf('data-so-code="true"', page.indexOf('so-list-empty')))).toMatch(/^data-so-code="true">[\s\S]*so-list-empty[\s\S]*?\{\/if\}\s*<\/div>/);
-      expect(() => compile(page, { filename: HOME, generate: 'client', runes: true })).not.toThrow();
-      expect(() => compile(page, { filename: HOME, generate: 'server', runes: true })).not.toThrow();
-      for (const [p, out] of generateProject(s)) expect(out, p).not.toMatch(EDITOR_ONLY);
-    });
+    // The release's code has no tree to write the placeholder into, so the editor's copy of its file gains the same
+    // branch on the list's own condition, in the section where the list goes (#2334).
+    it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing`, () => showsPlaceholder(componentId, prop, label));
 
-    it(`gives a ${componentId} with ${prop} a cue that shows only while the list it is given is empty`, () => {
-      const { s } = withSection(componentId, prop, [{ caption: 'One', image: { assetId: null, alt: '' } }]);
-      const page = generateProject(s, { instrument: true }).get(HOME)!;
-      expect(page).toMatch(/\{#if so_editing && !\(\[\{"id":/);
+    it(`puts a ${componentId}'s placeholder in place of its list, inside the section, and nowhere else`, () => {
+      const { s, file } = withSection(componentId, prop);
+      const def = Object.values(s.components).find((d) => defFile(d) === file)!;
+      const src = generateProject(s, { instrument: true }).get(file)!;
+      // The list's own block: shown while it has items, the placeholder otherwise, then the section's inner wrapper closes.
+      const block = src.slice(src.indexOf(`{#if has(${prop})}`));
+      expect(block).toMatch(new RegExp(`^\\{#if has\\(${prop}\\)\\}[\\s\\S]*\\{/each\\}[\\s\\S]*?\\{:else if so_editing\\}\\s*<div class="so-list-empty"[^\\n]*\\n\\s*\\{/if\\}\\s*</div>\\s*</section>`));
+      // Nothing else of the code changes, and the page places it with nothing of its own.
+      expect(src.replace(/\{:else if so_editing\}\s*<div class="so-list-empty"[^\n]*\n\s*/, '').replace(/\t\/\/ The editor's preview only:[\s\S]*?\t\}\);\n/, '')).toBe(def.source);
+      expect(generateProject(s, { instrument: true }).get(HOME)).not.toContain('so-list-empty');
     });
   }
 
-  it('leaves out the cue for a release Carousel whose code was changed, which decides for itself what it shows', () => {
+  it('leaves out the placeholder for a release Carousel whose code was changed, which decides for itself what it shows', () => {
     const { s, file } = withSection('media.carousel', 'slides');
     const def = Object.values(s.components).find((d) => defFile(d) === file)!;
-    def.source = def.source!.replace('{#if has(slides)}', '{#if slides.length}');
-    expect(generateProject(s, { instrument: true }).get(HOME)).not.toContain('so-list-empty');
+    def.source = def.source!.replace('<figure class="carousel__figure">', '<figure class="carousel__figure carousel__figure--own">');
+    const src = generateProject(s, { instrument: true }).get(file)!;
+    expect(src).toBe(def.source);
+    expect(src).not.toContain('so-list-empty');
   });
 });
 

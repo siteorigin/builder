@@ -54,6 +54,7 @@ try {
     ],
     'Carousel slides'
   );
+  await eventually(async () => assert.equal(await cue.count(), 0, 'the cue goes once the Carousel has slides'));
   // Two more, showing two and one slide at a time on a desktop.
   for (const [layout, heading] of [
     ['two-columns', 'Two at a time'],
