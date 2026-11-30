@@ -13,14 +13,15 @@ const para = (t: string): RichText => [{ type: 'p', spans: [{ text: t }] }];
 /** A writer whose text is `text`, with saves answered by hand and timers run by hand. */
 function harness() {
   let text = '';
-  const saves: Array<{ body: RichText; step: number; answer: (o: DraftSaveOutcome) => void }> = [];
+  // Each save, with the last step it carries as its `body` and `step` (most carry one).
+  const saves: Array<{ steps: Array<{ body: RichText; step: number }>; body: RichText; step: number; answer: (o: DraftSaveOutcome) => void }> = [];
   const timers = new Map<number, () => void>();
   const delays = new Map<number, number>();
   let next = 0;
   const states: Array<{ dirty: boolean; saving: boolean; problem: unknown }> = [];
   const draft = new PostDraft({
     read: () => para(text),
-    save: (body, step) => new Promise((answer) => saves.push({ body, step, answer })),
+    save: (steps) => new Promise((answer) => saves.push({ steps, body: steps.at(-1)!.body, step: steps.at(-1)!.step, answer })),
     onChange: (s) => states.push(s),
     setTimer: (fn, ms) => (timers.set(++next, fn), delays.set(next, ms), next),
     clearTimer: (t) => void timers.delete(t as number)
@@ -218,19 +219,133 @@ describe('the post draft', () => {
     h.type('Typed more, formatted, and after');
     h.saves[0].answer({ kind: 'applied' });
     await h.settled();
+    // Everything that waited goes in the next save, each step still its own.
+    expect(h.saves).toHaveLength(2);
     h.saves[1].answer({ kind: 'applied' });
-    await h.settled();
-    h.saves[2].answer({ kind: 'applied' });
-    await h.settled();
-    h.saves[3].answer({ kind: 'applied' });
     await first;
-    expect(h.saves.map((s) => [s.step, s.body])).toEqual([
-      [0, para('Typed')],
-      [0, para('Typed more')],
-      [1, para('Typed more, formatted')],
-      [2, para('Typed more, formatted, and after')]
+    expect(h.saves.map((s) => s.steps.map((t) => [t.step, t.body]))).toEqual([
+      [[0, para('Typed')]],
+      [
+        [0, para('Typed more')],
+        [1, para('Typed more, formatted')],
+        [2, para('Typed more, formatted, and after')]
+      ]
     ]);
     expect(h.draft.dirty).toBe(false);
+  });
+
+  it('saves a burst of formatting in one save once the save on its way lands, never one save per step (#2222)', async () => {
+    const h = harness();
+    h.type('One');
+    const first = h.draft.flush();
+    // Commands as the writer runs them: the step before is left for the command's own step to take with it.
+    const command = (after: string) => {
+      h.draft.checkpoint(false, false);
+      h.setText(after);
+      h.draft.checkpoint(true);
+    };
+    command('One, bold');
+    h.type('One, bold, two');
+    command('One, bold, two, italic');
+    command('One, bold, two, italic, listed');
+    h.type('One, bold, two, italic, listed, three');
+    expect(h.saves).toHaveLength(1);
+    h.saves[0].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.saves).toHaveLength(2);
+    expect(h.saves[1].steps.map((t) => [t.step, t.body])).toEqual([
+      [1, para('One, bold')],
+      [2, para('One, bold, two')],
+      [3, para('One, bold, two, italic')],
+      [5, para('One, bold, two, italic, listed')],
+      [6, para('One, bold, two, italic, listed, three')]
+    ]);
+    // Typed while that save is on its way: the next save, and only it.
+    h.type('One, bold, two, italic, listed, three, four');
+    h.saves[1].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.saves).toHaveLength(3);
+    expect(h.saves[2].steps.map((t) => [t.step, t.body])).toEqual([[6, para('One, bold, two, italic, listed, three, four')]]);
+    h.saves[2].answer({ kind: 'applied' });
+    expect(await first).toBe(true);
+    expect(h.draft.dirty).toBe(false);
+  });
+
+  it('saves a command with nothing on its way as one save of the step before it and its own (#2222)', async () => {
+    const h = harness();
+    h.type('Typed');
+    h.draft.checkpoint(false, false);
+    expect(h.saves).toHaveLength(0);
+    h.setText('Typed, formatted');
+    h.draft.checkpoint(true);
+    expect(h.saves.map((s) => s.steps.map((t) => [t.step, t.body]))).toEqual([
+      [
+        [0, para('Typed')],
+        [1, para('Typed, formatted')]
+      ]
+    ]);
+    h.saves[0].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.draft.dirty).toBe(false);
+    expect(h.saves).toHaveLength(1);
+  });
+
+  it('saves refused steps one at a time, so the steps before the refused one are saved as they were (#2222)', async () => {
+    const h = harness();
+    h.type('Fine');
+    h.draft.checkpoint(false, false);
+    h.setText('Too long');
+    h.draft.checkpoint(true, false);
+    h.setText('Fine again');
+    h.draft.checkpoint(true);
+    expect(h.saves[0].steps.map((t) => t.body)).toEqual([para('Fine'), para('Too long'), para('Fine again')]);
+    h.saves[0].answer({ kind: 'failed', message: 'text is too long.' });
+    await h.settled();
+    // One at a time from here: the first lands, the refused one says why and waits for the author.
+    expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('Fine')]);
+    h.saves[1].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.saves[2].steps.map((t) => t.body)).toEqual([para('Too long')]);
+    h.saves[2].answer({ kind: 'failed', message: 'text is too long.' });
+    await h.settled();
+    // A refused step with newer text after it gives way to that text, as a refused save of one step always has.
+    expect(h.saves[3].steps.map((t) => t.body)).toEqual([para('Fine again')]);
+    h.saves[3].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.draft.dirty).toBe(false);
+    expect(h.draft.problem).toBeNull();
+    // Saved together again from here.
+    h.type('Fine again, and more');
+    h.draft.checkpoint(false, false);
+    h.setText('Fine again, and more, formatted');
+    h.draft.checkpoint(true);
+    expect(h.saves[4].steps.map((t) => t.body)).toEqual([para('Fine again, and more'), para('Fine again, and more, formatted')]);
+  });
+
+  it('keeps a refused step that is the newest text, saying why, until the author corrects it (#2222)', async () => {
+    const h = harness();
+    h.type('Fine');
+    h.draft.checkpoint(false, false);
+    h.setText('Too long');
+    h.draft.checkpoint(true);
+    h.saves[0].answer({ kind: 'failed', message: 'text is too long.' });
+    await h.settled();
+    expect(h.saves[1].steps.map((t) => t.body)).toEqual([para('Fine')]);
+    h.saves[1].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.saves[2].steps.map((t) => t.body)).toEqual([para('Too long')]);
+    h.saves[2].answer({ kind: 'failed', message: 'text is too long.' });
+    await h.settled();
+    expect(h.saves).toHaveLength(3);
+    expect(h.draft.problem).toEqual({ kind: 'failed', message: 'text is too long.' });
+    // The correction replaces the refused step.
+    h.type('Short');
+    h.tick();
+    expect(h.saves[3].steps.map((t) => t.body)).toEqual([para('Short')]);
+    h.saves[3].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.draft.dirty).toBe(false);
+    expect(h.draft.problem).toBeNull();
   });
 
   it('lets corrected text replace a refused step, and ignores a save that answers after the text was shown again', async () => {
