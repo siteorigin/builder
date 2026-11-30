@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formDestinationNote, formName, formSendNote, formSendOf, formsOf, sendSettled, shortDestination, type PreviewForm } from '../../src/renderer/src/lib/form-practice';
+import { formDestinationNote, formName, formSendNote, formSendOf, formsOf, publishedDestination, sendSettled, shortDestination, testDestination, type PreviewForm } from '../../src/renderer/src/lib/form-practice';
 
-const FORM: PreviewForm = { id: 'a-1-x', label: 'Send us a message', place: 'page', service: 'endpoint', destination: 'https://formspree.io/f/abc123', live: true };
+const FORM: PreviewForm = { id: 'a-1-x', label: 'Send us a message', place: 'page', service: 'endpoint', destination: 'https://formspree.io/f/abc123', site: false, live: true };
 
 describe('forms in Preview, as the editor reads the preview bridge (issue #193)', () => {
   it('reads the listed forms, and nothing that is not one', () => {
@@ -9,8 +9,8 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
     expect(formsOf('forms')).toEqual([]);
     expect(formsOf([null, 3, { label: 'No id' }])).toEqual([]);
     // A form that does not send to an address of its own can never be tested live, whatever the page says.
-    expect(formsOf([{ id: 'n', service: 'netlify', destination: 'https://elsewhere.test/', live: true }])).toEqual([{ id: 'n', label: '', place: 'page', service: 'netlify', destination: '', live: false }]);
-    expect(formsOf([{ id: 'u', service: 'mystery', place: 'sidebar' }])).toEqual([{ id: 'u', label: '', place: 'page', service: 'none', destination: '', live: false }]);
+    expect(formsOf([{ id: 'n', service: 'netlify', destination: 'https://elsewhere.test/', live: true }])).toEqual([{ id: 'n', label: '', place: 'page', service: 'netlify', destination: '', site: false, live: false }]);
+    expect(formsOf([{ id: 'u', service: 'mystery', place: 'sidebar' }])).toEqual([{ id: 'u', label: '', place: 'page', service: 'none', destination: '', site: false, live: false }]);
     expect(formsOf([{ ...FORM, place: 'header' }])[0].place).toBe('header');
     expect(formsOf([{ ...FORM, place: 'footer' }])[0].place).toBe('footer');
     // An address too long to show whole is never offered for a live test.
@@ -76,5 +76,44 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'invalid' }, FORM, 'The form in the footer')).toBe('Nothing was sent: the form in the footer has answers missing or not valid. Correct them and test again.');
     // Without a destination of its own, the report falls back to the form's.
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'sending' }, FORM)).toBe('Sending one real test message to formspree.io/f/abc123…');
+  });
+
+  describe('a form that posts to one of the site’s own endpoints (#2235)', () => {
+    // The preview server's address: its port changes every run, and the published site never sends there.
+    const OWN: PreviewForm = { ...FORM, destination: 'http://127.0.0.1:54658/api/waitlist', site: true };
+
+    it('reads whether a form posts to the site itself, only for a form with an address', () => {
+      expect(formsOf([OWN])[0].site).toBe(true);
+      expect(formsOf([{ ...OWN, site: 'yes' }])[0].site).toBe(false);
+      expect(formsOf([{ ...OWN, service: 'netlify' }])[0].site).toBe(false);
+    });
+
+    it('names the published route, never the preview server’s port', () => {
+      expect(publishedDestination(OWN, 'https://veldcompute.dev')).toBe('veldcompute.dev/api/waitlist');
+      // A site published under a sub-path sends under it; the preview runs at the root.
+      expect(publishedDestination(OWN, 'https://example.com/studio')).toBe('example.com/studio/api/waitlist');
+      expect(publishedDestination({ ...OWN, destination: 'http://127.0.0.1:54658/api/waitlist?list=beta' }, 'https://veldcompute.dev')).toBe('veldcompute.dev/api/waitlist?list=beta');
+      // Without a public URL, the site's own route.
+      expect(publishedDestination(OWN)).toBe('this site’s /api/waitlist');
+      expect(formDestinationNote(OWN, 'https://veldcompute.dev')).toBe('On the published site, “Send us a message” sends to veldcompute.dev/api/waitlist.');
+      expect(formDestinationNote(OWN)).toBe('On the published site, “Send us a message” sends to this site’s /api/waitlist.');
+      for (const note of [publishedDestination(OWN, 'https://veldcompute.dev'), formDestinationNote(OWN)]) expect(note).not.toContain('127.0.0.1');
+      // A form posting to another site keeps its own address, public URL or not.
+      expect(publishedDestination(FORM, 'https://veldcompute.dev')).toBe('formspree.io/f/abc123');
+    });
+
+    it('says a real test goes to the endpoint the preview runs, by its route', () => {
+      expect(testDestination(OWN.destination, OWN)).toBe('this site’s /api/waitlist in Preview');
+      expect(testDestination(FORM.destination, FORM)).toBe('formspree.io/f/abc123');
+      // Only the site's own origin is named as the site: a form of another site keeps its address.
+      expect(testDestination('https://forms.test/f', OWN)).toBe('forms.test/f');
+      expect(testDestination(OWN.destination)).toBe('127.0.0.1:54658/api/waitlist');
+      const live = { id: OWN.id, kind: 'live' as const, destination: OWN.destination };
+      expect(formSendNote({ ...live, result: 'sending' }, OWN)).toBe('Sending one real test message to this site’s /api/waitlist in Preview…');
+      expect(formSendNote({ ...live, result: 'sent', status: 303, redirected: 'http://127.0.0.1:54658/thanks/' }, OWN)).toBe(
+        'Real test sent to this site’s /api/waitlist in Preview, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
+      );
+      expect(formSendNote({ id: OWN.id, kind: 'live', result: 'sending' }, OWN)).toBe('Sending one real test message to this site’s /api/waitlist in Preview…');
+    });
   });
 });

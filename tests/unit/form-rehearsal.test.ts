@@ -101,6 +101,7 @@ interface PreviewForm {
   place: string;
   service: string;
   destination: string;
+  site: boolean;
   live: boolean;
 }
 
@@ -261,8 +262,8 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     await withPreview(async ({ frame, forms }) => {
       await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<footer data-so-ctx="shell:footer"><form method="post" action="${SERVICE}/f/news?list=monthly#top" aria-label="Newsletter"></form></footer>')`);
       await expect.poll(forms).toEqual([
-        { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, live: true },
-        { id: expect.any(String), label: 'Newsletter', place: 'footer', service: 'endpoint', destination: `${SERVICE}/f/news?list=monthly`, live: true }
+        { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, site: false, live: true },
+        { id: expect.any(String), label: 'Newsletter', place: 'footer', service: 'endpoint', destination: `${SERVICE}/f/news?list=monthly`, site: false, live: true }
       ]);
     });
   }, 30_000);
@@ -355,7 +356,7 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     await withPreview(
       async ({ fill, field, service, status, results, toFrame, formId, forms, preview }) => {
         await preview();
-        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: own, live: true }]);
+        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: own, site: true, live: true }]);
         await fill();
         await field('Email').press('Enter');
         await expect.poll(results, { timeout: 5000 }).toEqual([
@@ -384,8 +385,8 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await frame.evaluate(
         `document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/contact/" aria-label="Own page" data-project-endpoint></form><form method="post" action="/api/contact" aria-label="Own code"></form>')`
       );
-      await expect.poll(async () => (await forms()).find((f) => f.label === 'Own page')).toMatchObject({ service: 'endpoint', destination: `${SITE}/contact/`, live: false });
-      expect((await forms()).find((f) => f.label === 'Own code')).toMatchObject({ service: 'endpoint', destination: `${SITE}/api/contact`, live: false });
+      await expect.poll(async () => (await forms()).find((f) => f.label === 'Own page')).toMatchObject({ service: 'endpoint', destination: `${SITE}/contact/`, site: true, live: false });
+      expect((await forms()).find((f) => f.label === 'Own code')).toMatchObject({ service: 'endpoint', destination: `${SITE}/api/contact`, site: true, live: false });
     });
   }, 30_000);
 
@@ -491,7 +492,7 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a Netlify form, which posts to its own page, and offers no live test', async () => {
     await withPreview(
       async ({ fill, field, service, status, forms, preview }) => {
-        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'netlify', destination: '', live: false }]);
+        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'netlify', destination: '', site: false, live: false }]);
         await preview();
         await fill();
         await field('Email').press('Enter');
