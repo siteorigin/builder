@@ -369,6 +369,8 @@ describe('what the inspector says at a video’s fields', () => {
     const vimeo = videoFieldNotes({ url: { url: 'https://vimeo.com/76979871' }, title: ' ' }, assets);
     expect(vimeo.url?.hint).toMatch(/A Vimeo video\..*from player\.vimeo\.com/);
     expect(vimeo.title?.error).toMatch(/Add a title.*“Video from Vimeo”/);
+    // The playback is left out of a hosted video's Content, so nothing is said of it (#2176).
+    expect(Object.keys(vimeo).sort()).toEqual(['title', 'url']);
   });
 
   it('says a video file plays in the site’s own player, from where, and asks for a title (#1899)', () => {

@@ -9,6 +9,7 @@ import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
 import { installComponent, makeInstance } from '@engine/install';
 import { embedHiddenProps } from '@shared/embed';
+import { headerHiddenProps } from '@shared/header-logo';
 import { videoHiddenProps } from '@shared/video';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
@@ -149,6 +150,9 @@ describe('locateField', () => {
     expect(at().ok).toBe(false);
     node.props.logo = { assetId: 'img_mark', alt: 'Test Studio' };
     expect(at()).toMatchObject({ ok: true, shown: 'Large' });
+    // A logo bound to the design around the header is known only where it renders, so its size stays (#2176).
+    expect(headerHiddenProps(state, copy, { logo: { $prop: 'brand' } })).toEqual([]);
+    expect(headerHiddenProps(state, copy, { logo: { assetId: null, alt: '' } })).toEqual(['logoSize']);
   });
 
   it('offers an embed’s height only for a fixed height, and a video’s playback only for a file (#2176)', () => {
@@ -214,8 +218,21 @@ describe('locateField', () => {
     const embedCopy = copyOf('media.embed');
     expect(embedHiddenProps(embedCopy, { size: '16:9' })).toEqual(['height']);
     expect(embedHiddenProps(embedCopy, { size: 'fixed' })).toEqual([]);
+    // A copy whose own default is a fixed height shows the height until a ratio is chosen.
+    const fixedCopy = structuredClone(embedCopy);
+    fixedCopy.properties.size = { ...fixedCopy.properties.size, default: 'fixed' } as typeof fixedCopy.properties.size;
+    expect(embedHiddenProps(fixedCopy, {})).toEqual([]);
+    expect(embedHiddenProps(fixedCopy, { size: '1:1' })).toEqual(['height']);
+    // A copy whose code sets the frame's shape itself uses the height whatever the Shape says, so it keeps the field.
+    const rewritten = structuredClone(embedCopy);
+    expect(rewritten.source).toContain('{size} {height}');
+    rewritten.source = rewritten.source!.replace('{size} {height}', 'size="fixed" {height}');
+    expect(embedHiddenProps(rewritten, { size: '16:9' })).toEqual([]);
+    // So does a copy that no longer draws the frame at all.
+    expect(embedHiddenProps({ ...structuredClone(embedCopy), source: '<div>{height}</div>' }, { size: '16:9' })).toEqual([]);
     const videoCopy = copyOf('media.video');
     expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual(['playback']);
+    expect(videoHiddenProps({ ...structuredClone(videoCopy), source: videoCopy.source!.replace('{playback}', 'playback="loop"') }, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
     const copied = makeInstance(videoCopy, { url: { url: 'https://vimeo.com/76979871' } });
     about.nodes[copied.id] = copied;
     about.rootIds.push(copied.id);

@@ -6,6 +6,7 @@
  * src/generator/video.ts), which tests keep in step with this one.
  */
 import { isBinding, type AssetRecord, type ComponentDefinition, type VideoValue } from './types';
+import { passesProps } from './embed';
 import { videoFormat, type VideoFormat } from './video-files';
 
 export type VideoProviderId = 'youtube' | 'vimeo';
@@ -345,7 +346,7 @@ export const isVideoContract = (componentId: string | undefined): boolean => com
 export function videoHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, assets: Record<string, AssetRecord>): string[] {
   // The theme's video, or a copy of it made unique (its provenance names the video), with the video and playback it
   // passes to the player.
-  if (!def || !(isVideoContract(def.componentId) || isVideoContract(def.provenance?.componentId))) return [];
+  if (!def || !(isVideoContract(def.componentId) || (isVideoContract(def.provenance?.componentId) && passesProps(def.source, 'VideoPlayer', ['url', 'playback'])))) return [];
   if (def.properties.url?.type !== 'video' || def.properties.playback?.type !== 'enum') return [];
   const value = props.url ?? def.properties.url.default;
   if (isBinding(value)) return [];
