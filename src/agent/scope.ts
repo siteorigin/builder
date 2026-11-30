@@ -22,7 +22,7 @@ import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
-import type { TaskWriteGrant } from '@shared/tasks';
+import { taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -813,11 +813,28 @@ export function checkAuthority(state: ProjectState, ops: EditOperation[], author
  */
 export function authorityCheck(state: ProjectState, ops: EditOperation[], authority: Authority, grants: AuthorityGrants = {}): string | null | ((draft: ProjectState, op: EditOperation) => string | null) {
   if (authority.kind === 'site') return null;
+  // The author's own private notes and to-do list are no part of the website, so no scope limits them (#2272).
+  if (privateGrantCovers(ops, grants)) return null;
   if (authority.kind === 'component') return checkComponentAuthority(state, ops, authority);
   if (authority.kind === 'entry') return checkEntryAuthority(state, ops, authority);
   if (authority.kind === 'template') return (draft, op) => checkLayoutOne(draft, op, authority);
   if (authority.kind === 'page') return (draft, op) => checkPageOne(draft, op, authority, grants);
   return (draft, op) => checkOne(draft, op, authority, grants);
+}
+
+/**
+ * Whether the batch is exactly the private change a brief or task tool's own call composed and granted: the project
+ * brief and the to-do list are the author's working notes, never published, so the run's scope (a page, a selection) has
+ * no say over them. The grant comes from the tool, never the model, and the project checks the batch against it again.
+ */
+function privateGrantCovers(ops: readonly EditOperation[], grants: AuthorityGrants): boolean {
+  const brief = grants.briefWrite;
+  if (brief && ops.length === 1 && ops[0].type === 'brief.update') {
+    const op = ops[0];
+    const other = brief.field === 'notes' ? 'description' : 'notes';
+    if (op[other] === undefined && op[brief.field] === brief.text) return true;
+  }
+  return !!grants.taskWrite && taskWriteRefusal(ops, grants.taskWrite) === null;
 }
 
 function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Authority, { kind: 'selection' }>, grants: AuthorityGrants = {}): string | null {

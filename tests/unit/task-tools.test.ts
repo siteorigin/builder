@@ -262,6 +262,18 @@ describe('read_project sections ["tasks"] (#1928)', () => {
 });
 
 describe('update_project_tasks in a run (#1928)', () => {
+  it('changes the list from a page or selection run without asking to widen the scope (#2272)', async () => {
+    for (const extra of [{ scope: 'page' as const }, { scope: 'selection' as const, selectionLabel: 'Hero' }]) {
+      const env = await setup([() => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Replace the placeholder quotes' }, { action: 'complete', taskId: FORM.id }] }), () => finish('Done.')], { tasks: [FORM] });
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      const selection = extra.scope === 'selection' ? { selection: { owner: { kind: 'page' as const, id: home.id }, instancePath: [], nodeId: home.rootIds[0] } } : {};
+      await env.run('Add a task for the placeholder quotes to my to-do list and tick off the contact form task', { ...extra, ...selection });
+      expect(resultOf(env.adapter, 'c1'), extra.scope).toMatchObject({ ok: true });
+      expect(titles(env.session.state), extra.scope).toEqual([`[x] ${FORM.title}`, '[ ] Replace the placeholder quotes']);
+      expect(env.events.some((e) => e.kind === 'message' && !!e.message?.questions?.length), extra.scope).toBe(false);
+    }
+  });
+
   it('adds the tasks an audit finds, linked where they lead, as one undoable step named for the list', async () => {
     let home = '';
     const env = await setup([
@@ -381,19 +393,6 @@ describe('update_project_tasks in a run (#1928)', () => {
     await env.run('Continue');
     expect(taskTool(env.adapter.requests[5])).toBeUndefined();
     expect(titles(env.session.state)).toEqual([`[ ] ${OPEN.title}`]);
-  });
-
-  it('asks to change more than the page before changing the list from a page run, then changes it', async () => {
-    const env = await setup([
-      () => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Approve the prices' }] }),
-      () => call('c2', 'request_clarification', { question: 'May I change more than this page, to add to your to-do list?', widenScope: true }),
-      () => call('c3', 'update_project_tasks', { changes: [{ action: 'add', title: 'Approve the prices' }] }),
-      () => finish('Done.')
-    ]);
-    await env.run('Add a task to my to-do list to approve the prices', { scope: 'page' });
-    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
-    expect(resultOf(env.adapter, 'c3')).toMatchObject({ ok: true });
-    expect(titles(env.session.state)).toEqual(['[ ] Approve the prices']);
   });
 
   it('is offered to a grammar-constrained local model, with its short brief and fewer open tasks in its prompt', async () => {

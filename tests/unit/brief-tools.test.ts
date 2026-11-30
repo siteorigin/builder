@@ -20,6 +20,7 @@ import type { CanonicalItem } from '@agent/types';
 import type { ToolHost } from '@agent/tools';
 import { briefContext } from '@agent/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { checkAuthority, type Authority } from '@agent/scope';
 import { ProjectSession } from '../../src/main/project/session';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
@@ -461,6 +462,36 @@ describe('the edit actions on the notes as saved (#1981)', () => {
 });
 
 describe('update_project_brief in a run (#1407)', () => {
+  it('lets a page scope take only the exact brief or task change a tool granted (#2272)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const page: Authority = { kind: 'page', pageId: state.site.homePageId, label: 'the "Home" page' };
+    const note = { type: 'brief.update' as const, notes: FACT };
+    const add = { type: 'task.add' as const, taskId: 'task_quotes01', title: 'Quotes' };
+    expect(checkAuthority(state, [note], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toBeNull();
+    expect(checkAuthority(state, [add], page, { taskWrite: { ops: [add] } })).toBeNull();
+    // Without the grant, or beyond it, the change is still more than the page.
+    expect(checkAuthority(state, [note], page)).toMatch(/more than/);
+    expect(checkAuthority(state, [add], page)).toMatch(/more than/);
+    expect(checkAuthority(state, [{ ...note, description: 'x' }], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
+    expect(checkAuthority(state, [note, { type: 'site.update', name: 'X' }], page, { briefWrite: { field: 'notes', text: FACT, base: '' } })).toMatch(/more than/);
+    expect(checkAuthority(state, [add, { type: 'site.update', name: 'X' }], page, { taskWrite: { ops: [add] } })).toMatch(/more than/);
+    expect(checkAuthority(state, [{ ...add, title: 'Other' }], page, { taskWrite: { ops: [add] } })).toMatch(/more than/);
+  });
+
+  it('adds a note from a page or selection run without asking to widen the scope (#2272)', async () => {
+    for (const extra of [{ scope: 'page' as const }, { scope: 'selection' as const, selectionLabel: 'Hero' }]) {
+      const env = await setup([() => call('c1', 'update_project_brief', { action: 'add_note', text: FACT }), () => finish('Added it.')]);
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      const selection = extra.scope === 'selection' ? { selection: { owner: { kind: 'page' as const, id: home.id }, instancePath: [], nodeId: home.rootIds[0] } } : {};
+      await env.run(ISSUE_REQUEST, { ...extra, ...selection });
+      expect(offers(env.adapter.requests[0]), extra.scope).toBe(true);
+      expect(resultOf(env.adapter, 'c1'), extra.scope).toMatchObject({ ok: true, updated: 'notes' });
+      expect(brief(env.session.state).notes, extra.scope).toBe(FACT);
+      // A private note never asks for (or takes) authority over the rest of the site.
+      expect(env.events.some((e) => e.kind === 'message' && !!e.message?.questions?.length), extra.scope).toBe(false);
+    }
+  });
+
   it('adds the note the issue asks for to an empty brief, read by the next request, in one undoable History step', async () => {
     const env = await setup([() => call('c1', 'update_project_brief', { action: 'add_note', text: FACT }), () => finish('Added it to your Project Brief.'), () => finish('Done.')]);
     await env.run(ISSUE_REQUEST);
@@ -564,22 +595,6 @@ describe('update_project_brief in a run (#1407)', () => {
     await env.run('Continue');
     expect(offers(env.adapter.requests[4])).toBe(false);
     expect(brief(env.session.state)).toEqual({ description: DESCRIPTION, notes: NOTES });
-  });
-
-  it('asks to change more than the page before changing the brief from a page run, then changes it', async () => {
-    const env = await setup([
-      () => call('c1', 'update_project_brief', { action: 'add_note', text: FACT }),
-      () => call('c2', 'request_clarification', { question: 'May I change more than this page, to update your Project Brief?', widenScope: true }),
-      () => call('c3', 'update_project_brief', { action: 'add_note', text: FACT }),
-      () => finish('Done.')
-    ]);
-    await env.run(ISSUE_REQUEST, { scope: 'page' });
-    expect(offers(env.adapter.requests[0])).toBe(true);
-    const refused = resultOf(env.adapter, 'c1');
-    expect(refused).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
-    expect(refused.error.message).toMatch(/limited to/);
-    expect(resultOf(env.adapter, 'c3')).toMatchObject({ ok: true, updated: 'notes' });
-    expect(env.session.state.brief?.notes).toBe(FACT);
   });
 
   it('is offered to a grammar-constrained local model, with its short brief', async () => {
