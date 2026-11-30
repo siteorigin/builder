@@ -51,6 +51,7 @@ import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@share
 import type { TableEdit } from '@engine/table';
 import { TableEditor } from './TableEditor';
 import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
+import { suppliedDescription } from '@engine/sample-content';
 import { ImagesPicker, missingKey, pickGridKeys, windowedPickKeys } from './ImagesPicker';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
@@ -1081,11 +1082,14 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
 }
 
 /** The value for a newly chosen image, from the one it replaces: its suggested description, else the old one,
- *  which is then `carried` (flagged until it is checked), and whether it is decorative. */
-function chosen(from: ImageValue, assetId: string, suggestion?: string): { value: ImageValue; carried: boolean } {
+ *  which is then `carried` (flagged until it is checked), and whether it is decorative. A description that came with
+ *  the old picture (its suggestion, or a sample photo's) describes that picture alone and is not kept, as asset.replace
+ *  does (#2288). */
+function chosen(state: ProjectState, from: ImageValue, assetId: string, suggestion?: string): { value: ImageValue; carried: boolean } {
   const cur = from ?? { assetId: null, alt: '' };
   // A description kept with no image (after Remove) was still written for another picture.
-  return { value: { assetId, alt: suggestion || cur.alt || '', decorative: cur.decorative }, carried: !suggestion && !!cur.alt };
+  const kept = cur.alt && !suppliedDescription(state, cur.assetId, cur.alt) ? cur.alt : '';
+  return { value: { assetId, alt: suggestion || kept, decorative: cur.decorative }, carried: !suggestion && !!kept };
 }
 
 /**
@@ -1168,7 +1172,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
     if (id === cur.assetId) return;
     // A picture with no description to carry over: only the choice is written.
     if (picture) return onChange({ assetId: id, alt: '' });
-    const next = chosen(cur, id, suggestion);
+    const next = chosen(state, cur, id, suggestion);
     setCarried(next.carried, next.value);
     onChange(next.value);
   };
@@ -1223,7 +1227,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
           // The same picture again: the field is checked, not written.
           if (a.id === start.assetId) return write(start);
           if (picture) return write({ assetId: a.id, alt: '' });
-          const next = chosen(start, a.id, a.altSuggestion);
+          const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
           write(next.value);
           if (next.carried && !start.decorative) return 'Check its description still fits.';

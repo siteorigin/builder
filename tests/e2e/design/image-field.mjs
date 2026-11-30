@@ -190,6 +190,9 @@ await removeBtn.hover();
 await pause(250);
 await shot('remove-hover', card, async () => await removeBtn.isVisible(), { keep: true });
 await win.mouse.move(2, 500);
+// A description of the author's own, which a new picture keeps (a sample photo's own description is dropped, #2288).
+await setProp(HERO, 'image', { ...heroImage, alt: 'Our front room in the morning light' });
+await pause(300);
 // 3. The browser open, with the Inspector around it: what moves and where focus landed.
 await win.keyboard.press('Shift');
 await changeBtn.focus();

@@ -218,6 +218,9 @@ const heroImage = await win.evaluate(async () => {
 });
 await shot('image-populated', image, async () => (await image.locator('.insp-image-name').innerText()).length > 0 && (await image.getByRole('button', { name: /Change/ }).count()) === 1, BOTH);
 
+// A description of the author's own, which a new picture keeps (a sample photo's own description is dropped, #2288).
+await setProp(HERO, 'image', { ...heroImage, alt: 'Our front room in the morning light' });
+await pause(300);
 await image.getByRole('button', { name: /Change/ }).click();
 await image.locator('.insp-pick-grid').waitFor({ timeout: 8000 });
 await pause(600);
