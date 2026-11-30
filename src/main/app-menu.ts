@@ -126,6 +126,8 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         { id: 'join-live', label: 'Join Live Session…', enabled: !remoteActive, click: send('join-live') },
         { type: 'separator' },
         { id: 'export', label: 'Export…', accelerator: 'CmdOrCtrl+E', enabled: projectOpen, click: send('export') },
+        // A copy is of this computer's own project, never of the host's in another's live session.
+        { id: 'duplicate-project', label: 'Duplicate Project…', enabled: projectOpen && !remoteActive, click: send('duplicate-project') },
         { type: 'separator' },
         { id: 'close-project', label: 'Close Project', accelerator: 'CmdOrCtrl+Shift+W', enabled: projectOpen, click: send('close-project') },
         // macOS keeps Settings in the app menu; Windows and Linux have none.

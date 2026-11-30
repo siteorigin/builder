@@ -428,6 +428,8 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
   // The project as it was when Duplicate was chosen: the copy is of that opening, and of no other.
   const [source] = useState(() => (snap ? { opening: snap.workspaceKey, name: projectDisplayName(snap.state), site: snap.state.site.name, dir: snap.dir } : null));
   const [name, setName] = useState(() => (source ? copyName(source.name, source.dir) : ''));
+  // An exact working copy, or a new site for another client from this one's structure and styles (#2133).
+  const [mode, setMode] = useState<'copy' | 'fresh'>('copy');
   const [parent, setParent] = useState(() => (source ? parentFolder(source.dir) : ''));
   const [problem, setProblem] = useState<{ field: 'name' | 'location' | 'form'; text: string; target: string; parent: string } | null>(null);
   const [since, setSince] = useState<number | null>(null);
@@ -435,7 +437,7 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
   const elapsed = useElapsed(since);
   // Saving what is still being typed, before the copy is asked for.
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState<{ dir: string; name: string } | null>(null);
+  const [done, setDone] = useState<{ dir: string; name: string; mode: 'copy' | 'fresh' } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -483,7 +485,7 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
           // opening in its place is refused by the copy itself, which says so.
           if (!live.current) return null;
           setSaving(false);
-          return api.projects.duplicate({ name: trimmed, parentDir: parent, opening: source.opening });
+          return api.projects.duplicate({ name: trimmed, parentDir: parent, opening: source.opening, mode });
         }
       );
       r = started.ok ? started.value : live.current ? { ok: false, field: 'form', message: notCopied(started.problems) } : null;
@@ -499,7 +501,7 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
     }
     setSince(null);
     setSaving(false);
-    if (r.ok) setDone({ dir: r.dir, name: r.name });
+    if (r.ok) setDone({ dir: r.dir, name: r.name, mode });
     else setProblem({ field: r.field, text: r.message, target, parent });
   };
 
@@ -524,7 +526,15 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
       >
         <div className="duplicate-form">
           <p id="duplicate-done" className="duplicate-note">
-            <strong>{done.name}</strong> is ready in its own folder, with every change made so far. You’re still editing <strong>{source.name}</strong>, and from here on each project keeps its own changes.
+            {done.mode === 'fresh' ? (
+              <>
+                <strong>{done.name}</strong> is ready in its own folder, with this site’s pages, designs and styles. Its public URL, business details, analytics, form destinations, brief and tasks start empty: Project health lists what to fill in. You’re still editing <strong>{source.name}</strong>.
+              </>
+            ) : (
+              <>
+                <strong>{done.name}</strong> is ready in its own folder, with every change made so far. You’re still editing <strong>{source.name}</strong>, and from here on each project keeps its own changes.
+              </>
+            )}
           </p>
           <div className="path-group">
             <div className="field-label">Copy’s folder</div>
@@ -566,12 +576,35 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
       }
     >
       <div className="duplicate-form">
+        <fieldset className="duplicate-modes" disabled={busy}>
+          <legend className="field-label">Make</legend>
+          <label className="duplicate-mode">
+            <input type="radio" name="duplicate-mode" value="copy" checked={mode === 'copy'} onChange={() => setMode('copy')} />
+            <span className="duplicate-mode-text">
+              <strong>An exact working copy</strong>
+              <span className="duplicate-mode-desc">Everything as it is now, including the site’s name, business details, settings, brief and tasks.</span>
+            </span>
+          </label>
+          <label className="duplicate-mode">
+            <input type="radio" name="duplicate-mode" value="fresh" checked={mode === 'fresh'} onChange={() => setMode('fresh')} />
+            <span className="duplicate-mode-text">
+              <strong>A new site from this one</strong>
+              <span className="duplicate-mode-desc">The same pages, designs and styles for another client. The site is named after the copy, and its public URL, business details, analytics, verification, redirects, form destinations, brief and tasks start empty.</span>
+            </span>
+          </label>
+        </fieldset>
         <Field
           label="Copy name"
           controlId="duplicate-name"
           hint={
             <>
-              Shown in Recent projects and the toolbar, so you can tell the copy from {source?.name ?? 'the original'}. Visitors still see the site name{source ? <> “{source.site}”</> : null}.
+              {mode === 'fresh' ? (
+                <>Shown in Recent projects and the toolbar, and the new site’s name for visitors.</>
+              ) : (
+                <>
+                  Shown in Recent projects and the toolbar, so you can tell the copy from {source?.name ?? 'the original'}. Visitors still see the site name{source ? <> “{source.site}”</> : null}.
+                </>
+              )}
             </>
           }
         >

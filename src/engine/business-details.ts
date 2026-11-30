@@ -121,6 +121,8 @@ export interface DetailSwap {
   to: string;
   /** Whether a value of the author's own that already shows `to` keeps it from now on: the site had another one before. */
   keepOwn: boolean;
+  /** An email link opens `to` alone, leaving out the subject or copies it added (resetBusinessDetails). */
+  fresh?: true;
 }
 
 /** One place that shows a detail: a text or a link, at a property, an object's field or a list item's field. */
@@ -373,6 +375,7 @@ function nextValue(s: DetailSwap, spot: Spot): unknown {
   const link = spot.value as LinkValue;
   // An address corrected in case alone is corrected in its links too: a mail host may tell the two apart.
   if (s.detail === 'email' ? link.target.split('?')[0].trim() === s.to : shows(s.detail, 'link', link, s.to)) return undefined;
+  if (s.fresh && s.detail === 'email') return { ...link, target: s.to };
   return relinked(s.detail, link, s.to) ?? undefined;
 }
 
@@ -462,6 +465,22 @@ export function detailSwaps(before: Texts, after: Texts, samples: Iterable<Busin
  */
 export function carryBusinessDetails(state: ProjectState, before: Texts, samples: Iterable<BusinessDetail> = []): string | null {
   const plan = planSwaps(state, detailSwaps(before, detailTexts(state.site), samples));
+  if ('problem' in plan) return plan.problem;
+  commit(plan);
+  return null;
+}
+
+/**
+ * Puts the catalogue's samples back wherever the site's own details show (#2133): a site started from this project for
+ * someone else keeps none of its publisher's contact details on its pages, and the samples are what Project health and
+ * the export review flag until the new site's details are filled in. A value of the author's own (one kept as theirs,
+ * or one that only happens to match) stays as it is. An email link starts afresh, without the subject or copies the
+ * old one added. Returns why it cannot be done, changing nothing, when a sample would not fit its field.
+ */
+export function resetBusinessDetails(state: ProjectState): string | null {
+  const before = detailTexts(state.site);
+  const swaps = BUSINESS_DETAILS.filter((d) => before[d] && before[d] !== SAMPLES[d]).map((d): DetailSwap => ({ detail: d, from: [before[d]!], to: SAMPLES[d], keepOwn: false }));
+  const plan = planSwaps(state, swaps.map((s) => ({ ...s, fresh: true })));
   if ('problem' in plan) return plan.problem;
   commit(plan);
   return null;

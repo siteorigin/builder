@@ -868,10 +868,10 @@ function registerIpc() {
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
-    const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown };
-    if (typeof o.name !== 'string' || typeof o.parentDir !== 'string' || typeof o.opening !== 'string')
+    const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };
+    if (typeof o.name !== 'string' || typeof o.parentDir !== 'string' || typeof o.opening !== 'string' || (o.mode !== 'copy' && o.mode !== 'fresh'))
       return { ok: false, field: 'form', message: 'The project could not be copied: no name or folder was given.' };
-    return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening });
+    return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening, mode: o.mode });
   });
   handle('projects:reveal', (p?: unknown) => controller.revealInFinder(p));
   // Hosting a live session of the open project (#762). Every argument is checked by the manager; each command names
@@ -1778,7 +1778,8 @@ function chooseCommand(cmd: MenuCommand) {
 }
 
 /**
- * Export and Close Project act on the open project, so the menu offers them only while one is open; Join Live Session
+ * Export, Duplicate Project and Close Project act on the open project, so the menu offers them only while one is open
+ * (Duplicate Project not in another computer's live session); Join Live Session
  * only while this app is not already in one.
  */
 function updateProjectMenu() {
@@ -1787,6 +1788,8 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }
+  const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
+  if (duplicate) duplicate.enabled = open && !controller.remote.active;
   // While this app is in another computer's live session, or asking to join one, no project of its own opens.
   for (const id of ['join-live', 'new-project', 'open-project', 'open-project-folder']) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);

@@ -582,11 +582,19 @@ export interface CreateProjectOptions {
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */
 export interface DuplicateProjectOptions {
-  /** The copy's own name, shown in Recent projects and the toolbar; the site's visitor-facing name is kept. */
+  /**
+   * The copy's own name, shown in Recent projects and the toolbar. An exact copy keeps the site's visitor-facing name;
+   * a fresh site takes this one.
+   */
   name: string;
   parentDir: string;
   /** The snapshot's workspaceKey of the opening Duplicate was chosen in: any other opening refuses it. */
   opening: string;
+  /**
+   * `copy`: an exact working copy of the site, brief and to-do list included. `fresh`: a new site from this one's
+   * structure and styles, with none of its client's details (#2133, engine/fresh-site.ts).
+   */
+  mode: 'copy' | 'fresh';
 }
 
 /**

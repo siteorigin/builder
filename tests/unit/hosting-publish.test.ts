@@ -273,7 +273,7 @@ describe('publishing straight to a host', () => {
     mkdirSync(join(dir, 'src/lib/keys'), { recursive: true });
     writeFileSync(join(dir, 'static/hosting-credentials.json'), JSON.stringify({ netlify: { token: TOKEN } }));
     writeFileSync(join(dir, 'src/lib/keys/hosting-credentials (1).json'), JSON.stringify({ netlify: { token: TOKEN } }));
-    const dup = await c.duplicate({ name: 'Bookshop copy', parentDir: temp('dupes'), opening: c.snapshot()!.workspaceKey });
+    const dup = await c.duplicate({ mode: 'copy', name: 'Bookshop copy', parentDir: temp('dupes'), opening: c.snapshot()!.workspaceKey });
     if (!dup.ok) throw new Error(dup.message);
     expect(existsSync(join(dup.dir, DEPLOY_STATE_FILE))).toBe(false);
     expect(holds(dup.dir, TOKEN)).toEqual([]);
