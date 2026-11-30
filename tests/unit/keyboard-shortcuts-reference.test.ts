@@ -1,0 +1,156 @@
+/**
+ * The keyboard shortcuts reference and the keys that reach it (#2267): Cmd/Ctrl+/ opens Settings on the reference,
+ * from the editor and from the preview frame, and F6 is passed on out of the page; the reference lists the keys as each
+ * platform writes them; a focus point's arrow keys step by one point, or ten with Shift.
+ */
+import { forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
+import { forwardsKey } from '../../src/main/history-keys';
+import { shortcutReference } from '../../src/renderer/src/lib/shortcut-reference';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The renderer's modules sit outside the node tsconfig's file list, so they are loaded by a path built at run time.
+const EDITOR = '../../src/renderer/src/Editor';
+const STORE = '../../src/renderer/src/store';
+const FOCUS = '../../src/renderer/src/panels/FocusEditor';
+let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
+let getState: () => { modal: unknown };
+let setState: (patch: Record<string, unknown>) => void;
+let stepPercent: (text: string, shown: number, delta: number) => number;
+
+beforeAll(async () => {
+  // The renderer modules read the preload bridge at import time.
+  vi.stubGlobal('window', { builder: { platform: 'darwin' }, addEventListener: () => {}, removeEventListener: () => {} });
+  ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
+  ({ getState, setState } = await import(/* @vite-ignore */ STORE));
+  ({ stepPercent } = await import(/* @vite-ignore */ FOCUS));
+});
+
+const REFERENCE = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
+const press = (over: Partial<{ key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }> = {}) => ({ key: '/', code: 'Slash', meta: false, ctrl: false, shift: false, alt: false, ...over });
+const canvas: HistoryContext = { editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' };
+
+describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference', () => {
+  beforeEach(() => setState({ modal: null, leaving: false }));
+
+  it('opens Settings on the reference and is consumed', () => {
+    expect(handleShortcut('/', true, false)).toBe(true);
+    expect(getState().modal).toEqual(REFERENCE);
+  });
+
+  it('works where / takes Shift on the keyboard', () => {
+    expect(handleShortcut('/', true, true)).toBe(true);
+    expect(getState().modal).toEqual(REFERENCE);
+  });
+
+  it('never replaces another open dialog', () => {
+    setState({ modal: { kind: 'export' } });
+    expect(handleShortcut('/', true, false)).toBe(true);
+    expect(getState().modal).toEqual({ kind: 'export' });
+  });
+
+  it('is nothing without the modifier', () => {
+    expect(handleShortcut('/', false, false)).toBe(false);
+    expect(getState().modal).toBeNull();
+  });
+
+  it('is passed on by the main process and run from the page, in Edit and in Preview, but not while site copy is edited', () => {
+    expect(forwardsKey(press({ meta: true }), 'Mod+J', true)).toBe(true);
+    expect(forwardsKey(press({ ctrl: true }), 'Mod+J', false)).toBe(true);
+    expect(forwardsKey(press(), 'Mod+J', true)).toBe(false);
+    expect(forwardsKey(press({ meta: true, alt: true }), 'Mod+J', true)).toBe(false);
+    expect(forwardedKeyRuns(canvas, '/', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, '/', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, inlineEdit: true }, '/', true)).toBe(false);
+  });
+});
+
+describe('F6 from the page', () => {
+  beforeEach(() => setState({ modal: null, leaving: false }));
+
+  it('is passed on by the main process, with or without Shift, and never with another modifier', () => {
+    const f6 = (over = {}) => press({ key: 'F6', code: 'F6', ...over });
+    expect(forwardsKey(f6(), 'Mod+J', true)).toBe(true);
+    expect(forwardsKey(f6({ shift: true }), 'Mod+J', false)).toBe(true);
+    expect(forwardsKey(f6({ alt: true }), 'Mod+J', false)).toBe(false);
+    expect(forwardsKey(f6({ meta: true }), 'Mod+J', true)).toBe(false);
+    expect(forwardsKey(f6({ ctrl: true }), 'Mod+J', false)).toBe(false);
+  });
+
+  it('runs from the page in Edit and in Preview, from a field on it and from site copy being edited, but not under a menu or dialog', () => {
+    expect(forwardedKeyRuns(canvas, 'F6', false)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, 'F6', false)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, frameText: true }, 'F6', false)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, inlineEdit: true }, 'F6', false)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, overlay: true }, 'F6', false)).toBe(false);
+    expect(forwardedKeyRuns({ ...canvas, focus: 'other' }, 'F6', false)).toBe(false);
+    expect(forwardedKeyRuns(canvas, 'F6', true)).toBe(false);
+  });
+
+  it('moves nothing while a dialog is open, and is still consumed', () => {
+    setState({ modal: { kind: 'export' } });
+    expect(handleShortcut('F6', false, false)).toBe(true);
+    expect(getState().modal).toEqual({ kind: 'export' });
+  });
+});
+
+describe('the reference', () => {
+  const rows = (platform: string, askAi = 'Mod+J') => new Map(shortcutReference(platform, askAi).flatMap((g) => g.rows.map((r) => [r.action, r.keys.join(r.join === 'then' ? ' then ' : ' or ')])));
+
+  it('writes the keys the Mac way on a Mac, and by name on Windows and Linux', () => {
+    const mac = rows('darwin');
+    const win = rows('win32');
+    expect(mac.get('Command menu')).toBe('⌘K');
+    expect(win.get('Command menu')).toBe('Ctrl+K');
+    expect(mac.get('Keyboard shortcuts')).toBe('⌘/');
+    expect(win.get('Keyboard shortcuts')).toBe('Ctrl+/');
+    expect(win.get('Find and replace')).toBe('Ctrl+Shift+F');
+    expect(win.get('Move up or down')).toBe('Ctrl+Shift+↑ or Ctrl+Shift+↓');
+    expect(win.get('Move to the previous pane')).toBe('Shift+F6');
+    expect(win.get('Leave the code editor')).toBe('Esc then Tab');
+    expect(win.get('Step by 10%')).toBe('Shift+↑ or Shift+↓');
+  });
+
+  it('names the keys each platform has its own of', () => {
+    expect(rows('darwin').get('Redo')).toBe('⇧⌘Z');
+    expect(rows('linux').get('Redo')).toBe('Ctrl+Shift+Z');
+    expect(rows('win32').get('Redo')).toBe('Ctrl+Y');
+    expect(rows('darwin').get('Back')).toBe('⌘[');
+    expect(rows('win32').get('Forward')).toBe('Alt+→');
+    // The menu button stands in for a menu bar off macOS only.
+    expect(rows('darwin').has('Open the app menu')).toBe(false);
+    expect(rows('linux').get('Open the app menu')).toBe('F10');
+  });
+
+  it('shows Edit with AI on the key it has now', () => {
+    expect(rows('darwin').get('Edit with AI')).toBe('⌘J');
+    expect(rows('darwin', 'Mod+Shift+L').get('Edit with AI')).toBe('⇧⌘L');
+    expect(rows('win32', 'Mod+Shift+L').get('Edit with AI')).toBe('Ctrl+Shift+L');
+  });
+
+  it('lists each action once in a group, with keys', () => {
+    for (const g of shortcutReference('darwin', 'Mod+J')) {
+      expect(new Set(g.rows.map((r) => r.action)).size, g.title).toBe(g.rows.length);
+      for (const r of g.rows) expect(r.keys.length, r.action).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('a focus point coordinate stepped with the arrow keys', () => {
+  it('steps what the field shows, typed or saved', () => {
+    expect(stepPercent('20', 50, 1)).toBe(21);
+    expect(stepPercent('40%', 20, 10)).toBe(50);
+    expect(stepPercent('12.5', 50, -1)).toBe(11.5);
+  });
+
+  it('steps the point the picture shows when the field is empty or cannot be read', () => {
+    expect(stepPercent('', 50, 1)).toBe(51);
+    expect(stepPercent('abc', 30, -10)).toBe(20);
+  });
+
+  it('stays between 0 and 100, rounded as the point is stored', () => {
+    expect(stepPercent('95', 50, 10)).toBe(100);
+    expect(stepPercent('3', 50, -10)).toBe(0);
+    expect(stepPercent('100', 50, 1)).toBe(100);
+    expect(stepPercent('0.15', 50, 0.1)).toBe(0.3);
+  });
+});
