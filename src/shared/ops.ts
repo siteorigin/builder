@@ -637,6 +637,9 @@ export const OPERATION_SCHEMAS = {
     index: z.number().int().min(0).optional()
   }),
   'node.rename': z.object({ type: z.literal('node.rename'), owner, nodeId: z.string(), name: z.string().max(60) }),
+  // Editor only (#2404): lock a section or element of a page or the shared header or footer against every other change,
+  // or unlock it. The one change a locked node, or one inside it, takes.
+  'node.setLocked': z.object({ type: z.literal('node.setLocked'), owner, nodeId: z.string(), locked: z.boolean() }),
   'node.setStyle': z.object({
     type: z.literal('node.setStyle'),
     owner,

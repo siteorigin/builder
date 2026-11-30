@@ -54,6 +54,7 @@ import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layou
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
+import { hasLocks } from '@engine/locks';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
@@ -991,7 +992,16 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+}
+
+/** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
+const LOCK_GUIDANCE =
+  '\n\nLocked content: a section or element marked locked: true is locked by its author, with everything inside it (a section marked holdsLocked: true has a locked element inside it, and insideLocked names the lock a selection sits in). Never change, restyle, move, replace or delete locked content, or put anything into it: the app refuses it, and you cannot unlock it. Leave it exactly as it is and do the rest of the request around it. When the request asks to change locked content, say that it is locked and that the author can unlock it in the editor (its toolbar, Layers or the Inspector), then change it once they have.';
+
+/** Whether any page, or the shared header or footer, has a locked node. */
+function projectHasLocks(state: ProjectState): boolean {
+  return hasLocks(state.site.shell.header) || hasLocks(state.site.shell.footer) || Object.values(state.pages).some((p) => hasLocks(p));
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */

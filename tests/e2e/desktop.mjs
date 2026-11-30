@@ -178,7 +178,7 @@ try {
     await ok('menu.invoke', { path: ['File', 'Export…'] });
     await modal.waitFor();
     await modal.getByRole('radio', { name: 'ZIP file', exact: true }).click();
-    await modal.getByRole('button', { name: /Editable project, for a developer/ }).click();
+    await modal.getByRole('button', { name: /^Editable project/ }).click();
   };
   const zip = join(paths.exports, 'harbour-bakery-source.zip');
   mark = await cursor();

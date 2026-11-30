@@ -303,6 +303,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const old = was ? displayName(before, was) : 'an element';
         return plain(op, `Renamed ${old} to ${quoted(op.name)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
+      case 'node.setLocked': {
+        // Never sent by a run: the author's own (#2404).
+        const n = nodeIn(after, op.owner, op.nodeId);
+        return plain(op, `${op.locked ? 'Locked' : 'Unlocked'} ${n ? displayName(after, n) : 'an element'} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+      }
       case 'node.setStyle': {
         const prop = inSentence(STYLE_PROPS.find((p) => p.id === op.property)?.label ?? op.property);
         const scope = op.scope && op.scope !== 'base' ? ` (${op.scope})` : '';

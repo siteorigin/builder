@@ -695,6 +695,17 @@ export interface StorageInfo {
 /** Exports are written as a new folder or a single ZIP file. */
 export type ExportFormat = 'folder' | 'zip';
 
+/** Which of a project's private documents an editable export is asked to carry (#2194). */
+export interface ExportNotesChoice {
+  brief: boolean;
+  tasks: boolean;
+}
+
+/** The author's own word to send them: given for one opening (workspaceKey), and only for those the dialog named. */
+export interface ExportNotesConsent extends ExportNotesChoice {
+  workspaceKey: string;
+}
+
 /**
  * Where the author fixes something an export note, Project health or an SEO finding names: a placed contact form's
  * settings (the setting is found when it is opened, since the form's service may have changed since), a field of Site
@@ -844,6 +855,8 @@ export interface RecentExport {
   previewUrl?: string;
   /** What the export said about what it delivered, kept so the author can come back to it after fixing something. */
   notes?: ExportNote[];
+  /** An editable project that carries the project brief or to-do list, at its author's word (#2194). */
+  privateNotes?: true;
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
@@ -2309,7 +2322,8 @@ export interface BuilderApi {
     pinVersion(id: string, pinned: boolean, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-    exportSource(format?: ExportFormat): Promise<ExportResult>;
+    /** `notes`: its author asked for the brief or to-do list to go too. */
+    exportSource(format?: ExportFormat, notes?: ExportNotesConsent): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,

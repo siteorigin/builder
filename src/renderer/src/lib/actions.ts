@@ -51,6 +51,7 @@ import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -139,6 +140,8 @@ export async function deleteSelection() {
   const t = structuralTarget(s.selection);
   let snap = s.snapshot;
   if (!t || !snap) return;
+  // Locked content (#2404), what sits in it and what holds it are never deleted: say why.
+  if (saidLocked(t)) return;
   if (t.owner.kind === 'shell') return toast('The shared header and footer cannot be deleted. Hide either one on a page in its page settings instead.', 'error');
   const opening = snap.workspaceKey;
   const key = [opening, t.owner.kind, t.owner.id, t.nodeId].join('\n');
@@ -269,7 +272,7 @@ export async function detachPlacement(ref: ElementRef | null = getState().select
 export async function moveSelection(dir: -1 | 1) {
   const s = getState();
   const t = structuralTarget(s.selection);
-  if (!t || !s.snapshot) return;
+  if (!t || !s.snapshot || saidLocked(t)) return;
   const tree = treeFor(s.snapshot.state, t.owner);
   if (!tree) return;
   const info = findParent(tree, t.nodeId);
@@ -357,10 +360,18 @@ function groupLabel(st: ProjectState, verb: string, g: Group, detail?: string): 
   return `${verb} ${groupName(st, g)}${detail ? ` ${detail}` : ''} ${placeWords(st, g.owner)}`;
 }
 
-/** Why the layers can't be moved, duplicated or deleted, or null when they can. */
-function lockedGroup(st: ProjectState, g: Group): string | null {
+/**
+ * Why the layers can't be moved, duplicated or deleted, or null when they can. `moving`: moved, wrapped, ungrouped or
+ * deleted, which a locked layer (#2404) never is; a copy of one is the author's (the project refuses one into a locked layer).
+ */
+function lockedGroup(st: ProjectState, g: Group, moving = true): string | null {
   if (g.owner.kind === 'shell') return 'The shared header and footer cannot be moved, duplicated or deleted here. Hide either one on a page in its page settings instead.';
   if (g.owner.kind === 'component' && g.ids.includes(treeFor(st, g.owner)?.rootIds[0] ?? '')) return 'This is the component itself. Select layers inside it.';
+  // A locked layer (#2404), one inside one, or one holding one.
+  for (const id of moving ? g.ids : []) {
+    const why = structuralLockWhy(st, layerRef(g.owner, id));
+    if (why) return why;
+  }
   return null;
 }
 
@@ -418,7 +429,7 @@ export async function moveLayers(dir: -1 | 1, plan = planLayers()) {
  *  keyboard focus, when `follow`: asked for from Layers). */
 export async function duplicateLayers(plan = planLayers(), follow = focusInLayers()) {
   if (!plan?.several) return duplicateSelection();
-  const why = lockedGroup(plan.snap.state, plan.group);
+  const why = lockedGroup(plan.snap.state, plan.group, false);
   if (why) return toast(why, 'error');
   const r = await applyOps(duplicateOps(plan.group), groupLabel(plan.snap.state, 'Duplicate', plan.group), undefined, plan.snap.revision);
   const ids = r?.map((x) => x.nodeId);
@@ -578,6 +589,8 @@ export async function moveToPage(pageId: string, plan = planLayers(), follow = f
   const st = plan.snap.state;
   const dest = Object.hasOwn(st.pages, pageId) ? st.pages[pageId] : undefined;
   if (g.owner.kind !== 'page' || g.parentId !== null || !dest || pageId === g.owner.id) return null;
+  const locked = lockedGroup(st, g);
+  if (locked) return (toast(locked, 'error'), null);
   const from = st.pages[g.owner.id]?.title ?? 'this page';
   const ops = moveToPageOps(g, pageId, dest.rootIds.length);
   // Links the move leaves going to a section that isn't there (one that jumped to these sections where they were, or
@@ -1161,7 +1174,7 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
   // A live session's copy editor types on the page only into a page's own text (#1318); the rest is in the Inspector.
-  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t);
+  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t) && !selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId });
 }
 
 /**
@@ -1188,6 +1201,8 @@ export function chromeCodeText(texts: readonly (BridgeDesc & { bind: string; ric
 export function canInlineEdit(ref: ElementRef): boolean {
   const s = getState();
   if (!s.snapshot) return false;
+  // Locked content (#2404) is not typed into, by the author or a live session's copy editor.
+  if (selectionLock(s.snapshot.state, ref)) return false;
   if (copyGrant(s.snapshot)) return !!copyEditing(s.snapshot) && copyEditableText(s.snapshot.state, ref);
   const target = inlineField(resolveRef(s.snapshot.state, ref).node);
   if (!target) return false;

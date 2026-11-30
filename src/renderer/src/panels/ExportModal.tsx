@@ -5,7 +5,7 @@ import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe,
 import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
 import { Modal, Segmented, Spinner, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
@@ -706,6 +706,7 @@ export function ExportModal() {
   // What the website export publishes, worked out the way the export itself does.
   const plan = useMemo(() => (state ? publicationPlan(state) : null), [state]);
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
+  const holdsTasks = !!state && projectTasks(state).length > 0;
   const draftLinks = plan?.draftLinks ?? [];
   const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
@@ -755,6 +756,20 @@ export function ExportModal() {
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
+  // The author's word to send the brief and to-do list with the editable project (#2194). It holds for the opening and
+  // the documents the tick named, and is off again once an export has carried them.
+  const [consent, setConsent] = useState<ExportNotesConsent | null>(null);
+  const holdsBrief = !!state?.brief;
+  const includeNotes = !!consent && consent.workspaceKey === workspaceKey && consent.brief === holdsBrief && consent.tasks === holdsTasks;
+  // Withdrawn for good once what it named changes: a brief or list that comes back never ticks itself again.
+  useEffect(() => {
+    if (consent && !includeNotes) setConsent(null);
+  }, [consent, includeNotes]);
+  // The tick as it stands, for an export that asks the main process only after the edits still saving have landed.
+  const standing = useRef<ExportNotesConsent | null>(null);
+  standing.current = includeNotes ? consent : null;
+  const notesOffer = holdsBrief ? (holdsTasks ? 'the project brief and to-do list' : 'the project brief') : holdsTasks ? 'the to-do list' : '';
+  const notesHintId = useId();
   const linksId = useId();
   const [linksOpen, setLinksOpen] = useState(false);
   // A long list, or a window too short to spare the room, folds behind a disclosure; otherwise there is none to focus.
@@ -898,7 +913,7 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
-          if (!job) return await api.project.exportSource(format);
+          if (!job) return await api.project.exportSource(format, ...(standing.current ? [standing.current] : []));
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
@@ -950,6 +965,8 @@ export function ExportModal() {
         settle.current = kind;
         return;
       }
+      // Asked once: the next editable export leaves them out again unless ticked again.
+      if (kind === 'source' && r.ok) setConsent(null);
       // What the dialog lists to fix beside the export's own notes, said with its result in the dialog's words. It is
       // read once the export returns, from the project as it is then, so an edit made while the folder was being chosen
       // or the edits were saving (which the export carries) is never contradicted.
@@ -1029,6 +1046,7 @@ export function ExportModal() {
                 </strong>
                 <span>
                   <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
+                  {e.privateNotes && ' · includes private notes'}
                   {e.laterEdits && ' · later edits missing'}
                 </span>
               </div>
@@ -1132,19 +1150,31 @@ export function ExportModal() {
           </span>
         </span>
       </button>
-      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || blocked || undefined} aria-describedby={blockedBy.join(' ') || undefined} onClick={() => void run('source')}>
+      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || blocked || undefined} aria-describedby={[...blockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
-            <strong>Editable project, for a developer</strong>
+            <strong>Editable project</strong>
             {cardEnd('source', blocked)}
           </span>
-          <span className="export-card-line">The complete project {formatWords}, so a developer can keep building it with standard tools.</span>
+          <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
           <span className="export-card-line export-card-photos">
             <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
           </span>
         </span>
       </button>
+      {/* What goes with the editable project only when asked for (#2194): the author's own notes, off each time. */}
+      {notesOffer && (
+        <label className="export-private-notes">
+          <input type="checkbox" checked={includeNotes} disabled={locked || blocked} aria-labelledby={`${notesHintId}-title`} aria-describedby={[notesHintId, ...blockedBy].join(' ')} onChange={(e) => setConsent(e.target.checked && workspaceKey ? { workspaceKey, brief: holdsBrief, tasks: holdsTasks } : null)} />
+          <span>
+            <span id={`${notesHintId}-title`}>Include {notesOffer} in the editable project</span>{' '}
+            <span className="export-private-notes-hint" id={notesHintId}>
+              Anyone with that copy can read {notesOffer.includes(' and ') ? 'them' : 'it'}.
+            </span>
+          </span>
+        </label>
+      )}
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">

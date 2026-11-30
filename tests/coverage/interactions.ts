@@ -406,7 +406,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
     routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
-    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out',
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
     scenario: 'unit fixtures · browser harness',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
@@ -777,6 +777,22 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves two sections to the end of another page, in order, and off this one' }
     ],
     gaps: [{ missing: 'Move up, Move down, Move into… and Move within… (Before…, To the end) in the Layers and canvas menus, and Shift+Cmd/Ctrl+↑, are never chosen by an e2e script', owner: 'layers' }]
+  },
+  {
+    id: 'layers.lock',
+    area: 'layers',
+    intent: 'Lock a section or element so nothing changes or deletes it by accident, and unlock it again',
+    start: 'Business site, a section selected',
+    routes: ['item:Canvas:<data>', 'item:Inspector:Lock', 'item:Layers:<data>'],
+    outcome: 'Lock and Unlock are each one change Undo takes back; a locked section or element, and what it holds, refuses deleting, duplicating, moving and typing on the page, saying why, and the assistant is told of it and refused a change to it; a read-only project offers neither',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers Lock, then Unlock, and each is one change Undo takes back' },
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'holds back delete, duplicate, move and typing on the page for locked content, saying why' },
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers neither Lock nor Unlock in a read-only project' },
+      { test: 'tests/unit/locks.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'Lock and Unlock in the canvas, Layers and Inspector menus are never chosen by an e2e script', owner: 'layers' }]
   },
   {
     id: 'layers.duplicate-delete',
