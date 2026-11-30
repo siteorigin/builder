@@ -63,6 +63,9 @@ const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo'
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */
 export type ShowColors = { scheme: 'light' | 'dark'; token?: string };
 
+/** The event asking a placement's Inspector to style the placement itself, not a part chosen in its Style (a code component's). */
+export const SHOW_OWN_STYLE_EVENT = 'inspector-show-own-style';
+
 /** The event asking Site styles to show Colors (see ShowColors). */
 export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
 
@@ -278,6 +281,7 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   // The resting style, at the size the colour was set for, so its row shows (and edits) that value. With no colour
   // named, the size being edited stays as it was.
   setState({ styleState: null, styleStatePart: null, ...(dest.prop ? { styleScope: dest.scope ?? 'base' } : {}) });
+  if (node.kind === 'instance' && !part) window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
   const section = node.kind !== 'instance' ? 'prim-style' : part ? 'part-style' : 'style';
   // The colour's row, or the first row of the section.
   const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;

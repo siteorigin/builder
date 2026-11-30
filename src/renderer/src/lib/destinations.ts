@@ -174,8 +174,10 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
     } catch {
       shown = undefined;
     }
-    // A code component's part is named in the markup with its component's prefix ("hero__lead" for "lead").
-    const part = def && typeof shown === 'string' ? Object.keys(def.parts ?? {}).find((p) => p !== 'root' && (def.parts[p].nodeId === shown || shown.endsWith(`__${def.parts[p].nodeId}`))) : undefined;
+    // The part declared at that node; failing one, a code component's part as its markup names it, with the
+    // component's prefix ("hero__lead" for "lead").
+    const parts = def ? Object.keys(def.parts ?? {}).filter((p) => p !== 'root') : [];
+    const part = def && typeof shown === 'string' ? (parts.find((p) => def.parts[p].nodeId === shown) ?? (def.kind === 'code' ? parts.find((p) => shown.endsWith(`__${def.parts[p].nodeId}`)) : undefined)) : undefined;
     for (const partId of [part, 'root']) {
       const set = partId ? colourSet(node.overrides?.[partId]) : null;
       if (set) return { kind: 'style', owner, nodeId, ...(partId !== 'root' ? { partId } : {}), ...set };

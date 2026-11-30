@@ -3672,7 +3672,11 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
       if (seen.has(id)) continue;
       seen.add(id);
       // On a page or a shared part, the field holding it, found by the link itself: its node's own, or the placement's.
-      const at = src.owner.kind === 'page' || src.owner.kind === 'shell' ? linkField(contentFieldsHolding(state, src.tree().nodes[reportId], (x) => sameLink(x, link)), key) : undefined;
+      const node = src.owner.kind === 'page' || src.owner.kind === 'shell' ? src.tree().nodes[reportId] : undefined;
+      // A code placement's link is keyed by its own fields; any other's by its design, which names none of them.
+      const keyed = node?.kind === 'instance' && state.components[node.definitionId]?.kind === 'code';
+      const fields = contentFieldsHolding(state, node, (x) => sameLink(x, link));
+      const at = keyed ? linkField(fields, key) : fields[0];
       draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}), ...(at ? { at } : {}) });
     }
   // A published entry's text: a link to a draft entry, a page link to a draft page, or a typed address of one.

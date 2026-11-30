@@ -63,6 +63,7 @@ import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
+import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
 import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
@@ -1262,6 +1263,12 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
+  // A way to the placement's own Style (a contrast finding's colour) styles the placement itself, whichever part was chosen.
+  useEffect(() => {
+    const own = (e: Event) => (e as CustomEvent<{ owner: OwnerRef; nodeId: string }>).detail?.nodeId === node.id && setCodePart('root');
+    window.addEventListener(SHOW_OWN_STYLE_EVENT, own);
+    return () => window.removeEventListener(SHOW_OWN_STYLE_EVENT, own);
+  }, [node.id]);
   const reveal = useFieldReveal(selection);
   const styleItems = useStyleCopyItems(selection);
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));

@@ -111,7 +111,11 @@ describe('links to one draft', () => {
     const set = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: home(s), nodeId: banner.id, prop, value });
     s = run(s, set('primaryLabel', 'First'), set('primaryLink', { type: 'page', target: 'pg_soon' }), set('secondaryLabel', 'Second'), set('secondaryLink', { type: 'page', target: 'pg_soon' }));
     const found = of(s, 'LINK_TO_DRAFT').filter((d) => d.nodeId === banner.id);
-    expect(found.map((d) => d.at?.prop).sort()).toEqual(['primaryLink', 'secondaryLink']);
+    // Each by its own button's words.
+    expect(found.map((d) => [d.message.includes('“First”') ? 'First' : d.message.includes('“Second”') ? 'Second' : d.message, d.at?.prop]).sort()).toEqual([
+      ['First', 'primaryLink'],
+      ['Second', 'secondaryLink']
+    ]);
   });
 
   it('in a basic text’s words lands on the words, not their formatting buttons', () => {
@@ -161,6 +165,10 @@ describe('text too faint to read', () => {
     expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, 'elsewhere', 'low']))).toEqual({ kind: 'style', owner: home(s), nodeId: media.id, prop: 'background', scope: 'tablet' });
     // A code component's markup names the part with its prefix.
     expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, `media__${heading}`, 'low']))).toMatchObject({ partId: 'heading', prop: 'color' });
+    // A part declared at exactly that node wins over one its suffix names.
+    def.parts.exact = { nodeId: `media__${heading}`, label: 'Exact' } as never;
+    media.overrides.exact = { base: { background: '#ffffff' } };
+    expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, `media__${heading}`, 'low']))).toMatchObject({ partId: 'exact', prop: 'background' });
     media.overrides = {};
     expect(styleDestination(s, home(s), media.id)).toEqual({ kind: 'style', owner: home(s), nodeId: media.id });
   });
