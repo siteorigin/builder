@@ -81,9 +81,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   ] as EditOperation[]).state.collections;
   const notes = {
     notes: [
-      { id: 'n1', text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 5 * 60_000, pageId: other, target, resolved: false },
+      { id: 'n1', text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 5 * 60_000, pageId: other, target, viewportWidth: 390, resolved: false },
       { id: 'n5', text: 'Fix the menu', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 60_000, pageId: other, target: header, resolved: true },
-      { id: 'n2', text: 'Fixed the price', authorName: 'Bo', authorRole: 'collaborator', createdAt: Date.now() - 60_000, pageId: home, target: null, resolved: true }
+      { id: 'n2', text: 'Fixed the price', authorName: 'Bo', authorRole: 'collaborator', createdAt: Date.now() - 60_000, pageId: home, target: null, viewportWidth: 4000, resolved: true }
     ],
     guestNotes: true
   };
@@ -131,7 +131,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.locator('.notes-popover').waitFor();
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
-    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^Ann · 5 min ago · .+ on /);
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^Ann · 5 min ago · .+ on .+ · Phone, 390 px$/);
     expect(await page.textContent('.notes-done summary')).toBe('Resolved (2)');
     // Pinned to the page shown, since nothing on it is selected.
     expect(await page.textContent('.notes-where')).toBe(`On ${state.pages[home].title}`);
@@ -139,7 +139,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.textContent('.notes-count')).toBe('24/280');
     await page.keyboard.press('Enter');
     await page.locator('.notes-list[aria-label="Open notes"] .notes-row').nth(1).waitFor();
-    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null }]]);
+    // Written at the canvas's width (#2188).
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null, viewportWidth: 1280 }]]);
     expect(await page.inputValue('.notes-form textarea')).toBe('');
     expect(await page.textContent('.notes-badge')).toBe('2');
   });
@@ -156,15 +157,22 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-done summary');
     await page.click('.notes-done .notes-jump >> text=Swap this hero photo');
     expect(await page.locator('.notes-popover').count()).toBe(0);
-    const at = await page.evaluate<{ pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection }; })()');
-    expect(at).toEqual({ pageId: other, selection: target });
+    // At the width it was written at (#2188).
+    const at = await page.evaluate<{ pageId: string; selection: unknown; viewport: number }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, viewport: s.viewport }; })()');
+    expect(at).toEqual({ pageId: other, selection: target, viewport: 390 });
+    // A width the canvas cannot show is said, and the canvas stays as it is.
+    await page.click('.notes-btn');
+    await page.click('.notes-done summary');
+    expect(await page.textContent('.notes-done .notes-row:has-text("Fixed the price") .notes-meta')).toContain('· 4000 px');
+    await page.click('.notes-done .notes-jump >> text=Fixed the price');
+    expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
   });
 
   it('opens the post a guest left a note on in the preview, and the collection’s index for a note on it (#2186)', async () => {
     await open();
     const name = state.collections.posts.settings.name;
     const guestNote = (id: string, text: string, place: Record<string, string>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
-    const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln' }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts' })];
+    const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 834 }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts', viewportWidth: 390 })];
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
     await page.click('.notes-btn');
     expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
@@ -180,6 +188,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
     await page.waitForFunction(`${read}.postView === 'preview'`);
     expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_kiln' }, postView: 'preview' });
+    // At the width it was written at (#2188).
+    expect(await page.evaluate('window.__store.getState().viewport')).toBe(834);
     // The test has no canvas: the post's address is asked of a preview still starting.
     await page.waitForFunction(`${read}.toasts.some((t) => t.includes('post opens in it once it is ready'))`);
 
@@ -189,6 +199,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // The test has no canvas, so the index is asked of a preview still starting.
     await page.waitForFunction(`${read}.toasts.some((t) => t.includes('index opens in it once it is ready'))`);
     expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', post: null });
+    expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
   });
 
   it('opens the page alone, and says so, for an element its page no longer shows', async () => {

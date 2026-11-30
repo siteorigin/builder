@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { checkRpcRequest } from '@shared/live/capabilities';
 import { encodeFrame } from '@shared/live/messages';
-import { isLiveNotes, MAX_NOTES, MAX_NOTES_BYTES, NOTE_TEXT_MAX, normalizeNoteText, NOTES_CHANGED, type LiveNote } from '@shared/live/notes';
+import { fitNotePlace, isGuestNotes, isLiveNotes, MAX_NOTES, MAX_NOTES_BYTES, NOTE_PLACE_MAX, NOTE_TEXT_MAX, normalizeNoteText, NOTES_CHANGED, type LiveNote } from '@shared/live/notes';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@engine/apply';
@@ -64,6 +64,40 @@ describe('the notes contract', () => {
     expect(encodeFrame('guest-to-relay', { type: 'rpc:request', requestId: 'r1', method: 'notes.add', args: [{ text: 'Hi', previewPath: '/' }] }).ok).toBe(true);
     expect(isLiveNotes({ notes: [note('n1')], guestNotes: true })).toBe(true);
     expect(isLiveNotes({ notes: [{ ...note('n1'), extra: 1 }], guestNotes: true })).toBe(false);
+  });
+});
+
+describe('a note’s place and width for guests (#2188)', () => {
+  it('takes the width a note was written at, a whole number of pixels a view can be', () => {
+    expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth: 390 }])).toMatchObject({ ok: true, value: { args: [{ viewportWidth: 390 }] } });
+    for (const viewportWidth of [199, 8193, 390.5, '390', null]) expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth }]), String(viewportWidth)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(makeNote({ text: 'Hi', pageId: 'p1', viewportWidth: 390 }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })).toMatchObject({ viewportWidth: 390 });
+    expect(makeNote({ text: 'Hi', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'AI', role: 'host' })).not.toHaveProperty('viewportWidth');
+    expect(isLiveNotes({ notes: [note('n1', { viewportWidth: 834 })], guestNotes: true })).toBe(true);
+    expect(isLiveNotes({ notes: [note('n1', { viewportWidth: 10 })], guestNotes: true })).toBe(false);
+  });
+
+  it('cuts a place’s name to fit, at a whole character', () => {
+    expect(fitNotePlace('Hero on Home')).toBe('Hero on Home');
+    const long = fitNotePlace(`${'a'.repeat(NOTE_PLACE_MAX - 2)}😀😀`);
+    expect(long.length).toBeLessThanOrEqual(NOTE_PLACE_MAX);
+    expect(long.endsWith('…')).toBe(true);
+    expect(long).not.toMatch(/[\uD800-\uDBFF]…$/);
+    expect(fitNotePlace('x'.repeat(NOTE_PLACE_MAX))).toHaveLength(NOTE_PLACE_MAX);
+  });
+
+  it('sends a guest the notes at their cap, each place named at its longest, in one frame', () => {
+    const deep = Array.from({ length: 16 }, (_, i) => `${i}`.padEnd(128, 'x'));
+    const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
+    const id = (i: number) => `${i}`.padStart(64, 'n');
+    const notes: LiveNote[] = [];
+    while (notes.length < MAX_NOTES && Buffer.byteLength(JSON.stringify([...notes, note(id(notes.length), { target, viewportWidth: 8192 })])) <= MAX_NOTES_BYTES) notes.push(note(id(notes.length), { target, viewportWidth: 8192 }));
+    const places = Object.fromEntries(notes.map((n) => [n.id, fitNotePlace('"€'.repeat(NOTE_PLACE_MAX))]));
+    const result = { notes, guestNotes: true, places };
+    expect(isGuestNotes(result)).toBe(true);
+    expect(isGuestNotes({ ...result, places: { ...places, [notes[0].id]: 'x'.repeat(NOTE_PLACE_MAX + 1) } })).toBe(false);
+    expect(isGuestNotes({ notes, guestNotes: true })).toBe(false);
+    expect(encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.list', ok: true, result }).ok).toBe(true);
   });
 });
 
