@@ -157,7 +157,13 @@ describe('copies of the project', () => {
     await copyProjectSource(src, build);
     expect(existsSync(join(build, HANDOVER_FILE))).toBe(false);
     expect(existsSync(join(build, 'siteorigin/site.json'))).toBe(true);
-    for (const p of ['siteorigin/handover.json', 'siteorigin/Handover.JSON', 'siteorigin/handover.json~', 'siteorigin/.handover.json.swp']) expect(isHandoverNote(src, join(src, p)), p).toBe(true);
+    for (const p of ['siteorigin/handover.json', 'siteorigin/Handover.JSON', 'siteorigin/handover.json~', 'siteorigin/.handover.json.swp', 'siteorigin/Copy of handover.json', 'siteorigin/handover (1).json']) expect(isHandoverNote(src, join(src, p)), p).toBe(true);
+    // A stale copy beside the note goes nowhere but the project's own copy.
+    writeFileSync(join(src, 'siteorigin', 'Copy of handover.json'), '{"note":"Older"}');
+    const again = join(temp('export2'), 'site');
+    await copyProjectSource(src, again, { handover: true });
+    expect(existsSync(join(again, HANDOVER_FILE))).toBe(true);
+    expect(existsSync(join(again, 'siteorigin', 'Copy of handover.json'))).toBe(false);
     for (const p of ['siteorigin/site.json', 'handover.json', 'siteorigin/pages/handover.json']) expect(isHandoverNote(src, join(src, p)), p).toBe(false);
   });
 
@@ -177,7 +183,7 @@ describe('copies of the project', () => {
       await removePreviewStage(stage);
     }
     // The note and the copies an editor leaves beside it.
-    expect(previewFsPolicy('/p').deny).toEqual(expect.arrayContaining(['**/siteorigin/handover.json*', '**/siteorigin/.handover.json*', '**/siteorigin/#handover.json#']));
+    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/*handover*.json*');
     const state = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
     expect(publicationState(state).handover).toBeUndefined();
   });

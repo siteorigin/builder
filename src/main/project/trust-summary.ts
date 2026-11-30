@@ -139,7 +139,10 @@ async function countConverters(dir: string): Promise<number | null> {
     if (!s.isDirectory()) continue;
     const files = await plainEntries(dir, `siteorigin/sources/${s.name}`);
     if (files === null) return null;
-    if (files.some((f) => f.isFile() && f.name === 'converter.mjs')) count++;
+    const converter = files.find((f) => f.name === 'converter.mjs');
+    // A link there is read once the project is trusted: what it leads to is not looked at now, so the count is unknown.
+    if (converter?.isSymbolicLink()) return null;
+    if (converter?.isFile()) count++;
   }
   return count;
 }

@@ -156,12 +156,14 @@ describe('a project handed over (#2405)', () => {
 });
 
 describe('a project handed over with a note (#2406)', () => {
-  it.each(['folder', 'zip'] as const)('carries the client handover note into the exported project, which opens with it [%s]', async (format) => {
+  it.each([['folder', false], ['zip', false], ['folder', true]] as const)('carries the client handover note into the exported project, which opens with it [%s, published content only: %s]', async (format, publishedOnly) => {
     const dir = await project();
     const c = await open(dir);
     expect((await c.session!.apply({ operations: [{ type: 'handover.update', note: 'Hi Ana!\nStart on the Classes page.' }] }, { label: 'Edit handover note' })).ok).toBe(true);
+    // A copy a file manager left beside it, of an older note, never goes.
+    writeFileSync(join(dir, 'siteorigin', 'Copy of handover.json'), '{"note":"An older note"}');
     const out = join(temp('out'), format === 'zip' ? 'noted.zip' : 'noted');
-    expect(await c.exportSourceTo(out, format)).toMatchObject({ ok: true });
+    expect(await c.exportSourceTo(out, format, undefined, { publishedOnly })).toMatchObject({ ok: true });
     await c.close();
     let received = out;
     if (format === 'zip') {
@@ -169,6 +171,7 @@ describe('a project handed over with a note (#2406)', () => {
       if (zip.kind !== 'project') throw new Error('not a project ZIP');
       received = await unpackProject(out, zip, temp('received'), 'noted');
     }
+    expect(existsSync(join(received, 'siteorigin', 'Copy of handover.json'))).toBe(false);
     const client = await open(received);
     expect(client.session!.state.handover?.note).toBe('Hi Ana!\nStart on the Classes page.');
   });

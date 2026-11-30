@@ -97,6 +97,15 @@ describe('trustSummary', () => {
     expect(s.endpoints).toBe(0);
   });
 
+  it('says a converter reached through a link is unknown, never that there is none', async () => {
+    const dir = plainProject();
+    const elsewhere = temp();
+    write(elsewhere, 'converter.mjs', 'export default () => []');
+    write(dir, 'siteorigin/sources/shop/source.json', json({ id: 'shop' }));
+    symlinkSync(join(elsewhere, 'converter.mjs'), join(dir, 'siteorigin/sources/shop/converter.mjs'));
+    expect((await trustSummary(dir)).converters).toBeNull();
+  });
+
   it('reads no document through a link, whether the document or a folder on its way is the link', async () => {
     const dir = plainProject();
     const elsewhere = temp();

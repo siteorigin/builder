@@ -41,6 +41,7 @@ import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnF
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
@@ -136,7 +137,8 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
     if (e.isSymbolicLink() || !sourcePathKept(src, p)) return false;
     // A folder is never the brief or the list, whatever its name.
     if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
-    if (!opts.keepPrivate && !opts.handover && !e.isDirectory() && isHandoverNote(src, p)) return false;
+    // An editable export takes the note itself, never a stale copy of it left beside it.
+    if (!opts.keepPrivate && !e.isDirectory() && isHandoverNote(src, p) && !(opts.handover && isCanonicalHandoverNote(src, p))) return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
@@ -257,9 +259,19 @@ export async function writeExportedNotes(dest: string, state: ProjectState, aske
   return `The ${notes.map((n) => n.name).join(' and ')} ${notes.length === 1 ? 'is' : 'are'} included: anyone with this copy can read ${notes.length === 1 ? 'it' : 'them'}.`;
 }
 
-/** Is `p` the handover note (#2406) of the project in `root`, or a copy of it an editor left beside it? Without case. */
+/**
+ * Is `p` the handover note (#2406) of the project in `root`, or a copy of it an editor or a file manager left beside it,
+ * however it named it (`handover.json~`, `.handover.json.swp`, `Copy of handover.json`)? A JSON file at the top of
+ * `siteorigin/` named for the note, as with the to-do list. Without case.
+ */
 export function isHandoverNote(root: string, p: string): boolean {
-  return /^siteorigin\/[.#]?handover\.json(?:[~#]|\.[^/]+)?$/i.test(relative(root, p).split(sep).join('/'));
+  return /^siteorigin\/[^/]*handover[^/]*\.json[^/]*$/i.test(relative(root, p).split(sep).join('/'));
+}
+
+/** Is `p` the handover note itself, never a copy of it beside it? As the disk compares names. */
+function isCanonicalHandoverNote(root: string, p: string): boolean {
+  const rel = relative(root, p).split(sep).join('/');
+  return process.platform === 'linux' ? rel === HANDOVER_FILE : rel.toLowerCase() === HANDOVER_FILE;
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */

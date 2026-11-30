@@ -359,7 +359,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   // A copy an editor left beside a file (a draft page's document saved as `.bak`, say) carries what it said.
   for (const rel of await stagedFiles(dir)) if (EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
   const live = publishedState(state);
-  const shown = publicationState(state);
+  // An editable project still, so the handover note for whoever receives it (#2406) goes too, as the project holds it.
+  const shown = { ...publicationState(state), ...(state.handover ? { handover: state.handover } : {}) };
   const cleaned = await withoutEditorMarkers(state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown);
   if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`);
   let projected = cleaned.state;
