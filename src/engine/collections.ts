@@ -4,7 +4,7 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
   RESERVED_GROUPING_IDS,
@@ -700,6 +700,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.pageSize !== undefined) settings.pageSize = pageSizeOf(op.pageSize);
   if (op.termArchives !== undefined) settings.termArchives = op.termArchives;
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
+  if (op.rssContent === 'full') settings.rssContent = op.rssContent;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
   if (op.structuredData) setStructuredData(settings, op.structuredData);
   state.collections[op.collectionId] = { settings, entries: {} };
@@ -805,6 +806,9 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   // In or out of the site's RSS feed, or back to what its kind says.
   if (op.rss === null) delete c.settings.rss;
   else if (op.rss !== undefined) c.settings.rss = op.rss;
+  // What its feed items carry; a summary is what an item carries when the collection says nothing.
+  if (op.rssContent === null || op.rssContent === 'summary') delete c.settings.rssContent;
+  else if (op.rssContent !== undefined) c.settings.rssContent = op.rssContent;
   if (op.hasBody !== undefined) {
     if (!op.hasBody && collectionHasBody(c.settings)) {
       // Nothing is dropped on its own: each entry's text, and the layout's showing it, are cleared first.
@@ -1698,6 +1702,7 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   if (s.singularName !== undefined && (typeof s.singularName !== 'string' || !s.singularName.trim())) return 'what one entry is called is not a name.';
   if (s.hasBody !== undefined && typeof s.hasBody !== 'boolean') return 'whether entries have text is not true or false.';
   if (s.rss !== undefined && typeof s.rss !== 'boolean') return 'whether its entries are in the RSS feed is not true or false.';
+  if (s.rssContent !== undefined && !RSS_CONTENTS.includes(s.rssContent)) return `what its RSS feed items carry is not ${RSS_CONTENTS.join(' or ')}.`;
   const p = s.pages as Partial<CollectionPages> | undefined;
   if (p !== undefined && (!p || typeof p !== 'object' || typeof p.detail !== 'boolean' || typeof p.archive !== 'boolean')) return 'its pages are damaged.';
   if (p?.archive && !p.detail) return "it has an archive without entry pages to list, so it has neither. Turn on entry pages, or turn off the archive.";

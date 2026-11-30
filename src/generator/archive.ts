@@ -17,7 +17,7 @@ import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
 import type { NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionFeedTag, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
 import { hasMarkdownMirror } from './llms';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
@@ -188,6 +188,9 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (!here.term && here.page === 1 && hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })) head.push(MARKDOWN_ALTERNATE);
   const graph = archiveGraphScript(state, collectionId, route);
   if (graph) head.push(`\t{@html ${js(graph)}}`);
+  // Every page of its archives names the collection's own feed, as its entries' pages do.
+  const ownFeed = collectionFeedTag(state, collectionId);
+  if (ownFeed) head.push(ownFeed);
   if (here.prev) head.push(`\t<link rel="prev" href=${href(here.prev)} />`);
   if (here.next) head.push(`\t<link rel="next" href=${href(here.next)} />`);
 
