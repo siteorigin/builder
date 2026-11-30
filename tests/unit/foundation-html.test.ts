@@ -280,8 +280,9 @@ describe('the blocks (#664)', () => {
   it('compact video: a figure with the player, which loads nothing from the host before Play, and a caption only when set', () => {
     const out = authoredHtml('block.video', { url: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, title: 'Studio tour' });
     expect(out).toMatch(/^\s*<figure class="so-video-block so-video-block--tone-default/);
-    expect(tags(out, 'button')[0]).toContain('Studio tour');
-    expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
+    expect(tags(out, 'a')[0]).toContain('Studio tour');
+    // The watch link is the only address of the host: nothing is loaded from it.
+    expect(out).not.toMatch(/<iframe|<button|youtube-nocookie|ytimg|src="[^"]*youtube/);
     expect(out).not.toContain('<figcaption');
     expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual(['Our studio, filmed in spring']);
   });
@@ -1324,21 +1325,27 @@ describe('media.video (issue #73)', () => {
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.video', props));
   const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
-  it('shows a Play button naming the video and the host it loads from, and loads nothing from the host until it is pressed', () => {
+  it('serves a link to the video on its host, naming both, until the page runs, and loads nothing from the host (#2257)', () => {
     const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: YT } });
     expect(tags(out, 'h2')).toEqual(['Take a tour']);
-    const [button] = tags(out, 'button');
-    expect(button).toContain('Play video');
-    expect(button).toContain('Tour of our studio');
-    expect(button).toContain('Loads the player from YouTube');
-    expect(out).toMatch(/<button type="button" class="so-video__play"/);
+    const [link] = tags(out, 'a');
+    expect(link).toContain('Play video');
+    expect(link).toContain('Tour of our studio');
+    expect(link).toContain('Loads the player from YouTube');
+    expect(out).toContain(`class="so-video__play" href="${YT}"`);
+    // A button would do nothing without the page's script.
+    expect(out).not.toContain('<button');
     // No player, thumbnail or anything else from the host before the visitor asks for it.
-    expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg|vimeo\.com/);
-    expect(rendered({ title: 'Kiln firing', url: { url: 'https://vimeo.com/76979871' } })).toContain('Loads the player from Vimeo');
+    expect(out).not.toMatch(/<iframe|youtube-nocookie|ytimg|vimeo\.com|src="[^"]*youtube/);
+    // The link keeps the start time and an unlisted video's key.
+    expect(rendered({ url: { url: 'https://youtu.be/dQw4w9WgXcQ?t=90' } })).toContain(`href="${YT.replace('&', '&amp;')}&amp;t=90s"`);
+    const vimeo = rendered({ title: 'Kiln firing', url: { url: 'https://vimeo.com/76979871/8272103f6e' } });
+    expect(vimeo).toContain('Loads the player from Vimeo');
+    expect(vimeo).toContain('href="https://vimeo.com/76979871/8272103f6e"');
   });
 
-  it('names a video without a title by its host, so the button is never unnamed', () => {
-    expect(tags(rendered({ title: '   ', url: { url: YT } }), 'button')[0]).toContain('Video from YouTube');
+  it('names a video without a title by its host, so the control is never unnamed', () => {
+    expect(tags(rendered({ title: '   ', url: { url: YT } }), 'a')[0]).toContain('Video from YouTube');
   });
 
   it('shows no player for an empty or unsupported address, and no editor note on the exported page', () => {
@@ -1426,9 +1433,9 @@ describe('media.video (issue #73)', () => {
       expect(img).toContain('so-video__poster');
       expect(img).toContain('alt=""');
       expect(img).toMatch(/src="\/assets\//);
-      expect(tags(out, 'button')[0]).toContain('Play video');
-      // Still nothing from the host before Play.
-      expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
+      expect(tags(out, 'a')[0]).toContain('Play video');
+      // Still nothing from the host before Play: its address is only the link's.
+      expect(out).not.toMatch(/<iframe|youtube-nocookie|ytimg|src="[^"]*youtube/);
       // No poster, no picture.
       expect(withClip('block.video', { title: 'Tour', url: { url: YT } })).not.toMatch(/<img|so-video--poster/);
     });

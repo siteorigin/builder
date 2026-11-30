@@ -89,7 +89,8 @@ export function embedFrameStyle(size, height) {
 /**
  * The embed helper. With `clickToLoad` (the default) nothing loads from the content's site until the visitor presses
  * Show: the button names the content and the site it comes from, and pressing it adds the sandboxed frame with focus
- * in it. Without it the frame is on the page from the start, loaded lazily. A link to the content on its own site
+ * in it. Without it the frame is added as soon as the page runs, loaded lazily. Before then (or without scripts) the
+ * frame holds the content's name and nothing to press. A link to the content on its own site
  * shows either way, for a visitor whose browser keeps the frame from working. Visitors get nothing for an empty or
  * unusable address. The editor's variant (`instrument`) never adds the frame: it shows the button's look with a note
  * that the content shows on the published site, and the author why an embed shows nothing yet.
@@ -102,6 +103,7 @@ export function embedFrameSvelte(instrument = false): string {
 				<span class="so-embed__note">Loads from {source.host} on your published site. The editor doesn’t load embedded content.</span>
 			</div>`
     : `
+			<!-- Until the page's script runs (or without it) nothing can be framed: the content's name, over the link to it. -->
 			{#if mounted && (!clickToLoad || (shown && shown === source.src))}
 				<iframe
 					bind:this={frame}
@@ -112,13 +114,18 @@ export function embedFrameSvelte(instrument = false): string {
 					loading="lazy"
 					referrerpolicy="strict-origin-when-cross-origin"
 				></iframe>
-			{:else if clickToLoad}
+			{:else if mounted}
 				<button type="button" class="so-embed__show" onclick={show}>
 					<svg class="so-embed__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 4v8h14V9H5z" fill="currentColor" /></svg>
 					<span class="so-embed__label">{text().embedShow}</span>
 					<span class="so-embed__title">{name}</span>
 					<span class="so-embed__note">{fill(text().embedLoads, { host: source.host })}</span>
 				</button>
+			{:else}
+				<div class="so-embed__show so-embed__show--waiting">
+					<svg class="so-embed__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 4v8h14V9H5z" fill="currentColor" /></svg>
+					<span class="so-embed__title">{name}</span>
+				</div>
 			{/if}`;
   const empty = instrument
     ? `
@@ -283,7 +290,12 @@ export function embedFrameSvelte(instrument = false): string {
 		overflow-wrap: anywhere;
 		text-align: center;
 	}`
-      : ''
+      : `
+	/* Before the page runs there is nothing to press here: the link below opens the content. */
+	.so-embed__show--waiting {
+		box-sizing: border-box;
+		cursor: default;
+	}`
   }
 </style>
 `;

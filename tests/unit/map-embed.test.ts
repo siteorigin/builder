@@ -274,8 +274,8 @@ describe('the map and embed helpers', () => {
     expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);
     expect(clean).toContain('frame?.focus()');
-    // Content that loads at once shows no button it cannot act on before the page's script runs.
-    expect(clean).toMatch(/\{:else if clickToLoad\}\s*<button/);
+    // No button it cannot act on before the page's script runs, and never an empty frame.
+    expect(clean).toMatch(/\{:else if mounted\}\s*<button[\s\S]*?\{:else\}\s*<div class="so-embed__show so-embed__show--waiting">/);
     expect(EMBED_SANDBOX.split(' ')).toEqual(['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox']);
     expect(EMBED_SANDBOX).not.toMatch(/allow-top-navigation|allow-modals|allow-downloads/);
     const dev = embedFrameSvelte(true);

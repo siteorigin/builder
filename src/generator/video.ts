@@ -204,18 +204,38 @@ export function videoPlayerSvelte(instrument = false): string {
 	</div>`
     : '';
   const inert = instrument ? ' inert={!live}' : '';
+  const face = `
+				<svg class="so-video__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+				<span class="so-video__label">{text().videoPlay}</span>
+				<span class="so-video__title">{name}</span>
+				<span class="so-video__note">{fill(text().videoLoads, { host })}</span>`;
+  // The editor's variant always shows the button: a press there selects the section, and must never follow a link.
+  const button = `<button type="button" class="so-video__play"${instrument ? '' : ' bind:this={control}'} onclick={play}>`;
+  const control = instrument
+    ? `
+			${button}${face}
+			</button>`
+    : `
+			<!-- Until the page's script runs (or without it) the button could do nothing: a link to the video stands in. -->
+			{#if ready}
+				${button}${face.replace(/\n/g, '\n\t')}
+				</button>
+			{:else}
+				<a bind:this={link} class="so-video__play" href={videoWatchUrl(video)} rel="noopener">${face.replace(/\n/g, '\n\t')}
+				</a>
+			{/if}`;
   return `<script>
 	/**
 	 * Plays one video. A YouTube or Vimeo video loads nothing from its host until the visitor presses Play: the button
 	 * names the video and the host it plays from, over the poster when there is one, and pressing it adds the host's
-	 * player, playing, with keyboard focus inside it. A video file (an MP4 or WebM clip, from the site or the web)
+	 * player, playing, with keyboard focus inside it.${instrument ? '' : ' Until the page runs, a link to the video on its host stands in.'} A video file (an MP4 or WebM clip, from the site or the web)
 	 * plays in the browser's own player: with its controls, or with \`playback="loop"\` muted and looping inline, with a
 	 * button to pause it, and paused until pressed for a visitor who asks for reduced motion. An empty address, or one
 	 * that is not a supported video, shows nothing.
 	 */
 	import { onMount, tick } from 'svelte';
 	import { asset } from '$app/paths';
-	import { VIDEO_PROVIDERS, parseVideoUrl, videoEmbedUrl } from './${VIDEO_HELPER_FILE}';
+	import { VIDEO_PROVIDERS, parseVideoUrl, videoEmbedUrl${instrument ? '' : ', videoWatchUrl'} } from './${VIDEO_HELPER_FILE}';
 	import SoImage from './Image.svelte';
 	import { fill, visitorText } from './visitor-text.js';
 	let { url = '', title = '', poster = null, playback = 'controls', class: className = '' } = $props();
@@ -271,7 +291,14 @@ export function videoPlayerSvelte(instrument = false): string {
 	/** Whether the file is paused, as its element says. */
 	let paused = $state(true);
 	/** The page runs in the browser: a looping clip shows its own button from here, the browser's controls before. */
-	let ready = $state(false);
+	let ready = $state(false);${
+    instrument
+      ? ''
+      : `
+	/** A hosted video's watch link, until the page runs, and the Play button that takes its place. */
+	let link = $state();
+	let control = $state();`
+  }
 	/** The visitor asks for reduced motion. */
 	let reduced = $state(false);
 	/** The visitor's own Play or Pause of the looping clip showing now: 'play', 'pause', or none. */
@@ -285,7 +312,14 @@ export function videoPlayerSvelte(instrument = false): string {
 		paused = true;
 	});
 	onMount(() => {
+		${
+      instrument
+        ? 'ready = true;'
+        : `// A visitor already on the link by keyboard stays there: focus moves to the button that replaces it.
+		const held = !!link && document.activeElement === link;
 		ready = true;
+		if (held) tick().then(() => control?.focus());`
+    }
 		const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 		if (!motion) return;
 		reduced = motion.matches;
@@ -366,12 +400,7 @@ export function videoPlayerSvelte(instrument = false): string {
 			></iframe>
 		{:else}
 			{#if cover}<SoImage image={{ ...cover, decorative: true }} class="so-video__poster" />{/if}
-			<button type="button" class="so-video__play" onclick={play}>
-				<svg class="so-video__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
-				<span class="so-video__label">{text().videoPlay}</span>
-				<span class="so-video__title">{name}</span>
-				<span class="so-video__note">{fill(text().videoLoads, { host })}</span>
-			</button>
+${control}
 		{/if}
 	</div>${empty}
 {/if}
@@ -439,6 +468,7 @@ export function videoPlayerSvelte(instrument = false): string {
 	}
 	.so-video__play {
 		grid-area: 1 / 1;
+		box-sizing: border-box;
 		width: 100%;
 		min-width: 0;
 		border: 0;
@@ -453,6 +483,7 @@ export function videoPlayerSvelte(instrument = false): string {
 		color: inherit;
 		font: inherit;
 		text-align: center;
+		text-decoration: none;
 		cursor: pointer;
 	}
 	.so-video__icon {
