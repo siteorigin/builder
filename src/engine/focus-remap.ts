@@ -16,6 +16,8 @@ import { formatFocus, parseFocus, type FocalPoint } from '@shared/focus';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { variantOptions } from '@shared/variants';
 import { codePartImage } from '@generator/checks';
+import { connectedListItems } from '@generator/collection-loops';
+import { effectiveItem } from '@shared/page-teasers';
 import { allTrees } from './tree';
 import { imageUses } from './image-uses';
 
@@ -69,14 +71,30 @@ function propValue(def: ComponentDefinition, n: InstanceNode, b: Extract<Binding
   return schema.type === 'object' ? (schema.fields[b.field] as { default?: unknown } | undefined)?.default : undefined;
 }
 
-/** The asset each item of a part's list shows through `$item` (undefined for one it can't be told), by item ID. */
-function itemAssets(def: ComponentDefinition, n: InstanceNode, partId: string, field: string): Map<string, string | undefined> | null {
+/** The picture a value shows: a library image's ID, null for no picture, undefined when it can't be told (a binding). */
+function pictureOf(v: unknown): string | null | undefined {
+  if (v === undefined || v === null) return null;
+  if (!obj(v) || isBinding(v)) return undefined;
+  if (typeof v.assetId === 'string') return v.assetId;
+  return v.assetId === null || v.assetId === undefined ? null : undefined;
+}
+
+/**
+ * The picture each item of a part's list shows through `$item` field `field`, by item ID: its own, its field's
+ * default, or (a page list's card) its linked page's. Null for a list whose items show what they don't hold.
+ */
+function itemPictures(state: ProjectState, def: ComponentDefinition, n: InstanceNode, partId: string, field: string): Map<string, string | null | undefined> | null {
   const list = repeatedPartList(def, partId);
   const schema = list && Object.hasOwn(def.properties, list) ? def.properties[list] : undefined;
-  // A list whose items show a linked page's values, or a collection's, shows pictures the items don't hold.
-  if (!list || schema?.type !== 'list' || schema.feed || schema.pageTeaser || isBinding(n.props[list])) return null;
+  // A computed list's rows, a list handed in by the design around the placement, or a collection's entries.
+  if (!list || schema?.type !== 'list' || schema.feed || isBinding(n.props[list]) || connectedListItems(state, def, n, list) !== undefined) return null;
   const fieldDefault = (schema.fields?.[field] as { default?: unknown } | undefined)?.default;
-  return new Map(placementItems(def, n, list).map((item) => [item.id, Object.hasOwn(item, field) ? (isBinding(item[field]) ? undefined : assetOf(item[field])) : assetOf(fieldDefault)]));
+  return new Map(
+    placementItems(def, n, list).map((item) => {
+      const shown = effectiveItem(state, schema, item);
+      return [item.id, pictureOf(Object.hasOwn(shown, field) ? shown[field] : fieldDefault)];
+    })
+  );
 }
 
 /** Move the focus a placement sets for its parts and items showing `assetId`. */
@@ -101,10 +119,12 @@ function movePlacement(state: ProjectState, n: InstanceNode, assetId: string, mo
       continue;
     }
     if (!('$item' in image)) continue;
-    const shown = itemAssets(def, n, partId, image.$item);
+    const shown = itemPictures(state, def, n, partId, image.$item);
     if (!shown) continue;
-    // The part's rule for every item moves only when every item shows this picture; each item's own rule with its item.
-    if (shown.size && [...shown.values()].every((a) => a === assetId)) moveObjectPositions(n.overrides?.[partId], move);
+    // The part's rule for every item moves only when every item with a picture shows this one; each item's own rule
+    // with its item.
+    const pictures = [...shown.values()];
+    if (pictures.includes(assetId) && pictures.every((a) => a === assetId || a === null)) moveObjectPositions(n.overrides?.[partId], move);
     for (const [itemId, rs] of Object.entries(liveItemStyles(def, n, partId)?.items ?? {})) if (shown.get(itemId) === assetId) moveObjectPositions(rs, move);
   }
 }
