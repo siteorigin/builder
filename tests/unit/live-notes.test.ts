@@ -147,6 +147,7 @@ describe('where a note is', () => {
     expect(ok({})).toBe(false);
     expect(ok({ pageId: 'p1', collectionId: 'posts' })).toBe(false);
     expect(ok({ entryId: 'en_1' })).toBe(false);
+    expect(ok({ pageId: 'p1', entryId: 'en_1' })).toBe(false);
     expect(ok({ collectionId: 'posts', target: { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' } })).toBe(false);
   });
 

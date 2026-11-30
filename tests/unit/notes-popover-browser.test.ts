@@ -179,6 +179,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
     await page.waitForFunction(`${read}.postView === 'preview'`);
     expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_kiln' }, postView: 'preview' });
+    // The test has no canvas: the post's address is asked of a preview still starting.
+    await page.waitForFunction(`${read}.toasts.some((t) => t.includes('post opens in it once it is ready'))`);
 
     await page.evaluate(`window.__store.setState({ mode: 'edit', post: null, postView: 'write', leftTab: 'pages', toasts: [] })`);
     await page.click('.notes-btn');

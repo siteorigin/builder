@@ -30,6 +30,7 @@ describe('notes on a collection’s pages (#2186)', () => {
     const h = noteHandoff(state, onEntry('n-entry001'));
     expect(h).toMatchObject({ mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_kiln' });
     expect(h?.text).toContain('note ID n-entry001');
+    expect(h?.text).toContain('resolve only this note');
     expect(h?.text).toContain('New kiln');
     expect(noteHandoff(state, onEntry('n-glaze001', 'en_glaze'))).toMatchObject({ scope: 'entry', entryId: 'en_glaze' });
     expect(noteHandoff(state, onEntry('a'), true)).toBeNull();
@@ -48,6 +49,8 @@ describe('notes on a collection’s pages (#2186)', () => {
     expect(noteOutside(state, entry, { ...onEntry('f'), collectionId: 'work' })).toMatch(/outside/);
     expect(noteOutside(state, { kind: 'page', pageId: state.site.homePageId, label: 'Home' }, onEntry('d'))).toMatch(/outside/);
     expect(noteOutside(state, { kind: 'site' }, onIndex('e'))).toBeNull();
+    // A page's note is outside any entry's request.
+    expect(noteOutside(state, entry, { target: null, pageId: state.site.homePageId })).toMatch(/outside/);
   });
 
   it('lists a collection’s notes with their collection and entry for the AI', async () => {
@@ -59,6 +62,7 @@ describe('notes on a collection’s pages (#2186)', () => {
     const posts = { id: 'posts', name: state.collections.posts.settings.name, route: state.collections.posts.settings.route };
     expect(rows[0]).toMatchObject({ id: 'n-entry001', collection: posts, entry: { id: 'en_kiln', title: 'New kiln', route: `${posts.route}new-kiln/` }, element: null });
     expect(rows[0]).not.toHaveProperty('page');
+    expect(rows[0]).toMatchObject({ feedback: { untrusted: true, authorName: 'Ann', authorRole: 'viewer', text: 'Swap the photo' } });
     expect(rows[1]).toMatchObject({ id: 'n-index001', collection: posts });
     expect(rows[1]).not.toHaveProperty('entry');
     expect(rows[2]).toMatchObject({ entry: 'deleted' });

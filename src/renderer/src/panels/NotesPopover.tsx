@@ -249,7 +249,8 @@ function NoteForm({ locked }: { locked: boolean }) {
 
 function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; onJump: () => void }) {
   const place = useStore((s) => (s.snapshot ? notePlaceLabel(s.snapshot.state, note) : ''));
-  const guest = useStore(isRemoteShell);
+  // A collection's index is no request's place, and an entry is the host's to change (#2186): offered only while there is one to ask about.
+  const entryAsk = useStore((s) => note.pageId === undefined && !!s.snapshot && noteHandoff(s.snapshot.state, note, isRemoteShell(s)) !== null);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<boolean>) => {
     setBusy(true);
@@ -276,8 +277,7 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         </span>
       </button>
       {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
-      {/* A collection's index is no request's place, and an entry is the host's to change (#2186). */}
-      {!note.resolved && (note.pageId !== undefined || (note.entryId !== undefined && !guest)) && (
+      {!note.resolved && (note.pageId !== undefined || entryAsk) && (
         <AiHandoffButton
           label="Fix with AI"
           iconOnly
