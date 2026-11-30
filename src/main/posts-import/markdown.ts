@@ -66,7 +66,7 @@ function scalar(raw: string): string | boolean | null {
 /** A setting's name the import keeps. */
 const TOML_NAME = /^(?:[A-Za-z_][\w-]*|"[^"]+"|'[^']+')$/;
 /** A TOML line giving a value: its name, as TOML allows one (dotted, a number, empty quotes), and what follows the `=`. */
-const TOML_SETTING = /^((?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')(?:\s*\.\s*(?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*'))*)\s*=\s*(.*)$/;
+const TOML_SETTING = /^((?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')(?:\s*\.\s*(?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*'))*)\s*=\s*(.*)$/s;
 /** A YAML line at the settings' own margin that gives a setting. */
 const YAML_SETTING = /^[A-Za-z_][\w-]*\s*:(\s|$)/;
 
@@ -109,16 +109,21 @@ function bracketed(lines: string[], at: number, start: string, toml: boolean): S
         while (j + 1 < s.length && !/[\s,[\]{}]/.test(s[j + 1])) j++;
         continue;
       }
-      if ((c === '"' || c === "'") && (toml ? '[{,=' : '[{,:').includes(last)) {
+      // TOML has no plain words, so any quote of its opens text, a quoted name after a dot among them.
+      if ((c === '"' || c === "'") && (toml || '[{,:'.includes(last))) {
         quote = toml && s.startsWith(c.repeat(3), j) ? c.repeat(3) : c;
         j += quote.length - 1;
         continue;
       }
       if (c === '[' || c === '{') open.push(c);
-      else if ((c === ']' || c === '}') && (open.pop(), !open.length)) {
-        const rest = s.slice(j + 1).trim();
-        parts.push(s.slice(0, j + 1), rest.startsWith('#') ? '' : rest);
-        return { value: parts.filter(Boolean).join(' '), end: k };
+      else if (c === ']' || c === '}') {
+        // A bracket closing the other kind: where the value ends can't be told.
+        if (open.pop() !== (c === ']' ? '[' : '{')) return null;
+        if (!open.length) {
+          const rest = s.slice(j + 1).trim();
+          parts.push(s.slice(0, j + 1), rest.startsWith('#') ? '' : rest);
+          return { value: parts.filter(Boolean).join(' '), end: k };
+        }
       }
       last = c;
     }
@@ -236,7 +241,7 @@ function readYaml(raw: string[], first: number): Read {
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
     const block: string[] = [];
     // Only an empty value or a block marker (| or >) has lines of its own after it; any other line is read for itself.
-    if (!raw.trim() || /^[|>][+-]?$/.test(raw.trim())) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]))) block.push(lines[++i]);
+    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim()))) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]))) block.push(lines[++i]);
     while (block.length && !block[block.length - 1].trim()) block.pop();
     if (!raw.trim() && block.length) {
       if (block.every((l) => !l.trim() || /^\s*- /.test(l) || /^\s*-$/.test(l))) {

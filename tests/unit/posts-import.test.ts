@@ -275,7 +275,7 @@ describe('reading a folder of Markdown posts', () => {
 
   it('never takes a draft setting from inside, or loses one after, a value that is never closed (#2181)', () => {
     // A setting where an item should be, or the end of the settings: neither list is closed, whatever follows.
-    for (const text of ['+++\ntags = [\n"a",\ndraft = false\n]\n+++\n', '+++\ntags = [[\ndraft = false\n]]\n+++\n', '+++\ntags = [\n"a",\n+++\n', '---\ntags: [a,\ndraft: false,\n---\n', '---\ntags: [a,\nother: value\n]\n---\n']) {
+    for (const text of ['+++\ntags = [\n"a",\ndraft = false\n]\n+++\n', '+++\ntags = [[\ndraft = false\n]]\n+++\n', '+++\ntags = [\n"a",\n+++\n', '---\ntags: [a,\ndraft: false,\n---\n', '---\ntags: [a,\nother: value\n]\n---\n', '+++\ntags = {\ndraft = false\n]\n+++\n']) {
       const fm = readFrontmatter(text);
       expect([fm.data, fm.unreadable], text).toEqual([{}, ['tags', 'draft', 'published']]);
     }
@@ -298,6 +298,9 @@ describe('reading a folder of Markdown posts', () => {
     for (const value of ['[\n  """\ndraft = false\n[example]\n""",\n]', '[\n  { label = "]" },\n  [1, 2],\n]', '{ lines = [\n  [1, 2],\n] }', '{ example = """\n[hidden]\n""" }', '{\n  a = 1,\n}']) {
       expect(readFrontmatter(`+++\nmeta = ${value}\ndraft = true\n+++\n`).data, value).toEqual({ draft: true });
     }
+    expect(readFrontmatter('+++\nmeta = { outer."{key" = "text" }\ndraft = true\nother."}key" = 1\n+++\n').data).toEqual({ draft: true });
+    expect(readFrontmatter('+++\nsummary = """a\u2028b\n[example]\n"""\ndraft = true\n+++\n').data.draft).toBe(true);
+    expect(readFrontmatter('+++\ndraft = {}\n+++\n').unreadable).toEqual(['draft']);
     for (const name of ['1', '""', '"a\\"b"']) expect(readFrontmatter(`+++\n${name} = """\n[example]\n"""\ndraft = true\n+++\n`).data, name).toEqual({ draft: true });
     expect(readFrontmatter('+++\nsummary = """before \\""" after"""\ntags = [\n  "a",# ] said\n  "b",\n]# closing\n+++\n').data).toEqual({ summary: 'before """ after', tags: ['a', 'b'] });
     expect(readFrontmatter('---\ntags: ["a\\" ]", \'it\'\'s ] # fine\', !!str "c [ d"]\ndraft: true\ntail: g]\n---\n').data).toMatchObject({ tags: ['a" ]', "it's ] # fine", 'c [ d'], draft: true });
@@ -308,7 +311,7 @@ describe('reading a folder of Markdown posts', () => {
   });
 
   it('reads a YAML list opening on the line after its name (#2181)', () => {
-    const fm = readFrontmatter('---\ntags:\n  # said\n  [\n    hugo,\n    "static-sites",\n  ]\ndraft: true\n---\n');
+    const fm = readFrontmatter('---\ntags:\n  # said\n\n  [\n    hugo,\n    "static-sites",\n  ]\n  # labels\ndraft: true\n---\n');
     expect(fm).toEqual({ data: { tags: ['hugo', 'static-sites'], draft: true }, problems: [], unreadable: [], body: '' });
   });
 
