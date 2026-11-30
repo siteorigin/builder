@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject, publishedState } from '@generator/index';
 import { entryRuleOps, readEntryRule } from '../../src/renderer/src/lib/entry-conditions';
+import { checkHeld, readFields } from '../../src/renderer/src/lib/held';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const PANEL_PATH = '../../src/renderer/src/panels/EntryFields';
@@ -33,10 +34,11 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const AVAILABILITY = {
   type: 'enum',
   label: 'Availability status',
-  default: 'in-stock',
+  default: 'retired',
   options: [
     { value: 'in-stock', label: 'In stock' },
-    { value: 'lead-time', label: 'Lead time' }
+    { value: 'lead-time', label: 'Lead time' },
+    { value: 'retired', label: 'Retired' }
   ]
 };
 const blog = () =>
@@ -49,6 +51,8 @@ const nodes = (s: ProjectState) => s.collections.posts.settings.template.nodes;
 const named = (s: ProjectState, name: string) => Object.values(nodes(s)).find((n) => n.name === name) as ElementNode;
 const html = (s: ProjectState, node: GraphNode) => renderToStaticMarkup(createElement(Panel, { state: s, owner: POSTS, node }));
 /** The value the markup selects in the select with this test id. */
+/** Whether the collapse switch of a node is shown, and on: undefined when it is not shown. */
+const collapseOn = (markup: string, id: string) => markup.match(new RegExp(`id="entry-field-collapse-${id}"[^>]*aria-checked="(true|false)"|aria-checked="(true|false)"[^>]*id="entry-field-collapse-${id}"`))?.slice(1).find(Boolean);
 const selected = (markup: string, testId: string) => {
   const select = markup.match(new RegExp(`<select[^>]*data-testid="${testId}"[^>]*>([\\s\\S]*?)</select>`));
   return select?.[1].match(/<option[^>]*value="([^"]*)"[^>]*selected=""/)?.[1];
@@ -66,14 +70,20 @@ describe('Entry content Show control', () => {
     expect(selected(markup, 'entry-field-when')).toBe('field.availability');
     expect(selected(markup, 'entry-field-when-test')).toBe('eq');
     expect(selected(markup, 'entry-field-when-value')).toBe('lead-time');
-    expect(markup).not.toMatch(/value="with:field\.availability"[^>]*selected/);
+    const other = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: links.id, field: 'when', binding: { $entry: 'field.availability' }, ne: 'in-stock' });
+    const otherMarkup = html(other, nodes(other)[links.id]);
+    expect(selected(otherMarkup, 'entry-field-when-test')).toBe('ne');
+    expect(selected(otherMarkup, 'entry-field-when-value')).toBe('in-stock');
   });
 
   it('saves each test as the matching condition and reads it back', () => {
     const s = blog();
     const id = named(s, 'Links').id;
     const save = (state: ProjectState, rule: Parameters<typeof entryRuleOps>[3]) => run(state, ...entryRuleOps(POSTS, nodes(state)[id], '$entry', rule));
-    let t = save(s, { field: 'field.featured', test: 'eq', value: false });
+    let t = save(s, { field: 'title', test: 'set' });
+    expect(nodes(t)[id].when).toEqual({ $entry: 'title' });
+    expect(readEntryRule(nodes(t)[id], '$entry')).toEqual({ field: 'title', test: 'set' });
+    t = save(t, { field: 'field.featured', test: 'eq', value: false });
     expect(nodes(t)[id]).toMatchObject({ when: { ref: { $entry: 'field.featured' }, eq: false } });
     expect(nodes(t)[id].unless).toBeUndefined();
     t = save(t, { field: 'field.availability', test: 'unset' });
@@ -86,27 +96,55 @@ describe('Entry content Show control', () => {
     t = save(t, null);
     expect(nodes(t)[id].when).toBeUndefined();
     expect(nodes(t)[id].unless).toBeUndefined();
+    expect(readEntryRule(nodes(t)[id], '$entry')).toBeNull();
+    // Both set (by hand): either choice replaces both.
+    const both = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' } }, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'unless', binding: { $entry: 'excerpt' } });
+    expect(nodes(save(both, null))[id]).not.toHaveProperty('when');
+    expect(nodes(save(both, null))[id]).not.toHaveProperty('unless');
+    const replaced = nodes(save(both, { field: 'excerpt', test: 'unset' }))[id];
+    expect(replaced.when).toBeUndefined();
+    expect(replaced.unless).toEqual({ $entry: 'excerpt' });
   });
 
   it('shows what it cannot read as one rule as set elsewhere', () => {
     const s = blog();
     const node = structuredClone(named(s, 'Links'));
     node.when = { $entry: 'title' };
+    node.unless = { $entry: 'excerpt' };
+    expect(readEntryRule(node, '$entry')).toBe('other');
+    const markup = html(s, node);
+    expect(selected(markup, 'entry-field-when')).toBe('other');
+    expect(markup).toMatch(/<option value="other" disabled="" selected="">/);
+    expect(markup).not.toContain('entry-field-when-test');
+    // A comparison in "unless", or a read of a loop row's field in the layout itself.
+    delete node.when;
     node.unless = { ref: { $entry: 'field.availability' }, eq: 'lead-time' };
     expect(readEntryRule(node, '$entry')).toBe('other');
-    expect(selected(html(s, node), 'entry-field-when')).toBe('other');
-    delete node.when;
+    delete node.unless;
+    node.when = { $item: 'title' };
     expect(readEntryRule(node, '$entry')).toBe('other');
+    expect(selected(html(s, node), 'entry-field-when')).toBe('other');
+    expect(node.when).toEqual({ $item: 'title' });
   });
 
   it('lets a layout’s container hide when everything inside is hidden', () => {
     const s = blog();
     const links = named(s, 'Links');
-    expect(html(s, links)).toContain(`id="entry-field-collapse-${links.id}"`);
+    expect(links.collapseEmpty).toBe(true);
+    expect(collapseOn(html(s, links), links.id)).toBe('true');
     const off = run(s, { type: 'node.setContent', owner: POSTS, nodeId: links.id, field: 'collapseEmpty', value: false });
     expect(nodes(off)[links.id]).not.toHaveProperty('collapseEmpty');
+    expect(collapseOn(html(off, nodes(off)[links.id]), links.id)).toBe('false');
     const on = run(off, { type: 'node.setContent', owner: POSTS, nodeId: links.id, field: 'collapseEmpty', value: true });
     expect(nodes(on)[links.id]).toMatchObject({ collapseEmpty: true });
+    // Only a container has one.
+    const text = Object.values(nodes(s)).find((n) => n.kind === 'text')!;
+    expect(html(s, text)).not.toContain('entry-field-collapse');
+    expect(() => run(s, { type: 'node.setContent', owner: POSTS, nodeId: text.id, field: 'collapseEmpty', value: true })).toThrow(/Only containers/);
+    // Grouping what it holds, the new container hides with it, so the outer one still can.
+    const child = links.children[0];
+    const wrapped = applyOperations(s, [{ type: 'node.wrap', owner: POSTS, nodeIds: [child], primitive: 'stack' } as EditOperation]);
+    expect(nodes(wrapped.state)[wrapped.results[0].nodeId as string]).toMatchObject({ collapseEmpty: true });
   });
 
   it('shows a has-no-value test, and literals that read as absent, as what they are', () => {
@@ -116,17 +154,25 @@ describe('Entry content Show control', () => {
     let markup = html(without, nodes(without)[id]);
     expect(selected(markup, 'entry-field-when')).toBe('field.featured');
     expect(selected(markup, 'entry-field-when-test')).toBe('unset');
-    // Off is a value: "is off" never reads as "has a value", which off would fail.
-    const off = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'field.featured' }, ne: false });
-    markup = html(off, nodes(off)[id]);
+    // Off is a value: "is not off" or "is off" never reads as "has a value", which off fails.
+    const notOff = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'field.featured' }, ne: false });
+    markup = html(notOff, nodes(notOff)[id]);
     expect(selected(markup, 'entry-field-when-test')).toBe('ne');
     expect(selected(markup, 'entry-field-when-value')).toBe('off');
+    const on = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'field.featured' }, eq: true });
+    markup = html(on, nodes(on)[id]);
+    expect(selected(markup, 'entry-field-when-test')).toBe('eq');
+    expect(selected(markup, 'entry-field-when-value')).toBe('on');
+    // Zero is a number compared with, saved and read back as zero.
+    const zero = run(s, ...entryRuleOps(POSTS, nodes(s)[id], '$entry', { field: 'readingTime', test: 'eq', value: 0 }));
+    expect(nodes(zero)[id].when).toEqual({ ref: { $entry: 'readingTime' }, eq: 0 });
     expect(readEntryRule({ ...nodes(s)[id], when: { ref: { $entry: 'readingTime' }, eq: 0 } } as GraphNode, '$entry')).toEqual({ field: 'readingTime', test: 'eq', value: 0 });
     // Rich text, a link or a picture is only ever tested for having a value.
     const image = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'featuredImage' } });
     markup = html(image, nodes(image)[id]);
-    expect(markup).toMatch(/data-testid="entry-field-when-test"/);
-    expect(markup).not.toMatch(/<option value="eq">/);
+    expect(selected(markup, 'entry-field-when-test')).toBe('set');
+    const tests = markup.match(/<select[^>]*data-testid="entry-field-when-test"[^>]*>([\s\S]*?)<\/select>/)![1];
+    expect([...tests.matchAll(/value="([^"]*)"/g)].map((m) => m[1])).toEqual(['set', 'unset']);
   });
 
   it('reads a collection loop row’s field the same way', () => {
@@ -144,6 +190,11 @@ describe('Entry content Show control', () => {
     // A row is settled as the page renders, after the layout's containers: one repeated for each entry never collapses.
     expect(markup).not.toContain('entry-field-collapse');
     expect(() => run(s, { type: 'node.setContent', owner: POSTS, nodeId: id, field: 'collapseEmpty', value: true })).toThrow(/repeated for each entry/);
+    // One moved in with it on shows its switch, and can be turned off.
+    const stranded = structuredClone(s);
+    (nodes(stranded)[id] as ElementNode).collapseEmpty = true;
+    expect(collapseOn(html(stranded, nodes(stranded)[id]), id)).toBe('true');
+    expect(nodes(run(stranded, { type: 'node.setContent', owner: POSTS, nodeId: id, field: 'collapseEmpty', value: false }))[id]).not.toHaveProperty('collapseEmpty');
     const t = entryRuleOps(POSTS, nodes(s)[id], '$item', { field: 'field.availability', test: 'ne', value: 'in-stock' });
     expect(nodes(run(s, ...t))[id].when).toEqual({ ref: { $item: 'field.availability' }, ne: 'in-stock' });
   });
@@ -170,6 +221,22 @@ describe('Entry content Show control', () => {
     expect(page('ash-stool')).not.toContain('id={"lead-box"}');
     // Turned off, the empty container stays, spacing and all.
     const kept = generateProject(publishedState(run(s, { type: 'node.setContent', owner: POSTS, nodeId: box, field: 'collapseEmpty', value: false })));
-    expect([...kept].find(([path]) => path.endsWith('/ash-stool/+page.svelte'))![1]).toContain('id={"lead-box"}');
+    const keptStool = [...kept].find(([path]) => path.endsWith('/ash-stool/+page.svelte'))![1];
+    expect(keptStool).toContain('id={"lead-box"}');
+    expect(keptStool).not.toContain('Made to order');
+  });
+
+  it('guards a value typed for a layout’s comparison like one typed for a component’s', () => {
+    const s = blog();
+    const id = named(s, 'Links').id;
+    const base = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Draft' });
+    const op: EditOperation = { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Ready' };
+    const reads = readFields(base, [op])!;
+    expect(reads[0].found).toBe(true);
+    const before = reads.map((r) => (r.found ? r.value : undefined));
+    expect(checkHeld(base, [op], before)).toEqual({ kind: 'apply' });
+    // Changed meanwhile (another window, the AI), it is not written over.
+    const moved = run(base, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Elsewhere' });
+    expect(checkHeld(moved, [op], before)).not.toEqual({ kind: 'apply' });
   });
 });

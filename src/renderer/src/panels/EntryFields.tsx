@@ -9,16 +9,16 @@ import { useEffect, useRef } from 'react';
 import type { Collection, ConditionValue, GraphNode, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, isEntryDateField } from '@shared/entry-fields';
+import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, isEntryDateField } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopCollection, loopMembers } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
-import { applyOps } from '../store';
+import { applyOps, getState } from '../store';
 import { Field, Section, SwitchRow } from '../components/ui';
-import { comparisonInput, startValue } from '../lib/conditions';
+import { comparisonInput, shownLiteral, startValue, type ConditionSource } from '../lib/conditions';
 import { entryRead, entryRuleOps, readEntryRule, type EntryRule, type EntryTest } from '../lib/entry-conditions';
 import { ConditionValueInput } from './ConditionControls';
 
@@ -135,12 +135,13 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         );
       })}
       <EntryShowRule owner={owner} node={node} reader={reader} />
-      {node.kind === 'element' && key === '$entry' && (
+      {/* A row's container never collapses; one moved into a row with the switch on can still be turned off. */}
+      {node.kind === 'element' && owner.kind === 'template' && (key === '$entry' || !!node.collapseEmpty) && (
         <SwitchRow
           id={`entry-field-collapse-${node.id}`}
           checked={!!node.collapseEmpty}
           label="Hide when everything inside is hidden"
-          hint="Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all."
+          hint="Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all. A list of entries inside counts as shown."
           onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }], v ? 'Hide empty container' : 'Always show container')}
         />
       )}
@@ -168,20 +169,47 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   }, [saved]);
   const schemaOf = (f: string): PropSchema | undefined => (Object.hasOwn(fields, f) ? fields[f] : undefined);
   const nameOf = (f: string) => (schemaOf(f)?.label ?? entryFieldLabel(collection, f)).toLowerCase();
+  const sourceOf = (f: string): ConditionSource | undefined => {
+    const schema = schemaOf(f);
+    return schema ? { key: f, binding: key === '$entry' ? { $entry: f } : { $item: f }, schema, label: schema.label } : undefined;
+  };
+  // A reference holds the ID of the entry it names, never its title: compared with typed text it would never match,
+  // so it is only tested for naming one (a comparison made by hand still shows).
+  const reference = (f: string) => {
+    const name = customFieldName(f);
+    return name !== undefined && collection.settings.fields?.[name]?.type === 'reference';
+  };
   const inputOf = (f: string) => {
     const schema = schemaOf(f);
-    return schema && !entryComparisonProblem(collection, f) ? comparisonInput(schema) : null;
+    return schema && !reference(f) && !entryComparisonProblem(collection, f) ? comparisonInput(schema) : null;
+  };
+  // A rule saved while the last is still being answered is planned once that answer is in, against the node it left:
+  // planned against the node shown, it would leave the other test's slot set (`when` and `unless` both).
+  const pending = useRef<Promise<unknown> | null>(null);
+  const latest = (): GraphNode => {
+    const project = getState().snapshot?.state;
+    try {
+      return (project && getTree(project, owner).nodes[node.id]) || node;
+    } catch {
+      return node;
+    }
   };
   const save = (next: EntryRule | null) => {
-    const ops = entryRuleOps(owner, node, key, next);
-    if (!ops.length) return;
     typed.current = next && next.value !== undefined ? { field: next.field, value: next.value } : null;
+    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : 'Show on every entry';
+    const send = (target: GraphNode) => {
+      const ops = entryRuleOps(owner, target, key, next);
+      return ops.length ? applyOps(ops, words) : Promise.resolve([]);
+    };
     inFlight.current++;
-    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}` : 'Show on every entry';
-    void applyOps(ops, words).then((r) => {
+    // The first is sent at once, so a value typed and committed goes with what was typed.
+    const sent = pending.current ? pending.current.then(() => send(latest())) : send(node);
+    const done = sent.then((r) => {
       inFlight.current--;
       if (!r) typed.current = null;
+      if (pending.current === done) pending.current = null;
     });
+    pending.current = done;
   };
   const pickField = (f: string) => {
     if (!f) return save(null);
@@ -202,7 +230,8 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   const compared = current && (current.test === 'eq' || current.test === 'ne');
   const input = current ? inputOf(current.field) : null;
   const schema = current ? schemaOf(current.field) : undefined;
-  const hint = compared && current && isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : undefined;
+  const terms = (f: string) => f === 'categories' || (f.startsWith('terms.') && !f.endsWith('.links'));
+  const hint = !compared || !input || !current ? undefined : isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : terms(current.field) ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.' : undefined;
   return (
     <Field label="Show" controlId={id}>
       <select id={id} className="select" value={rule === 'other' ? 'other' : (current?.field ?? '')} data-testid="entry-field-when" onChange={(e) => pickField(e.target.value)}>
@@ -231,7 +260,7 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
             (input && schema ? (
               <ConditionValueInput
                 key={`${node.id}:${current.field}:${current.test}`}
-                source={{ key: current.field, binding: key === '$entry' ? { $entry: current.field } : { $item: current.field }, schema, label: schema.label }}
+                source={sourceOf(current.field)!}
                 value={current.value}
                 label="Show value"
                 testId="entry-field-when-value"
