@@ -201,15 +201,19 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
   // was cut short) in place as the plan says it.
   const moves: boolean[] = [];
   const keep = new Set<number>();
+  /** What each generated file was when checked here (null: nothing there), to be checked again just before it is acted on. */
+  const seen = new Map<number, string | null>();
+  const hashAt = (abs: string) => fs.readFile(abs).then(sha, () => null);
   for (const [i, step] of plan.entries()) {
     // Only a file, or nothing yet, is replaced or taken away: never a folder or a pipe, which a read could wait on.
     const at = await fs.lstat(targets[i]).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
     if (at instanceof Error) throw new SyncCliError(`${step.rel} cannot be reached (${at.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : at.code}), so the sync was not finished.`);
     if (at && !at.isFile()) throw new SyncCliError(`${step.rel} is not a file, so the sync was not finished.`);
     // A generated file is only ever replaced or taken away while it is what the plan found, or already what it made.
-    if (step.was !== undefined && at) {
-      const now = sha(await fs.readFile(targets[i]));
-      if (now !== step.was && now !== step.sha) {
+    if (step.was !== undefined) {
+      const now = at ? await hashAt(targets[i]) : null;
+      seen.set(i, now);
+      if (now !== null && now !== step.was && now !== step.sha) {
         keep.add(i);
         moves.push(false);
         continue;
@@ -224,16 +228,36 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
     const copy = staged?.isFile() ? await fs.readFile(from) : null;
     const there = copy ? null : await fs.readFile(targets[i]).catch(() => null);
     const bytes = copy ?? there;
+    // A generated file that landed and was then taken away by someone else: left for the app to write again.
+    if (!bytes && step.was !== undefined) {
+      keep.add(i);
+      moves.push(false);
+      continue;
+    }
     if (!bytes || sha(bytes) !== step.sha) throw new SyncCliError(`${step.rel} of a sync that was cut short is ${bytes ? 'damaged' : 'missing'}, so the sync was not finished. Delete ${PENDING_DIR} and sync again.`);
     moves.push(!!copy);
   }
   for (const [i, step] of plan.entries()) {
+    // Looked at again just before it is acted on: an edit made while the others moved is kept too.
+    if (!keep.has(i) && seen.has(i) && (moves[i] || step.staged === null) && (await hashAt(targets[i])) !== seen.get(i)) keep.add(i);
     if (keep.has(i)) kept?.(step.rel);
     else if (step.staged === null) {
       await fs.rm(targets[i], { force: true });
       // A page taken away takes its route's folder with it, unless something else is in it.
       if (isGeneratedPath(step.rel)) await removeEmptyDirs(dirname(targets[i]), join(realpathSync(dir), step.rel.split('/')[0]));
     } else if (moves[i]) await moveInto(join(pending, step.staged), targets[i]);
+  }
+  // A generated file kept where it was to be taken away stays claimed as SiteOrigin Builder's (the hash it had), so the
+  // app and the next sync still say it was changed rather than lose track of it.
+  const unremoved = plan.filter((step, i) => keep.has(i) && step.staged === null && typeof step.was === 'string');
+  if (unremoved.length) {
+    const path = await inside(dir, MANIFEST_PATH);
+    const manifest = JSON.parse(await fs.readFile(path, 'utf8').catch(() => 'null')) as { files?: Record<string, string> } | null;
+    if (manifest && typeof manifest === 'object' && manifest.files && typeof manifest.files === 'object') {
+      for (const step of unremoved) manifest.files[step.rel] = step.was as string;
+      manifest.files = Object.fromEntries(Object.entries(manifest.files).sort());
+      await fs.writeFile(path, toJson(manifest));
+    }
   }
   await fs.rm(pending, { recursive: true, force: true });
   return true;
@@ -266,7 +290,7 @@ export async function commitWrites(dir: string, writes: readonly PlannedWrite[],
 }
 
 /** What a sync says of a generated file it kept because it was changed while the sync was writing. */
-const keptNote = (rel: string) => `${rel} was changed while the sync was writing it, so it was kept as it is. Open the project in SiteOrigin Builder and restore it in Project health, or delete it and sync again.`;
+const keptNote = (rel: string) => `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Builder and restore it in Project health.`;
 
 /** The secrets every source signs in with, from the environment, or why they cannot be read. */
 export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Record<string, string | undefined>>): Record<string, string> {
@@ -306,7 +330,8 @@ async function libraryImage(dir: string, img: SyncImage, name: string, known: re
   if (same) return { record: same.record };
   for (const dup of known.filter((a) => a.hash === hash && a.mime === img.mime)) {
     // In static/assets/, or held out of it by the export for drafts alone (heldLibraryFiles puts it back where a page shows it).
-    const there = (await fs.readFile(await inside(dir, dup.file)).catch(() => null)) ?? (isLibraryPath(dup.file) ? await readHeld(dir, dup.file) : null);
+    const at = await inside(dir, dup.file);
+    const there = (await fs.readFile(at).catch(() => null)) ?? (isLibraryPath(dup.file) && !(await fs.lstat(at).catch(() => null)) ? await readHeld(dir, dup.file) : null);
     if (there && sha(there) === hash) return { record: dup };
   }
   const file = `static/assets/${slugify(name) || 'image'}-${hash.slice(0, 8)}${img.ext}`;
@@ -495,6 +520,12 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.
     if (text === STATIC_PAGE_JS && ownRouteFiles(dir, rel, listed)) continue;
+    // Nor a route module beside the author's own of the same kind in TypeScript, which SvelteKit would refuse as a second.
+    const own = /^(src\/routes\/.*\+(?:page|layout)(?:\.server)?)\.js$/.exec(rel)?.[1];
+    if (own && !listed(`${own}.ts`) && (await fs.lstat(join(realpathSync(dir), ...`${own}.ts`.split('/'))).catch(() => null))) {
+      log(`${own}.ts is a file of your own, so SiteOrigin Builder's ${rel.split('/').pop()} was not written beside it.`);
+      continue;
+    }
     writes.push({ rel, data: text, was: hash });
     files[rel] = sha(text);
     delete pending[rel];
@@ -557,9 +588,15 @@ async function readHeld(dir: string, file: string): Promise<Buffer | null> {
  */
 async function heldLibraryFiles(dir: string, state: ProjectState, writes: readonly PlannedWrite[]): Promise<PlannedWrite[]> {
   const shown = writes.flatMap((w) => (typeof w.data === 'string' ? [w.data] : [])).join('\n');
+  // Only a library item the published site's documents name by its ID: words that merely spell out its address never
+  // bring a draft's picture into the website.
+  const { assets: _assets, ...documents } = publishedState(state);
+  void _assets;
+  const named = JSON.stringify(documents);
   const out: PlannedWrite[] = [];
   const seen = new Set<string>();
   for (const a of Object.values(state.assets.assets)) {
+    if (!named.includes(JSON.stringify(a.id))) continue;
     for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
       if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !shown.includes(`/${file.slice('static/'.length)}`)) continue;
       seen.add(file);

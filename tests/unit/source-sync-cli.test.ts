@@ -603,6 +603,23 @@ describe('an exported project with sources', () => {
     expect(readFileSync(join(dir, 'src/routes/y.svelte'), 'utf8')).toBe('y');
     expect(named).toEqual(['src/routes/x.svelte']);
     expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
+    // A removal kept for an edit stays claimed in the manifest as the app's, so it is still said to be changed.
+    mkdirSync(join(dir, 'src/routes/team/cy-lee'), { recursive: true });
+    writeFileSync(join(dir, page), 'edited');
+    mkdirSync(join(dir, 'siteorigin'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin/generated-manifest.json'), JSON.stringify({ files: { [page]: hash('generated') } }));
+    await commitWrites(dir, [{ rel: page, data: null, was: hash('generated') }, { rel: 'siteorigin/generated-manifest.json', data: JSON.stringify({ files: {} }) }]);
+    expect(readFileSync(join(dir, page), 'utf8')).toBe('edited');
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toEqual({ [page]: hash('generated') });
+    // One that landed and was then taken away before the plan was finished is left for the app; the rest lands.
+    mkdirSync(join(dir, PENDING_DIR), { recursive: true });
+    writeFileSync(join(dir, PENDING_DIR, '1'), 'z');
+    writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: 'src/routes/gone.svelte', staged: '0', sha: hash('g'), was: null }, { rel: 'src/routes/z.svelte', staged: '1', sha: hash('z'), was: null }]));
+    named.length = 0;
+    expect(await finishPending(dir, (rel) => named.push(rel))).toBe(true);
+    expect(named).toEqual(['src/routes/gone.svelte']);
+    expect(readFileSync(join(dir, 'src/routes/z.svelte'), 'utf8')).toBe('z');
+    expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
     // A generated file's step that does not say what it replaces is no plan of this script's.
     mkdirSync(join(dir, PENDING_DIR), { recursive: true });
     writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: page, staged: null }]));
