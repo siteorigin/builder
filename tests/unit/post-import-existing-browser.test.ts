@@ -39,6 +39,7 @@ const BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'commitPostImport' ? async (...a) => (window.__calls.push(['commit', ...a]), window.__result ?? { ok: true, imported: 1, updated: a[3] === 'update' ? 2 : 0 })
     : key === 'cancelPostImport' ? async (...a) => void window.__calls.push(['cancel', ...a])
+    : key === 'refreshPostImport' ? async (...a) => (window.__calls.push(['refresh', ...a]), await window.__reading, window.__refresh)
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -280,5 +281,59 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
     expect(await page.evaluate('window.__toasts')).toEqual(['Updated 1 page.']);
+  });
+
+  it('issue 2132: reads the export again with the post types ticked, and imports only the review it then shows', async () => {
+    const types = [
+      { type: 'post', count: 3, chosen: true },
+      { type: 'portfolio', count: 2, chosen: false }
+    ];
+    await open(preview([post('Autumn'), post('Winter'), post('Spring')], { postTypes: types }), 'post-import-types');
+    expect(await page.getByTestId('post-import-types').textContent()).toBe(' Posts 3 portfolio 2');
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 3 posts');
+    expect(await page.getByTestId('post-import-types-apply').count()).toBe(0);
+    // Ticked differently, the review must be read again before anything imports.
+    await page.getByRole('checkbox', { name: 'portfolio' }).check();
+    await page.getByRole('checkbox', { name: 'Posts' }).uncheck();
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    await page.evaluate(`window.__reading = new Promise((r) => (window.__go = r)); window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Wedding cake', { route: '/blog/wedding-cake/' }), post('Birthday cake', { route: '/blog/birthday-cake/' })], { id: 'r2', postTypes: types.map((t) => ({ ...t, chosen: t.type === 'portfolio' })) }) })}`);
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByText('Reading…').waitFor();
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    await page.evaluate('window.__go()');
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
+    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Wedding cake'), expect.stringContaining('Birthday cake')]);
+    // Focus goes back to the types, the button it was on being gone.
+    await page.waitForFunction('document.activeElement?.closest("[data-testid=post-import-types]") != null', undefined, { timeout: 5000 });
+    expect(await page.getByRole('checkbox', { name: 'portfolio' }).isChecked()).toBe(true);
+    expect(await page.getByRole('checkbox', { name: 'Posts' }).isChecked()).toBe(false);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', ['portfolio']],
+      ['commit', 'r2', 'w1', false, 'skip']
+    ]);
+  });
+
+  it('issue 2132: closes while the export is read again, canceling the review and the one read for it', async () => {
+    const types = [
+      { type: 'post', count: 1, chosen: true },
+      { type: 'portfolio', count: 2, chosen: false }
+    ];
+    await open(preview([post('Autumn')], { postTypes: types }), 'post-import-types');
+    await page.getByRole('checkbox', { name: 'portfolio' }).check();
+    await page.evaluate(`window.__reading = new Promise((r) => (window.__go = r)); window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Wedding cake')], { id: 'r2', postTypes: types }) })}`);
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByText('Reading…').waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.waitForFunction('window.__modal === null');
+    await page.evaluate('window.__go()');
+    await page.waitForFunction('window.__calls.length === 3');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', ['post', 'portfolio']],
+      ['cancel', 'r1'],
+      ['cancel', 'r2']
+    ]);
   });
 });

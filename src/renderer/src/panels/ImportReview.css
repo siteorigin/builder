@@ -84,6 +84,9 @@
   /* Skip or update the posts already in the project: the two choices under the count that says so. */
   .post-import-existing { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
   .post-import-existing label { display: inline-flex; align-items: center; gap: 6px; }
+  .post-import-types { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .post-import-types label { display: inline-flex; align-items: center; gap: 6px; }
+  .post-import-types-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
   .post-import-details { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; color: var(--text-2); }
   .post-import-line.full { flex-direction: column; gap: 2px; }
   .post-import-line-more { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

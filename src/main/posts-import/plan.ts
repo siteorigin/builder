@@ -130,7 +130,7 @@ export interface PlannedPage {
 export type ExistingPosts = 'skip' | 'update';
 
 export interface PostImportPlan {
-  source: { kind: ParsedSource['kind']; label: string; site?: string; siteKey?: string };
+  source: { kind: ParsedSource['kind']; label: string; site?: string; siteKey?: string; postTypes?: ParsedSource['postTypes'] };
   collection: { id: string; name: string; route: string; create: boolean };
   /** The collection's whole set of groupings after the import, when the import changes it. */
   taxonomies: Record<string, CollectionTaxonomy> | null;
@@ -905,7 +905,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const n = Object.keys(taxonomies[tax]?.terms ?? {}).length + over[tax].size;
     (overNew[tax] ? problems : updateProblems).push(`The posts bring ${newTerms[tax].length + over[tax].size} new ${tax}, which would give the collection ${n}: it can have at most ${MAX_TERMS}.`);
   }
-  if (!source.posts.length && !sourcePages.length) problems.push(`${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`);
+  if (!source.posts.length && !sourcePages.length)
+    // The post types it has are there to choose from in the review (#2132).
+    problems.push(source.postTypes?.some((t) => t.count && !t.chosen) ? `Choose the post types to import from ${source.label}.` : `${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`);
 
   // Each new page's old address, once the posts have theirs: its route when it kept it, sent on to it where it can be.
   const pageClaims = new Map<string, number>();
@@ -1182,7 +1184,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if (owner!.post) delete postAddresses[lower(r.from)];
   }
   const plan: PostImportPlan = {
-    source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}) },
+    source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
     termLabels: Object.fromEntries(Object.keys(TAXONOMIES).map((tax) => [tax, Object.fromEntries(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [id, v.label]))])) as PostImportPlan['termLabels'],

@@ -328,6 +328,14 @@ class ExportStopped extends Error {}
  * A website export the author can call off (#1891) until the moment its files are put in place: the signal that calls
  * it off, a way to say which stage it has reached, and that moment.
  */
+/** What a posts review read (#2132): its source, the collection it goes into, and the post types it offers. */
+interface PostReviewRead {
+  kind: PostImportKind;
+  file: string;
+  collectionId: string | null;
+  postTypes: string[];
+}
+
 interface SiteExportJob {
   signal: AbortSignal;
   stage(stage: ExportStage): void;
@@ -5101,7 +5109,7 @@ export class Controller {
    * waits on disk while the review is open (review-store.ts), or, when something stops it, only the reason does: for
    * each way of importing the posts already in the project (#1519), which is chosen when importing.
    */
-  private postImport: { id: string; session: ProjectSession; opening: string; revision: number; stored: StoredPlan | null; problems: Record<PostImportExisting, string | null>; realRoot: string } | null = null;
+  private postImport: { id: string; session: ProjectSession; opening: string; revision: number; stored: StoredPlan | null; problems: Record<PostImportExisting, string | null>; realRoot: string; read: PostReviewRead; refreshing?: boolean } | null = null;
   /** Reviews begun (and projects closed): a review that ends after a later one began, or its project closed, is no one's. */
   private postReviews = 0;
   /** Plans being kept or removed on disk: a close waits for them, so none outlives its project. */
@@ -5168,6 +5176,44 @@ export class Controller {
       file = r.filePaths[0];
     }
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    return this.planReview(s, opening, { kind, file, collectionId }, undefined, () => generation === this.postReviews);
+  }
+
+  /**
+   * Read review `id`'s WordPress export again with the post types `postTypes` chosen (#2132), into the same collection,
+   * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
+   * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
+   */
+  async refreshPostImport(id: string, opening: string, postTypes: string[]): Promise<PostImportReviewResult> {
+    const s = this.session;
+    const pending = this.postImport;
+    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (!s || pending.session !== s || opening !== pending.opening || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // One read again at a time: the first decides what the review becomes.
+    if (pending.refreshing) return { ok: false, message: 'The export is already being read again.' };
+    const offered = new Set(pending.read.postTypes);
+    if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
+    const target = postImportTargetProblem(s.state, pending.read.collectionId);
+    const pagesMayCome = (pending.read.collectionId === null || pending.read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
+    if (target && !pagesMayCome) return { ok: false, message: target };
+    const generation = this.postReviews;
+    // Read again, it is never imported as it was: the author is choosing other types (#2132).
+    pending.refreshing = true;
+    try {
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending);
+    } finally {
+      pending.refreshing = false;
+    }
+  }
+
+  /**
+   * Read `read.file` in the import reader and plan its import into `read.collectionId`, writing nothing, then put the
+   * review in place of any other while `current()` says it is still wanted. `postTypes`: the WordPress post types read
+   * as posts, the reader's default without.
+   */
+  private async planReview(s: ProjectSession, opening: string, { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>, postTypes: string[] | undefined, current: () => boolean): Promise<PostImportReviewResult> {
+    const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     const review = perf.span('posts.review', { kind });
     try {
       // The pages the reader links to and the project the plan is made against are the same revision of it.
@@ -5179,7 +5225,7 @@ export class Controller {
         // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
         // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages, postTypes);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -5187,7 +5233,7 @@ export class Controller {
       }
       if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
       // Another review began meanwhile: this one is no one's, so it is not planned.
-      if (generation !== this.postReviews) return { ok: false };
+      if (!current()) return { ok: false };
       if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
@@ -5205,9 +5251,9 @@ export class Controller {
         }
         // Still this project's latest review, and checked against the very revision it was made for.
         const gone = this.session !== s || opening !== this.workspaceKey || this.closing;
-        if (gone || generation !== this.postReviews || s.revision !== revision) {
+        if (gone || !current() || s.revision !== revision) {
           this.dropReview(stored);
-          return gone ? closed : generation !== this.postReviews ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+          return gone ? closed : !current() ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
         }
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
@@ -5227,12 +5273,12 @@ export class Controller {
       }
       const problems = { skip: skip.problems[0] ?? null, update: (update ?? skip).problems[0] ?? null };
       // Kept while the project closed or another review began: it is no one's.
-      if (generation !== this.postReviews || this.session !== s || opening !== this.workspaceKey || this.closing) {
+      if (!current() || this.session !== s || opening !== this.workspaceKey || this.closing) {
         this.dropReview(stored);
-        return generation !== this.postReviews ? { ok: false } : closed;
+        return !current() ? { ok: false } : closed;
       }
       // Pictures are read later from the very folder the reader checked them in, never one moved into its place.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, realRoot: source.realRoot });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, realRoot: source.realRoot, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) } });
       return { ok: true, preview };
     } finally {
       review();
@@ -5257,6 +5303,7 @@ export class Controller {
   private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
     // Taken, once: its plan on disk goes whatever comes of it.
     this.postImport = null;
     try {

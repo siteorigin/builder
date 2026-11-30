@@ -1547,6 +1547,11 @@ export interface PostImportPreview {
   source: string;
   /** The old site's address, when the export says. */
   site?: string;
+  /**
+   * A WordPress export's post types the import can bring as posts (#2132): `post` and the site's custom types, each with
+   * how many there are to bring and whether this review brings them. The author chooses again with refreshPostImport.
+   */
+  postTypes?: Array<{ type: string; count: number; chosen: boolean }>;
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
@@ -2108,6 +2113,11 @@ export interface BuilderApi {
      * project has none). The review holds until it is imported, cancelled, or another takes its place.
      */
     reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null): Promise<PostImportReviewResult>;
+    /**
+     * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
+     * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.
+     */
+    refreshPostImport(id: string, opening: string, postTypes: string[]): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
