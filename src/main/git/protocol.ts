@@ -22,7 +22,7 @@ export const VERSIONS_BRANCH = 'refs/heads/siteorigin-versions';
 export const BRANCH_RE = /^refs\/heads\/siteorigin-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /**
  * The publication's history (#1154): a branch of its own, never one with a saved version in it, and the one branch a
- * push sends to a host (#1157), there under the same name.
+ * push sends from (#1157), to the branch the project is connected to at its host (#2289; this name by default).
  */
 export const PUBLISH_BRANCH = 'refs/heads/siteorigin-publish';
 /** Who every commit of the publication's history is by (publicationIdentity), and no saved version is: a push checks it. */
@@ -218,7 +218,8 @@ export type GitOp =
   | { op: 'resolveRef'; root: string; ref: string }
   | { op: 'advanceRef'; root: string; ref: string; next: Oid; expected: Oid | null }
   | { op: 'push'; root: string; target: RemoteTarget; commit: Oid; secrets: string[] }
-  | { op: 'remoteTip'; target: RemoteTarget };
+  | { op: 'remoteTip'; target: RemoteTarget }
+  | { op: 'compareRemote'; root: string; target: RemoteTarget };
 
 export type GitRequest = ({ id: number } & GitOp) | { id: number; op: 'cancel'; target: number };
 export type GitReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: GitErrorCode; message: string; actual?: Oid | null };
@@ -241,14 +242,26 @@ export interface RemoteAuth {
 }
 
 /**
- * Where a push goes: an approved repository address (approveEndpoint), the one branch a publication is pushed to, and
- * the credential to answer the host with, if it asks. The worker gives the credential only to that address, only once
- * the host has asked for one, and never puts it in a URL, a file or a message.
+ * Where a push goes: an approved repository address (approveEndpoint), the one branch there a publication is pushed to
+ * (`refs/heads/<name>`, publishRefOk), and the credential to answer the host with, if it asks. The worker gives the
+ * credential only to that address, only once the host has asked for one, and never puts it in a URL, a file or a message.
  */
 export interface RemoteTarget {
   url: string;
-  ref: typeof PUBLISH_BRANCH;
+  ref: `refs/heads/${string}`;
   auth: RemoteAuth | null;
+}
+
+/**
+ * Where the host's branch stands against the publication's history here (#2289), as a push would find it: `absent`
+ * (the host has no such branch: a push makes it), `current` (it is at the publication last prepared), `behind` (it is
+ * at an earlier publication of this project: a push moves it forward), or `diverged` (it holds history of its own,
+ * which a push never overwrites). `tip` is the host's commit, `local` the publication branch's here (null: none yet).
+ */
+export interface RemoteComparison {
+  relation: 'absent' | 'current' | 'behind' | 'diverged';
+  tip: Oid | null;
+  local: Oid | null;
 }
 
 /** What a push did: the commit the host's branch was at before (null: it had none), and whether anything was sent. */

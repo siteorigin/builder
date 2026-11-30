@@ -9,6 +9,7 @@ import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -2417,6 +2418,21 @@ export interface BuilderApi {
     hostingEnv(bindingId: string): Promise<HostingEnvResult>;
     /** Set or replace one variable on the full site's target, to a value entered or the one in .env. Never sent back. */
     hostingSetEnv(request: HostingSetEnvRequest): Promise<HostingSetEnvResult>;
+    /** The Git repository the open project publishes to over HTTPS (#2289), or null: its address and branch, never a credential. */
+    gitRemoteStatus(): Promise<GitRemoteResult>;
+    /** Connect the open project to a Git repository, in place of any it had. The token is kept in the user's own file and never sent back. */
+    gitRemoteConnect(request: GitRemoteConnectRequest): Promise<GitRemoteResult>;
+    /** Disconnect the open project from its Git repository, forgetting the credential kept for it. */
+    gitRemoteDisconnect(): Promise<GitRemoteResult>;
+    /** Ask the host what the branch of connection `bindingId` holds against this project's publications. Sends and writes nothing. */
+    gitRemoteCheck(bindingId: string): Promise<GitRemoteCheckResult>;
+    /**
+     * Prepare the website's publication and push it to the branch of the connection the author was shown, fast-forward
+     * only: a branch holding history of its own is left as it is (`diverged`).
+     */
+    gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
+    /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
+    gitRemoteCancel(): Promise<void>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**

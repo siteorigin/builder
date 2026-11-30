@@ -236,6 +236,32 @@ const SOURCE_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
+/**
+ * The bridge with publishing to a Git repository answered (#2289): no connection at first, then the one each connect
+ * names; every call recorded on window.__calls, and a check and a publish answered as window.__check and
+ * window.__publish say. Never answers with the token.
+ */
+const GIT_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__remote = null;
+  window.__check = { ok: true, relation: 'absent', tip: null };
+  window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false };
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
+    : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
+    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__check)
+    : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
+    : key === 'gitRemoteCancel' ? async () => void window.__calls.push(['cancel'])
+    : key === 'gitRemoteDisconnect' ? async () => (window.__calls.push(['disconnect']), (window.__remote = null), { ok: true, remote: null })
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
 
@@ -1237,6 +1263,72 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate('window.__calls')).toEqual([]);
     expect(await page.locator('.export-progress').innerText()).toBe('');
     await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-card:not(.secondary)')`)).toBe(true);
+  });
+
+  it('connects a Git repository to a chosen branch, says what the branch holds, and publishes after the edits land (#2289)', async () => {
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE });
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    const section = page.getByTestId('git-publish');
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status']]);
+    const branch = section.getByLabel('Branch');
+    expect(await branch.inputValue()).toBe('siteorigin-publish');
+    // A full ref name, or nothing given, is said before anything is asked.
+    await branch.fill('refs/heads/main');
+    await expect.poll(() => section.getByRole('alert').innerText()).toContain('without “refs/heads/”');
+    await branch.fill('main');
+    await section.getByRole('button', { name: 'Connect' }).click();
+    await expect.poll(() => section.getByRole('alert').innerText()).toContain('https:// address');
+    await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
+    await section.getByLabel('Username').fill('publisher');
+    await section.getByLabel('Access token').fill('tok_0123456789abcdef');
+    await section.getByRole('button', { name: 'Connect' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }]);
+    await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
+    expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
+
+    // A branch with history of its own is said to be left as it is, before publishing.
+    await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
+    await section.getByRole('button', { name: 'Check branch' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    expect(await section.getByTestId('git-publish-outcome').getAttribute('role')).toBe('alert');
+    expect(await page.evaluate('window.__calls.at(-1)'), 'the connection shown is the one checked').toEqual(['check', 'rb_0123456789abcdef01234567']);
+    // Folded and opened again, what the check said stays.
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own');
+
+    // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for.
+    const held = await page.evaluateHandle('window.__holdEdits()');
+    await section.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect.poll(() => section.getByRole('button', { name: 'Stop publishing' }).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    // Free again at once, though the edits are still being saved.
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
+    expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).not.toBe('true');
+    await held.evaluate((f: () => void) => f());
+    await page.waitForTimeout(100);
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish' || c[0] === 'cancel')).toEqual([]);
+
+    // Publishing waits for the edits still being saved, then asks for the connection shown.
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await section.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Preparing the publication');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
+    // Everything else in the dialog waits for it.
+    expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).toBe('true');
+    await release.evaluate((f: () => void) => f());
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main” (c0ffee1).');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]]);
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
+
+    // A refusal from the host is said with what to do.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is.', actual: null }`);
+    await section.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('such as gh-pages');
+
+    await section.getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => section.getByLabel('Branch').inputValue()).toBe('main');
+    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['disconnect']);
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {

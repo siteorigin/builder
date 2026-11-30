@@ -258,13 +258,13 @@
   .export-note-since > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--green); }
   :is(.export-pages-toggle, .export-review-toggle, .export-inline-toggle, .export-details-toggle, .export-note-toggle, .export-blocker-toggle)[aria-expanded='true'] > svg { transform: rotate(90deg); }
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
-  .client-review { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .client-review-title { margin: 0; font-size: 13px; font-weight: 600; }
-  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
-  .client-review-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
-  .client-review-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-  .client-review-body[hidden] { display: none; }
-  .client-review-intro { margin: 0; color: var(--text-2); text-wrap: pretty; }
+  .client-review, .git-publish { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .client-review-title, .git-publish-title { margin: 0; font-size: 13px; font-weight: 600; }
+  .client-review-toggle, .git-publish-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
+  .client-review-toggle[aria-expanded='true'] > svg, .git-publish-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
+  .client-review-body, .git-publish-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+  .client-review-body[hidden], .git-publish-body[hidden] { display: none; }
+  .client-review-intro, .git-publish-intro { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .client-review-pages { margin: 0; padding: 0; border: 0; min-width: 0; }
   .client-review-pages legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
   .client-review-pages ul { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; border-radius: var(--r-sm); background: var(--panel-2); }
@@ -272,8 +272,8 @@
   .client-review-pages label > .grow { min-width: 0; overflow-wrap: anywhere; }
   .client-review-draft { flex: none; }
   .client-review-route { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
-  .client-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .client-review-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .client-review-actions, .git-publish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .client-review-hint, .git-publish-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
   .client-review-path { overflow-wrap: anywhere; color: var(--text-2); }
   .client-review-editions h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text); }
   .client-review-editions > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -282,8 +282,18 @@
   .client-review-editions > ul > li > .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .client-review-editions > ul > li > .grow > span, .client-review-editions code { color: var(--text-2); }
   .client-review-editions code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
-  .client-review-empty { margin: 0; color: var(--text-2); }
+  .client-review-empty, .git-publish-empty { margin: 0; color: var(--text-2); }
   .client-review-missing { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-weight: 400; }
   .client-review-missing li { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
   .client-review-missing li > svg, .scope-note .client-review-missing li > svg { flex: none; width: 12px; height: 12px; margin-top: 2px; align-self: flex-start; color: var(--red-ink); }
+  /* Publishing to a Git repository (#2289): folded like client review, its connection named or its form to connect. */
+  .git-publish-binding { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
+  .git-publish-binding dt { color: var(--text-2); }
+  .git-publish-binding dd { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .git-publish-binding dd > svg { flex: none; color: var(--text-2); }
+  .git-publish-binding code { font-family: var(--mono); font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
+  .git-publish-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .git-publish-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .git-publish-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--red); overflow-wrap: anywhere; }
+  .git-publish-problem > svg { flex: none; margin-top: 2px; }
 }

@@ -26,6 +26,7 @@ import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLi
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
+import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import './ExportModal.css';
 
@@ -785,6 +786,11 @@ export function ExportModal() {
   useEffect(() => api.on('export:progress', ({ id, ...p }: ExportProgress) => void (id && id === siteRun.current?.id && setStage(p as ExportStage))), []);
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
+  // Publishing to a Git repository (#2289) works in its own section too, and likewise holds everything else back.
+  const [gitBusy, setGitBusy] = useState<GitBusy | null>(null);
+  const sideBusy = !!reviewBusy || !!gitBusy;
+  // How the Git section stops its publish, for Escape while it runs.
+  const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const { routes: serverEndpoints, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
@@ -819,7 +825,7 @@ export function ExportModal() {
   const shortWindow = useShortWindow();
   const longLinks = draftLinks.length > LONG_LINK_LIST || shortWindow;
   // Anything that would close or replace the dialog, or change what an export makes, waits for either kind of work.
-  const locked = !!busy || !!reviewBusy;
+  const locked = !!busy || sideBusy;
   const close = () => !locked && setState({ modal: null });
   const blocked = readOnly || aiBusy || heldBack;
   // The last report stays until a new one replaces it, so cancelling the save picker on a retry keeps it to copy.
@@ -848,21 +854,21 @@ export function ExportModal() {
   const fix = shown && !shown.ok && shown.fixes?.length ? (
     <>
       {shown.fixes.map((d, i) => (
-        <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={!!reviewBusy} onClick={() => openEditorDestination(d)}>
+        <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={sideBusy} onClick={() => openEditorDestination(d)}>
           {fixLabel(d, getState())}
         </button>
       ))}
     </>
   ) : failedLayout ? (
-    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedLayout(failedLayout)}>
+    <button className="btn btn-sm btn-primary export-fix" disabled={sideBusy} onClick={() => openFailedLayout(failedLayout)}>
       Open the {failedLayout.label}
     </button>
   ) : failedPage ? (
-    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedPage(failedPage.id)}>
+    <button className="btn btn-sm btn-primary export-fix" disabled={sideBusy} onClick={() => openFailedPage(failedPage.id)}>
       Open the {failedPage.title} page
     </button>
   ) : shown && !shown.ok && shown.assetId ? (
-    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openAsset(shown.assetId!)}>
+    <button className="btn btn-sm btn-primary export-fix" disabled={sideBusy} onClick={() => openAsset(shown.assetId!)}>
       Open in Assets
     </button>
   ) : null;
@@ -878,7 +884,7 @@ export function ExportModal() {
       ...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? []),
       ...(choiceRef.current?.querySelectorAll<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ?? []),
       ...(closeButtonRef.current && !closeButtonRef.current.disabled ? [closeButtonRef.current] : [])
-    ].find((b) => !b.closest('.export-history, .client-review') && b.offsetParent !== null);
+    ].find((b) => !b.closest('.export-history, .client-review, .git-publish') && b.offsetParent !== null);
   // The dialog opens on its first control in the body, which can be a recent export below everything the body says.
   // Opened at Client review pages (from the command menu), it stays there, unfolded with its toggle focused.
   // Asked once: Client review mounted again later (after an export's result, say) keeps the fold the author left it in.
@@ -887,7 +893,7 @@ export function ExportModal() {
   useEffect(() => {
     const review = reviewFirst.current;
     reviewFirst.current = false;
-    if (review || !document.activeElement?.closest('.export-history, .client-review')) return;
+    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish')) return;
     firstControl()?.focus();
     rootRef.current?.parentElement?.scrollTo({ top: 0 });
   }, []);
@@ -936,7 +942,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
+    if (busy || sideBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -1170,7 +1176,7 @@ export function ExportModal() {
           </fieldset>
         </div>
       </div>
-      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || !!reviewBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
+      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || sideBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
         <span className="ico"><Globe size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
@@ -1198,7 +1204,7 @@ export function ExportModal() {
           </span>
         </span>
       </button>
-      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || sourceUnavailable || undefined} aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
+      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || sideBusy || sourceUnavailable || undefined} aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
@@ -1242,8 +1248,8 @@ export function ExportModal() {
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">
-        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || !!reviewBusy} />
-        <ContentModeSetting disabled={!!busy || !!reviewBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
+        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || sideBusy} />
+        <ContentModeSetting disabled={!!busy || sideBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
       </div>
     </div>
   );
@@ -1254,8 +1260,8 @@ export function ExportModal() {
       icon={<Upload />}
       describedBy={succeeded ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
-      busy={!!busy || !!reviewBusy}
-      onBusyEscape={busy === 'static' ? cancel : undefined}
+      busy={!!busy || sideBusy}
+      onBusyEscape={busy === 'static' ? cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
       footer={
         <>
           {!succeeded && choice}
@@ -1277,7 +1283,7 @@ export function ExportModal() {
               Cancel export
             </button>
           ) : (
-            <button ref={closeButtonRef} className="btn" onClick={close} disabled={!!busy || !!reviewBusy}>
+            <button ref={closeButtonRef} className="btn" onClick={close} disabled={!!busy || sideBusy}>
               Close
             </button>
           )}
@@ -1519,7 +1525,8 @@ export function ExportModal() {
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}
-            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} otherBusy={!!busy} busy={reviewBusy} onBusy={setReviewBusy} />}
+            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} otherBusy={!!busy || !!gitBusy} busy={reviewBusy} onBusy={setReviewBusy} />}
+            {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
           </>
         )}
       </div>

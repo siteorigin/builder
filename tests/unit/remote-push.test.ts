@@ -72,7 +72,18 @@ async function host() {
   return h;
 }
 
-const target = (h: GitHost, auth: RemoteTarget['auth'] = { username: USER, password: TOKEN }): RemoteTarget => ({ url: h.url, ref: PUBLISH_BRANCH, auth });
+const target = (h: GitHost, auth: RemoteTarget['auth'] = { username: USER, password: TOKEN }, ref: RemoteTarget['ref'] = PUBLISH_BRANCH): RemoteTarget => ({ url: h.url, ref, auth });
+/** Who stock Git commits as on the test host (https-git-server.ts): another history's author, as a README of a repository's own is. */
+const STOCK: Identity = { name: 'Stock Git', email: 'stock@example.invalid', timestamp: 1_790_000_500, timezoneOffset: 0 };
+
+/** A commit of the host's own on its branch `ref`, a README alone, as a repository made with one has: stock Git's, not a publication. */
+function readmeAt(h: GitHost, ref: string) {
+  const blob = h.git(['hash-object', '-w', '--stdin'], '# Our repository\n').trim();
+  const tree = h.git(['mktree'], `100644 blob ${blob}\tREADME.md\n`).trim();
+  const commit = h.git(['commit-tree', tree, '-m', 'Readme']).trim();
+  h.git(['update-ref', ref, commit]);
+  return commit;
+}
 
 /** A publication of `files` after `parent`, the branch moved to it. */
 async function publish(files: Record<string, string>, parent: string | null) {
@@ -262,7 +273,9 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const commit = await publish({ 'index.html': 'hi' }, null);
     for (const url of [h.url.replace('https:', 'http:'), h.url.replace('https://', `https://${USER}:${TOKEN}@`), `${h.url}?x=1`, `${h.url}/`])
       await expect(git.push(root, { url, ref: PUBLISH_BRANCH, auth: null }, commit)).rejects.toMatchObject({ code: 'invalid' });
-    await expect(git.push(root, { url: h.url, ref: VERSIONS_BRANCH as typeof PUBLISH_BRANCH, auth: null }, commit)).rejects.toMatchObject({ code: 'invalid' });
+    // Only a branch, named as Git names one (#2289): never a tag, a short name, or a name Git refuses.
+    for (const ref of ['refs/tags/main', 'main', 'refs/heads/', 'refs/heads/a..b', 'refs/heads/-x', 'refs/heads/x.lock', 'refs/heads/a b', 'refs/heads/HEAD', 'refs/heads/refs/heads/main'])
+      await expect(git.push(root, { url: h.url, ref: ref as RemoteTarget['ref'], auth: null }, commit), ref).rejects.toMatchObject({ code: 'invalid' });
     for (const auth of [{ username: 'a:b', password: TOKEN }, { username: USER, password: '' }, { username: USER, password: 'short' }, { username: USER, password: `${TOKEN}\nX-Evil: 1` }])
       await expect(git.push(root, target(h, auth), commit)).rejects.toMatchObject({ code: 'invalid' });
     expect(h.requests).toEqual([]);
@@ -372,15 +385,99 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
   });
 });
 
+describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to a branch the author chose (#2289)', { timeout: 30_000 }, () => {
+  it('makes and then moves forward `main` or a nested branch, from the publication’s own branch, writing nothing here', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const first = await publish({ 'index.html': 'one' }, null);
+    for (const ref of ['refs/heads/main', 'refs/heads/release/docs'] as const) {
+      const before = repoFiles();
+      expect(await git.push(root, target(h, undefined, ref), first)).toEqual({ previous: null, uploaded: true });
+      expect(h.git(['rev-parse', ref]).trim()).toBe(first);
+      expect(repoFiles(), 'the push wrote nothing in the versions repository').toEqual(before);
+    }
+    const second = await publish({ 'index.html': 'two' }, first);
+    expect(await git.push(root, target(h, undefined, 'refs/heads/main'), second)).toEqual({ previous: first, uploaded: true });
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim().split('\n').sort()).toEqual([`refs/heads/main ${second}`, `refs/heads/release/docs ${first}`]);
+    expect(await git.push(root, target(h, undefined, 'refs/heads/release/docs'), second)).toEqual({ previous: first, uploaded: true });
+    expect(h.git(['rev-parse', 'refs/heads/release/docs']).trim()).toBe(second);
+    expect(await git.remoteTip(target(h, undefined, 'refs/heads/main'))).toBe(second);
+  });
+
+  it('never overwrites a branch that holds history of its own, and sends nothing to it', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const commit = await publish({ 'index.html': 'hi' }, null);
+    let readme = '';
+    for (const ref of ['refs/heads/main', 'refs/heads/gh-pages'] as const) {
+      readme = readmeAt(h, ref);
+      await expect(git.push(root, target(h, undefined, ref), commit)).rejects.toMatchObject({ code: 'diverged', actual: readme });
+      expect(pushes(h)).toEqual([]);
+      expect(h.git(['rev-parse', ref]).trim(), 'the README is still there').toBe(readme);
+    }
+    // A tag of the same name, or a longer branch name, is not the branch: it is made beside them.
+    h.git(['update-ref', 'refs/tags/pages', readme]);
+    h.git(['update-ref', 'refs/heads/pages-old', readme]);
+    expect(await git.remoteTip(target(h, undefined, 'refs/heads/pages'))).toBeNull();
+    expect(await git.push(root, target(h, undefined, 'refs/heads/pages'), commit)).toEqual({ previous: null, uploaded: true });
+    expect(h.git(['rev-parse', 'refs/heads/pages-old', 'refs/tags/pages']).trim().split('\n')).toEqual([readme, readme]);
+  });
+
+  it('never builds on another history even when the publication was made to follow the branch’s commit', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const readme = readmeAt(h, 'refs/heads/main');
+    // The same README commit here, the publication's branch pointed at it some other way, and a publication after it:
+    // a fast-forward of the host's branch, which would take the README's history over as the website's.
+    const repo = openRepo(root);
+    await repo.init();
+    const foreign = await repo.writeCommit({ tree: await repo.writeFiles([{ path: 'README.md', bytes: text('# Our repository\n') }]), parents: [], author: STOCK, committer: STOCK, message: 'Readme\n' });
+    expect(foreign).toBe(readme);
+    await repo.advanceRef(PUBLISH_BRANCH, foreign, null);
+    const after = await publish({ 'index.html': 'hi' }, foreign);
+    await expect(git.push(root, target(h, undefined, 'refs/heads/main'), after)).rejects.toMatchObject({ code: 'invalid' });
+    expect(pushes(h)).toEqual([]);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(readme);
+    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/main')).catch((e: unknown) => e)).toMatchObject({ code: 'invalid' });
+  });
+
+  it('says where the host’s branch stands against the publications here, sending and writing nothing', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const main = target(h, undefined, 'refs/heads/main');
+    // No repository here yet: nothing is made.
+    expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: null });
+    expect(() => statSync(join(root, '.siteorigin'))).toThrow();
+    const first = await publish({ 'index.html': 'one' }, null);
+    expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: first });
+    await git.push(root, main, first);
+    expect(await git.compareRemote(root, main)).toEqual({ relation: 'current', tip: first, local: first });
+    // Several publications ahead of the host, not only one.
+    const second = await publish({ 'index.html': 'three' }, await publish({ 'index.html': 'two' }, first));
+    const before = repoFiles();
+    expect(await git.compareRemote(root, main)).toEqual({ relation: 'behind', tip: first, local: second });
+    expect(repoFiles()).toEqual(before);
+    const readme = readmeAt(h, 'refs/heads/pages');
+    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/pages'))).toEqual({ relation: 'diverged', tip: readme, local: second });
+    expect(pushes(h)).toHaveLength(1);
+    // Signed in with the wrong token, the host's refusal is said as one.
+    await expect(git.compareRemote(root, target(h, { username: USER, password: `${TOKEN}-wrong` }, 'refs/heads/main'))).rejects.toMatchObject({ code: 'auth-rejected' });
+  });
+});
+
 describe('the push’s view of the versions repository (#1157)', () => {
   it('drops the one note a landed push makes, once, and refuses every other write', async () => {
     const calls: string[] = [];
     const record = (name: string) => async () => void calls.push(name);
     const files = Object.fromEntries(['readFile', 'writeFile', 'mkdir', 'rmdir', 'unlink', 'stat', 'lstat', 'readdir', 'readlink', 'symlink', 'chmod'].map((k) => [k, record(k)])) as unknown as Parameters<typeof readOnly>[1];
-    const fs = readOnly(join(root, 'versions.git'), files).promises;
+    const fs = readOnly(join(root, 'versions.git'), files, PUBLISH_BRANCH).promises;
     const note = `${join(root, 'versions.git').replace(/\\/g, '/')}/refs/remotes/origin/siteorigin-publish`;
     await expect(fs.writeFile(note, 'x\n')).resolves.toBeUndefined();
     await expect(fs.writeFile(note, 'x\n')).rejects.toMatchObject({ code: 'EROFS' });
+    // The note for the branch pushed to (#2289), in the folders its name makes; never another branch's.
+    const nested = readOnly(join(root, 'versions.git'), files, 'refs/heads/release/docs').promises;
+    await expect(nested.writeFile(note, 'x\n')).rejects.toMatchObject({ code: 'EROFS' });
+    await expect(nested.writeFile(`${join(root, 'versions.git').replace(/\\/g, '/')}/refs/remotes/origin/release/docs`, 'x\n')).resolves.toBeUndefined();
     await expect(fs.writeFile(join(root, 'versions.git', 'config'), '')).rejects.toMatchObject({ code: 'EROFS' });
     for (const write of ['mkdir', 'rmdir', 'unlink', 'symlink', 'chmod'] as const) await expect((fs[write] as (p: string) => Promise<void>)(join(root, 'versions.git', 'refs'))).rejects.toMatchObject({ code: 'EROFS' });
     await fs.readFile(join(root, 'versions.git', 'HEAD'));
@@ -404,7 +501,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const looks: unknown[] = [];
     const git: RemoteGit = {
       push: async () => Promise.reject(new GitError('outcome-unknown', 'lost')),
-      remoteTip: async (target, opts) => (looks.push({ target, opts }), tip())
+      remoteTip: async (target, opts) => (looks.push({ target, opts }), tip()),
+      compareRemote: async () => Promise.reject(new Error('not asked'))
     };
     return { git, looks };
   };
@@ -413,6 +511,10 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const landed = lostPush(async () => PINNED);
     expect(await httpsGitTransport(landed.git, { lookupMs: 50 }).push(root, request())).toEqual({ commit: PINNED, uploaded: true, reconciled: true, receipt: null });
     expect(landed.looks).toEqual([{ target: { url: 'https://git.example/site.git', ref: PUBLISH_BRANCH, auth: { username: USER, password: TOKEN } }, opts: { timeoutMs: 50 } }]);
+    // Settled by the very branch pushed to (#2289), not the default one.
+    const onMain = lostPush(async () => PINNED);
+    await httpsGitTransport(onMain.git, { lookupMs: 50 }).push(root, request({ ref: 'refs/heads/main' }));
+    expect(onMain.looks).toMatchObject([{ target: { ref: 'refs/heads/main' } }]);
     // Still where it was, at none, or no answer: the host may yet take it.
     for (const tip of [async () => OLD, async () => null, async () => Promise.reject(new GitError('unreachable', 'down'))])
       await expect(httpsGitTransport(lostPush(tip).git).push(root, request())).rejects.toMatchObject({ code: 'outcome-unknown' });
@@ -427,7 +529,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
         calls.push(['tip', opts?.signal]);
         controller.abort();
         return PINNED;
-      }
+      },
+      compareRemote: async () => Promise.reject(new Error('not asked'))
     };
     await expect(httpsGitTransport(git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(calls).toEqual([
@@ -443,19 +546,20 @@ describe('settling a push whose reply was lost (#1157)', () => {
     await expect(httpsGitTransport(stopped.git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(stopped.looks).toEqual([]);
     const looks: unknown[] = [];
-    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED) };
+    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')) };
     await expect(httpsGitTransport(refused).push(root, request())).rejects.toMatchObject({ code: 'auth-rejected' });
     expect(looks).toEqual([]);
   });
 
   it('asks for the credential only for the approved address, and refuses any other branch or address first', async () => {
     const asked: string[] = [];
-    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null };
+    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }) };
     const t = httpsGitTransport(git);
     await t.push(root, request({ credentials: async (url) => (asked.push(url), null) }));
     expect(asked).toEqual(['https://git.example/site.git']);
-    await expect(t.push(root, request({ endpoint: 'https://git.example/site.git/' }))).rejects.toMatchObject({ code: 'invalid' });
-    await expect(t.push(root, request({ ref: VERSIONS_BRANCH as typeof PUBLISH_BRANCH }))).rejects.toMatchObject({ code: 'invalid' });
+    const record = async (url: string) => (asked.push(url), null);
+    await expect(t.push(root, request({ endpoint: 'https://git.example/site.git/', credentials: record }))).rejects.toMatchObject({ code: 'invalid' });
+    for (const ref of ['refs/tags/main', 'main', 'refs/heads/a..b', 'refs/heads/a@{b}']) await expect(t.push(root, request({ ref: ref as PushRequest['ref'], credentials: record }))).rejects.toMatchObject({ code: 'invalid' });
     await expect(t.push(root, request({ commit: 'HEAD' }))).rejects.toMatchObject({ code: 'invalid' });
     expect(asked).toHaveLength(1);
   });
@@ -463,21 +567,23 @@ describe('settling a push whose reply was lost (#1157)', () => {
 
 describe('the publishing credential store (#1157)', () => {
   const ID = 'rb_0123456789abcdef01234567';
-  const owner = () => ({ projectId: 'p_abc', dir: root, url: 'https://git.example/site.git' });
+  const owner = () => ({ projectId: 'p_abc', dir: root, url: 'https://git.example/site.git', branch: 'siteorigin-publish' });
 
-  it('gives a credential out only for the binding, project, folder and address it was kept for, from a file only the user reads', async () => {
+  it('gives a credential out only for the binding, project, folder, address and branch it was kept for, from a file only the user reads', async () => {
     const file = join(root, 'remote-credentials.json');
     const store = createRemoteCredentialStore(() => file);
     await store.set(ID, owner(), { username: ` ${USER} `, token: `${TOKEN}\n` });
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(await store.resolve(ID, owner())).toEqual({ username: USER, token: TOKEN });
-    for (const other of [{ projectId: 'p_other' }, { dir: join(root, 'copy') }, { url: 'https://git.example/other.git' }]) expect(await store.resolve(ID, { ...owner(), ...other })).toBeNull();
+    for (const other of [{ projectId: 'p_other' }, { dir: join(root, 'copy') }, { url: 'https://git.example/other.git' }, { branch: 'main' }]) expect(await store.resolve(ID, { ...owner(), ...other })).toBeNull();
     expect(await store.resolve('rb_ffffffffffffffffffffffff', owner())).toBeNull();
     expect(await store.values()).toEqual([TOKEN]);
     await expect(store.set(ID, owner(), { username: 'a:b', token: TOKEN })).rejects.toThrow();
     await expect(store.set(ID, { ...owner(), url: 'http://git.example/site.git' }, { username: USER, token: TOKEN })).rejects.toThrow();
+    await expect(store.set(ID, { ...owner(), branch: 'refs/heads/main' }, { username: USER, token: TOKEN })).rejects.toThrow();
     await expect(store.set('p_abc', owner(), { username: USER, token: TOKEN })).rejects.toThrow();
-    await store.forget(ID, owner());
+    // The binding's address or branch changed on disk: disconnecting this project, in this folder, still lets it go.
+    await store.forget(ID, { ...owner(), url: 'https://git.example/other.git', branch: 'main' });
     expect(await store.resolve(ID, owner())).toBeNull();
   });
 
@@ -513,7 +619,7 @@ describe('the publishing credential store (#1157)', () => {
     const outside = join(root, 'outside');
     mkdirSync(project);
     mkdirSync(outside);
-    const state = { binding: { id: ID, provider: 'https-git' as const, url: 'https://git.example/site.git', site: null }, content: null, acknowledged: null, receipt: null };
+    const state = { binding: { id: ID, provider: 'https-git' as const, url: 'https://git.example/site.git', branch: 'siteorigin-publish', site: null }, content: null, acknowledged: null, receipt: null };
     await writeRemoteState(outside, state);
     // A junction on Windows, which needs no administrator to make.
     symlinkSync(join(outside, '.siteorigin'), join(project, '.siteorigin'), process.platform === 'win32' ? 'junction' : 'dir');

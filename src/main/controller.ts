@@ -57,8 +57,9 @@ import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/imag
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import { gitClient, remoteGitClient } from './git/process';
-import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, PUBLISH_BRANCH, type GitRepository, type Oid } from './git/protocol';
-import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
+import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type Oid } from './git/protocol';
+import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
+import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
@@ -955,6 +956,18 @@ function decodeURIComponentSafe(v: string): string {
     return v;
   }
 }
+
+/** Whether two remote bindings are the same connection: the same ID, to the same address and branch. */
+const sameBinding = (a: RemoteBinding, b: RemoteBinding) => a.id === b.id && a.url === b.url && a.branch === b.branch;
+
+/** Said when an action asked for one connection to a host finds another (#2289): connected again, or changed on disk. */
+const BINDING_CHANGED = 'Where this project publishes to has changed since. Check it, then try again.';
+
+/** A Git repository's binding as the editor is shown it (#2289): never a credential. */
+const shownRemote = (state: RemoteState | null): GitRemote | null => (state ? { bindingId: state.binding.id, url: state.binding.url, branch: state.binding.branch, acknowledged: state.acknowledged } : null);
+
+/** A failure as the editor is sent it: only its code, words and the commit it names. */
+const shownRemoteFailure = (f: RemoteFailure): GitRemoteFailure => ({ ok: false, code: f.code, message: f.message, ...(f.actual !== undefined ? { actual: f.actual } : {}) });
 
 function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailure {
   if (e instanceof GitError) return { ok: false, code: e.code, message: redactSecrets(e.message, secrets), ...(e.actual !== undefined && (e.code === 'diverged' || e.code === 'conflict') ? { actual: e.actual } : {}) };
@@ -2427,6 +2440,8 @@ export class Controller {
       // The project's tests ran in its folder, which is another app's now.
       void this.stopProjectChecks();
       this.prepareAbort?.abort();
+      // Its publication is another app's to publish now.
+      this.gitPublishRun?.abort();
       // A private copy's preview goes on only where there is still a project to copy.
       if (!this.stage || previewUnavailable(session)) void this.dev?.stop();
       void this.startRuntime().catch(() => undefined);
@@ -3996,6 +4011,8 @@ export class Controller {
   }
 
   private async closeNow() {
+    // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away.
+    this.gitPublishRun?.abort();
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     for (const w of this.watchers) w.close();
@@ -7191,6 +7208,7 @@ export class Controller {
   cancelSiteExports() {
     for (const e of this.siteExports) if (!e.committed) e.abort.abort();
     this.hostingRun?.abort.abort();
+    this.gitPublishRun?.abort();
   }
 
   /** What a website export says once it was called off: by the author (#1891), or by its project going away. */
@@ -7747,7 +7765,11 @@ export class Controller {
     }
   }
 
-  private async preparePublicationNow(s: ProjectSession | null): Promise<PreparedPublication> {
+  /**
+   * `signal`: the publish it is prepared for (gitRemotePublish), stopped with it. `follows`: the publication the host
+   * holds, which this one follows in place of the last prepared here (commitPublication's `after`).
+   */
+  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -7778,7 +7800,7 @@ export class Controller {
       if (this.session !== s) return closed;
       let prepared: Awaited<ReturnType<typeof commitPublication>>;
       try {
-        prepared = await commitPublication(repo, made.files, last);
+        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}) });
       } catch (e) {
         return told(publicationFailed(e));
       }
@@ -7837,9 +7859,9 @@ export class Controller {
   /** The credentials pushes sign in with: the user's own file in the app's data folder, never the project. */
   remoteCredentials: RemoteCredentialStore = createRemoteCredentialStore(() => join(app.getPath('userData'), REMOTE_CREDENTIALS_FILE));
 
-  /** Who a credential for the open project is kept for: the project, its folder as it is now, and the repository address. */
-  private credentialOwner(s: ProjectSession, url: string): CredentialOwner {
-    return { projectId: s.state.manifest.projectId, dir: canonicalDir(s.dir), url };
+  /** Who a credential for the open project is kept for: the project, its folder as it is now, and the repository address and branch. */
+  private credentialOwner(s: ProjectSession, binding: Pick<RemoteBinding, 'url' | 'branch'>): CredentialOwner {
+    return { projectId: s.state.manifest.projectId, dir: canonicalDir(s.dir), url: binding.url, branch: binding.branch };
   }
 
   /** Why where `s` is published to cannot be changed now (it is not the open project, or is open read-only), or null. */
@@ -7851,17 +7873,17 @@ export class Controller {
 
   /**
    * Change the remote state of `s` with `f`: only while it is the open project, writable and the app's, and only when
-   * it is connected through `binding` still (null: through any). Says whether it was written; a failure to write is
-   * no failure of what it records, which the next push or status finds again.
+   * it is connected through `binding` still, to the same address and branch (null: through any). Says whether it was
+   * written; a failure to write is no failure of what it records, which the next push or status finds again.
    */
-  private async recordRemote(s: ProjectSession, binding: string | null, f: (state: RemoteState) => RemoteState): Promise<boolean> {
+  private async recordRemote(s: ProjectSession, binding: RemoteBinding | null, f: (state: RemoteState) => RemoteState): Promise<boolean> {
     if (s.readOnly) return false;
     let wrote = false;
     try {
       // Read and written while this app holds the project, so another that took it over meanwhile is never written over.
       await this.writeFence(s)(async () => {
         const state = await readRemoteState(s.dir);
-        if (!state || (binding !== null && state.binding.id !== binding)) return;
+        if (!state || (binding !== null && !sameBinding(state.binding, binding))) return;
         await writeRemoteState(s.dir, f(state));
         wrote = true;
       });
@@ -7885,11 +7907,12 @@ export class Controller {
   }
 
   /**
-   * Connect the open project to a host: its repository at `url` (HTTPS, approved), signed in to with `username` and
-   * `token`, which are kept in the user's own credential file under a new binding, never in the project. A binding it
-   * had goes, with its credential and what was known of it. For the main process alone: no window ever sends a token.
+   * Connect the open project to a host: its repository at `url` (HTTPS, approved), published to on `branch` there
+   * (`siteorigin-publish` when none is named; #2289), signed in to with `username` and `token`, which are kept in the
+   * user's own credential file under a new binding, never in the project. A binding it had goes, with its credential
+   * and what was known of it. The editor sends the token only here (gitRemoteConnect), and is never sent it back.
    */
-  bindRemote(opts: { url: string; username: string; token: string; site?: string | null }): Promise<RemoteResult> {
+  bindRemote(opts: { url: string; username: string; token: string; branch?: string; site?: string | null }): Promise<RemoteResult> {
     const s = this.session;
     return this.onePublication(async (): Promise<RemoteResult> => {
       const blocked = await this.remoteBlocked(s);
@@ -7902,12 +7925,15 @@ export class Controller {
       }
       const site = opts.site ?? null;
       if (site !== null && !opaqueOk(site)) return { ok: false, code: 'invalid', message: 'That is not a site name the app can keep.' };
-      // The project keeps the address and the site's name: neither may carry the token, as it is or as an address spells it.
+      const branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
+      const problem = publishBranchProblem(branch);
+      if (problem) return { ok: false, code: 'invalid', message: problem };
+      // The project keeps the address, the branch and the site's name: none may carry the token, as it is or as an address spells it.
       const token = typeof opts.token === 'string' ? opts.token.trim() : '';
-      if (token.length >= MIN_REMOTE_TOKEN && [url, site ?? ''].some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token)))
-        return { ok: false, code: 'invalid', message: 'The repository address or site name holds the token. Give the token on its own.' };
-      const state: RemoteState = { binding: { id: `rb_${randomBytes(12).toString('hex')}`, provider: 'https-git', url, site }, content: null, acknowledged: null, receipt: null };
-      const owner = this.credentialOwner(s, url);
+      if (token.length >= MIN_REMOTE_TOKEN && [url, branch, site ?? ''].some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token)))
+        return { ok: false, code: 'invalid', message: 'The repository address, branch or site name holds the token. Give the token on its own.' };
+      const state: RemoteState = { binding: { id: `rb_${randomBytes(12).toString('hex')}`, provider: 'https-git', url, branch, site }, content: null, acknowledged: null, receipt: null };
+      const owner = this.credentialOwner(s, state.binding);
       try {
         await this.remoteCredentials.set(state.binding.id, owner, { username: opts.username, token: opts.token });
       } catch (e) {
@@ -7924,7 +7950,7 @@ export class Controller {
         return failed ? { ok: false, code: 'failed', message: 'Where the project is published to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
       }
       const replaced = old as RemoteState | null;
-      if (replaced) await this.remoteCredentials.forget(replaced.binding.id, this.credentialOwner(s, replaced.binding.url)).catch(() => undefined);
+      if (replaced) await this.remoteCredentials.forget(replaced.binding.id, this.credentialOwner(s, replaced.binding)).catch(() => undefined);
       return { ok: true, state };
     });
   }
@@ -7944,14 +7970,14 @@ export class Controller {
       if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project is published to could not be forgotten.' } : { ok: false, code: 'read-only', message: READ_ONLY };
       const removed = old as RemoteState | null;
       // Only this project's, in this folder: a copy of it made outside the app leaves the original's credential alone.
-      if (removed) await this.remoteCredentials.forget(removed.binding.id, this.credentialOwner(s, removed.binding.url)).catch(() => undefined);
+      if (removed) await this.remoteCredentials.forget(removed.binding.id, this.credentialOwner(s, removed.binding)).catch(() => undefined);
       return { ok: true, state: null };
     });
   }
 
   /**
    * Push the open project's prepared publication to its host: `commit` (by default the publication last prepared),
-   * which must be the publication branch's commit, sent to the host's publication branch, fast-forward only. A host
+   * which must be the publication branch's commit, sent to the branch the project is connected to, fast-forward only. A host
    * already holding it is sent nothing; a reply lost once the push was sent is settled by the host's branch; a host
    * whose branch went its own way is left as it is (`diverged`, with the commit it has). Once the host holds the
    * commit, the project's remote state says so.
@@ -7961,7 +7987,8 @@ export class Controller {
     return this.onePublication(() => timed('controller.pushPublication', () => this.pushPublicationNow(s, opts), (r) => ({ ok: r?.ok ?? false }))());
   }
 
-  private async pushPublicationNow(s: ProjectSession | null, opts: { commit?: Oid; signal?: AbortSignal }): Promise<PushPublicationResult> {
+  /** `binding`: the binding the push was asked for: one changed since pushes nothing. */
+  private async pushPublicationNow(s: ProjectSession | null, opts: { commit?: Oid; signal?: AbortSignal; binding?: string }): Promise<PushPublicationResult> {
     const blocked = await this.remoteBlocked(s);
     if (blocked || !s) return blocked!;
     let state: RemoteState | null;
@@ -7969,6 +7996,7 @@ export class Controller {
     try {
       state = await readRemoteState(s.dir);
       if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a host yet.' };
+      if (opts.binding !== undefined && state.binding.id !== opts.binding) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
       tip = (await publishedTree(this.repository(s.dir)))?.commit ?? null;
     } catch (e) {
       return remoteFailed(e);
@@ -7981,7 +8009,7 @@ export class Controller {
     // address: without one (a copy of the folder, an address changed outside the app) the host is never contacted.
     let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
     try {
-      credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding.url));
+      credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
     } catch (e) {
       return remoteFailed(e);
     }
@@ -7990,11 +8018,13 @@ export class Controller {
     const secrets = await this.publicationSecrets(s);
     if ('failed' in secrets) return { ok: false, code: 'failed', message: secrets.failed.replace('so it was not prepared', 'so it was not pushed') };
     const tokens = [credential.token, ...secrets.values];
+    // The project closed, or another app took it over, while the credential and secrets were read: nothing is sent.
+    if (this.session !== s || this.closing || s.readOnly || opts.signal?.aborted || !(await s.stillOwner())) return { ok: false, code: 'closed', message: 'The project was closed before it was published, so nothing was sent.' };
     try {
       const outcome = await this.remoteTransport.push(s.dir, {
         endpoint: binding.url,
         binding: binding.id,
-        ref: PUBLISH_BRANCH,
+        ref: publishBranchRef(binding.branch),
         commit,
         // Only for the binding's own address.
         credentials: async (url) => (url === binding.url ? credential : null),
@@ -8002,7 +8032,7 @@ export class Controller {
         ...(opts.signal ? { signal: opts.signal } : {})
       });
       const at = new Date().toISOString();
-      await this.recordRemote(s, binding.id, (st) => ({ ...st, acknowledged: { commit, at }, receipt: outcome.receipt ?? st.receipt }));
+      await this.recordRemote(s, binding, (st) => ({ ...st, acknowledged: { commit, at }, receipt: outcome.receipt ?? st.receipt }));
       return { ok: true, commit, uploaded: outcome.uploaded, reconciled: outcome.reconciled };
     } catch (e) {
       return remoteFailed(e, tokens);
@@ -8029,8 +8059,137 @@ export class Controller {
       if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a host yet.' };
       if (state.acknowledged?.commit !== r.commit) return { ok: false, code: 'conflict', message: 'A deployment is only kept for the commit the host last took.', actual: state.acknowledged?.commit ?? null };
       const next = { ...state, receipt: r };
-      if (!(await this.recordRemote(s, state.binding.id, () => next))) return { ok: false, code: 'failed', message: 'The deployment could not be kept.' };
+      if (!(await this.recordRemote(s, state.binding, () => next))) return { ok: false, code: 'failed', message: 'The deployment could not be kept.' };
       return { ok: true, state: next };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // The editor's way to publish to a Git repository (#2289)
+  // -------------------------------------------------------------------------
+
+  /** The publish to a Git repository under way: called off when its project closes, is taken over, or its editor goes away, or at the author's word (gitRemoteCancel). */
+  private gitPublishRun: AbortController | null = null;
+
+  /** Stop the publish to a Git repository under way, at the author's word: a push the host already took is said as unknown, never as stopped. */
+  gitRemoteCancel(): void {
+    this.gitPublishRun?.abort(STOPPED);
+  }
+
+  /** The Git repository the open project publishes to, and what the host last acknowledged, or null: never a credential. */
+  async gitRemoteStatus(): Promise<GitRemoteResult> {
+    const r = await this.remoteStatus();
+    return r.ok ? { ok: true, remote: shownRemote(r.state) } : shownRemoteFailure(r);
+  }
+
+  /**
+   * Connect the open project to the Git repository the editor names (bindRemote): `url`, `branch` there, and the
+   * `username` and `token` to sign in with. Nothing is sent to the host until the project is checked or published.
+   */
+  async gitRemoteConnect(request: unknown): Promise<GitRemoteResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (typeof r.url !== 'string' || typeof r.username !== 'string' || typeof r.token !== 'string' || typeof r.branch !== 'string')
+      return { ok: false, code: 'invalid', message: 'Give the repository’s address, the branch, a username and an access token.' };
+    const bound = await this.bindRemote({ url: r.url, username: r.username, token: r.token, branch: r.branch });
+    return bound.ok ? { ok: true, remote: shownRemote(bound.state) } : shownRemoteFailure(bound);
+  }
+
+  /** Disconnect the open project from its Git repository (unbindRemote), forgetting the credential kept for it. */
+  async gitRemoteDisconnect(): Promise<GitRemoteResult> {
+    const r = await this.unbindRemote();
+    return r.ok ? { ok: true, remote: null } : shownRemoteFailure(r);
+  }
+
+  /**
+   * Ask the host where the branch of connection `bindingId` stands against the project's publications (RemoteComparison):
+   * whether publishing would make it, move it forward, or find history of its own there and leave it. Sends nothing
+   * and writes nothing, so a project open read-only can be checked too.
+   */
+  gitRemoteCheck(bindingId: unknown): Promise<GitRemoteCheckResult> {
+    const s = this.session;
+    return this.onePublication(async (): Promise<GitRemoteCheckResult> => {
+      if (!s || this.session !== s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+      let state: RemoteState | null;
+      try {
+        state = await readRemoteState(s.dir);
+      } catch (e) {
+        return shownRemoteFailure(remoteFailed(e));
+      }
+      if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
+      if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+      const { binding } = state;
+      let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
+      try {
+        credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
+      } catch (e) {
+        return shownRemoteFailure(remoteFailed(e));
+      }
+      if (!credential) return { ok: false, code: 'auth-rejected', message: 'No credential is saved for this project here, so the host was not asked. Connect the project to its repository again.' };
+      try {
+        const c = await this.remoteTransport.compare(s.dir, { endpoint: binding.url, binding: binding.id, ref: publishBranchRef(binding.branch), credentials: async (url) => (url === binding.url ? credential : null) });
+        return { ok: true, relation: c.relation, tip: c.tip };
+      } catch (e) {
+        return shownRemoteFailure(remoteFailed(e, [credential.token]));
+      }
+    });
+  }
+
+  /**
+   * Publish the open project to its Git repository, at the editor's word, through connection `bindingId` (#2289): its
+   * publication prepared from the website as it is now (preparePublication) and that very commit pushed to the branch
+   * (pushPublication), in one turn of the publication queue, so no other publication or connection comes between them.
+   */
+  gitRemotePublish(request: unknown): Promise<GitRemotePublishResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (typeof r.bindingId !== 'string' || !r.bindingId) return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose the repository to publish to.' });
+    const bindingId = r.bindingId;
+    const closed: GitRemoteFailure = { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
+    // Asked of the opening the author saw: a request that arrives once that project was closed (and opened again) is not its.
+    if (typeof r.opening !== 'string' || !this.workspaceKey || r.opening !== this.workspaceKey) return Promise.resolve(closed);
+    if (this.gitPublishRun) return Promise.resolve({ ok: false, code: 'busy', message: 'The website is already being published.' });
+    const s = this.session;
+    const run = new AbortController();
+    this.gitPublishRun = run;
+    const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' } : closed);
+    const publish = async (): Promise<GitRemotePublishResult> => {
+      if (run.signal.aborted) return stopped();
+      const blocked = await this.remoteBlocked(s);
+      if (blocked || !s) return shownRemoteFailure(blocked!);
+      let state: RemoteState | null;
+      try {
+        state = await readRemoteState(s.dir);
+      } catch (e) {
+        return shownRemoteFailure(remoteFailed(e));
+      }
+      if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
+      if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+      // What the host's branch holds first: a branch with history of its own stops it before anything is prepared, and
+      // the publication follows the one the host holds, so one prepared here and never sent is never sent with it.
+      const { binding } = state;
+      let after: { commit: Oid; tree: Oid } | null;
+      let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>> = null;
+      try {
+        credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
+        if (!credential) return { ok: false, code: 'auth-rejected', message: 'No credential is saved for this project here, so nothing was sent to the host. Connect the project to its repository again.' };
+        const held = credential;
+        const c = await this.remoteTransport.compare(s.dir, { endpoint: binding.url, binding: binding.id, ref: publishBranchRef(binding.branch), credentials: async (url) => (url === binding.url ? held : null), signal: run.signal });
+        if (c.relation === 'diverged') return { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is. Publish to a branch that is empty or holds only this project’s publications.', actual: c.tip };
+        after = c.tip ? { commit: c.tip, tree: (await this.repository(s.dir).readCommit(c.tip)).tree } : null;
+      } catch (e) {
+        if (run.signal.aborted) return stopped();
+        return shownRemoteFailure(remoteFailed(e, credential ? [credential.token] : []));
+      }
+      if (run.signal.aborted) return stopped();
+      const prepared = await this.preparePublicationNow(s, run.signal, after);
+      if (run.signal.aborted) return stopped();
+      if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
+      const pushed = await this.pushPublicationNow(s, { commit: prepared.commit, signal: run.signal, binding: bindingId });
+      // Stopped before anything was sent; a push stopped once sent stays unknown (outcome-unknown), for Check to settle.
+      if (!pushed.ok) return run.signal.aborted && (pushed.code === 'cancelled' || pushed.code === 'closed') ? stopped() : shownRemoteFailure(pushed);
+      return { ok: true, commit: pushed.commit, uploaded: pushed.uploaded, reconciled: pushed.reconciled };
+    };
+    return this.onePublication(() => timed('controller.gitRemotePublish', publish, (x) => ({ ok: x?.ok ?? false, ...(x && !x.ok ? { code: x.code } : {}) }))()).finally(() => {
+      if (this.gitPublishRun === run) this.gitPublishRun = null;
     });
   }
 

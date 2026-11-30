@@ -9,7 +9,7 @@
  * next one starts, so two never write at once. A request lost with a worker while it was moving a branch is
  * `outcome-unknown`, never retried: the branch may have moved.
  */
-import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type Oid, type PushReply, type RemoteTarget } from './protocol';
+import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type Oid, type PushReply, type RemoteComparison, type RemoteTarget } from './protocol';
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface GitWorkerHandle {
@@ -45,8 +45,10 @@ export interface GitClient {
    * Lost with the worker once it was sent to it, the push is `outcome-unknown`.
    */
   push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions): Promise<PushReply>;
-  /** The commit the host's publication branch is at, or null when it has none. */
+  /** The commit the host's branch is at, or null when it has none. */
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
+  /** Where the host's branch stands against the publication's history of the project at `root` (#2289): see remote.ts. */
+  compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
   /** Stop the worker for good (the app is quitting): every request waiting or in progress is refused. */
   stop(): void;
 }
@@ -276,6 +278,7 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
     version: (call) => submit({ op: 'version' }, call) as Promise<string>,
     push: (root, target, commit, secrets, call) => submit({ op: 'push', root, target, commit, secrets: [...secrets] }, call) as Promise<PushReply>,
     remoteTip: (target, call) => submit({ op: 'remoteTip', target }, call) as Promise<Oid | null>,
+    compareRemote: (root, target, call) => submit({ op: 'compareRemote', root, target }, call) as Promise<RemoteComparison>,
     stop() {
       if (stopped) return;
       stopped = true;

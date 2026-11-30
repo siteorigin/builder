@@ -1145,6 +1145,14 @@ function registerIpc() {
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
+  // Publishing to a Git repository over HTTPS (#2289). A token comes from the editor only to connect, and never goes back.
+  // Checking only reads (the host's branches and the project's publications), so a project open read-only can be checked.
+  handle('project:gitRemoteStatus', () => controller.gitRemoteStatus());
+  handle('project:gitRemoteConnect', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteConnect(request)));
+  handle('project:gitRemoteDisconnect', () => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteDisconnect()));
+  handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
+  handle('project:gitRemotePublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)));
+  handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;

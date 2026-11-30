@@ -1,8 +1,11 @@
 /**
  * Pushing a publication to a host (#1157), in a Git worker: the bundled Git's push, over HTTPS alone, of one pinned
- * commit to one branch (`refs/heads/siteorigin-publish`, there under the same name), fast-forward only. No tag follows
- * it, no other branch goes with it, and nothing is ever forced: a host whose branch holds a commit the publication
- * does not follow is told nothing and left as it is (`diverged`).
+ * commit of the publication's branch (`refs/heads/siteorigin-publish`) to one branch there, the one the project is
+ * connected to (#2289: `siteorigin-publish` by default, or `main`, `gh-pages` and the like), fast-forward only. No tag
+ * follows it, no other branch goes with it, and nothing is ever forced: a host whose branch holds a commit the
+ * publication does not follow (a README, a site of another project's, anything else) is told nothing and left as it is
+ * (`diverged`), and every commit of the publication's history, sent or not, must be a publication's, so no other
+ * history is ever built on either.
  *
  * The commit pushed must be the one the publication's branch points at as the push begins, so a saved version's
  * commit, whose history holds drafts and everything else a publication leaves out, can never be sent. What is sent is
@@ -25,8 +28,9 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import git, { type GitHttpRequest, type GitHttpResponse, type HttpClient, type PromiseFsClient } from 'isomorphic-git';
-import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, OID_RE, PUBLISH_BRANCH, PUBLISH_EMAIL, remoteAuthOk, type GitErrorCode, type Oid, type PushReply, type RemoteAuth, type RemoteTarget } from './protocol';
+import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, OID_RE, PUBLISH_BRANCH, PUBLISH_EMAIL, remoteAuthOk, type GitErrorCode, type Oid, type PushReply, type RemoteAuth, type RemoteComparison, type RemoteTarget } from './protocol';
 import { holdsSecretValue } from '@shared/sources';
+import { publishRefOk } from '@shared/git-publish';
 import type { Repo } from './repo';
 import type { RepoFs } from './fs';
 
@@ -40,13 +44,13 @@ export interface RemoteOptions {
   ca?: string;
 }
 
-/** `target` as a push may use it, or throws `invalid`: an approved address, as approved; the publication's branch; a credential or none. */
+/** `target` as a push may use it, or throws `invalid`: an approved address, as approved; a branch there (publishRefOk); a credential or none. */
 export function checkTarget(target: unknown): RemoteTarget {
   const t = target as RemoteTarget;
   if (!t || typeof t !== 'object' || typeof t.url !== 'string' || approveEndpoint(t.url) !== t.url) throw new GitError('invalid', 'A push needs an approved repository address.');
-  if (t.ref !== PUBLISH_BRANCH) throw new GitError('invalid', 'A website is only pushed to its publication branch.');
+  if (!publishRefOk(t.ref)) throw new GitError('invalid', 'A website is only pushed to a branch named as Git names one.');
   if (t.auth !== null && !remoteAuthOk(t.auth)) throw new GitError('invalid', 'That credential cannot be sent.');
-  return { url: t.url, ref: PUBLISH_BRANCH, auth: t.auth ? { username: t.auth.username, password: t.auth.password } : null };
+  return { url: t.url, ref: t.ref, auth: t.auth ? { username: t.auth.username, password: t.auth.password } : null };
 }
 
 /** A response's headers as the bundled Git reads them: one string each. */
@@ -153,12 +157,13 @@ function signIn(target: RemoteTarget) {
 
 /**
  * The repository's files as a push reads them: every read the bundled Git makes, and no write. The one write a push
- * makes once it has landed, a note of where it left the host's branch (`refs/remotes/origin/…`), is taken and dropped.
+ * makes once it has landed, a note of where it left the host's branch `ref` (`refs/remotes/origin/…`), is taken and
+ * dropped, whatever folder the branch's name would put it in.
  */
-export function readOnly(gitdir: string, files: RepoFs['promises']): PromiseFsClient {
+export function readOnly(gitdir: string, files: RepoFs['promises'], ref: string): PromiseFsClient {
   // The bundled Git joins its paths with forward slashes, on Windows too.
   const slashed = (p: string) => p.replace(/\\/g, '/');
-  const note = slashed(join(gitdir, 'refs', 'remotes', 'origin', PUBLISH_BRANCH.slice('refs/heads/'.length)));
+  const note = slashed(join(gitdir, 'refs', 'remotes', 'origin', ...ref.slice('refs/heads/'.length).split('/')));
   let noted = false;
   const refuse = async (): Promise<never> => {
     throw Object.assign(new Error('A push never writes to the versions repository.'), { code: 'EROFS' });
@@ -194,7 +199,7 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
   const unknown = () => fail('outcome-unknown', 'The push was sent, but its reply was lost, so the host may or may not have taken it: look at the host’s branch again.');
   const code = (e as { code?: string })?.code;
   const data = (e as { data?: Record<string, unknown> })?.data ?? {};
-  if (code === 'PushRejectedError') return fail('diverged', 'The host’s publication branch holds a commit this publication does not follow, so nothing was sent and the host was left as it is.', at.previous ?? null);
+  if (code === 'PushRejectedError') return fail('diverged', 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is. Publish to a branch that is empty or holds only this project’s publications.', at.previous ?? null);
   if (code === 'HttpError') {
     const status = Number(data.statusCode);
     // A host asks to be signed in to before it reads what is sent: a 401 moved nothing, whenever it came.
@@ -308,15 +313,15 @@ async function follows(fs: PromiseFsClient, gitdir: string, commit: Oid, ancesto
 }
 
 /**
- * The commit the host's publication branch is at, or null when it has none: its own list of branches, the exact name
- * looked for (a longer name sharing its start is another branch).
+ * The commit the host's branch `target.ref` is at, or null when it has none: its own list of branches, the exact name
+ * looked for (a longer name sharing its start is another branch, and a tag of the same name no branch at all).
  */
 export async function remoteTip(target: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<Oid | null> {
   const t = checkTarget(target);
   const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth });
   try {
-    const refs = await git.listServerRefs({ http, url: t.url, forPush: true, protocolVersion: 1, prefix: PUBLISH_BRANCH, corsProxy: '', ...signIn(t) });
-    const hit = refs.find((r) => r.ref === PUBLISH_BRANCH);
+    const refs = await git.listServerRefs({ http, url: t.url, forPush: true, protocolVersion: 1, prefix: t.ref, corsProxy: '', ...signIn(t) });
+    const hit = refs.find((r) => r.ref === t.ref);
     if (hit && !OID_RE.test(hit.oid)) throw new GitError('unreachable', 'The host named its branch’s commit in a way no Git host does.');
     return hit ? hit.oid : null;
   } catch (e) {
@@ -327,9 +332,27 @@ export async function remoteTip(target: unknown, signal: AbortSignal, opts: Remo
 }
 
 /**
- * Push `commit`, the publication's branch's commit now, to the host's publication branch, only as a fast-forward of
- * where the host has it, and only when nothing sent holds one of `secrets` or the token signed in with. A host already there is sent nothing. A refusal the host reports after a branch of its moved
- * meanwhile is told apart from one of its own by looking at that branch again.
+ * Where the host's branch `target.ref` stands against the publication's history in `repo` (RemoteComparison), read as
+ * a push reads both: the host's list of branches, and the publication's commits here, every one of which must be a
+ * publication's (checkLineage). Writes nothing, here or at the host, and makes no repository.
+ */
+export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, target: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<RemoteComparison> {
+  const t = checkTarget(target);
+  const tip = await remoteTip(t, signal, opts);
+  if (!(await repo.exists())) return { relation: tip ? 'diverged' : 'absent', tip, local: null };
+  const { gitdir, files, tip: local } = await repo.source(PUBLISH_BRANCH);
+  if (!tip) return { relation: 'absent', tip, local };
+  if (!local) return { relation: 'diverged', tip, local };
+  const history = await checkLineage(readOnly(gitdir, files, t.ref), gitdir, local, null, {});
+  return { relation: tip === local ? 'current' : history.includes(tip) ? 'behind' : 'diverged', tip, local };
+}
+
+/**
+ * Push `commit`, the publication's branch's commit now, to the host's branch `target.ref`, only as a fast-forward of
+ * where the host has it, only when every commit of the publication's history is a publication's (none of it another
+ * history the host's branch could share), and only when nothing sent holds one of `secrets` or the token signed in
+ * with. A host already there is sent nothing. A refusal the host reports after a branch of its moved meanwhile is told
+ * apart from one of its own by looking at that branch again.
  */
 export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, commit: unknown, secrets: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<PushReply> {
   const t = checkTarget(target);
@@ -341,7 +364,7 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
   let previous: Oid | null | undefined;
   let held = false;
   const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth, posting: () => (posted = true) });
-  const view = readOnly(gitdir, files);
+  const view = readOnly(gitdir, files, t.ref);
   // One cache of the bundled Git's for the whole push, so a packed history is read once, not once a commit.
   const cache = {};
   try {
@@ -352,17 +375,20 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
       gitdir,
       url: t.url,
       ref: commit,
-      remoteRef: PUBLISH_BRANCH,
+      remoteRef: t.ref,
       remote: 'origin',
       corsProxy: '',
       force: false,
       ...signIn(t),
       onPrePush: async ({ localRef, remoteRef }) => {
         // The one push asked for, to the one branch: a host that lists a longer name the bundled Git took for it is not.
-        if (localRef.oid !== commit || remoteRef.ref !== PUBLISH_BRANCH || !OID_RE.test(remoteRef.oid)) throw new GitError('invalid', 'The host’s branches are not what a push to it needs.');
+        if (localRef.oid !== commit || remoteRef.ref !== t.ref || !OID_RE.test(remoteRef.oid)) throw new GitError('invalid', 'The host’s branches are not what a push to it needs.');
         previous = remoteRef.oid === NONE ? null : remoteRef.oid;
         held = previous === commit;
         if (held) return false;
+        // The whole history, not only what is sent: a commit of another history the publication was made to follow
+        // (the host's README, pointed at here by a stock Git) would otherwise be built on, its branch taken over.
+        await checkLineage(view, gitdir, commit, null, cache);
         const sent = await checkLineage(view, gitdir, commit, previous, cache);
         if (await carriesSecret(view, gitdir, sent, previous, values, cache))
           throw new GitError('invalid', 'What would be sent holds one of your saved secrets or keys, in this publication or an earlier one still to be sent, so nothing was pushed. Take it out of the website, then prepare the publication again.');
@@ -378,9 +404,9 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
       // of its own (diverged). Not to be read, or where it was, the refusal is the host's own.
       const now = await remoteTip(t, signal, opts).catch(() => undefined);
       if (now === commit) return { previous: previous ?? null, uploaded: true };
-      if (now === undefined || now === (previous ?? null)) throw new GitError('rejected', 'The host refused the update to its publication branch.');
-      if (now === null || (await follows(view, gitdir, commit, now, cache))) throw new GitError('conflict', 'The host’s publication branch changed while the push was sent, so it was not moved. Push again.', now);
-      throw new GitError('diverged', 'The host’s publication branch moved while the push was sent, to a commit this publication does not follow, so it was left as it is.', now);
+      if (now === undefined || now === (previous ?? null)) throw new GitError('rejected', 'The host refused the update to its branch.');
+      if (now === null || (await follows(view, gitdir, commit, now, cache))) throw new GitError('conflict', 'The branch at the host changed while the push was sent, so it was not moved. Publish again.', now);
+      throw new GitError('diverged', 'The branch at the host moved while the push was sent, to history of its own that this project did not publish, so it was left as it is.', now);
     }
     throw remoteFailure(e, { posted, signal, previous });
   } finally {
