@@ -375,7 +375,7 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 <body>
 <div class="app" id="live-session" ${data} data-phase="name">
 <header class="bar" id="bar" hidden>
-  <div class="bar-title"><img class="mark" src="/_viewer/mark.svg" alt="" width="24" height="24"><span class="site-stack"><span class="site" id="site-title" tabindex="-1"></span><span class="site-role" id="site-role" hidden>Collaborator</span></span><span class="pill" id="connection"></span></div>
+  <div class="bar-title"><img class="mark" src="/_viewer/mark.svg" alt="" width="24" height="24"><span class="site-stack"><span class="site" id="site-title" tabindex="-1"></span><span class="site-role" id="site-role" hidden></span></span><span class="pill" id="connection"></span></div>
   <div class="bar-meta"><span class="badge" id="role"></span><span class="badge time" id="time" hidden></span></div>
   <button type="button" class="icon-btn bar-more" id="bar-more" aria-expanded="false" aria-controls="bar-controls" aria-label="View options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   <div class="bar-controls" id="bar-controls">
