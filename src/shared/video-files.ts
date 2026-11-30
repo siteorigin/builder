@@ -3,6 +3,8 @@
  * itself in a native player. Only MP4 and WebM are taken, the two containers every current browser plays; a file
  * is stored byte for byte, never converted.
  */
+import { bytesText } from './performance';
+
 export interface VideoFormat {
   mime: 'video/mp4' | 'video/webm';
   /** The kind of video in a few words, for people: "MP4 video". */
@@ -38,4 +40,4 @@ export const VIDEO_LARGE_BYTES = 10_000_000;
 
 /** What Project health and the export say of a library video over VIDEO_LARGE_BYTES. */
 export const largeVideoMessage = (a: { name: string; bytes: number }) =>
-  `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.`;
+  `${a.name} is ${bytesText(a.bytes)}. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.`;

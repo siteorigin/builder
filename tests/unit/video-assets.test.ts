@@ -442,8 +442,8 @@ describe('a website export with videos', () => {
     const s = withVideos();
     s.assets.assets.a_tour = { ...s.assets.assets.a_tour, bytes: 2_000_000 };
     s.assets.assets.a_loop = { ...s.assets.assets.a_loop, bytes: 12_000_000 };
-    expect(assetSizeWarnings(s, [], new Set()).filter((w) => /Studio tour|Kiln loop/.test(w))).toEqual(['Kiln loop is 12.0 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.']);
-    expect(validateState(s).filter((d) => d.code === 'ASSET_LARGE').map((d) => d.message)).toContain('Kiln loop is 12.0 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.');
+    expect(assetSizeWarnings(s, [], new Set()).filter((w) => /Studio tour|Kiln loop/.test(w))).toEqual(['Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.']);
+    expect(validateState(s).filter((d) => d.code === 'ASSET_LARGE').map((d) => d.message)).toContain('Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.');
   });
 });
 
