@@ -105,12 +105,12 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
 async function keptProfile(meta: Metadata): Promise<Buffer | null> {
   const profile = meta.icc && (meta.space === 'srgb' || meta.space === 'rgb16') ? copyColourProfile(meta.icc) : null;
   if (!profile) return null;
-  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#808080' } }).png().toBuffer();
+  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#202020' } }).png().toBuffer();
   const tagged = pngWithProfile(dot, profile);
   const read = tagged && (await sharp(tagged).metadata().catch(() => null))?.icc;
   if (!tagged || !read?.equals(profile)) return null;
-  // A mid gray stays near the middle under a curve made for 8 bits (146 for gamma 1.8, 129 for 2.2); linear light makes it 188.
-  if (meta.depth !== 'uchar' && (await sharp(tagged).raw().toBuffer())[0] > 165) return null;
+  // A dark gray (32) stays dark under a curve made for 8 bits (43 for gamma 1.8, 26 for 2.2); linear light makes it 99.
+  if (meta.depth !== 'uchar' && (await sharp(tagged).raw().toBuffer())[0] > 64) return null;
   return profile;
 }
 
@@ -130,12 +130,15 @@ function toSrgb(img: Sharp, meta: Metadata): Sharp {
 /**
  * `img`'s pixels, as its picture stores them rather than converted to sRGB, tagged with `profile` (keptProfile): what
  * is encoded from the result carries both. An encoder copies a picture's own profile byte for byte, whatever it says
- * of the device and person behind it, and takes no other for the same pixels, so they go through a lossless PNG whose
- * profile is replaced with the cleaned one. 8 bits a channel, as the copies are written. Returns an opener, for a
- * pipeline of its own for each copy.
+ * of the device and person behind it, and takes no other for the same pixels, so they are taken out raw and made a
+ * lossless PNG given the cleaned one. (libvips never writes the original here: writing a 16-bit picture's, turned,
+ * into a PNG fails at random.) 8 bits a channel, as the copies are written. Returns an opener, for a pipeline of its
+ * own for each copy.
  */
 async function inProfile(img: Sharp, profile: Buffer): Promise<() => Sharp> {
-  const data = pngWithProfile(await img.keepIccProfile().png({ compressionLevel: 0 }).toBuffer(), profile);
+  const { data: samples, info } = await img.keepIccProfile().raw().toBuffer({ resolveWithObject: true });
+  const png = await sharp(samples, { raw: { width: info.width, height: info.height, channels: info.channels }, limitInputPixels: MAX_VARIANT_PIXELS }).png({ compressionLevel: 0 }).toBuffer();
+  const data = pngWithProfile(png, profile);
   if (!data) throw new Error('The picture could not be written with its color profile.');
   return () => sharp(data, { limitInputPixels: MAX_VARIANT_PIXELS }).keepIccProfile();
 }

@@ -222,6 +222,23 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
     expect(await distinct(middle)).toBeGreaterThan(12);
   });
 
+  it('keeps a deep photo’s profile whose shadows are gamma-encoded, however bright its midtones', async () => {
+    const p3 = await sharpsP3();
+    // Gamma 2.2 through the darkest quarter, much brighter above it.
+    const knee = 0.25 ** 2.2;
+    const curve = Buffer.alloc(12 + 2 * 256);
+    curve.write('curv', 0, 'latin1');
+    curve.writeUInt32BE(256, 8);
+    for (let k = 0; k < 256; k++) {
+      const x = k / 255;
+      curve.writeUInt16BE(Math.round(65535 * (x <= 0.25 ? x ** 2.2 : knee + (1 - knee) * ((x - 0.25) / 0.75) ** 0.7)), 12 + k * 2);
+    }
+    const bright = profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: curve } : t)));
+    const source = pngWithProfile(await swatch(600, 400).toColourspace('rgb16').png().toBuffer(), bright)!;
+    // Turned many times over: writing a 16-bit picture's own profile after a turn fails only some of the time.
+    for (const rotate of [90, 180, 270, 90, 180, 270] as const) await keepsColours((await renderEdit(source, 'image/png', { rotate })).data, source, `bright midtones, turned ${rotate}`);
+  });
+
   it('fills a 16-bit photo’s icon with exactly the background asked for', async () => {
     const source = await swatch(600, 400).toColourspace('rgb16').withIccProfile('p3').png().toBuffer();
     // The picture is wider than it is tall: the top of its square icon is background.
