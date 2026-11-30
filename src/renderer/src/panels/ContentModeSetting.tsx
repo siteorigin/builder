@@ -1,0 +1,28 @@
+/**
+ * The Content mode switch (#2403), in the Project tab and beside the editable project in Export: turned on before a
+ * project is handed to a client, it shows at once the workspace the client will open. Turning it off asks first
+ * (setContentMode), so the site's owner can always unlock their own site but never does it by accident.
+ */
+import { useState } from 'react';
+import { useStore } from '../store';
+import { SwitchRow } from '../components/ui';
+import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
+
+/** `disabled`: held by the caller, as Export holds it while an export copies the project, so what is copied is what the switch says. */
+export function ContentModeSetting({ hint = CONTENT_MODE_HINT, disabled = false }: { hint?: string; disabled?: boolean }) {
+  const on = useStore((s) => contentMode(s.snapshot));
+  const shown = useStore((s) => canSetContentMode(s.snapshot));
+  // A project open read-only, or held by the AI, can't be saved: the switch waits rather than failing.
+  const held = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
+  const [busy, setBusy] = useState(false);
+  if (!shown) return null;
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await setContentMode(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <SwitchRow checked={on} onChange={(next) => void change(next)} label="Content mode" hint={hint} disabled={busy || held || disabled} />;
+}

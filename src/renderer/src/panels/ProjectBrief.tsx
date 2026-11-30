@@ -14,6 +14,7 @@ import { applyOps, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ProjectTasks } from './ProjectTasks';
+import { ContentModeSetting } from './ContentModeSetting';
 
 /** One line under each field: where the description shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
@@ -66,6 +67,10 @@ function BriefFields() {
         <BlockedStatus block={block} lifted="You can edit the brief again." />
         {/* Said before anything is typed, so nothing typed here is lost to a save that cannot happen. */}
         {block && <BlockedNote block={block} id={HELD_NOTE} live={false} />}
+      </div>
+      {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
+      <div className="brief-content-mode">
+        <ContentModeSetting />
       </div>
       <div className="brief-fields">
         {locked ? (

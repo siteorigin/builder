@@ -1534,6 +1534,13 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
+  /**
+   * How this working copy opens for editing (#2403). `content`: Content mode, which protects the site's design (its
+   * styles, theme, layout and the arrangement of its sections) while its words, pictures, SEO and posts stay editable
+   * (engine/content-mode.ts). A guardrail against accidental changes, never a lock: anyone can unlock it. Absent: full
+   * editing. It travels with the project folder and an editable export; a website export and a publication leave it out.
+   */
+  editingMode?: 'content';
   createdAt: string;
   template: { id: string; version: string };
   generator: string;

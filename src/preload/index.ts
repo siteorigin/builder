@@ -143,6 +143,7 @@ const api: BuilderApi = {
     dismissSavedCopy: invoke('project:dismissSavedCopy'),
     restoreSavedCopy: invoke('project:restoreSavedCopy'),
     unlock: opening('project:unlock'),
+    setEditingMode: invoke('project:setEditingMode'),
     saveLocalState: invoke('project:saveLocalState'),
     validateSource: invoke('project:validateSource'),
     flush: invoke('project:flush'),

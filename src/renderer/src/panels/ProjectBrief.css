@@ -3,6 +3,8 @@
      the 15px name, its kind line: .insp-id in Inspector.css), then says who reads it. */
   .brief { display: flex; flex-direction: column; }
   .brief-head { flex: none; padding: 12px 14px; border-bottom: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 8px; }
+  /* Content mode (#2403): how the project opens for editing. */
+  .brief-content-mode { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--border-strong); }
   /* Description keeps its height; the notes take a good share of the dock and scroll inside themselves, so both fields
      are in view together with the start of the to-do list under them (ProjectTasks.css). */
   .brief-fields { flex: none; padding: 14px; display: flex; flex-direction: column; gap: 16px; }

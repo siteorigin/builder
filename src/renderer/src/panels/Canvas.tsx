@@ -83,6 +83,7 @@ import { askAiHint, useAskAiKeys } from '../lib/ask-ai-key';
 import { perfCount, perfMark, perfOn, perfWork } from '../lib/perf';
 import { aiRunning } from '../lib/blocked';
 import { copyEditing, copyGrant } from '../lib/copy-only';
+import { contentMode } from '../lib/content-mode';
 import { traceEditor } from '../lib/trace';
 
 /** Whether two reports measured the same element (or both nothing). */
@@ -3540,7 +3541,8 @@ export function Canvas() {
     const tree = treeFor(state!, t.owner);
     return !!tree && !!findParent(tree, t.nodeId)?.parentId;
   })();
-  const addReady = mode === 'edit' && !!state && !!addOwner && frameReady && !staleFrame && !stylesOpen && !definitionMode && !editing && !reorder && !resizing && !insertDrop && !dragging && !snapshot?.readOnly && !snapshot?.aiBusy && !menu.isOpen;
+  // Content mode (#2403) adds nothing to a page: how it is arranged is protected.
+  const addReady = mode === 'edit' && !!state && !!addOwner && frameReady && !staleFrame && !stylesOpen && !definitionMode && !editing && !reorder && !resizing && !insertDrop && !dragging && !snapshot?.readOnly && !snapshot?.aiBusy && !menu.isOpen && !contentMode(snapshot);
   const measuredFor = (a: BridgeDesc | null, b: BridgeDesc | null) => !!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot;
   /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
    *  page has measured that slot for it. */

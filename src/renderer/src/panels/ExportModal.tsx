@@ -22,6 +22,7 @@ import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLi
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
+import { ContentModeSetting } from './ContentModeSetting';
 import './ExportModal.css';
 
 type ExportKind = 'static' | 'source';
@@ -1013,6 +1014,11 @@ export function ExportModal() {
           </span>
         </span>
       </button>
+      {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
+          opening it will have. */}
+      <div className="export-content-mode">
+        <ContentModeSetting disabled={!!busy || !!reviewBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
+      </div>
     </div>
   );
 

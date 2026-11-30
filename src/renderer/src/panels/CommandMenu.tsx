@@ -23,9 +23,13 @@ import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
+import { contentMode } from '../lib/content-mode';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteRightTabs, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
+
+/** Commands Content mode (#2403) leaves out: each adds to a page, makes a component or opens Site styles. */
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
 
 interface Cmd {
   id: string;
@@ -302,7 +306,13 @@ export function CommandMenu() {
         ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'Project', icon: <LogOut />, run: () => void confirmLeaveLive() }
         : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
-    return role ? all.filter((c) => guestCommand(c.id, role, !snap.readOnly)) : all;
+    if (role) return all.filter((c) => guestCommand(c.id, role, !snap.readOnly));
+    // Content mode (#2403) offers nothing that only changes the design or how the site is arranged.
+    if (contentMode(snap)) {
+      const sections = new Set<string>(SITE_SECTIONS.map((c) => c.id));
+      return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !DESIGN_COMMANDS.has(c.id));
+    }
+    return all;
   }, [snap, mode, dockOpen, leftTab, dev, remote, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).

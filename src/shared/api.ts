@@ -2251,6 +2251,11 @@ export interface BuilderApi {
     /** Put a saved copy taken off the list in this opening of the project back on it (Undo). */
     restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }>;
     unlock(): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
+     * workspaceKey): ProjectManifest.editingMode, saved outside History.
+     */
+    setEditingMode(opening: string, mode: 'full' | 'content'): Promise<{ ok: boolean; message?: string }>;
     /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
     saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
     /**

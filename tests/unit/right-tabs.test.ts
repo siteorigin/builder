@@ -19,8 +19,11 @@ describe('right panel views', () => {
 
   it('build the dock tabs in that order, so the arrow keys follow it', () => {
     const editor = readFileSync('src/renderer/src/Editor.tsx', 'utf8');
-    // A remote shell shows fewer views (#766), by the guest's role (#769), filtered out of RIGHT_TABS so the order is kept.
-    expect(editor).toContain('const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : RIGHT_TABS;');
+    // A remote shell shows fewer views (#766), by the guest's role (#769), and Content mode drops Site styles (#2403):
+    // both filtered out of RIGHT_TABS so the order is kept.
+    expect(editor).toContain(
+      "const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;",
+    );
     expect(editor).toContain('options={rightTabs.map((value) => ({ value, ...dockViews[value] }))}');
   });
 
