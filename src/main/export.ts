@@ -2811,12 +2811,13 @@ export function rootOnlyFiles(out: string): string[] {
  */
 function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
   const rules = files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
-  const reader = host === 'vercel' ? 'Vercel reads' : host === 'netlify' ? 'Netlify reads' : 'Cloudflare Pages and Netlify read';
+  const named = host === 'vercel' ? 'Vercel' : host === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
   const one = rules.length === 1;
   const parts: string[] = [];
   if (rules.length)
-    parts.push(`${reader} ${rules.join(' and ')} only at the root of what ${host === 'cloudflare' ? 'they publish' : 'it publishes'}: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root (${one ? 'its' : 'their'} paths already include ${base}/).`);
-  if (files.includes('robots.txt')) parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): copy its lines into the domain’s own robots.txt.`);
+    parts.push(`${named} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or merge ${one ? 'its' : 'their'} lines into the ${one ? 'file' : 'files'} already there (${one ? 'its' : 'their'} paths already include ${base}/).`);
+  if (files.includes('robots.txt'))
+    parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): merge its lines into the domain’s own robots.txt, and give each crawler group the domain’s own rules for that crawler too.`);
   return parts.join(' ');
 }
 
