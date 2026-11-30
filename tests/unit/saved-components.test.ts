@@ -637,6 +637,13 @@ describe('the library through the app (#372)', () => {
     expect(await a.exportSavedComponent(hero.id, hero.digest, join(env.userData, 'saved-components', 'x.socomponent.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/outside your library/) });
     // Closed chooser: nothing said, nothing written.
     expect(await a.exportSavedComponent(hero.id, hero.digest)).toEqual({ ok: false });
+    // A package changed on disk since it was saved is neither exported nor renamed as the saved copy.
+    const pkgFile = join(env.userData, 'saved-components', `${hero.id}.${hero.digest}.socomponent.json`);
+    const good = readFileSync(pkgFile);
+    writeFileSync(pkgFile, good.toString('utf8').replace('"Dark hero"', '"Dark hera"'));
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(tmp('so-lib-out-'), 'x.socomponent.json'))).toMatchObject({ ok: false, changed: true });
+    expect(await a.renameSavedComponent(hero.id, hero.digest, 'Other hero')).toMatchObject({ ok: false, message: expect.stringMatching(/changed on disk/) });
+    writeFileSync(pkgFile, good);
 
     // Update in library: the project's component saved over the copy listed, keeping the name given in the library.
     ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: heroId, name: 'Hero band 2' }] }, { label: 'Rename' }));

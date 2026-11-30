@@ -321,7 +321,10 @@ export function renameSaved(root: string, id: string, digest: string, name: stri
     if (!card || !(await hasPackage(root, card))) return { result: 'gone' as const };
     if (card.digest !== digest) return { result: 'changed' as const };
     if (n === card.name) return { result: 'renamed' as const, card };
-    const text = renamePackageText((await readRegularFile(savedPackagePath(root, card), MAX_PACKAGE_BYTES)).toString('utf8'), n);
+    const stored = await readRegularFile(savedPackagePath(root, card), MAX_PACKAGE_BYTES);
+    // Only the package the card describes is renamed: one changed on disk since is never taken on as the saved copy.
+    if (sha(stored).slice(0, 24) !== card.digest) throw new Error('its saved copy has changed on disk. Save it to your library again.');
+    const text = renamePackageText(stored.toString('utf8'), n);
     const pkg = migratePackage(decodeComponentPackage(text));
     const next: Card = { ...card, digest: sha(text).slice(0, 24), name: n, definitions: packagedDefinitions(pkg.definitions), renamed: true };
     const cardText = `${JSON.stringify(next, null, 2)}\n`;

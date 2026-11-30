@@ -744,6 +744,8 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
 const editBatch = (batch: unknown): batch is EditBatch => !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
 const badBatch = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } });
 /** An edit made in an opening the request does not name as text: never applied to the open project. */
+/** When a saved component's picture that couldn't be taken just now is asked for again (#2205). */
+const SAVED_PICTURE_RETRY_MS = [3000, 10000];
 const otherOpening = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } });
 
 /**
@@ -5007,8 +5009,9 @@ export class Controller {
     const root = this.libraryRoot();
     return Promise.all(
       (await listSaved(root)).map(async (c) => {
-        const def = c.origin.projectId === state.manifest.projectId && Object.hasOwn(state.components, c.origin.definitionId) ? state.components[c.origin.definitionId] : undefined;
-        const source = def && def.owner === 'project' && def.category !== 'shell' ? def.id : undefined;
+        // Named whenever this is the project it came from: the panel checks, as its menu opens, that the project has the
+        // component now (an Undo can bring it back while the list stays as it was).
+        const source = c.origin.projectId === state.manifest.projectId ? c.origin.definitionId : undefined;
         return {
           id: c.id,
           digest: c.digest,
@@ -5055,7 +5058,7 @@ export class Controller {
       }, wanted);
       // Its picture is photographed once the save has landed, and only of the component as it was saved: a project
       // changed meanwhile could show something else, so it is left without one.
-      if (card.thumb && this.openedAs(opening) === s && s.state === state) void this.keepSavedPicture(card.id, card.thumb, definitionId, opening);
+      if (card.thumb) void this.keepSavedPicture(card.id, card.thumb, definitionId, opening, () => this.openedAs(opening) === s && s.state === state);
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
       if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
@@ -5069,9 +5072,17 @@ export class Controller {
    * its card while the card still names picture `thumb`. An Insert panel open lists it again once it is there. Nothing
    * happens when the component can't be pictured now: its row shows the library's mark.
    */
-  private async keepSavedPicture(id: string, thumb: string, definitionId: string, opening: string): Promise<void> {
+  private async keepSavedPicture(id: string, thumb: string, definitionId: string, opening: string, asSaved: () => boolean): Promise<void> {
     try {
-      const got = await this.thumbs.get(definitionId, opening);
+      // Asked only while the project is as it was saved; a picture that can't be taken just now (the preview starting)
+      // is asked for again a little later, a few times.
+      let got: ComponentThumb = { state: 'unavailable' };
+      for (const wait of [0, ...SAVED_PICTURE_RETRY_MS]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        if (!asSaved()) return;
+        got = await this.thumbs.get(definitionId, opening);
+        if (got.state !== 'unavailable') break;
+      }
       const url = got.state === 'ready' ? got.url : undefined;
       const png = url?.startsWith('data:image/png;base64,') ? Buffer.from(url.slice('data:image/png;base64,'.length), 'base64') : null;
       if (png && (await keepSavedThumb(this.libraryRoot(), id, thumb, png))) this.send('library:changed');
@@ -5125,7 +5136,9 @@ export class Controller {
     if (this.session && isInside(this.session.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
     if (isInside(root, file)) return { ok: false, message: 'Choose a location outside your library’s folder.' };
     try {
-      // The generation listed, read as it is now: one saved again or removed while the chooser was open is not written.
+      // The generation listed, still the library's and read as it is now: one saved again, renamed or removed while the
+      // chooser was open is not written, even while its old package waits to be tidied away.
+      if ((await findSaved(root, id))?.digest !== digest) return changed;
       const bytes = await readRegularFile(savedPackagePath(root, listed), MAX_PACKAGE_BYTES).catch(() => null);
       if (!bytes || sha(bytes).slice(0, 24) !== digest) return changed;
       await atomicWrite(file, bytes);

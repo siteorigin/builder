@@ -147,7 +147,7 @@ export function ComponentThumb({ definitionId, active, fallback }: { definitionI
  * Pictures of the personal library's components (#2205), each kept beside its card by main when it was saved, by
  * `id.thumb`: a new save has a new token, so a picture is never asked for twice and never shown for another copy.
  */
-const savedShown = new Map<string, string | null>();
+const savedShown = new Map<string, string>();
 /** The most saved pictures kept here: far more than a library lists. */
 const SAVED_KEPT = 200;
 
@@ -162,8 +162,9 @@ export function SavedComponentThumb({ id, thumb, active, fallback }: { id: strin
     let live = true;
     api.project.savedComponentThumb(id, thumb).then(
       (url) => {
+        // Only a picture is remembered: a miss (a read that failed by chance) is asked again when the tile next shows.
+        if (!url) return;
         if (savedShown.size >= SAVED_KEPT) savedShown.delete(savedShown.keys().next().value!);
-        // A miss is remembered too: the list names a new token once there is a picture to show.
         savedShown.set(key, url);
         if (live) redraw((n) => n + 1);
       },
