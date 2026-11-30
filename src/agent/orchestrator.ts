@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, contentModeMessage, contentModeRun, contentModeToolRefusal, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -56,6 +56,7 @@ import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
 import { hasLocks } from '@engine/locks';
+import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
@@ -969,8 +970,15 @@ function blockGuidance(run: RunTools): string {
     : 'node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns.';
 }
 
+/**
+ * Content mode (#2407): the site's owner has protected its design. Read before the brief, whose notes are preferences the
+ * request outranks: this one no request outranks. Kept whatever the window, as the brief may not be.
+ */
+export const CONTENT_MODE_GUIDANCE =
+  '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is.';
+
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
-  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '') + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
 }
 
@@ -2552,7 +2560,8 @@ export class Orchestrator {
     const offersLibrary = !ask && !!library && (libraryWanted.save || libraryWanted.use);
     const withLibraryTools = (t: RunTools): RunTools => (offersLibrary && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(libraryWanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t);
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through. */
-    const runTools = (): RunTools => withLibraryTools(withBriefTool(
+    // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
+    const runTools = (): RunTools => contentModeRun(withLibraryTools(withBriefTool(
       toolsForRun({
         editor,
         state: session.state,
@@ -2602,7 +2611,7 @@ export class Orchestrator {
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
         entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
         layout: authority.kind === 'template' ? { owner: authority.owner } : null
-      })));
+      }))), session.state);
     let current = runTools();
     const macros = newMacroMemory();
     /** Pages this request tried to create in a change that never landed. */
@@ -3248,6 +3257,9 @@ export class Orchestrator {
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
+        // Content mode (#2407) before the run's scope: no wider scope, and no approval to widen, lets a design change through.
+        const locked = contentModeRefusal(session.state, operations);
+        if (locked) return refused('SCOPE_MISMATCH', contentModeMessage(locked.message), true, 'The site’s design is protected in Content mode, so nothing was changed.');
         // Dated article pages and the sections that show them are no longer made (#2318): news is posts.
         const retired = retiredArticleProblem(session.state, operations);
         if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
@@ -4339,7 +4351,11 @@ export class Orchestrator {
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
           const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : null;
-          const reached: ResultOutcome = !offered
+          // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
+          const protectedDesign = contentModeToolRefusal(session.state, call.name);
+          const reached: ResultOutcome = protectedDesign
+            ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: true }), readRevision())
+            : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }), readRevision())
             : outside
