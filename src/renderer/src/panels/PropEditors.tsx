@@ -42,8 +42,9 @@ import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { articleRows, feedLimit, pageArticle } from '@shared/articles';
 import { entryQuery, feedCollection, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
-import { findEntry } from '@shared/collections';
+import { findEntry, hasDetailPages } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
+import { linkableEntries } from '../lib/linkable-entries';
 import { openPost, selectPage } from '../lib/actions';
 import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
 import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@shared/fields';
@@ -550,9 +551,10 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
 
 /**
  * A link's kind and destination. `everywhere` is for a link in a component's design, which shows on every page that
- * places it: it offers no section "on this page", since one page's section is not on the others.
+ * places it: it offers no section "on this page", since one page's section is not on the others. `entries` is for a
+ * link in a collection entry's fields, the only place the project takes a link to another entry.
  */
-export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean }) {
+export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab, entries }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean; entries?: boolean }) {
   const v = value ?? { type: 'none', target: '' };
   const sectionId = useId();
   const missingId = useId();
@@ -604,10 +606,15 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const lastDocument = useRef<string | null>(null);
   const linkedDocument = v.type === 'document' && Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? state.assets.assets[v.target] : undefined;
   if (linkedDocument) lastDocument.current = v.target;
+  // The entries a link can go to (each with a page of its own), and the one it last went to.
+  const linkable = useMemo(() => (entries || v.type === 'entry' ? linkableEntries(state) : []), [state, entries, v.type]);
+  const lastEntry = useRef<string | null>(null);
+  if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
     if (t === v.type) return setPending(null);
     if (t === 'none') onChange({ type: 'none', target: '' });
     else if (t === 'collection' && indexes.length) onChange({ type: t, target: indexes.find((x) => x.id === lastIndex.current)?.id ?? indexes[0].id, ...(v.newTab ? { newTab: true } : {}) });
+    else if (t === 'entry' && lastEntry.current && linkable.some((e) => e.id === lastEntry.current)) onChange({ type: t, target: lastEntry.current, ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'document' && lastDocument.current && Object.hasOwn(state.assets.assets, lastDocument.current) && isLibraryDocument(state.assets.assets[lastDocument.current])) onChange({ type: t, target: lastDocument.current });
     else if (t === 'page') {
       // Back to the page it pointed at before; else the page being edited, where a carried section lives; else Home.
@@ -639,8 +646,11 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const still = pending && v.type !== 'none' ? `Until you choose where it goes, the link still ${saved}.` : problem && v.type === type && v.target ? `Until it’s corrected, the link still ${saved}.` : null;
   const kindId = `${pendingId}-kind`;
   const destId = `${pendingId}-dest`;
-  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'document' ? 'Document' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
+  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
+  // An entry link whose entry is gone, or has no page of its own any more.
+  const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
+  const entryMissing = !pending && v.type === 'entry' && !linkable.some((e) => e.id === v.target);
   // A section the newly chosen page doesn't have was let go: said once, quietly, while the link still opens that page's top.
   const droppedNote = dropped.current && v.type === 'page' && v.target === dropped.current.page && !v.anchor && !pageIds(state, v.target).has(dropped.current.section) ? `${state.pages[v.target]?.title ?? 'That page'} has no “#${dropped.current.section}” section, so the link opens at its top.` : null;
   return (
@@ -657,6 +667,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
             <option value="page">Page</option>
             {((!everywhere && !sameTab) || type === 'anchor') && <option value="anchor">Section on this page</option>}
             {(indexes.length > 0 || type === 'collection' || v.type === 'collection') && <option value="collection">Collection index</option>}
+            {((entries && !sameTab && linkable.length > 0) || type === 'entry' || v.type === 'entry') && <option value="entry">Entry</option>}
             <option value="document">Document</option>
           </optgroup>
           <optgroup label="Elsewhere">
@@ -692,6 +703,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   aria-label={named('Collection')}
                   aria-invalid={destMissing || undefined}
                   aria-describedby={destMissing ? missingId : undefined}
+                  data-link-gone={destMissing || undefined}
                   onChange={(e) => e.target.value && onChange({ type: 'collection', target: e.target.value, ...(v.newTab ? { newTab: true } : {}) })}
                 >
                   {!indexes.some((x) => x.id === v.target) && (
@@ -703,6 +715,43 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                     <option key={x.id} value={x.id}>
                       {x.name} ({x.route})
                     </option>
+                  ))}
+                </select>
+              ) : type === 'entry' ? (
+                <select
+                  id={destId}
+                  className="select sm"
+                  value={!pending && linkable.some((e) => e.id === v.target) ? v.target : ''}
+                  aria-label={named('Entry')}
+                  aria-invalid={entryMissing || undefined}
+                  aria-describedby={entryMissing ? missingId : still ? pendingId : undefined}
+                  data-link-gone={entryMissing || undefined}
+                  autoFocus={!!pending}
+                  // Escape lets go of a kind of link still waiting for its entry: the saved link stays as it was.
+                  onKeyDown={(e) => {
+                    if (!pending || e.key !== 'Escape') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPending(null);
+                  }}
+                  // Another entry is another address: what followed the old one's "?" goes with it. The same entry keeps it.
+                  onChange={(e) => e.target.value && e.target.value !== (pending ? '' : v.target) && onChange({ type: 'entry', target: e.target.value, ...(v.newTab ? { newTab: true } : {}) })}
+                >
+                  {(pending || !linkable.some((e) => e.id === v.target)) && (
+                    <option value="" disabled>
+                      {pending ? 'Choose an entry…' : linkedEntry ? `${linkedEntry.entry.title} (no page of its own)` : 'Missing entry'}
+                    </option>
+                  )}
+                  {[...new Set(linkable.map((e) => e.collectionId))].map((c) => (
+                    <optgroup key={c} label={linkable.find((e) => e.collectionId === c)!.collection}>
+                      {linkable
+                        .filter((e) => e.collectionId === c)
+                        .map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.title}
+                          </option>
+                        ))}
+                    </optgroup>
                   ))}
                 </select>
               ) : type === 'document' ? (
@@ -778,6 +827,11 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   {indexName(state, v.target) ? `${indexName(state, v.target)} has no index on the website, so the link shows its words alone. Turn on its index, or choose another destination.` : 'This collection is no longer in the project, so the link goes nowhere. Choose another destination.'}
                 </div>
               )}
+              {entryMissing && (
+                <div className="field-error" id={missingId}>
+                  {linkedEntry ? `${linkedEntry.collection.settings.name} entries have no pages of their own, so the link goes nowhere. Choose another entry.` : 'This entry is no longer in the project, so the link goes nowhere. Choose another entry.'}
+                </div>
+              )}
               {/* A kind of link that still needs its destination, or text that can't be saved: the saved link is the one visitors get. */}
               {still && !(type === 'anchor' && typingSection) && (
                 <div className="field-hint" id={pendingId}>
@@ -811,8 +865,9 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
         )}
       </div>
       {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
-      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
-      {!pending && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
+      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
+      {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
+      {!pending && !sameTab && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
     </div>
   );
 }
@@ -1011,6 +1066,10 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   if (v.type === 'collection') {
     const index = linkIndexes(state).find((x) => x.id === v.target);
     return index ? `goes to the ${index.name} index` : 'goes nowhere';
+  }
+  if (v.type === 'entry') {
+    const found = findEntry(state, v.target);
+    return found && hasDetailPages(found.collection.settings) ? `goes to ${found.entry.title}` : 'goes nowhere';
   }
   if (v.type === 'document') return Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? `downloads ${state.assets.assets[v.target].name}` : 'goes nowhere';
   if (v.type === 'email') return `emails ${v.target}`;
@@ -2614,7 +2673,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable, entries }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean; /** A collection entry's field: a link may go to another entry. */ entries?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2660,7 +2719,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
             {named}
           </div>
         )}
-        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
+        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} entries={entries} />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
             {error}

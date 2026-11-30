@@ -457,13 +457,14 @@ function lineEdit(l: Line, from: number, to: number, insert: string, pages: Rich
 /**
  * The selected words linked to `link`, or the link the selection is in pointed at `link` instead (its words and
  * "new tab" kept). `rel` is what the link says about the site it goes to: without it, a link that is re-pointed keeps
- * its own; either way only a web address has any. A string says why it can't be done.
+ * its own; either way only a web address has any. `newTab`, when given, is whether the link opens a new tab: without
+ * it, a link that is re-pointed keeps its own and a new one opens in the same tab. A string says why it can't be done.
  */
-export function setLink(at: TextAt, pages: RichPages, link: LinkValue, rel?: readonly LinkRel[]): TextEdit | string {
+export function setLink(at: TextAt, pages: RichPages, link: LinkValue, rel?: readonly LinkRel[], newTab?: boolean): TextEdit | string {
   const found = linkAt(at, pages);
   if (!found) return 'Select the words to link first.';
   const target = targetToMarkdown(linkToTarget(link, pages));
-  const options = (newTab: boolean, own: LinkRel[]) => linkTitle(newTab, link.type !== 'url' ? [] : rel ? canonicalRels(rel) : own);
+  const options = (own: boolean, ownRel: LinkRel[]) => linkTitle(newTab ?? own, link.type !== 'url' ? [] : rel ? canonicalRels(rel) : ownRel);
   const ls = lines(at.text, at.plainAs);
   if (found.kind === 'link') {
     const l = ls[found.line];

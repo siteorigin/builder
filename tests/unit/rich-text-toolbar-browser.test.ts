@@ -209,4 +209,30 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n[Book now](https://example.com)`);
     expect(await note()).toBe('');
   });
+
+  it('opens a link in a new tab, and stops it, from the link field (#2326)', async () => {
+    await typeLines('Book now');
+    await select('Book now');
+    await page.getByRole('button', { name: 'Link' }).click();
+    const group = page.getByRole('group', { name: 'Add link' });
+    const destination = page.getByRole('textbox', { name: /Link destination/ });
+    // Offered once the destination is somewhere a visitor is taken, never for a mail or phone link.
+    expect(await group.getByRole('switch', { name: 'Open in a new tab' }).count()).toBe(0);
+    await destination.fill('hello@example.com');
+    expect(await group.getByRole('switch', { name: 'Open in a new tab' }).count()).toBe(0);
+    await destination.fill('https://example.com');
+    await group.getByRole('switch', { name: 'Open in a new tab' }).click();
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n[Book now](https://example.com "new tab")`);
+    // Opened again, it says so, and turning it off saves the link without it.
+    await select('Book now');
+    await page.getByRole('button', { name: 'Edit link' }).click();
+    const edit = page.getByRole('group', { name: 'Edit link' }).getByRole('switch', { name: 'Open in a new tab' });
+    expect(await edit.getAttribute('aria-checked')).toBe('true');
+    await edit.click();
+    expect(await edit.getAttribute('aria-checked')).toBe('false');
+    // Enter applies from the switch, as it does from the destination, rather than turning it back on.
+    await edit.press('Enter');
+    await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n[Book now](https://example.com)`);
+  });
 });
