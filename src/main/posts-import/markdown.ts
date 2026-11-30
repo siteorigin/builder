@@ -367,10 +367,11 @@ function readJson(json: string, body: string): Frontmatter {
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */
 export function readFrontmatter(text: string): Frontmatter {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
-  // A JSON object's first name is quoted: a body opening with a shortcode (`{{<`, `{%`) or an MDX comment is not one.
+  // A JSON object's first name is quoted, with its colon: a body opening with a shortcode (`{{<`, `{%`), an MDX
+  // comment or a quoted expression (`{"Welcome"}`) is not one.
   // Hugo passes over blank lines and spaces before it; indented four spaces or more, it is a block of code.
   const object = src.replace(/^(?:[ \t]*\n)* {0,3}/, '');
-  if (/^\{\s*(?:"|\})/.test(object)) {
+  if (/^\{\s*(?:\}|"(?:[^"\\\n]|\\.)*"\s*:)/.test(object)) {
     const end = jsonEnd(object);
     return end < 0 ? readJson(object, src) : readJson(object.slice(0, end), object.slice(end).replace(/^[ \t]*\n/, ''));
   }

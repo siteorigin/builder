@@ -270,6 +270,15 @@ describe('the harder spellings', () => {
     expect(source.posts.map((p) => p.title)).toEqual(['Index', 'Launch']);
   });
 
+  it('takes a quoted expression for text, keeps a quoted tag’s line, and links by a deep address', async () => {
+    const quoted = '> Before\n> <Note a="1"\n> >\n> ---\n> </Note>';
+    const deep = '/docs/a/b/c/d/e/f/legacy/';
+    const source = await readMarkdownFolder(folder({ 'a.mdx': '  {"Welcome"}\n\nText', 'b.mdx': post('B', `aliases: [${deep}]\n`, quoted), 'c.md': post('C', '', `[x](${deep})`) }), {});
+    expect(source.posts[0].notes.join(' ')).not.toContain('JSON');
+    expect(source.posts[1].body.map((b) => b.type)).not.toContain('h2');
+    expect(JSON.stringify(source.posts[2].body)).toContain('post:md:b.mdx');
+  });
+
   it('keeps only so many old addresses from one import', async () => {
     const files = Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`p${i}.md`, post(`P${i}`, `aliases: [${Array.from({ length: 50 }, (_, j) => `/o/${i}-${j}/`).join(', ')}]\n`)]));
     const plan = planPostImport(site(), await readMarkdownFolder(folder(files), {}), '2026-11-24', { check: false });

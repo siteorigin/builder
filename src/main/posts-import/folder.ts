@@ -16,8 +16,7 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml } from '@shared/markdown-html';
-import { isFileAddress, normalizeFileAddress, normalizeRoute } from '@shared/routes';
-import { redirectSourceProblem } from '@shared/redirects';
+import { isFileAddress, normalizeFileAddress, normalizeRoute, validateSegment } from '@shared/routes';
 import { readMdx } from './mdx';
 import { readFrontmatter, type FrontValue } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
@@ -369,8 +368,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     slugs.set(s, slugs.has(s) ? null : r.key);
     const old = oldAddresses(fm.data, fm.unreadable);
     // An old address one post alone gives is that post's, whatever another post's slug it ends in.
-    // Only one that can be kept: spelled as the website's addresses are, or a file's, exactly as it was.
-    for (const at of old.addresses.filter((a) => (isFileAddress(a) ? !/^\/assets\//i.test(a) : normalizeRoute(a) === a) && !redirectSourceProblem(a))) {
+    // Only one that can be kept: spelled as the website's addresses are, or a file's, exactly as it was. Not by its
+    // depth, which counts from the folder the website is published in.
+    for (const at of old.addresses.filter((a) => isFileAddress(a) ? !/^\/assets\//i.test(a) : normalizeRoute(a) === a && a.split('/').filter(Boolean).every((s) => !validateSegment(s)))) {
       byAddress.set(at, byAddress.has(at) && byAddress.get(at) !== r.key ? null : r.key);
     }
     return { ...r, fm, slug, old, dated: dated?.[1] ?? null };

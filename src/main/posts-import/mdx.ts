@@ -87,8 +87,9 @@ export function readMdx(source: string): MdxText {
     let from = lead.length;
     while (from && /[\s>]/.test(lead[from - 1])) from--;
     const run = lead.slice(from);
-    const rest = run.includes('>') ? run.slice(run.indexOf('>') + 1) : '';
-    const before = dedent(/^[ \t]*\n/.test(rest) ? rest : '', margin);
+    // The first `>` that ends its line: a quote mark before the closing one has that one after it.
+    const close = />(?=[ \t]*\n)/.exec(run);
+    const before = dedent(close ? run.slice(close.index + 1) : '', margin);
     const closing = trail.lastIndexOf('</');
     const after = dedent(trail.slice(0, Math.max(0, closing)).replace(/[ \t]+$/, ''), margin);
     const own = block && !!before;
