@@ -188,7 +188,7 @@ describe('a request for a blog (#1423)', () => {
 });
 
 /** A request for news or an announcement (#2318): a post in the "posts" collection, never a dated article page. */
-const NEWS = 'Publish an announcement that the studio reopens on 3 March, and a news item about our new kiln';
+const NEWS = 'Write an announcement that the studio reopens on 3 March, and a news item about our new kiln';
 
 describe('a request for news or announcements (#2318)', () => {
   it('counts as a request for a collection, so a small model is offered the tools that write posts', () => {

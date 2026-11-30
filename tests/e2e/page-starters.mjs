@@ -1,5 +1,5 @@
 // Page starters (#512): Add page starts a page Blank, with its introduction (the default), as a Services, About,
-// Contact, Pricing or FAQ page built from the theme's sections, or as a dated article. A multi-section starter is one
+// Contact, Pricing or FAQ page built from the theme's sections; never as a dated article (#2318). A multi-section starter is one
 // undo step, header link and all. An empty page, and a page that has only its title, offer Write with AI: the AI panel
 // opens about that page with the message box focused, ready for pasted copy, before a provider is connected too.
 import assert from 'node:assert/strict';
@@ -31,9 +31,9 @@ try {
   };
   const addPage = async (title, starter) => {
     await win.locator('.pages-head-add').click();
-    await form.getByRole('textbox', { name: /^New (page|article) title$/ }).fill(title);
+    await form.getByRole('textbox', { name: 'New page title' }).fill(title);
     await startsWith.selectOption(starter);
-    await form.getByRole('button', { name: /^Add (page|article)$/ }).click();
+    await form.getByRole('button', { name: 'Add page' }).click();
     await pageRow(title).waitFor();
     await form.waitFor({ state: 'detached' });
   };
@@ -51,19 +51,16 @@ try {
 
   step('Add page offers every starter, with the page introduction first chosen');
   await win.locator('.pages-head-add').click();
-  assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', 'Page introduction', 'Services', 'About', 'Contact', 'Pricing', 'FAQ', 'Dated article']);
+  // News is written as posts (#2318): no dated article to start, and no publication date to give.
+  assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', 'Page introduction', 'Services', 'About', 'Contact', 'Pricing', 'FAQ']);
   assert.equal(await startsWith.inputValue(), 'intro');
   assert.match(await form.locator('#pages-add-starter-note').innerText(), /^Page introduction$/);
   await startsWith.selectOption('services');
   assert.equal(await form.locator('#pages-add-starter-note').innerText(), 'Page introduction, Services grid, Text section', 'the note names the theme’s sections');
   assert.equal(await navBox.isChecked(), true, 'a top-level page joins the header menu');
-  await startsWith.selectOption('article');
-  await form.getByLabel('Publication date').waitFor();
-  assert.equal(await navBox.isChecked(), false, 'an article stays out of the menu');
-  assert.equal(await form.getByRole('button', { name: 'Add article' }).count(), 1);
   await startsWith.selectOption('empty');
   assert.equal(await form.getByLabel('Publication date').count(), 0);
-  assert.equal(await navBox.isChecked(), true, 'a blank page joins the menu again');
+  assert.equal(await navBox.isChecked(), true, 'a blank page joins the menu');
   await form.getByRole('button', { name: 'Cancel' }).click();
   await form.waitFor({ state: 'detached' });
 

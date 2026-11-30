@@ -14,7 +14,7 @@ import { build, type Rolldown } from 'vite';
 import sharp from 'sharp';
 import type { Page } from 'playwright';
 import type { ProjectState } from '@shared/types';
-import { catalogueEntries, registerPacks } from '@catalogue/index';
+import { registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { previewFile, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
 import { installComponent, makeInstance } from '@engine/install';
@@ -115,7 +115,8 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     }
   }
   const cases: Case[] = [];
-  for (const entry of catalogueEntries(pack.id)) {
+  // Every section and block the pack ships, the retired ones included (#2318): placed ones still show their thumbnail.
+  for (const entry of pack.components.filter((c) => c.category !== 'shell')) {
     const def = state.components[installComponent(state, entry.componentId)];
     const options = [undefined, ...Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) => Object.keys(a.options).filter((o) => o !== a.default).map((option) => ({ axis, option })))];
     for (const o of options) {

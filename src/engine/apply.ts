@@ -1812,7 +1812,9 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.seo.canonical;
   if (title !== src.title) delete page.navLabel;
   // A copy is an ordinary page: dated articles are no longer made (#2318), so a copied article leaves its date, byline
-  // and excerpt with the original, and stays out of News lists.
+  // and excerpt with the original, and stays out of News lists. Its revision date is the original's too, so the copy
+  // has none until its author gives it one.
+  if (pageArticle(page)) delete page.updatedAt;
   delete page.article;
   // The copy keeps the original's publication unless the caller asks for a working draft copy.
   if (op.draft) page.draft = true;

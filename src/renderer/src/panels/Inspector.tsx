@@ -56,6 +56,7 @@ import { wasPublishedFor } from '@shared/published';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
+import { pageArticle } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
@@ -3427,7 +3428,7 @@ function ComputedItemNote({ state, pageId, listLabel }: { state: ProjectState; p
   return (
     <>
       <p className="muted insp-note">
-        From {page.title}, a dated article page, and follows it: its title is changed in its page settings. Dated articles are no longer made: new news is written as posts.
+        From {page.title}, and follows it: its title is changed in its page settings.{pageArticle(page) ? ' It is a dated article page; those are no longer made, so new news is written as posts.' : ''}
       </p>
       <button className="btn btn-sm insp-inline-btn" onClick={() => openPageSettings(page.id)}>
         Edit {page.title}

@@ -102,7 +102,10 @@ describe('Component showcase starter', () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
       expect(Object.values(s.pages).filter((p) => p.article)).toEqual([]);
       expect(Object.values(s.pages).flatMap((p) => componentIds(s, placed(p))).filter((id) => isRetiredComponent(id))).toEqual([]);
-      expect(showcasePages(theme.id).flatMap((p) => p.components.map((c) => c.componentId))).not.toContain('content.news');
+      const shown = showcasePages(theme.id).flatMap((p) => p.components.map((c) => c.componentId));
+      expect(shown).not.toContain('content.news');
+      expect(shown).not.toContain('content.article');
+      expect(shown).toContain('content.text');
     });
 
   it('fills empty images, galleries and carousels with the sample photos when asked, and generates', () => {

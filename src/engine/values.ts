@@ -640,7 +640,7 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
         fail(
           schema.feed === 'entries'
             ? `${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count instead of items.`
-            : `${label} fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}; give its pages article details instead of items.`
+            : `${label} fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}, so it takes no items; new news is written as posts.`
         );
       return [];
     }

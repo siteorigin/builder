@@ -44,7 +44,8 @@ export function retrieveExamples(state: ProjectState, request: string, limit = 3
 
 /** The examples of one component, for its read_component result. */
 export function examplesFor(state: ProjectState, componentId: string | undefined): AiExample[] {
-  if (!componentId) return [];
+  // A retired section's examples make dated article pages, which nothing makes any more (#2318).
+  if (!componentId || isRetiredComponent(componentId)) return [];
   return (getTheme(state.site.themeId).aiProfile.examples ?? []).filter((ex) => ex.componentId === componentId && !checkExample(state, ex).length);
 }
 

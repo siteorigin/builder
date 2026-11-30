@@ -223,11 +223,14 @@ describe('dated articles', () => {
   });
 
   it('makes a duplicated article an ordinary page, out of News lists, and leaves the original as it was (#2318)', () => {
-    const { s, home, nodeId } = market();
+    const { s: s0, home, nodeId } = market();
+    const s = applyOperations(s0, [{ type: 'page.update', pageId: 'pg_winter', updatedAt: '2026-11-20' }]).state;
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_winter', title: 'Winter opening hours (Saturdays)' }]);
     const copy = r.results[0].pageId as string;
-    // Dated articles are no longer made, so a copy takes none of the original's details.
+    // Dated articles are no longer made, so a copy takes none of the original's details, nor its revision date.
     expect(r.state.pages[copy].article).toBeUndefined();
+    expect(r.state.pages[copy].updatedAt).toBeUndefined();
+    expect(r.state.pages.pg_winter.updatedAt).toBe('2026-11-20');
     expect(r.state.pages[copy].rootIds).toHaveLength(s.pages.pg_winter.rootIds.length);
     expect(cards(r.state, home, nodeId).map((c) => c.id)).not.toContain(copy);
     expect(r.state.pages.pg_winter.article).toEqual(s.pages.pg_winter.article);
