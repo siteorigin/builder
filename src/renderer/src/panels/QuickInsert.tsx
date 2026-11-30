@@ -19,13 +19,17 @@ const LIST_MAX_PICTURED = 362;
 const EDGE = 8;
 
 /** Whether any of `el` can still be seen where it is: not scrolled out of what holds it, or under what stays put over
- *  it (the Inspector's heading). Asked at its middle and just inside its top and bottom, past the list and its veil. */
+ *  it (the Inspector's heading). Asked at its middle and just inside its edges, past the list and its veil. */
 function inSight(el: Element) {
   const r = el.getBoundingClientRect();
-  return [r.top + 1, r.top + r.height / 2, r.bottom - 1].some((y) => {
-    const at = document.elementsFromPoint(r.left + r.width / 2, y).find((n) => !n.closest('.quick-insert, .quick-insert-veil'));
-    return !!at && el.contains(at);
-  });
+  const xs = [r.left + 1, r.left + r.width / 2, r.right - 1];
+  const ys = [r.top + 1, r.top + r.height / 2, r.bottom - 1];
+  return xs.some((x) =>
+    ys.some((y) => {
+      const at = document.elementsFromPoint(x, y).find((n) => !n.closest('.quick-insert, .quick-insert-veil'));
+      return !!at && el.contains(at);
+    })
+  );
 }
 
 /**
@@ -155,6 +159,8 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
   // candidate is the input method's.
   const onKey = (e: React.KeyboardEvent) => {
     if (isImeComposing(e)) return;
+    // A held Enter acts once: its repeats would press Clear search, then add the first of what comes back.
+    if (e.key === 'Enter' && e.repeat) return e.preventDefault();
     const n = shown.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const actions = [...(actionsRef.current?.querySelectorAll('button') ?? [])];
