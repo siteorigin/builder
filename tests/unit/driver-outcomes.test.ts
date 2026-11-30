@@ -146,6 +146,10 @@ describe('exports', () => {
     const reopened = base({ opening: 'open-0', newestExport: null, takenAt: '2026-01-01T00:00:30.000Z' });
     expect(judgeApp(fin, probe({ exports: { count: 1, newest: one } }), reopened)).toMatchObject({ met: false, pending: 'no export has finished since the last input' });
     expect(judgeApp(fin, probe({ exports: { count: 1, newest: again } }), reopened).met).toBe(true);
+    // Opened from Welcome, where no project was open at the last input.
+    const fromWelcome = base({ opening: null, revision: null, newestExport: null, takenAt: '2026-01-01T00:00:30.000Z' });
+    expect(judgeApp(fin, probe({ exports: { count: 1, newest: one } }), fromWelcome).met).toBe(false);
+    expect(judgeApp(fin, probe({ exports: { count: 1, newest: { ...one, exportedAt: '2026-01-01T00:00:30.000Z' } } }), fromWelcome).met).toBe(true);
     // A checkpoint that could not be read is not an empty history: the old export does not count.
     expect(judgeApp(fin, probe({ exports: { count: 1, newest: one } }), base({ known: false }))).toMatchObject({ met: false, pending: expect.stringMatching(/could not be read/) });
   });

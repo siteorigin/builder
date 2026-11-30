@@ -245,7 +245,8 @@ export function judgeApp(c: Extract<Condition, { condition: 'save.settled' | 'pr
       const before = other ? null : (base?.newestExport ?? null);
       // A project opened again lists the exports it kept from earlier openings (#2137): only one that finished after
       // the last input is new.
-      const since = other && base?.takenAt ? Date.parse(base.takenAt) : NaN;
+      // Opened since the last input, from Welcome too (no opening then).
+      const since = base && base.opening !== p.opening && base.takenAt ? Date.parse(base.takenAt) : NaN;
       const fresh = !!p.exports.newest && !sameExport(p.exports.newest, before) && !(Date.parse(p.exports.newest.exportedAt) < since);
       // A report is new when it is not the one shown at the last input; one with no id cannot be told apart.
       const freshReport = !!result?.report && result.report !== (base?.exportReport ?? null);

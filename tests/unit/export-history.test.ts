@@ -45,7 +45,7 @@ describe('the export history file', () => {
     const many = Array.from({ length: 13 }, (_, i) => site(13 - i));
     expect(keptExports(many).map((e) => e.revision)).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
     const noisy = site(1, { notes: Array.from({ length: 600 }, (_, i) => ({ message: `Note ${i}` })) });
-    expect(keptExports([noisy])[0].notes).toHaveLength(500);
+    expect(keptExports([noisy])[0].notes?.map((n) => n.message).slice(0, 1).concat(keptExports([noisy])[0].notes!.slice(-1).map((n) => n.message))).toEqual(['Note 0', 'Note 499']);
   });
 
   it('reads none where there is no file, or one this app did not write', async () => {
@@ -61,11 +61,14 @@ describe('the export history file', () => {
     // One export this app did not write leaves out only itself, and keeps the last website export.
     writeFileSync(path, JSON.stringify({ exports: [site(2), { ...site(1), kind: 'other' }], website }));
     expect(await readExportHistory(path)).toEqual({ history: { exports: [site(2)], website } });
+    // And with no export this app wrote, the last website export still stands.
+    writeFileSync(path, JSON.stringify({ exports: [{ ...site(1), kind: 'other' }], website: { ...website, format: 'zip' } }));
+    expect(await readExportHistory(path)).toEqual({ history: { exports: [], website: { ...website, format: 'zip' } } });
   });
 
   it('keeps a note whose way to its fix the editor could not follow, without that way', async () => {
     const path = local();
-    const broken = { message: 'A form sends nowhere.', destination: { kind: 'form', nodeId: 'n1', setting: 'connection' } };
+    const broken = { message: 'A form sends nowhere.', destination: { kind: 'form', owner: { kind: 'somewhere', id: 'pg_home' }, nodeId: 'n1', setting: 'connection' } };
     const fine = { message: 'Name the site.', destination: { kind: 'site', field: 'name' } };
     writeFileSync(path, JSON.stringify({ exports: [{ ...site(1), notes: [broken, fine, { nothing: true }] }] }));
     expect((await readExportHistory(path)).history.exports[0].notes).toEqual([{ message: 'A form sends nowhere.' }, fine]);
