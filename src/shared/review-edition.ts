@@ -349,8 +349,10 @@ export function reviewRoundWords(round: unknown, note: unknown): ReviewRoundWord
   const name = (round ?? '').replace(/\s+/g, ' ').trim();
   const words = (note ?? '')
     .replace(/\r\n?/g, '\n')
-    // A line of spaces alone is a blank line.
-    .replace(/[^\S\n]+$/gm, '')
+    // A line of spaces alone is a blank line. Line by line: one expression over a long run of spaces takes quadratic time.
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   if (name.length > MAX_REVIEW_ROUND) return { error: `The round name can be up to ${MAX_REVIEW_ROUND} characters.` };

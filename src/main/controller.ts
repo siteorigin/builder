@@ -42,11 +42,11 @@ import { markHandover } from './project/handover-marker';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import { StaticPreviews } from './static-preview';
-import { hasDeletedReviews, listReviewEditions, openReviewEdition, readReviewEdition, removeDeletedReviews, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
+import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
 import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
-import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
+import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -7722,11 +7722,7 @@ export class Controller {
 
   /** The open project's review editions, newest first. */
   async reviewEditions(): Promise<ReviewEditionManifest[]> {
-    const s = this.session;
-    if (!s) return [];
-    // What a delete could not remove then is tried again here, written as every write into the project is.
-    if (!s.readOnly && (await hasDeletedReviews(s.dir))) await this.writeFence(s)(() => removeDeletedReviews(s.dir)).catch(() => false);
-    return listReviewEditions(s.dir);
+    return this.session ? listReviewEditions(this.session.dir) : [];
   }
 
   /**
@@ -7744,13 +7740,14 @@ export class Controller {
     if (typeof editionId !== 'string') return { ok: false, message: gone };
     const open = () => this.session === s && !this.closing;
     try {
-      let removed = false;
+      let removed: { held: boolean } | null = null as { held: boolean } | null;
       const wrote = await this.writeFence(s)(async () => {
         removed = await removeReviewEdition(s.dir, editionId, open);
       });
       // Refused with the project still open: it was taken over meanwhile.
       if (!wrote) return { ok: false, message: open() ? (this.session?.readOnly?.reason ?? READ_ONLY) : closed };
-      return removed ? { ok: true, message: 'Deleted the review edition.' } : { ok: false, message: gone };
+      if (!removed) return { ok: false, message: gone };
+      return { ok: true, message: removed.held ? `Deleted the review edition. Another program is still holding some of its files in ${REVIEWS_DIR}.` : 'Deleted the review edition.' };
     } catch (e) {
       return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };
     }

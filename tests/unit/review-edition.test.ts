@@ -59,7 +59,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { withPublished } = await import('@shared/published');
-const { REVIEWS_DIR, reviewDigestInput, isReviewEditionId } = await import('@shared/review-edition');
+const { REVIEWS_DIR, reviewDigestInput, reviewRoundWords, isReviewEditionId } = await import('@shared/review-edition');
 const { listReviewEditions, removeReviewEdition, reviewSiteDigest, writeReviewEdition } = await import('../../src/main/review-edition');
 const { writeReviewSheet } = await import('../../src/main/review-sheet');
 const { StaticPreviews } = await import('../../src/main/static-preview');
@@ -1113,13 +1113,26 @@ describe('review rounds and deleting editions (#2138)', () => {
     expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
   });
 
-  it('tries again, when the editions are listed, to remove what a delete left behind', async () => {
-    const { c, dir } = await two();
-    const left = join(dir, REVIEWS_DIR, `.2026-11-27T10-00-00Z-0badc0de.1234abcd.deleted`);
-    mkdirSync(left);
-    writeFileSync(join(left, 'x.png'), 'x');
-    expect(await c.reviewEditions()).toHaveLength(2);
-    expect(existsSync(left)).toBe(false);
+  it('says when another program still holds a deleted edition’s files, and removes them with the next delete', async () => {
+    const { c, dir, first, second, opening } = await two();
+    const rm = fsp.rm.bind(fsp);
+    const held = vi.spyOn(fsp, 'rm').mockImplementation(async (path, options) => {
+      if (String(path).endsWith('.deleted')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return rm(path, options);
+    });
+    try {
+      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: `Deleted the review edition. Another program is still holding some of its files in ${REVIEWS_DIR}.` });
+    } finally {
+      held.mockRestore();
+    }
+    expect(await listed(c)).toEqual([second.edition.editionId]);
+    expect(readdirSync(join(dir, REVIEWS_DIR))).toHaveLength(2);
+    expect(await c.deleteReviewEdition(second.edition.editionId, opening)).toEqual({ ok: true, message: 'Deleted the review edition.' });
+    expect(readdirSync(join(dir, REVIEWS_DIR))).toEqual([]);
+  });
+
+  it('reads a note of a very long run of spaces at once', () => {
+    expect(reviewRoundWords(undefined, `a${' '.repeat(500_000)}b`)).toEqual({ error: 'The note to the reviewer can be up to 600 characters.' });
   });
 
   it('moves nothing when the reviews folder is swapped for a link while Windows holds the edition', async () => {
