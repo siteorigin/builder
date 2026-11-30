@@ -278,6 +278,7 @@ describe('the SEO view, for a term of one of its groupings', () => {
       return run(state, { type: 'collection.update', collectionId: 'routes', taxonomies: { ...t, massif: { ...t.massif, terms: { ...t.massif.terms, valais: { ...t.massif.terms.valais, noindex } } } } } as EditOperation).collections.routes.settings.taxonomies.massif.terms.valais.noindex;
     };
     expect(said(hidden, false)).toBeUndefined();
+    expect(run(hidden, { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'massif', termId: 'valais', noindex: false } } as EditOperation).collections.routes.settings.taxonomies.massif.terms.valais.noindex).toBeUndefined();
     expect(said(s, true)).toBe(true);
     // A grouping or term it does not have is refused by name.
     expect(() => run(s, { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'grade', termId: 'valais', description: 'x' } } as EditOperation)).toThrow(/no grouping "grade"/);

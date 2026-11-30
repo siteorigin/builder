@@ -1080,7 +1080,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
   const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION));
-  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]`);
+  // Not the view's Address, which slugHeld asks after: the writer could show no note for it.
+  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]:not(#seo-view-address)`);
   /**
    * The view's slug field is not the writer's own, so what it keeps is asked after even once the view shows something
    * else. Only Publish and Save draft wait for it: going to something else leaves the text where it is.

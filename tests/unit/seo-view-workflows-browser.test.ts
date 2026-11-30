@@ -25,6 +25,8 @@ const ENTRY = [
   `import { SeoPanel, SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { saveOpenPost } from ${src('renderer/src/lib/post-draft')};`,
+  'window.saveWriter = saveOpenPost;',
   'window.applied = [];',
   'window.attempts = 0;',
   'window.fakeApply = async (batch) => {',
@@ -95,6 +97,8 @@ interface Win {
   choose(s: unknown): void;
   set(patch: unknown): void;
   writer(): void;
+  saveWriter(): Promise<boolean>;
+  fakeApply(batch: unknown): Promise<unknown>;
 }
 
 interface Editor {
@@ -281,7 +285,8 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   });
 
   it('keeps the writer from moving a post to drafts over a slug the view could not save', async () => {
-    const page = await open(spring);
+    // The post holding the slug is a draft, so its address is free again once it moves.
+    const page = await open(spring, run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', draft: true } as EditOperation));
     await page.locator('#seo-view-address').fill('Summer glazing');
     await page.locator('#seo-view-address').press('Tab');
     await page.evaluate(() => (globalThis as unknown as Win).choose(null));
@@ -290,11 +295,18 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.locator('#writer').getByRole('button', { name: 'Move to drafts' }).click();
     await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.')));
     expect(await applied(page)).toEqual([]);
-    // Going somewhere else is not held up by it.
-    await page.evaluate((s) => (globalThis as unknown as Win).set({ leftTab: 'seo', seoSubject: s }), category);
-    await page.locator('.seo-edit', { hasText: 'Open collection' }).click();
-    await left(page);
-    expect(await editor(page)).toMatchObject({ leftTab: 'posts', contentCollection: 'posts' });
+    // Going somewhere else is not held up by it, even while the view that refused it is still there, put away.
+    await page.evaluate((s) => (globalThis as unknown as Win).set({ leftTab: 'seo', seoSubject: s }), spring);
+    await page.locator('.seo-view .field-error').first().waitFor();
+    expect(await page.evaluate(() => (globalThis as unknown as Win).saveWriter())).toBe(true);
+    // Nor once the view has let it go.
+    await page.evaluate(() => (globalThis as unknown as Win).choose(null));
+    expect(await page.evaluate(() => (globalThis as unknown as Win).saveWriter())).toBe(true);
+    // Once the post has that very slug, there is nothing left unsaved to wait for.
+    await page.evaluate(() => (globalThis as unknown as Win).fakeApply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', slug: 'high-summer' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'summer-glazing' }] }));
+    expect((await applied(page)).length).toBe(2);
+    await page.locator('#writer').getByRole('button', { name: 'Move to drafts' }).click();
+    await page.waitForFunction(() => (globalThis as unknown as Win).applied.some((op) => op.draft === true));
   });
 
   it('stays in the view when the project refuses the save, or the author goes elsewhere or types on while it runs', async () => {
@@ -337,6 +349,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await applied(page)).toEqual([{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } }]);
     expect(await toggle(page).isChecked()).toBe(true);
     expect(await page.locator('.seo-clear').count()).toBe(0);
+    // And listed again.
+    await toggle(page).click();
+    await page.waitForFunction(() => (globalThis as unknown as Win).applied.length === 2);
+    expect((await applied(page))[1]).toMatchObject({ termSearch: { termId: 'news', noindex: false } });
+    expect(await toggle(page).isChecked()).toBe(false);
     await page.locator('.seo-edit', { hasText: 'Open collection' }).click();
     await left(page);
     expect(await editor(page)).toMatchObject({ leftTab: 'posts', contentCollection: 'posts', post: null });
