@@ -65,4 +65,17 @@
   .color-pop-preset:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .color-pop-preset .color-chip.wide { width: 20px; height: 14px; border-radius: 3px; }
   .color-pop-preset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Forced colours strip box-shadows and background images and paint backgrounds Canvas: the swatches, chips, picker
+     surfaces and thumbs show real colour values, so they opt out and keep a system-colour outline (#2264). */
+  @media (forced-colors: active) {
+    .color-pick, .color-pick-fill, .color-chip, .color-pop-area, .color-pop-track, .color-pop-thumb { forced-color-adjust: none; }
+    .color-pick, .color-chip, .color-pop-area { outline: 1px solid CanvasText; }
+    .color-pick.linked, button.color-pick.linked:hover { outline-color: CanvasText; }
+    button.color-pick:focus-visible, button.color-pick.linked:focus-visible { outline: 2px solid Highlight; }
+    button.color-pick.open { outline: 2px solid Highlight; }
+    .color-pop-track::before { outline: 1px solid CanvasText; }
+    .color-pop-thumb { border: 2px solid #fff; outline: 1px solid #000; }
+    .color-pop-unit { forced-color-adjust: none; color: CanvasText; background: none; }
+  }
 }

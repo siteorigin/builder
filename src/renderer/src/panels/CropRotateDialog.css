@@ -40,4 +40,13 @@
   /* Assets' details: the edit's controls under the picture's name and size. */
   .asset-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; }
   .asset-edit-row .asset-meta { margin: 0; }
+
+  /* Forced colours strip the shade's box-shadow, the thirds' gradients and the handles' fill: the crop's drawing is
+     colour values over a picture, so it opts out (#2264). */
+  @media (forced-colors: active) {
+    .crop-dialog-stage { forced-color-adjust: none; }
+    .crop-dialog-crop { outline-color: #fff; }
+    .crop-dialog-crop:focus-visible { outline-color: Highlight; }
+    .crop-dialog-handle:focus-visible { outline-color: Highlight; }
+  }
 }
