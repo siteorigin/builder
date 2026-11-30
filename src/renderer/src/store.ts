@@ -1345,7 +1345,14 @@ interface DraftOptions {
   coalesce?: string;
   /** Hears the revision the edit made once it is written (see DraftField's idle save). */
   saved?: (revision: number) => void;
+  /** Saved before the author has left the field (as they pause): anything but a clean write is dropped without a word,
+   *  never held, toasted or counted as refused, and `refused` hears it. The field still holds the text, and sends it as
+   *  it is left, when a conflict or a refusal is answered as usual. */
+  tentative?: boolean;
 }
+
+/** Whether the typed edit being committed is a tentative one (see DraftOptions.tentative): its refusal is no refusal. */
+export const tentativeCommit = () => !!draft?.tentative;
 
 /** The typed edit being committed (see commitDraft). */
 let draft: ({ base: ProjectSnapshot | null; text: string | null } & DraftOptions) | null = null;
@@ -1450,10 +1457,17 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const s = getState();
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved } : null;
+  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative } : null;
   coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
+  // A tentative edit that cannot be written cleanly waits for the field to be left.
+  const drop = () => {
+    typed?.refused?.();
+    landed({ ok: true });
+    return null;
+  };
   if (s.snapshot?.aiBusy) {
+    if (typed?.tentative) return drop();
     landed({ ok: false, message: refuseWhileAiBusy(typed, operations, label) });
     return null;
   }
@@ -1485,6 +1499,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
         typed.text?.trim() ? { key: fieldKey(operations), label, text: typed.text } : null
       );
       if (kept.held) {
+        if (typed.tentative) return drop();
         landed(kept.outcome);
         return null;
       }
@@ -1496,6 +1511,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       landed({ ok: true });
       return { ...r, workspaceKey };
     }
+    if (!r.ok && typed?.tentative) return drop();
     if (!r.ok) {
       // The AI started between the last snapshot and this edit.
       const message =
@@ -1520,6 +1536,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
     typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
+    if (typed?.tentative) return drop();
     // Main did not answer with the save's fate: what was typed is kept all the same, in case it never landed.
     const why = errorText(e);
     const message = `That change could not be saved${why ? `: ${why}` : '.'}`;
@@ -1631,7 +1648,7 @@ function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): 
  */
 async function writeTyped(
   guard: { base: ProjectSnapshot; before: unknown[] },
-  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object },
+  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean },
   operations: EditOperation[],
   label: string,
   coalesceKey: string | undefined,
@@ -1641,6 +1658,8 @@ async function writeTyped(
 ): Promise<{ held: true; outcome: ApplyOutcome } | { held: false; result: ApplyResult }> {
   const { base, before } = guard;
   const hold = (opts: Parameters<typeof holdEdit>[3]): { held: true; outcome: ApplyOutcome } => {
+    // A tentative edit is never held: the field still has it, and sends it again as it is left.
+    if (typed.tentative) return { held: true, outcome: { ok: true } };
     const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, ...opts });
     // Nothing to hold: the author has committed the same field again since.
     return { held: true, outcome: held && held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE } };

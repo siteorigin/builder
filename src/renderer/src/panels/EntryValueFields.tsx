@@ -12,7 +12,7 @@ import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, Gall
 import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { MAX_REFERENCES } from '@engine/collections';
-import { DraftInput, Field } from '../components/ui';
+import { AutosaveFields, DraftInput, Field } from '../components/ui';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
@@ -130,7 +130,11 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
   };
   return (
     <div className="entry-gallery" data-testid={`entry-gallery-${name}`}>
-      <PropField name={name} schema={list} value={rows as unknown as ListItem[]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} pickImages="image" pickOnly />
+      {/* A photo's caption saves as it is left, not as the author pauses: each change is the whole gallery, sent in turn
+          (see nextBase), and one sent part way would make another photo's edit look like a change made elsewhere. */}
+      <AutosaveFields value={null}>
+        <PropField name={name} schema={list} value={rows as unknown as ListItem[]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} pickImages="image" pickOnly />
+      </AutosaveFields>
     </div>
   );
 }

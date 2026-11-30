@@ -13,7 +13,7 @@ import { newId } from '@shared/ids';
 import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
-import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { AutosaveFields, ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { RevisionDateField } from '../components/SeoFields';
 import { LinkRelControls } from '../components/LinkRelControls';
@@ -581,8 +581,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * having nothing to write is no refusal. The check writes nothing either way: when it fails (the field edited
    * meanwhile, the post or project gone, the AI busy) the post keeps what it has, and the import says itself why.
    */
+  // A save made as the author pauses that is not written (a conflict, a value the project refuses) is no refusal: the
+  // field still holds the text, and sends it again as it is left, when a refusal stops what a button does.
   const update = (fields: Record<string, unknown>, label: string, held = false) =>
-    follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label), held);
+    follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label), held || tentativeCommit());
   /**
    * Change what the post is filed under, worked out from the project at `revision`: an answer that the project has
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
@@ -1141,7 +1143,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // An "On this page" link is the entry's own page, which the picker does not know: a section it gives an anchor is the
   // canvas's page, so only the link is kept.
   const setValue = (name: string, value: unknown, label: string, edit?: PendingEdit) =>
-    edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label)) : update({ values: { [name]: value } }, label);
+    edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label), tentativeCommit()) : update({ values: { [name]: value } }, label);
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());

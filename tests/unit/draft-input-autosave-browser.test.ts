@@ -14,31 +14,43 @@ const SITE = 'http://draft-autosave.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 // Two fields that save as the author pauses (the second refuses an empty value before it is left, as a title does, and
-// counts against a limit), and one that does not ask to. The project trims what it keeps, as the post writer does.
+// counts against a limit), and one that does not ask to. Each is a site style of a project the store holds, so a typed
+// save is checked against the project as the post writer's are. The project trims what it keeps, as the writer does.
 const ENTRY = [
-  "import { createElement as h, useState } from 'react';",
+  "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { AutosaveFields, DraftInput } from ${renderer('components/ui')};`,
-  `import { applyOps } from ${renderer('store')};`,
+  `import { applyOps, getState, setState, useStore } from ${renderer('store')};`,
   'window.savedCalls = 0;',
   'const fields = { saved: () => window.savedCalls++ };',
+  "window.values = { excerpt: 'Spring', title: 'Hours', plain: 'Plain' };",
+  'window.revision = 0;',
+  '/** The project as this window holds it: the fields at a revision. */',
+  'window.project = () => flushSync(() => setState({ snapshot: { workspaceKey: "w", revision: window.revision, aiBusy: false, state: { site: { themeId: "default" }, tokens: { overrides: {}, custom: Object.entries(window.values).map(([id, value]) => ({ id, label: id, value })) } } } }));',
+  'window.snapshotNow = () => getState().snapshot;',
+  'window.toastCount = () => getState().toasts.length;',
+  'window.heldCount = () => getState().heldEdits.length;',
+  'window.project();',
   'function App() {',
-  "  const [values, setValues] = useState({ excerpt: 'Spring', title: 'Hours', plain: 'Plain' });",
-  '  window.setSaved = (name, v) => flushSync(() => setValues((was) => ({ ...was, [name]: v })));',
-  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: values[name], onCommit: (v) => applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name), ...props });",
+  '  const snap = useStore((s) => s.snapshot);',
+  '  const value = (name) => snap.state.tokens.custom.find((t) => t.id === name).value;',
+  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: value(name), onCommit: (v) => (v.trim() === value(name) ? undefined : applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name)), ...props });",
   "  return h(AutosaveFields, { value: fields }, field('excerpt', { autosave: true, multiline: true }), field('title', { autosave: (v) => !!v.trim(), limit: 20 }), field('plain', {}));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing, except a save, which waits for the test to land it. */
+/**
+ * The preload bridge: every call answers nothing, except a save, which waits for the test to land or refuse it, and a
+ * read of the project. A save built on a revision the project has moved past is refused as stale, as main refuses it.
+ */
 const BRIDGE = `
   window.saves = [];
-  let revision = 0;
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      if (path === 'project.snapshot') return Promise.resolve(window.snapshotNow());
       if (path !== 'project.apply') return any('');
       return new Promise((resolve) => window.saves.push({ batch: args[0], opts: args[1], resolve }));
     }
@@ -47,9 +59,19 @@ const BRIDGE = `
   /** Let the oldest save through: the project's copy changes first, then the save is answered. */
   window.land = () => {
     const s = window.saves.shift();
+    if (s.batch.expectedRevision !== undefined && s.batch.expectedRevision !== window.revision) return s.resolve({ ok: false, error: { code: 'STALE_REVISION', message: 'Stale.' } });
     const op = s.batch.operations[0];
-    window.setSaved(op.tokenId, op.value);
-    s.resolve({ ok: true, revision: ++revision, results: [{}] });
+    window.values = { ...window.values, [op.tokenId]: op.value };
+    window.revision++;
+    window.project();
+    s.resolve({ ok: true, revision: window.revision, results: [{}] });
+  };
+  window.refuse = () => window.saves.shift().resolve({ ok: false, error: { code: 'INVALID', message: 'That cannot be saved.' } });
+  /** A change made somewhere else: the project's copy changes with no save of this window's. */
+  window.elsewhere = (name, value) => {
+    window.values = { ...window.values, [name]: value };
+    window.revision++;
+    window.project();
   };
   window.sent = () => window.saves.map((s) => ({ value: s.batch.operations[0].value, key: s.opts?.coalesceKey }));
 `;
@@ -105,6 +127,8 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
+    // Time moves only as the test moves it.
+    await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 1_000);
   });
   afterEach(async () => {
     await context?.close();
@@ -114,6 +138,14 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
   const field = (name: string) => page.getByRole('textbox', { name });
   const sent = () => page.evaluate<Array<{ value: string; key?: string }>>('window.sent()');
   const land = () => page.evaluate('window.land()');
+  /** Land every save on its way, and any each one sends again (a stale one, checked and sent once more). */
+  const landAll = async () => {
+    for (let i = 0; i < 10 && (await sent()).length; i++) {
+      await land();
+      await page.clock.runFor(50);
+    }
+  };
+  const saved = (name: string) => page.evaluate<string>(`window.values[${JSON.stringify(name)}]`);
   const typeInto = async (name: string, text: string) => {
     await field(name).click();
     await field(name).press('ControlOrMeta+a');
@@ -129,7 +161,7 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await land();
     await page.clock.runFor(1_000);
     // Still focused, the space at its end still there for the next word, and nothing left unsaved.
-    expect(await field('excerpt').evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.getAttribute("aria-label")')).toBe('excerpt');
     expect(await field('excerpt').inputValue()).toBe('Winter ');
     expect(await page.evaluate<number>('window.savedCalls')).toBe(1);
     await page.keyboard.press('Tab');
@@ -205,5 +237,71 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await page.clock.runFor(5_000);
     expect(await sent()).toEqual([]);
     expect(await field('excerpt').inputValue()).toBe('Winter');
+  });
+
+  it('typing back what was saved before, and leaving while the save of the change is on its way, saves what was typed back', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Spring');
+    await page.keyboard.press('Tab');
+    await landAll();
+    expect(await saved('excerpt')).toBe('Spring');
+    await page.clock.runFor(1_000);
+    expect(await field('excerpt').inputValue()).toBe('Spring');
+  });
+
+  it('a field saved as the author paused, with nothing typed since, follows a change made elsewhere and never writes over it', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await land();
+    await page.evaluate(`window.elsewhere('excerpt', 'Archive')`);
+    expect(await field('excerpt').inputValue()).toBe('Archive');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' notes');
+    await page.clock.runFor(700);
+    expect((await sent()).map((s) => s.value)).toEqual(['Archive notes']);
+    await landAll();
+    expect(await saved('excerpt')).toBe('Archive notes');
+  });
+
+  it('a save made as the author paused that the project refuses says nothing and holds nothing, and is sent again as the field is left', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await page.evaluate('window.refuse()');
+    await page.clock.runFor(2_000);
+    expect(await sent()).toEqual([]);
+    expect(await page.evaluate<number>('window.toastCount()')).toBe(0);
+    expect(await field('excerpt').inputValue()).toBe('Winter');
+    expect(await page.evaluate<number>('window.savedCalls')).toBe(0);
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await sent()).map((s) => s.value)).toEqual(['Winter']);
+  });
+
+  it('a field changed elsewhere while it is typed in is never saved over, nor held, as the author pauses: that waits for it to be left', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.evaluate(`window.elsewhere('excerpt', 'Archive')`);
+    await page.clock.runFor(4_000);
+    await landAll();
+    expect(await page.evaluate<number>('window.heldCount()')).toBe(0);
+    expect(await page.evaluate<number>('window.toastCount()')).toBe(0);
+    expect(await saved('excerpt')).toBe('Archive');
+    expect(await field('excerpt').inputValue()).toBe('Winter');
+  });
+
+  it('an over-limit title shortened after it was refused saves as the author pauses', async () => {
+    await typeInto('title', 'x'.repeat(25));
+    await page.keyboard.press('Tab');
+    await page.clock.runFor(1_000);
+    expect(await sent()).toEqual([]);
+    await field('title').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Opening hours');
+    await page.clock.runFor(700);
+    expect((await sent()).map((s) => s.value)).toEqual(['Opening hours']);
+    await land();
+    await page.clock.runFor(100);
+    expect(await field('title').getAttribute('aria-invalid')).toBeNull();
   });
 });
