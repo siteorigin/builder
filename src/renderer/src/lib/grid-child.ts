@@ -2,10 +2,10 @@
  * Whether what the Inspector styles sits directly in a grid, and the style rows that follow from it: a grid item's
  * Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle.
  */
-import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
-import { isBinding } from '@shared/types';
+import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
+import { CONTAINER_SCOPES, isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import { cascadeStyles, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
@@ -120,27 +120,50 @@ function boxLayers(walk: Walk, frame: Frame, node: GraphNode): StyleLayer[] {
   return placed ? [...boxLayers(walk, outer!, placed), ...design, ...own] : [...design, ...own];
 }
 
+/** Whether a query container (`containerType: inline-size`) renders around a node, so its container width rules can apply. */
+function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): boolean {
+  if (depth > MAX_DEPTH) return false;
+  const parent = findParent(frame.tree, nodeId);
+  if (!parent) return false;
+  // A design's root renders where its placement sits.
+  if (parent.parentId === null) return !!frame.outer && !!frame.placement && inQueryContainer(walk, frame.outer, frame.placement.id, depth + 1);
+  const node = nodeOf(frame.tree, parent.parentId);
+  if (!node) return false;
+  if (node.kind === 'element') {
+    const styles = cascadeStyles(boxLayers(walk, frame, node));
+    if ((['phone', 'tablet', 'desktop'] as const).some((size) => styles[size]?.containerType === 'inline-size')) return true;
+  }
+  // Content in a placement's slot renders inside whatever the placement's design puts around that slot.
+  const design = node.kind === 'instance' ? inside(walk, frame, node) : null;
+  if (design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && inQueryContainer(walk, design, n.id, depth + 1))) return true;
+  return inQueryContainer(walk, frame, node.id, depth + 1);
+}
+
 /** Whether the element that renders directly around a node is a grid at any of `sizes`. */
-function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0): boolean {
+function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0, ranged = false): boolean {
   if (depth > MAX_DEPTH) return false;
   const parent = findParent(frame.tree, nodeId);
   if (!parent) return false;
   if (parent.parentId === null) {
     // A design's root renders where its placement sits.
-    return !!frame.outer && !!frame.placement && parentIsGrid(walk, frame.outer, frame.placement.id, sizes, depth + 1);
+    return !!frame.outer && !!frame.placement && parentIsGrid(walk, frame.outer, frame.placement.id, sizes, depth + 1, ranged);
   }
   const node = nodeOf(frame.tree, parent.parentId);
   if (!node) return false;
   if (node.kind === 'element') {
-    const styles = cascadeStyles(boxLayers(walk, frame, node));
-    return sizes.some((size) => styles[size]?.layout === 'grid');
+    const layers = boxLayers(walk, frame, node);
+    const styles = cascadeStyles(layers);
+    if (sizes.some((size) => styles[size]?.layout === 'grid')) return true;
+    // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
+    // this one's width holds. Its container rules apply only inside a query container of its own.
+    return ranged && sizes.some((size) => CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')) && inQueryContainer(walk, frame, node.id);
   }
   // Repeats and slot outlets render no element of their own.
-  if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1);
+  if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);
   if (node.kind !== 'instance') return false;
   // Content in a placement's slot renders where the placement's design shows that slot.
   const design = inside(walk, frame, node);
-  return !!design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1));
+  return !!design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1, ranged));
 }
 
 /** Whether an element holds a picture its own action could open: one of its images, outside lists and components. */
@@ -169,10 +192,11 @@ function wrapped(state: ProjectState, tree: NodeTree, node: GraphNode, depth = 0
 
 /**
  * Whether the element `ref` styles is a direct item of a grid at the size being edited: the box around it as the site
- * renders it, whatever repeats and slots lie between. Under All sizes, a grid at any screen size counts. `look` is
+ * renders it, whatever repeats and slots lie between. Under All sizes or a container width, a grid at any screen size
+ * counts. `look` is
  * the look a design's own node is styled in. False where it cannot be told, as inside a code component.
  */
-export function isGridChild(state: ProjectState, ref: ElementRef, scope: ResponsiveScope, look?: EditedLook): boolean {
+export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
   const tree = treeFor(state, ref.owner);
   if (!tree) return false;
   const walk: Walk = { state, look, itemId: ref.itemPath?.[ref.itemPath.length - 1] };
@@ -186,7 +210,8 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: Respons
   }
   const node = nodeOf(frame.tree, ref.nodeId);
   if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
-  return parentIsGrid(walk, frame, node.id, scope === 'base' ? ['phone', 'tablet', 'desktop'] : [scope]);
+  // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
+  return parentIsGrid(walk, frame, node.id, scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope], 0, isContainerScope(scope));
 }
 
 /**

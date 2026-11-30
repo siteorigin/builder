@@ -6,7 +6,7 @@ import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
-import { refKey, type ElementRef, type OwnerRef, type ResponsiveScope, type StyleState } from '@shared/types';
+import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoViewSubject } from './lib/seo-view';
@@ -356,7 +356,8 @@ export interface State {
   /** The widths the panels were given (lib/layout fits them to the window when it is too small for both). */
   leftWidth: number;
   rightWidth: number;
-  styleScope: ResponsiveScope;
+  /** Where the Style section's changes go: every size, one screen size, or one width range of the container around it. */
+  styleScope: StyleScope;
   /**
    * The interactive state the Style section edits (hover, keyboard focus, pressed), or null for the resting style.
    * While one is chosen in Edit mode the canvas shows the selected element in it. Selecting something else, or

@@ -13,7 +13,7 @@ import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { refKey, sameRef } from '@shared/types';
+import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
@@ -3533,7 +3533,9 @@ export function Canvas() {
   // The selection's chip is parked in the strip above the page (see chipLeft). A collection layout's band is a row of
   // its own above that strip, so the chip always has the strip's whole width.
   const chipShown = !!firstSel && !!selection;
-  const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly;
+  // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
+  // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
+  const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope);
   // The canvas's Add buttons (#387), on the box of the selection and of what is hovered, each only on a box the page
   // measured for it (one copy: a repeated item's place would be every item's). Below one section and above the next
   // are one place, drawn once, the selection's first. While a list is open, only its own button is drawn, where it was.

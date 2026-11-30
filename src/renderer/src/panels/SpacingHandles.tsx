@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ElementRef, ProjectState, ResponsiveScope, StyleValue, TokenGroup } from '@shared/types';
+import { isContainerScope } from '@shared/types';
 import { gridTemplateShares, scopeForWidth } from '@shared/styles';
 import { api, commitOps, getState, useStore } from '../store';
 import type { BridgeDesc } from '../lib/model';
@@ -173,7 +174,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
   /** Counts the revisions the page has shown, so what is measured on it is measured again as each one lands. */
   applied: number;
 }) {
-  const scope = useStore((s) => s.styleScope);
+  // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
+  const chosen = useStore((s) => s.styleScope);
+  const scope: ResponsiveScope = isContainerScope(chosen) ? 'base' : chosen;
   const viewport = useStore((s) => s.viewport);
   const [hot, setHot] = useState<string | null>(null);
   /** The handle with keyboard focus, and whether Escape has put its readout away (until focus moves). */

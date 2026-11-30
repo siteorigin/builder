@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Crosshair, Monitor, Smartphone, Tablet } from 'lucide-react';
-import type { ResponsiveScope, ResponsiveStyles, StyleValue } from '@shared/types';
+import type { ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
+import { isContainerScope } from '@shared/types';
+import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
 import { FOCUS_CENTER, FocusCommits, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, sameFocus, type FocalPoint } from '@shared/focus';
 import { DraftInput } from '../components/ui';
 import { useStore } from '../store';
@@ -68,8 +70,9 @@ export function FocusEditor({
   value: StyleValue | undefined;
   /** The value that shows through when none is set here. */
   under: StyleValue | undefined;
-  scope: ResponsiveScope;
-  /** The size whose crop is shown. */
+  /** The size, or the container width range, being edited. */
+  scope: StyleScope;
+  /** The size whose crop is shown: in a container width, the previewed one. */
   size: Size;
   /** Whether the canvas is showing that size. */
   previewed: boolean;
@@ -284,7 +287,10 @@ export function FocusEditor({
   };
   const fieldClass = `input sm style-input${setHere || live ? ' is-set' : ' is-inherited'}`;
   const sizeName = SIZE_NAME[size];
-  const where = scope === 'base' && previewed ? `In the ${sizeName} preview` : `On ${sizeName}`;
+  // A container width applies in a container that wide at every size, so its crop is the previewed size's there.
+  const range = isContainerScope(scope) ? scope : undefined;
+  const rangeName = range ? CONTAINER_SCOPE_LABEL[range] : undefined;
+  const where = rangeName ? `In a ${rangeName.toLowerCase()}` : scope === 'base' && previewed ? `In the ${sizeName} preview` : `On ${sizeName}`;
   const ratioPct = crop ? Math.round((cropped === 'y' ? crop.h : crop.w) * 100) : 0;
 
   let caption: string;
@@ -331,16 +337,17 @@ export function FocusEditor({
     </p>
   );
   // Where a pick lands, said where it is made; while dragging, how to finish or abandon it.
-  const scopeName = scope === 'base' ? 'All sizes' : `${sizeName} only`;
+  const scopeName = rangeName ?? (scope === 'base' ? 'All sizes' : `${sizeName} only`);
+  const setWord = scope === 'base' || range ? 'for' : 'on';
   const hint = crop && (
     <p className="focus-hint" id={hintId}>
       {draft ? (
         <>
-          Release to set {scope === 'base' ? 'for' : 'on'} <strong>{scopeName}</strong>. Esc cancels.
+          Release to set {setWord} <strong>{scopeName}</strong>. Esc cancels.
         </>
       ) : (
         <>
-          Click or drag to set the focus {scope === 'base' ? 'for' : 'on'} <strong>{scopeName}</strong>.
+          Click or drag to set the focus {setWord} <strong>{scopeName}</strong>.
         </>
       )}
     </p>
@@ -438,14 +445,14 @@ export function FocusEditor({
               </>
             ) : (
               <>
-                If cropped, this point stays in view {scope === 'base' ? 'for' : 'on'} <strong>{scopeName}</strong>.
+                If cropped, this point stays in view {setWord} <strong>{scopeName}</strong>.
               </>
             )}
           </span>
         )}
         {field('x', 'Across', 'across, percent from the left')}
         {field('y', 'Down', 'down, percent from the top')}
-        <button type="button" className="btn btn-sm focus-center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))} title={`Put the center of the picture in the middle${scope === 'base' ? '' : ` on ${sizeName}`}`}>
+        <button type="button" className="btn btn-sm focus-center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))} title={`Put the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
           <Crosshair aria-hidden="true" /> Center
         </button>
       </div>

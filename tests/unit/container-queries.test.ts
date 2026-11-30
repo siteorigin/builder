@@ -10,7 +10,7 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_SCOPES, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { CONTAINER_QUERIES, MEDIA_QUERIES, containerVisibilityKept, flattenContainers, styleSetFor, styleToCss } from '@shared/styles';
+import { CONTAINER_QUERIES, MEDIA_QUERIES, containerVisibilityKept, flattenContainers, styleSetFor, styleToCss, styleWinnerInRange } from '@shared/styles';
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@engine/validate';
@@ -18,6 +18,8 @@ import { STYLES_DIR, defFile, generateProject, keepWeakerHides, nodeClass, pageN
 import { incomingOrder } from '../../src/renderer/src/lib/insert-drop';
 import { SPACING_HANDLES, beaten, planHandle } from '../../src/renderer/src/lib/spacing-drag';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { containerUnder, stateUnder } from '../../src/renderer/src/lib/style-source';
+import { isGridChild } from '../../src/renderer/src/lib/grid-child';
 import { insertOps } from '../../src/renderer/src/lib/insert-at';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { documentMarkdown } from '@generator/llms';
@@ -135,6 +137,102 @@ describe('container width scopes', () => {
     const v = validateOperation({ type: 'node.setStyle', owner: { kind: 'page', id: 'p' }, nodeId: 'n', scope: 'cq-wide', property: 'layout', value: 'row' });
     expect(v.ok).toBe(true);
     expect(validateOperation({ type: 'node.setStyle', owner: { kind: 'page', id: 'p' }, nodeId: 'n', scope: 'cq-small', property: 'layout', value: 'row' }).ok).toBe(false);
+  });
+});
+
+describe('what shows through in a container width the Inspector edits (#2339)', () => {
+  // A card's design gives a narrow container blue; the placement gives desktop green and a narrow container red.
+  const design = { base: { background: 'white' }, 'cq-narrow': { background: 'blue' } };
+  const placement = { desktop: { background: 'green' }, 'cq-narrow': { background: 'red' } };
+  const layers = [
+    { styles: design, strength: 1 },
+    { styles: placement, strength: 3 }
+  ];
+  const under = (styles: typeof placement | Record<string, Record<string, string>>, preview: 'phone' | 'tablet' | 'desktop' = 'desktop') =>
+    containerUnder({ prop: 'background', range: 'cq-narrow', preview, styles, layers: [layers[0], { styles, strength: 3 }], ownLayer: 1 });
+
+  it('is the previewed size’s own value from a stronger layer, over a weaker layer’s container value', () => {
+    // Taking the placement's narrow red away shows its desktop green, which beats the design's narrow blue.
+    expect(under(placement)).toEqual({ value: 'green', from: 'size' });
+    // At another size the placement sets nothing, so the design's narrow container value wins over its all sizes.
+    expect(under(placement, 'phone')).toEqual({ value: 'blue', from: 'design' });
+    expect(under({ 'cq-narrow': { background: 'red' } })).toEqual({ value: 'blue', from: 'design' });
+    expect(under({ base: { background: 'black' } })).toEqual({ value: 'black', from: 'all-sizes' });
+    // A layer still rules over the one being edited (a look over a design node): its value wins whatever is edited.
+    const look = { styles: { desktop: { background: 'gold' } }, strength: 2 };
+    const node = { 'cq-narrow': { background: 'red' } };
+    expect(containerUnder({ prop: 'background', range: 'cq-narrow', preview: 'desktop', styles: node, layers: [{ styles: node, strength: 1 }, look], ownLayer: 0 })).toEqual({ value: 'gold', from: 'design' });
+    expect(containerUnder({ prop: 'background', range: 'cq-narrow', preview: 'phone', styles: node, layers: [{ styles: node, strength: 1 }, look], ownLayer: 0 })).toEqual({ value: undefined, from: undefined });
+  });
+
+  it('follows the stylesheet: a range’s rule beats every screen-size rule as strong, from an earlier layer too', () => {
+    // Two variant axes as strong: the earlier one's narrow value is written after the later one's desktop block.
+    const axes = [
+      { styles: { base: { opacity: 1 } }, strength: 1 },
+      { styles: { 'cq-narrow': { opacity: 0.3 } }, strength: 2 },
+      { styles: { desktop: { opacity: 0.6 } }, strength: 2 }
+    ];
+    const own = { 'cq-narrow': { opacity: 0.1 } };
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [...axes, { styles: own, strength: 3 }], ownLayer: 3 })).toEqual({ value: 0.3, from: 'design' });
+    // A design's narrow value surviving in its own layer beats its desktop one there.
+    const design = { desktop: { gap: '16px' }, 'cq-narrow': { gap: '4px' } };
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: {}, layers: [{ styles: design, strength: 1 }, { styles: {}, strength: 3 }], ownLayer: 1 })).toEqual({ value: '4px', from: 'design' });
+    // Between two definitions' stylesheets as strong, the later block wins whatever the query: a nested component's
+    // look (an earlier block) loses its narrow value to the enclosing look's desktop one.
+    const blocks = [
+      { styles: { 'cq-narrow': { opacity: 0.3 } }, strength: 2, block: 0 },
+      { styles: { desktop: { opacity: 0.6 } }, strength: 2, block: 1 }
+    ];
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'desktop', styles: {}, layers: [...blocks, { styles: {}, strength: 3 }], ownLayer: 2 })).toEqual({ value: 0.6, from: 'design' });
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'tablet', styles: {}, layers: [...blocks, { styles: {}, strength: 3 }], ownLayer: 2 })).toEqual({ value: 0.3, from: 'design' });
+    // Columns and Column sizes write one CSS property: in the same narrow rule, Column sizes (written later) wins.
+    const grid = { 'cq-narrow': { columns: 3, gridTemplate: '1fr 2fr' } };
+    expect(styleWinnerInRange([{ styles: grid, strength: 1 }], 'desktop', 'cq-narrow', 'columns')).toBeUndefined();
+    expect(styleWinnerInRange([{ styles: grid, strength: 1 }], 'desktop', 'cq-narrow', 'gridTemplate')).toEqual({ value: '1fr 2fr', layer: 0, scope: 'cq-narrow' });
+    // A placement's several columns for all sizes skip phones, so there its design's narrow count is what shows, and
+    // the reset names the design even though the two counts match.
+    const placement = { base: { columns: 3 } };
+    expect(containerUnder({ prop: 'columns', range: 'cq-narrow', preview: 'phone', styles: placement, layers: [{ styles: { 'cq-narrow': { columns: 3 } }, strength: 1 }, { styles: placement, strength: 3, wideColumns: true }], ownLayer: 1 })).toEqual({ value: 3, from: 'design' });
+  });
+
+  it('in a design’s own rules, beats the screen sizes and brings an original value back', () => {
+    const own = { base: { gap: '8px' }, desktop: { gap: '16px' }, 'cq-narrow': { gap: '4px' }, 'cq-wide': { gap: '40px' } };
+    // A design node's own rules are one layer: its other container widths never show through this one.
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [{ styles: own, strength: 1 }], ownLayer: 0 })).toEqual({ value: '16px', from: 'size' });
+    // Editing a design everywhere, a change replaces its original value, which shows again once the change goes.
+    const original = { 'cq-narrow': { gap: '2px' } };
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [{ styles: own, strength: 1 }], ownLayer: 0, inherited: original, designSizesWin: true })).toEqual({ value: '2px', from: 'design' });
+  });
+
+  it('in a state, ranks a container width’s rules over the previewed size’s in the same layer', () => {
+    const styles = { 'desktop:hover': { background: 'green' }, 'cq-narrow': { background: 'red' }, 'cq-medium:hover': { background: 'gold' } };
+    // The placement's own hover for the previewed size wins over the weaker design's narrow hover.
+    const design = { 'cq-narrow:hover': { background: 'blue' } };
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles, inherited: design })).toEqual({ value: 'green', from: 'size' });
+    // With no hover of its own at phone size, its narrow resting value beats the design's narrow hover; the medium
+    // width's hover is never in play.
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'phone', styles, inherited: design })).toEqual({ value: 'red', from: 'default' });
+    // Within the design's own layer, its narrow hover beats its desktop hover.
+    const both = { 'desktop:hover': { background: 'green' }, 'cq-narrow:hover': { background: 'blue' } };
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles: {}, inherited: both })).toEqual({ value: 'blue', from: 'design' });
+  });
+});
+
+describe('grid item controls in a container width (#2339)', () => {
+  it('count a parent that is a grid in a container width only inside a query container of its own', () => {
+    const site = containerSite();
+    const at = owner(site.s);
+    // The wide column is a grid for a narrow container, over its stack at every size.
+    let s = apply(site.s, [{ type: 'node.setStyle', owner: at, nodeId: 'n_main', scope: 'cq-narrow', property: 'layout', value: 'grid' }]);
+    const card = { owner: at, instancePath: [], nodeId: site.columns.mainCard.id };
+    expect(isGridChild(s, card, 'desktop')).toBe(false);
+    // The column's own container rules read a query container around the column, and the page grid is none.
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(false);
+    s = apply(s, [{ type: 'node.setStyle', owner: at, nodeId: site.columns.grid.id, scope: 'base', property: 'containerType', value: 'inline-size' }]);
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(true);
+    // A stronger stack in the same narrow rule's place never lets the grid show.
+    s = apply(s, [{ type: 'node.setStyle', owner: at, nodeId: 'n_main', scope: 'cq-narrow', property: 'layout', value: 'stack' }]);
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(false);
   });
 });
 

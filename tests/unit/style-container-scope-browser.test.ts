@@ -1,0 +1,233 @@
+/**
+ * Container width styles from the Inspector (#2339): Edit styles for offers Narrow, Medium and Wide containers beside
+ * the screen sizes, and in one of them a property's value is seen, set, changed and cleared, on an element and on a
+ * placement, with the operations the Inspector sends going through the engine. The real Inspector and store run in a
+ * real browser, over a project the engine made.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { applyOperations } from '@engine/apply';
+import { containerSite } from './container-queries';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://style-container-scope.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { keepViewValid } from ${renderer('lib/model')};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'window.packs = (list) => registerPacks(list);',
+  "const root = createRoot(document.getElementById('root'));",
+  // Every edit the Inspector sends is recorded and applied by the engine, as the editor's project process does.
+  'window.sent = [];',
+  'window.engineApply = async ({ operations }) => {',
+  '  window.sent.push(...operations);',
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const s = useStore.getState();',
+  '  const revision = s.snapshot.revision + 1;',
+  '  flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision, state: r.state }, ...keepViewValid(r.state, s) }));',
+  '  return { ok: true, revision, results: r.results };',
+  '};',
+  'window.project = () => useStore.getState().snapshot.state;',
+  'window.scope = () => useStore.getState().styleScope;',
+  'window.show = (state, selection) => {',
+  "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection, mode: 'edit', styleScope: 'base', styleState: null, viewport: 1280 }));",
+  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  '};'
+].join('\n');
+
+/** The preload bridge: an edit goes to the engine, and every other call answers nothing. Style sections start open. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (path === 'project.apply' ? window.engineApply(args[0]) : any(''))
+  });
+  window.builder = any('');
+  for (const id of ['style', 'prim-style', 'part-style']) localStorage.setItem('section:' + id, '1');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'style-container-scope',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The Inspector did not bundle');
+  return chunk.code;
+}
+
+/**
+ * The container site, with the page's wide column given a value for a narrow container, as the assistant sets one,
+ * and hidden on phones (so its Hidden row shows under All sizes).
+ */
+function fixture() {
+  const site = containerSite();
+  const owner = { kind: 'page' as const, id: site.s.site.homePageId };
+  const s = applyOperations(site.s, [
+    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'base', property: 'opacity', value: 0.9 },
+    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.5 },
+    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'phone', property: 'hidden', value: true }
+  ]).state;
+  return { s, owner, sideCard: site.columns.sideCard.id };
+}
+
+describe.skipIf(!browserInstalled)('container width styles in the Inspector (#2339)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const { s, owner, sideCard } = fixture();
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 420, height: 1600 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  type Editor = { show: (s: unknown, sel: unknown) => void; project: () => ProjectState; scope: () => string; sent: EditOperation[] };
+  const show = (nodeId: string) => page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [s, { owner, instancePath: [], nodeId }] as const);
+  const project = () => page.evaluate(() => (globalThis as unknown as Editor).project());
+  const sent = () => page.evaluate(() => (globalThis as unknown as Editor).sent);
+  const home = (p: ProjectState) => p.pages[p.site.homePageId];
+  const scopes = () => page.getByRole('radiogroup', { name: 'Edit styles for' });
+  const row = (prop: string) => page.locator(`.style-row[data-prop="${prop}"]`);
+
+  it('offers each container width beside the screen sizes, marking the one that holds changes', async () => {
+    await show('n_main');
+    const names = await scopes().getByRole('radio').allTextContents();
+    expect(names).toEqual([
+      expect.stringMatching(/^All sizes/),
+      'Phone, has its own changes',
+      'Tablet',
+      'Desktop',
+      expect.stringMatching(/^Narrow container/),
+      'Medium container',
+      'Wide container'
+    ]);
+    const narrow = scopes().getByRole('radio', { name: /^Narrow container/ });
+    await expect.poll(() => narrow.getAttribute('title')).toContain('has its own changes');
+    expect(await narrow.locator('.style-scope-dot').count()).toBe(1);
+    expect(await scopes().getByRole('radio', { name: 'Medium container' }).locator('.style-scope-dot').count()).toBe(0);
+    const scope = () => page.evaluate(() => (globalThis as unknown as Editor).scope());
+    const focused = () => page.evaluate<string | null>('document.activeElement?.textContent ?? null');
+    // Arrow keys walk from the screen sizes into the container widths, and focus follows the choice.
+    await scopes().getByRole('radio', { name: 'Desktop', exact: true }).click();
+    await page.keyboard.press('ArrowRight');
+    expect(await scope()).toBe('cq-narrow');
+    await expect.poll(focused).toMatch(/^Narrow container/);
+    await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('Narrow container only');
+    // One tab stop for the whole group, on the chosen option.
+    expect(await scopes().locator('[tabindex="0"]').count()).toBe(1);
+    await page.keyboard.press('End');
+    expect(await scope()).toBe('cq-wide');
+    await page.keyboard.press('ArrowRight');
+    expect(await scope()).toBe('base');
+    await page.keyboard.press('ArrowLeft');
+    expect(await scope()).toBe('cq-wide');
+    await page.keyboard.press('Home');
+    expect(await scope()).toBe('base');
+    await expect.poll(focused).toMatch(/^All sizes/);
+  });
+
+  it('sets, changes and clears an element’s value for a container width', async () => {
+    await show('n_main');
+    // Under All sizes the narrow container's value is named on its row.
+    await expect.poll(() => row('opacity').locator('.style-source').textContent()).toContain('Narrow container (under 480px wide) uses 0.5');
+    expect(await row('hidden').count()).toBe(1);
+    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
+    const field = row('opacity').getByRole('textbox');
+    await expect.poll(() => field.inputValue()).toBe('0.5');
+    // Hidden stays with the screen sizes: its row, shown under All sizes, is not offered for a container width.
+    expect(await row('hidden').count()).toBe(0);
+    await field.fill('0.3');
+    await field.press('Enter');
+    await expect.poll(async () => home(await project()).nodes.n_main.styles).toMatchObject({ base: { opacity: 0.9 }, 'cq-narrow': { opacity: 0.3 } });
+    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.3 });
+
+    // A width with nothing of its own shows what the previewed size gives it, and a value set there stays there.
+    await scopes().getByRole('radio', { name: 'Medium container' }).click();
+    await expect.poll(() => field.inputValue()).toBe('');
+    expect(await field.getAttribute('placeholder')).toBe('0.9');
+    await expect.poll(() => row('opacity').locator('.style-source, .sr-only').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Narrow container (under 480px wide) uses 0.3')]));
+    await field.fill('0.7');
+    await field.press('Enter');
+    await expect.poll(async () => home(await project()).nodes.n_main.styles?.['cq-medium']).toEqual({ opacity: 0.7 });
+
+    // The row's reset clears that width alone, back to the value the previewed size shows.
+    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
+    await row('opacity').getByRole('button', { name: /^Reset Opacity on narrow container to 0\.9 from All sizes/ }).click();
+    await expect.poll(async () => home(await project()).nodes.n_main.styles).not.toHaveProperty('cq-narrow');
+    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: null });
+    expect(home(await project()).nodes.n_main.styles).toMatchObject({ base: { opacity: 0.9 }, 'cq-medium': { opacity: 0.7 } });
+
+    // The width's own reset clears every change made for it, and nothing else.
+    await scopes().getByRole('radio', { name: /^Medium container/ }).click();
+    await page.getByRole('button', { name: 'Reset the change for Medium container' }).click();
+    await expect.poll(async () => home(await project()).nodes.n_main.styles).not.toHaveProperty('cq-medium');
+    expect((await sent()).at(-1)).toEqual({ type: 'node.resetStyles', owner, nodeId: 'n_main', scope: 'cq-medium' });
+    expect(home(await project()).nodes.n_main.styles?.base).toMatchObject({ opacity: 0.9, containerType: 'inline-size' });
+  });
+
+  it('sets and clears a placement’s value for a container width over its design’s', async () => {
+    await show(sideCard);
+    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
+    const arrange = row('layout').getByRole('combobox', { name: 'Arrange' });
+    // Nothing of the placement's own there: the design's narrow container layout (a vertical stack) shows through, over
+    // its desktop row.
+    const shown = () => arrange.locator('optgroup option[value=""]').textContent();
+    await expect.poll(() => arrange.inputValue()).toBe('');
+    await expect.poll(shown).toBe('Vertical stack');
+    expect(await arrange.locator('optgroup').getAttribute('label')).toBe('From the design');
+    await arrange.selectOption('row');
+    const overrides = async () => (home(await project()).nodes[sideCard] as InstanceNode).overrides;
+    await expect.poll(overrides).toEqual({ root: { 'cq-narrow': { layout: 'row' } } });
+    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: sideCard, partId: 'root', scope: 'cq-narrow', property: 'layout', value: 'row' });
+    await arrange.selectOption('');
+    await expect.poll(overrides).toBeUndefined();
+    await expect.poll(shown).toBe('Vertical stack');
+  });
+});

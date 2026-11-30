@@ -2,10 +2,10 @@ import './StyleControls.css';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, EyeOff, Monitor, Palette, RotateCcw, Smartphone, Tablet } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { PropSchema, ResponsiveScope, ResponsiveStyles, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
-import { CONTAINER_SCOPES, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import type { ContainerScope, PropSchema, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
+import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, containerStyleError, styleWinnerInRange, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -16,7 +16,7 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { carriedStyleToken } from '../lib/component-contract';
-import { allSizesReach, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
+import { allSizesReach, containerUnder, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
 import { STATE_LABEL, StatePicker } from './StatePicker';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
 
@@ -25,8 +25,13 @@ const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
 const SCOPE_LABEL: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor };
 const SIZE_RANGE: Record<Size, string> = { phone: 'narrower than 768px', tablet: '768 to 1023px wide', desktop: '1024px and wider' };
+/** A container width range's own option, under the screen sizes: "Narrow", with "container" said to screen readers. */
+const RANGE_SHORT: Record<ContainerScope, string> = { 'cq-narrow': 'Narrow', 'cq-medium': 'Medium', 'cq-wide': 'Wide' };
+/** Where a change goes, as the panel names it: "All sizes", "Phone", "Narrow container". */
+const scopeLabel = (s: StyleScope) => (isContainerScope(s) ? CONTAINER_SCOPE_LABEL[s] : SCOPE_LABEL[s]);
 /** How the sizes add up, behind the info button beside Edit styles for. */
-const SCOPE_INFO = 'All sizes sets a style everywhere. A size given its own value keeps it, so Phone, Tablet and Desktop change only their own widths.';
+const SCOPE_INFO =
+  'All sizes sets a style everywhere. A size given its own value keeps it, so Phone, Tablet and Desktop change only their own widths. A container width changes the element only inside a query container of that width (a column set as one), at every screen size, and beats the screen sizes there.';
 /** Where a label in the shared list would repeat its own group heading. */
 const LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size' };
 const labelOf = (p: StylePropDef) => LABELS[p.id] ?? p.label;
@@ -35,7 +40,7 @@ export const styleLabel = (id: string, fallback: string) => (Object.hasOwn(STYLE
 
 const sizeForWidth = (w: number): Size => (w < 768 ? 'phone' : w < 1024 ? 'tablet' : 'desktop');
 /** Whether a size has changes of its own: resting, or in a hover, focus or pressed state there (which its reset clears). */
-const has = (s: ResponsiveStyles | undefined, scope: ResponsiveScope) => Object.entries(s ?? {}).some(([k, v]) => parseStyleScopeKey(k)?.scope === scope && !!v && Object.keys(v).length > 0);
+const has = (s: ResponsiveStyles | undefined, scope: StyleScope) => Object.entries(s ?? {}).some(([k, v]) => parseStyleScopeKey(k)?.scope === scope && !!v && Object.keys(v).length > 0);
 /** The rules of a set of styles in one state (or, with none, its resting rules): what the controls show. */
 const rulesIn = (s: ResponsiveStyles | undefined, state?: StyleState | null) => Object.entries(s ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state === (state ?? undefined) ? [v] : []));
 const restingRules = (s: ResponsiveStyles | undefined) => rulesIn(s);
@@ -152,11 +157,12 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
     setFocusAfter(false);
   }, [focusAfter, scope]);
 
-  const choose = (v: ResponsiveScope, focus = false) => {
+  const choose = (v: StyleScope, focus = false) => {
     setState({ styleScope: v });
     if (focus) setFocusAfter(true);
   };
-  const order: ResponsiveScope[] = ['base', ...SIZES];
+  // One radio group across both rows: the screen sizes, then the container width ranges.
+  const order: StyleScope[] = ['base', ...SIZES, ...CONTAINER_SCOPES];
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     const jump = e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : -1;
@@ -166,13 +172,38 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
     choose(next, true);
   };
 
-  const sized = SIZES.filter((s) => has(styles, s));
+  // A container range applies at every screen size, wherever the element sits in a query container that wide: the
+  // canvas shows it there whatever size it previews, so no size is out of step with it.
+  const range = isContainerScope(scope) ? scope : undefined;
   // What the canvas is showing, when that is not what is being edited.
-  const mismatch = scope === 'base' ? preview !== 'desktop' : scope !== preview;
+  const mismatch = range ? false : scope === 'base' ? preview !== 'desktop' : scope !== preview;
   // Editing changes the canvas only at the previewed size: one size being edited away from it hides them.
-  const hidden = scope !== 'base' && scope !== preview;
+  const hidden = !range && scope !== 'base' && scope !== preview;
   const PreviewIcon = SIZE_ICON[preview];
-  const ScopeIcon = SIZE_ICON[scope === 'base' ? preview : scope];
+  const ScopeIcon = SIZE_ICON[scope === 'base' || isContainerScope(scope) ? preview : scope];
+  const option = (v: StyleScope) => {
+    const marked = has(styles, v);
+    const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
+    const title = isContainerScope(v) ? `${name}, ${CONTAINER_SCOPE_RANGE[v]}${marked ? ': has its own changes' : ''}` : marked ? (v === 'base' ? 'Has changes for all sizes' : `${SCOPE_LABEL[v]} has its own changes`) : undefined;
+    return (
+      <button key={v} type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)} title={title}>
+        {isContainerScope(v) ? (
+          <>
+            {RANGE_SHORT[v]}
+            <span className="sr-only"> container</span>
+          </>
+        ) : (
+          SCOPE_LABEL[v]
+        )}
+        {marked && (
+          <>
+            <span className="style-scope-dot" aria-hidden="true" />
+            <span className="sr-only">{v === 'base' ? ', has changes for all sizes' : ', has its own changes'}</span>
+          </>
+        )}
+      </button>
+    );
+  };
   return (
     <div className="style-scope" ref={ref}>
       <div className="style-scope-head">
@@ -187,44 +218,35 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
           {SCOPE_LABEL[preview]} preview
         </span>
       </div>
-      <div
-        ref={group}
-        className={`style-scope-picker${scope !== 'base' ? ' one-size' : ''}`}
-        role="radiogroup"
-        aria-labelledby={labelId}
-        aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()}
-        onKeyDown={onKeyDown}
-      >
-        {order.map((v) => {
-          const marked = v === 'base' ? has(styles, 'base') : sized.includes(v as Size);
-          return (
-            <button key={v} type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)} title={marked ? (v === 'base' ? 'Has changes for all sizes' : `${SCOPE_LABEL[v]} has its own changes`) : undefined}>
-              {SCOPE_LABEL[v]}
-              {marked && (
-                <>
-                  <span className="style-scope-dot" aria-hidden="true" />
-                  <span className="sr-only">{v === 'base' ? ', has changes for all sizes' : ', has its own changes'}</span>
-                </>
-              )}
-            </button>
-          );
-        })}
+      <div ref={group} className="style-scope-group" role="radiogroup" aria-labelledby={labelId} aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()} onKeyDown={onKeyDown}>
+        <div className={`style-scope-picker${scope !== 'base' && !range ? ' one-size' : ''}`}>{order.filter((v) => !isContainerScope(v)).map(option)}</div>
+        <div className="style-scope-ranges">
+          <span className="style-scope-range-label" aria-hidden="true">
+            Container
+          </span>
+          <div className={`style-scope-picker${range ? ' one-size' : ''}`}>{CONTAINER_SCOPES.map(option)}</div>
+        </div>
       </div>
-      {/* All sizes needs no line of its own; one size says which widths it covers. The rule is behind the info button. */}
+      {/* All sizes needs no line of its own; one size says which widths it covers, and a container width where it
+          applies. The rule is behind the info button. */}
       {scope === 'base' ? (
         <span id={noteId} hidden>
           {SCOPE_INFO}
         </span>
+      ) : range ? (
+        <p className="style-scope-note" id={noteId}>
+          <strong>{CONTAINER_SCOPE_LABEL[range]} only</strong> · inside a query container {CONTAINER_SCOPE_RANGE[range]}, at every screen size
+        </p>
       ) : (
         <p className="style-scope-note" id={noteId}>
-          <strong>{SCOPE_LABEL[scope]} only</strong> · {SIZE_RANGE[scope]}
+          <strong>{SCOPE_LABEL[scope as Size]} only</strong> · {SIZE_RANGE[scope as Size]}
         </p>
       )}
       {mismatch && (
         <p className={`style-scope-preview${hidden ? ' hides' : ''}`} id={previewId}>
           {hidden ? <EyeOff aria-hidden="true" /> : <ScopeIcon aria-hidden="true" />}
           <span>
-            {hidden ? `${SCOPE_LABEL[scope]} edits hidden here ·` : `To change ${preview} alone ·`}{' '}
+            {hidden ? `${scopeLabel(scope)} edits hidden here ·` : `To change ${preview} alone ·`}{' '}
             {hidden ? (
               <button type="button" className="style-scope-link" onClick={() => {
                   setViewport(VIEWPORT_PRESETS[scope as Size]);
@@ -281,7 +303,7 @@ export function StyleControls({
    * Clears this element's changes: at one size when a size is given, otherwise at every size. With `states`, only the
    * changes for those interactive states (at that size, or at every size), in one step.
    */
-  onReset?: (scope?: ResponsiveScope, states?: StyleState[]) => void;
+  onReset?: (scope?: StyleScope, states?: StyleState[]) => void;
   /** Replaces the every-size reset's wording (for example, "Restore original design"). */
   resetLabel?: string;
   /** What the reset covers, when it is narrower than everything on screen (for example, "the split hero itself"). */
@@ -366,22 +388,32 @@ export function StyleControls({
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
   const setOutside = listed?.length ? [...new Set(rulesIn(styles, state).flatMap((sc) => Object.keys(sc ?? {})))].filter((id) => !listed.includes(id)) : [];
-  // In a state, only what a state can change.
-  const props = (listed?.length ? [...listed, ...setOutside].map((id) => STYLE_PROP_MAP[id]).filter(Boolean) : STYLE_PROPS).filter((p) => !state || isStateStyleProp(p.id, state));
+  // A container width range being edited, rather than a screen size; or the one screen size being edited.
+  const range = isContainerScope(scope) ? scope : undefined;
+  const edited: Size | undefined = scope === 'base' || isContainerScope(scope) ? undefined : scope;
+  // In a state, only what a state can change; in a container width, only what one can hold (never Hidden).
+  const props = (listed?.length ? [...listed, ...setOutside].map((id) => STYLE_PROP_MAP[id]).filter(Boolean) : STYLE_PROPS).filter((p) => (!state || isStateStyleProp(p.id, state)) && (!range || !containerStyleError(p.id)));
   // Where the values shown are stored: the size being edited, in the chosen state or at rest.
-  const at = (sc: ResponsiveScope) => styleScopeKey(sc, state ?? undefined);
+  const at = (sc: StyleScope) => styleScopeKey(sc, state ?? undefined);
   const own = styles?.[at(scope)] ?? {};
   const offered = (id: string) => !listed?.length || listed.includes(id);
   // Every layer of rules on the element, weakest first, with these styles in it as the strongest when the design's
   // layers given leave them out. A design's changes are written in the same rules as what they change, so its rules as
   // stored are one layer.
-  const cascadeLayers: StyleLayer[] = layers?.some((l) => l.styles === styles)
-    ? layers
-    : designSizesWin && !layers
-      ? [{ styles: stored ?? styles, strength: 1 }]
-      : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
-  // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it.
-  const reached = (id: string) => styleReached({ prop: id, scope, styles, inherited, designSizesWin, wideColumns });
+  const ownIndex = layers?.findIndex((l) => l.styles === styles) ?? -1;
+  const cascadeLayers: StyleLayer[] =
+    ownIndex >= 0 ? layers! : designSizesWin && !layers ? [{ styles: stored ?? styles, strength: 1 }] : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
+  // What shows through in the container width being edited when nothing is set there: the previewed size's cascade,
+  // with each layer's own rules for that width over its screen sizes.
+  const rangeUnder = (prop: string, at: Size = preview) =>
+    containerUnder({ prop, range: range!, preview: at, styles, layers: cascadeLayers, ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1, inherited, designSizesWin });
+  // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
+  // container width applies at every screen size too, so what the element shows there at each of them counts.
+  const reached = (id: string): StyleValue[] => {
+    if (!range) return styleReached({ prop: id, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
+    const v = styles?.[range]?.[id];
+    return v !== undefined ? [v] : SIZES.map((z) => rangeUnder(id, z).value).filter((x): x is StyleValue => x !== undefined);
+  };
   // Layout controls that only mean something for a stack or grid show when the layout is one at a size the edit
   // reaches, and offsets when the element is positioned there: a stack on phones offers Gap under All sizes.
   const layouts = reached('layout');
@@ -406,7 +438,7 @@ export function StyleControls({
   const here = state
     ? Object.keys(own).length
     : Object.entries(styles ?? {}).reduce((n, [k, s]) => n + (parseStyleScopeKey(k)?.scope === scope ? Object.keys(s ?? {}).length : 0), 0);
-  const sizeName = (s: ResponsiveScope) => SCOPE_LABEL[s].toLowerCase();
+  const sizeName = (s: StyleScope) => scopeLabel(s).toLowerCase();
   // " on hover", " with keyboard focus", " while pressed": after a property or a size, in the chosen state.
   const inState = state ? ` ${STATE_WORDS[state]}` : '';
 
@@ -415,10 +447,17 @@ export function StyleControls({
     const label = labelOf(p);
     // What shows through when nothing is set here, and where it comes from. In a state, that is this state's value
     // for All sizes, the design's (or its look's) in this state, or the resting style.
-    const shows = state ? stateUnder({ prop: p.id, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers }) : styleUnder({ prop: p.id, scope, styles, inherited, designSizesWin, wideColumns });
+    // In a container width, it is what the previewed size shows, from this element's own value for that size, for all
+    // sizes, or the design.
+    const shows = state
+      ? stateUnder({ prop: p.id, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers })
+      : range
+        ? rangeUnder(p.id)
+        : styleUnder({ prop: p.id, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
-    const underFrom = shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'design' ? 'From the design' : shows.from === 'default' ? 'From Default' : undefined;
+    const underFrom =
+      shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'size' ? `From ${SCOPE_LABEL[preview]}` : shows.from === 'design' ? 'From the design' : shows.from === 'default' ? 'From Default' : undefined;
     // Under All sizes, a size with its own value here wins over whatever is set for all sizes; so does the
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
     // design, whenever it has one).
@@ -433,7 +472,7 @@ export function StyleControls({
     // Another control writing the same CSS, set at a size: a size's own rule beats All sizes, and within one rule the
     // later declaration wins (Column sizes over Columns). The winner at a size is named on this row.
     // Column sizes set for All sizes also override a column count saved for tablet or desktop: that count is never written.
-    const rivalAt = (s: ResponsiveScope) =>
+    const rivalAt = (s: StyleScope) =>
       state ? undefined : cssRivals(p.id).find((r) => styles?.[s]?.[r] !== undefined && (styles?.[s]?.[p.id] === undefined || styleDeclOrder(r) > styleDeclOrder(p.id))) ??
       (styles?.[s]?.[p.id] !== undefined && written?.[s]?.[p.id] === undefined ? cssRivals(p.id)[0] : undefined);
     const rivalName = (r: string) => (STYLE_PROP_MAP[r] ? labelOf(STYLE_PROP_MAP[r]) : r);
@@ -490,8 +529,10 @@ export function StyleControls({
     }
     // Rules for the width of the container around it beat every screen size wherever that width holds, so the
     // previewed size's value above may not be what a placement in a narrow column shows. Named in each state too, so a
-    // reset for every size says what it clears. Set through the assistant.
+    // reset for every size says what it clears; each is changed by choosing its width above. The width being edited
+    // shows its own value in the control.
     for (const c of CONTAINER_SCOPES) {
+      if (c === range) continue;
       const key = styleScopeKey(c, state ?? undefined);
       const mine = styles?.[key]?.[p.id];
       const v = mine ?? inherited?.[key]?.[p.id];
@@ -499,11 +540,11 @@ export function StyleControls({
     }
     // A change for one size: what its reset brings back, when that is known and different.
     if (scope !== 'base' && value !== undefined && under !== undefined && JSON.stringify(under) !== JSON.stringify(value))
-      lines.push({ text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : 'The design has'} ${whole(under)}` });
+      lines.push({ text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}` });
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
-    const resetTo = underText ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : 'from the design'}` : '';
+    const resetTo = underText ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}` : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
       <div className={`style-row${value !== undefined ? ' set' : ''}`} key={p.id} data-prop={p.id}>
@@ -538,10 +579,11 @@ export function StyleControls({
               underFrom={underFrom}
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
-              size={scope === 'base' ? preview : scope}
+              size={edited ?? preview}
               // The crop is drawn only where the canvas shows this value: not where the row names something else showing
-              // in the preview (a size's own picture, or one the design keeps there).
-              previewed={(scope === preview || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)}
+              // in the preview (a size's own picture, or one the design keeps there). A container width's shows at the
+              // previewed size, in a container that wide.
+              previewed={(scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
@@ -561,30 +603,37 @@ export function StyleControls({
             ))}
           </div>
         )}
-        {p.kind === 'focus' && focusEditor(p, label, value)}
+        {p.kind === 'focus' && focusEditor(p, label, value, under)}
       </div>
     );
   };
 
   // The crop a focal point is chosen in: the size being edited, or the previewed one under All sizes, worked
   // out the way the exported site applies the rules.
-  const focusEditor = (p: StylePropDef, label: string, value: StyleValue | undefined) => {
+  const focusEditor = (p: StylePropDef, label: string, value: StyleValue | undefined, rowUnder: StyleValue | undefined) => {
     const own = image?.own ?? styles;
     const below = image?.below ?? (inherited ? [[inherited]] : []);
     const tiers = [[own], ...below];
+    // In a container width, its fit and aspect ratio as every layer cascades them with that width's rules in play.
+    const inRange = (z: Size, prop: string) => (range ? styleWinnerInRange(cascadeLayers, z, range, prop)?.value : undefined);
     const validFocus = (v: StyleValue) => parseFocus(v) !== null;
     // Under All sizes the crop shown is the previewed size's, unless that size keeps its own focus: then the
     // first size the all-sizes value does reach. When every size keeps its own, it reaches none.
     const keepsOwn = (z: Size) => own?.[z]?.[p.id] !== undefined && validFocus(own[z]![p.id]!);
     const fitAt = (z: Size) => {
-      const v = cascadedStyle(tiers, z, 'objectFit');
+      const v = inRange(z, 'objectFit') ?? cascadedStyle(tiers, z, 'objectFit');
       return typeof v === 'string' ? v.trim() : v;
     };
     // The ratio the browser applies: a declaration it can't read is skipped, as it skips it; "auto" or a ratio
     // with a zero in it keeps the picture's own shape.
     const readable = (v: StyleValue) => /^(auto|\d+(\.\d+)?(\s*\/\s*\d+(\.\d+)?)?)$/.test(String(v).trim());
-    const declaredAt = (z: Size) => parseRatio(cascadedStyle(tiers, z, 'aspectRatio', readable));
-    const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => [z, 'base' as const].some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
+    const declaredAt = (z: Size) => {
+      const v = inRange(z, 'aspectRatio');
+      return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));
+    };
+    // The rules that can reach a size: in a container width, that width's too.
+    const reach = (z: Size): StyleScope[] => (range ? [z, 'base', range] : [z, 'base']);
+    const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
     const sourceRatio = image?.width && image.height ? image.width / image.height : null;
     const crops = (z: Size) => {
@@ -592,7 +641,7 @@ export function StyleControls({
       return r !== null && fitAt(z) !== 'contain' && (sourceRatio === null || cropAxis(sourceRatio, r) !== null);
     };
     const reachable = (['desktop', 'tablet', 'phone'] as const).filter((z) => !keepsOwn(z));
-    const reached = scope !== 'base' ? scope : !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]);
+    const reached = edited ?? (range || !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]));
     const size = reached ?? preview;
     // The box's shape: a declared ratio; else, when a height can crop the picture, the box the canvas shows for
     // this size, which is the picture's own box only without borders or custom CSS. Otherwise it is unknown.
@@ -604,11 +653,13 @@ export function StyleControls({
     const ratio = declaredAt(size) ?? measured;
     const fit = fitAt(size);
     // Custom CSS is written after these properties, so it can set the crop itself.
-    const custom = tiers.some((t) => t.some((l) => [size, 'base' as const].some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
+    const custom = tiers.some((t) => t.some((l) => reach(size).some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
     // What shows when nothing is set here: this element's value at this size when only its changes are listed
     // (Edit everywhere), its all-sizes value when a size is being edited, then whatever lies under it.
+    // In a container width, what the row shows through there: the point a change to one axis keeps the other of.
     const current = value === undefined ? own?.[scope]?.[p.id] : undefined;
-    const under = (current !== undefined && validFocus(current) ? current : undefined) ?? cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
+    const rangeUnderFocus = range && rowUnder !== undefined && validFocus(rowUnder) ? rowUnder : undefined;
+    const under = (current !== undefined && validFocus(current) ? current : undefined) ?? rangeUnderFocus ?? cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
     return (
       <FocusEditor
         label={label}
@@ -665,7 +716,7 @@ export function StyleControls({
     );
   };
 
-  const size = SCOPE_LABEL[scope];
+  const size = scopeLabel(scope);
   const subject = target ? ` to ${target}` : '';
   // The reset clears the size being edited and nothing else; clearing every size is a separate, named choice.
   const others = total - here;
@@ -675,9 +726,10 @@ export function StyleControls({
       ? others
         ? `Clears ${here === 1 ? 'the change' : 'the changes'} made for all sizes${subject}. Changes made for one size stay.`
         : `Clears ${here === 1 ? 'the style change' : 'every style change'}${subject || ' made here'}.`
-      : `Clears only ${here === 1 ? `this ${sizeName(scope)} change` : `the ${sizeName(scope)} changes`}${subject}. All sizes and the other sizes stay as they are.`;
+      : `Clears only ${here === 1 ? `this ${sizeName(scope)} change` : `the ${sizeName(scope)} changes`}${subject}. All sizes and the other ${range ? 'sizes and container widths' : 'sizes'} stay as they are.`;
   const everyText = resetLabel ?? `Reset ${total === 1 ? '1 change' : `all ${total} changes`} at every size`;
-  const everyHint = `Clears ${others === 1 ? 'the change' : 'the changes'} made for single sizes${subject}.`;
+  const ranged = CONTAINER_SCOPES.some((c) => has(styles, c));
+  const everyHint = `Clears ${others === 1 ? 'the change' : 'the changes'} made for single sizes${ranged ? ' and container widths' : ''}${subject}.`;
   // In a state: its changes at this size, the same state at every size, and every state at once. The resting style
   // stays in each case.
   const stateResets: Array<{ text: string; hint: string; run: () => void }> = [];
@@ -695,7 +747,11 @@ export function StyleControls({
         run: () => onReset(scope, [state])
       });
     if (everySize > here)
-      stateResets.push({ text: `Reset ${name} at every size`, hint: `Clears every ${name} change${subject}, at every size. Default stays as it is.`, run: () => onReset(undefined, [state]) });
+      stateResets.push({
+        text: `Reset ${name} at every size`,
+        hint: `Clears every ${name} change${subject}, at every size${CONTAINER_SCOPES.some((c) => styles?.[styleScopeKey(c, state)]) ? ' and container width' : ''}. Default stays as it is.`,
+        run: () => onReset(undefined, [state])
+      });
     if (withChanges.some((st) => st !== state))
       stateResets.push({ text: 'Reset all states', hint: `Clears every ${withChanges.map((st) => STATE_LABEL[st].toLowerCase()).join(', ')} change${subject}. Default stays as it is.`, run: () => onReset(undefined, withChanges) });
   }
@@ -1118,7 +1174,7 @@ function Control({
               <span id={draftId}>
                 {keeps && (
                   <span className="style-custom-keeps">
-                    Using {keeps} until a custom {def.kind === 'color' ? 'color' : 'value'} replaces it{scope === 'base' ? '' : ` for ${SCOPE_LABEL[scope]}`}
+                    Using {keeps} until a custom {def.kind === 'color' ? 'color' : 'value'} replaces it{scope === 'base' ? '' : ` for ${scopeLabel(scope)}`}
                     {styleState ? ` ${STATE_WORDS[styleState]}` : ''}.
                   </span>
                 )}{' '}

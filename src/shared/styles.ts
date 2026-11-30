@@ -1612,12 +1612,17 @@ export interface StyleLayer {
   unhides?: Array<ResponsiveStyles | undefined>;
   /** A design's own change to a placed code component, which reads each `hidden: false` of it as the marker that shows its root. */
   marks?: boolean;
+  /**
+   * Layers from different definitions' stylesheets, each written whole before the next: between two as strong, the
+   * later block wins whatever the media or container query. Read where a container width is in play (styleWinnerInRange).
+   */
+  block?: number;
 }
 
 const CASCADE_SIZES = ['phone', 'tablet', 'desktop'] as const;
 type Size = (typeof CASCADE_SIZES)[number];
 /** Where a rule sits in the stylesheet: unconditional rules, then tablet-and-up rules, then each size's own block. */
-const BUCKET_ORDER = { base: 0, wide: 1, phone: 2, tablet: 3, desktop: 4 } as const;
+const BUCKET_ORDER = { base: 0, wide: 1, phone: 2, tablet: 3, desktop: 4, container: 5 } as const;
 type Bucket = keyof typeof BUCKET_ORDER;
 /** Style properties that write the same CSS property, so only one of them takes effect at a size. */
 const CSS_CHANNEL: Record<string, string> = { columns: 'grid-template-columns', gridTemplate: 'grid-template-columns' };
@@ -1643,15 +1648,17 @@ export function styleDeclOrder(prop: string): number {
  */
 export const SELECTED_STATE_BOOST = 100;
 
-type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; index: number; seq: number };
+type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; block: number; index: number; seq: number };
 
 /** Every declaration layers of rules write for one element, and how they rank, as the generated CSS cascades them. */
-function cascadeOf(layers: StyleLayer[], { inertShows = true } = {}) {
+function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertShows?: boolean; range?: ContainerScope } = {}) {
   const decls: CascadeDecl[] = [];
   layers.forEach((layer, index) => {
     const raw = layer.styles;
     if (!raw) return;
-    const push = (prop: string, value: StyleValue, bucket: Bucket) => decls.push({ prop, value, bucket, strength: layer.strength, index, seq: decls.length });
+    // Stylesheet blocks are told apart only with a container width in play, where a definition's container rules come
+    // after its screen sizes but before the next definition's block.
+    const push = (prop: string, value: StyleValue, bucket: Bucket) => decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
     const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
@@ -1668,6 +1675,9 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true } = {}) {
     }
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
     if (raw.base?.hidden === false) for (const size of CASCADE_SIZES) if (raw[size]?.hidden === undefined && (weakerHides(size) || layer.marks)) push('hidden', false, size);
+    // A container width range in play: its rules, written after every screen size of the same stylesheet. They never
+    // hide or show (see containerStyleError).
+    if (range) for (const [prop, value] of Object.entries(raw[range] ?? {})) if (value !== undefined && prop !== 'hidden') push(prop, value, 'container');
   });
   // Within one rule, declarations are written in the generator's order, so the later one wins a shared CSS property.
   const inRule = (a: CascadeDecl, b: CascadeDecl) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop);
@@ -1675,7 +1685,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true } = {}) {
     !b ||
     a.strength > b.strength ||
     (a.strength === b.strength &&
-      (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] || (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))));
+      (a.block > b.block ||
+        (a.block === b.block && (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] || (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
   // One shown-again result per hide a layout overrides, so a value for every size is recognised at each size too.
   const unhidden = new Map<CascadeDecl, CascadeDecl>();
   const winners = (applies: (bucket: Bucket) => boolean) => {
@@ -1696,7 +1707,19 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true } = {}) {
 }
 
 /** The buckets whose rules apply at one size. */
-const appliesAt = (size: Size) => (b: Bucket) => b === 'base' || b === size || (b === 'wide' && size !== 'phone');
+const appliesAt = (size: Size) => (b: Bucket) => b === 'base' || b === size || b === 'container' || (b === 'wide' && size !== 'phone');
+
+/**
+ * The rule that wins one property at one screen size where a width range of the element's query container holds too,
+ * as the generated CSS cascades them: a range's rules are written after every screen size of the same stylesheet, so
+ * they beat any rule as strong there, while a stronger layer beats them. `layer` is the winner's index in `layers`,
+ * `scope` the rule it is in. Undefined when nothing sets the property there, or another property writing the same CSS
+ * wins (Column sizes over Columns).
+ */
+export function styleWinnerInRange(layers: StyleLayer[], size: Size, range: ContainerScope, prop: string): { value: StyleValue; layer: number; scope: 'base' | Size | ContainerScope } | undefined {
+  const winner = cascadeOf(layers, { range }).winners(appliesAt(size)).find((d) => d.prop === prop);
+  return winner && { value: winner.value, layer: winner.index, scope: winner.bucket === 'wide' ? 'base' : winner.bucket === 'container' ? range : winner.bucket };
+}
 
 /**
  * The value each style property gets from layers of rules, as the generated CSS cascades them. Each size holds the
