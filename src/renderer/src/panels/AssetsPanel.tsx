@@ -2,7 +2,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, AudioLines, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Library, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { isDocumentLink } from '@engine/apply';
+import { collectionAssetValues, isDocumentLink } from '@engine/apply';
+import { orderedEntries } from '@shared/collections';
+import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
 import { api, applyOps, attachToChat, commitOps, dropAltReview, getState, inspectorFocusRequest, keepAltReview, setState, toast, undoAction, useStore, type Toast } from '../store';
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
@@ -22,6 +24,7 @@ import { sameNameLabels } from '../lib/same-name';
 import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStorage';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
+import { isReadOnlyCollection } from '../lib/content';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { libraryVideos, videoFacts, videoLabels, videoName } from '../lib/videos';
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
@@ -363,7 +366,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
             // Links never move to a document whose own file is missing: they would go nowhere too.
             const others = docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original);
             // Whether every link can be changed from here: a theme component's own link is shown but not opened.
-            const editable = expanded && used > 0 && placesOf(state, a.id).every((p) => p.go);
+            const editable = expanded && used > 0 && placesOf(state, a.id).every((p) => p.go && !p.fixed);
             return (
               <li key={a.id} className={`doc-item${expanded ? ' open' : ''}`} data-document={a.id}>
                 <button
@@ -528,11 +531,13 @@ function DocumentPlaces({ state, assetId, headingId, words }: { state: ProjectSt
 
 interface Place {
   key: string;
-  icon: 'page' | 'shell' | 'component' | 'site';
+  icon: 'page' | 'shell' | 'component' | 'post' | 'site';
   where: string;
   what?: string;
   count: number;
   go?: () => void;
+  /** It can be opened, but its link can't be changed there. */
+  fixed?: true;
 }
 
 /** Said when a component's design was to be shown and it can no longer be changed here (removed meanwhile). */
@@ -624,7 +629,7 @@ function changeHint(state: ProjectState, u: ImageUseRow): string | undefined {
 const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId' | 'what' | 'where'>) => (!u.at && u.definitionId ? `Open ${state.components[u.definitionId]?.name ?? u.where} in Component Studio` : `Show ${u.what} on ${u.where}`);
 
 /** Every place a document is linked from, or a video plays, by the same rules as the engine's usage count. */
-function placesOf(state: ProjectState, assetId: string): Place[] {
+export function placesOf(state: ProjectState, assetId: string): Place[] {
   const kind = state.assets.assets[assetId]?.kind;
   const count = (v: unknown): number => {
     if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
@@ -633,6 +638,7 @@ function placesOf(state: ProjectState, assetId: string): Place[] {
     for (const x of Object.values(v)) n += count(x);
     return n;
   };
+  const word = kind === 'document' ? 'link' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : 'image';
   const out: Place[] = [];
   for (const t of allTrees(state)) {
     for (const n of Object.values(t.tree.nodes)) {
@@ -654,11 +660,27 @@ function placesOf(state: ProjectState, assetId: string): Place[] {
     const one = props.length === 1 ? d.properties[props[0]] : undefined;
     const parts = one?.type === 'object' ? Object.keys(one.fields).filter((f) => count(one.default?.[f]) + count(one.fields[f])) : [];
     const go = openComponentDefaults(d.id, one ? props[0] : undefined, 'link', parts.length === 1 ? parts[0] : undefined);
-    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${kind === 'document' ? 'link' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : 'image'} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
+    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${word} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
   }
   for (const p of Object.values(state.pages)) {
     const c = count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0);
     if (c) out.push({ key: `seo/${p.id}`, icon: 'page', where: p.title, what: 'Sharing image', count: c, go: () => showPageSettings(p.id) });
+  }
+  for (const collectionId of Object.keys(state.collections ?? {}).sort()) {
+    const collection = state.collections[collectionId];
+    for (const v of collectionAssetValues(collection, orderedEntries(collection))) {
+      const c = count(v.value);
+      if (!c) continue;
+      const { entry } = v;
+      // A field's default is in no one entry, and Collection settings has no editor for it: it is listed only.
+      if (!entry) {
+        out.push({ key: `field/${collectionId}/${v.name}`, icon: 'post', where: `${collection.settings.name} default`, what: `${v.field.label}: starting ${word} for new entries`, count: c });
+        continue;
+      }
+      // A synced entry is changed at its source, and the writer shows, but can't edit, text holding a download.
+      const fixed = isReadOnlyCollection(collection) || (!v.field && articleProblem(entry.body) !== null);
+      out.push({ key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`, icon: 'post', where: entry.title || entry.id, what: v.field?.label ?? 'In the text', count: c, go: () => void openPost(collectionId, entry.id), ...(fixed ? { fixed: true as const } : {}) });
+    }
   }
   if (state.site.favicon === assetId) out.push({ key: 'favicon', icon: 'site', where: 'Site', what: 'Browser tab icon', count: 1, go: openSiteStyles });
   if (state.site.socialImage === assetId) out.push({ key: 'social', icon: 'site', where: 'Site', what: 'Sharing image', count: 1, go: openSiteStyles });

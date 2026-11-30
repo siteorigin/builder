@@ -4,6 +4,8 @@ import type {
   AltReview,
   AssetEdit,
   AssetRecord,
+  Collection,
+  CollectionFieldSchema,
   ComponentDefinition,
   ElementNode,
   GraphNode,
@@ -860,16 +862,31 @@ function walkValues(state: ProjectState, fn: (v: unknown) => void) {
   // A design's variant options style its elements, a background image among them.
   for (const v of variantBackgrounds(state)) fn(v.value);
   for (const p of Object.values(state.pages)) walk(p.seo);
-  for (const c of Object.values(state.collections ?? {})) {
-    // A custom field's default, and each entry's value of a picture, gallery, link or rich text field: only those hold
-    // a picture or a link to a document.
-    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
-    for (const [, f] of holding) walk(f.default);
-    for (const e of Object.values(c.entries)) {
-      for (const [name] of holding) if (Object.hasOwn(e.values ?? {}, name)) walk(e.values[name]);
-      walk(e.body);
-    }
+  for (const c of Object.values(state.collections ?? {})) for (const v of collectionAssetValues(c)) walk(v.value);
+}
+
+/**
+ * A value of a collection that can hold a picture or a link to a document: a custom field's default (no `entry`), an
+ * entry's value of a field, or an entry's text (no `field`).
+ */
+export type CollectionAssetValue = { value: unknown } & (
+  | { entry?: undefined; name: string; field: CollectionFieldSchema }
+  | { entry: EntryDoc; name: string; field: CollectionFieldSchema }
+  | { entry: EntryDoc; name?: undefined; field?: undefined }
+);
+
+/**
+ * Every such value of a collection: each picture, gallery, link or rich text field's default (only those hold one),
+ * then, entry by entry, its values of those fields and its text. What counts, replaces and lists uses all read it.
+ */
+export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[] = Object.values(c.entries)): CollectionAssetValue[] {
+  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
+  const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.default }));
+  for (const entry of entries) {
+    for (const [name, field] of holding) if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: entry.values[name] });
+    out.push({ entry, value: entry.body });
   }
+  return out;
 }
 
 /** The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. */
@@ -917,14 +934,7 @@ function componentUses(state: ProjectState): Map<string, number> {
 /** The assets the collections' fields use: each picture, gallery, link or rich text field's default, and each entry's value and text. */
 function collectionUses(state: ProjectState): Map<string, number> {
   const out = new Map<string, number>();
-  for (const c of Object.values(state.collections ?? {})) {
-    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
-    for (const [, f] of holding) valueUses(f.default, out);
-    for (const e of Object.values(c.entries)) {
-      for (const [name] of holding) if (Object.hasOwn(e.values ?? {}, name)) valueUses(e.values[name], out);
-      valueUses(e.body, out);
-    }
-  }
+  for (const c of Object.values(state.collections ?? {})) for (const v of collectionAssetValues(c)) valueUses(v.value, out);
   return out;
 }
 
