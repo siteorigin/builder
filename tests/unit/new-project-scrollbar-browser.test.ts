@@ -7,6 +7,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// Imported only so a change to the dialog or its styles reaches this test through the import graph (CI runs the tests a
+// pull request's changes reach); the page reads the stylesheet from disk below.
+import "../../src/renderer/src/components/ProjectDialogs.css?raw";
+import "../../src/renderer/src/components/ProjectDialogs.tsx?raw";
 
 const installed = existsSync(chromium.executablePath());
 const css = readFileSync(
@@ -91,6 +95,8 @@ describe.skipIf(!installed)("New project body width (#2143)", () => {
   });
 
   it("settles at every path length, where an unreserved scrollbar oscillates", async () => {
+    // The control: without the gutter, the same model does oscillate, so a pass below is the gutter's doing.
+    expect(await moves("")).toBeGreaterThan(0);
     expect(await moves(gutter)).toBe(0);
   });
 });
