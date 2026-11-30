@@ -212,6 +212,18 @@ export function bindDescOf(v: unknown): (BridgeDesc & { bind: string }) | null {
   return { ctx: v.ctx, node: v.node, items: v.items, bind: v.bind };
 }
 
+/**
+ * The marked text the selection shows that the editor's Edit text can begin on (see the bridge's selectedTexts): each
+ * as a double-click names it, with whether the page shows it as rich text. At most 20; malformed entries are dropped.
+ */
+export function selectedTextsOf(v: unknown): (BridgeDesc & { bind: string; rich: boolean })[] {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 20).flatMap((t) => {
+    const d = bindDescOf(t);
+    return d && typeof (t as { rich?: unknown }).rich === 'boolean' ? [{ ...d, rich: (t as { rich: boolean }).rich }] : [];
+  });
+}
+
 /** The element chain under the pointer, innermost first. A chain with any malformed entry is empty. */
 export function chainOf(v: unknown): BridgeDesc[] {
   if (!Array.isArray(v) || v.length > MAX_CHAIN || !Array.from(v).every(isDesc)) return [];

@@ -19,14 +19,16 @@ const SITE = 'http://bridge.test';
 const FRAME = `<!doctype html><html><head><style>body{margin:0;font:16px/1.4 sans-serif}h2,h3,p{margin:4px 0}</style></head><body>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="svc" data-so-code="true">
   <section>
+    <h2 id="h0" style="display:none" data-so-text="heading">Our services</h2>
     <h2 id="h" data-so-text="heading">Our services</h2>
     <div id="body" class="so-rich" data-so-text="body"><p>What we do best.</p></div>
-    <ul><li><h3 id="t1" data-so-text="features.title#a">Planning</h3></li><li><h3 id="t2" data-so-text="features.title#b">Building</h3></li></ul>
-    <p id="dup1" data-so-text="tagline">Same words</p><p id="dup2" data-so-text="tagline">Same words</p>
+    <ul data-so-part="features"><li><h3 id="t1" data-so-text="features.title#a">Planning</h3></li><li><h3 id="t2" data-so-text="features.title#b">Building</h3></li></ul>
+    <p id="dup1" data-so-text="tagline">Same words</p><div data-so-part="extra"><p id="dup2" data-so-text="tagline">Same words</p></div>
+    <p id="veiled" style="visibility:hidden" data-so-text="veiled">Veiled</p><p style="display:none" data-so-text="gone">Gone</p>
     <div id="lead" data-so-text="lead">Lead words <a data-so-ctx="page:p" data-so-node="btn2">Go</a></div>
     <div id="outer" data-so-text="outer">Outer <span data-so-text="inner">inner</span></div>
     <svg width="120" height="20"><text id="svgt" data-so-text="caption" x="0" y="15">Caption</text></svg>
-    <div class="extras"><a id="btn" data-so-ctx="page:p" data-so-node="btn"><span id="stray" data-so-text="heading">Book a call</span></a></div>
+    <div class="extras"><a id="btn" data-so-ctx="page:p" data-so-node="btn"><span id="stray" data-so-text="heading">Book a call</span><span data-so-text="slotted">now</span></a></div>
   </section>
 </div>
 <script type="module" src="/bridge.js"></script></body></html>`;
@@ -158,5 +160,36 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     expect(await editable('t2')).toBeNull();
     // The page wrote nothing over the typing (the other item's words are the ones shown): the row shows them again.
     expect(await frame.evaluate(`document.getElementById('t2').textContent`)).toBe('Building');
+  });
+
+  it('reports, with the selection, the marked text an edit can begin on without a double-click (#2263)', async () => {
+    const texts = async () => (await lastOf('rects'))?.selectedTexts;
+    const at = (bind: string, rich = false) => ({ ...desc(bind), rich });
+    // The rows as the page first showed them, whatever an earlier test gave them.
+    await frame.evaluate(`['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`);
+    // The section: its own marked text in the page's order, one per property or list field (a list's first item), and
+    // none that holds other marked text or the editor's own elements, none that is not HTML, none that is hidden, and
+    // none in content placed in its slot.
+    await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '' }, hovered: null });
+    await expect.poll(texts).toEqual([at('heading'), at('body', true), at('features.title#a'), at('tagline'), at('inner')]);
+    // One of its parts: the marked text inside it.
+    await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '', part: 'extra' }, hovered: null });
+    await expect.poll(texts).toEqual([at('tagline')]);
+    // Content placed in its slot reports none.
+    await post('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null });
+    await expect.poll(async () => (await lastOf('rects'))?.selectedDesc).toEqual({ ctx: 'page:p', node: 'btn', items: '' });
+    expect(await texts()).toBeUndefined();
+    await post('track', { selected: null, hovered: null });
+
+    // Begun from Edit text (no double-click), the edit is of the copy that shows, not one hidden before it.
+    await post('beginTextEdit', { desc: desc('heading'), editId: 'k1', rich: false });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    expect(await editable('h0')).toBeNull();
+    await page.keyboard.press('Escape');
+    // And of the copy inside the selection it was begun from, where the editor found it, not an earlier one outside it.
+    await post('beginTextEdit', { desc: desc('tagline'), editId: 'k2', rich: false, within: { ctx: 'page:p', node: 'svc', items: '', part: 'extra' } });
+    await expect.poll(() => editable('dup2')).toBe('plaintext-only');
+    expect(await editable('dup1')).toBeNull();
+    await page.keyboard.press('Escape');
   });
 });

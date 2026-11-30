@@ -229,6 +229,47 @@ function marksText(el, desc) {
   const owner = partOwner(el);
   return !!owner && sameDesc(descOf(owner), { ctx: desc.ctx, node: desc.node, items: desc.items });
 }
+/**
+ * The marked text the selection shows that an edit can begin on without a double-click (#2263): the editor's Edit
+ * text, from its chip and menu, the keyboard's way in. Each is named as a double-click names it (textBindAt), with
+ * whether it is rich text: the selected element itself when it is marked, else each marked element inside it, in the
+ * order the page shows them (a section's heading first), that belongs to the selection's own code placement (not to
+ * content placed in its slot) and that beginTextEdit would type into (HTML, holding no other of the editor's elements
+ * or marked text). At most 20; the editor takes the first its project lets be typed over.
+ */
+function selectedTexts(el) {
+  if (!el || mode !== 'edit') return [];
+  const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
+  if (!owner) return [];
+  // Through the prototype: a form's control named "querySelectorAll" would hide the form's own.
+  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
+  const out = [];
+  // One per property or field: the editor takes or refuses a list's items together (one filled from a collection, say),
+  // so a long list's rows never crowd out the text after it.
+  const paths = new Set();
+  for (const t of marked) {
+    if (out.length >= 20) break;
+    const bind = t.getAttribute(TEXT_ATTR);
+    if (!bind || bind.length > 600 || !(t instanceof HTMLElement) || partOwner(t) !== owner) continue;
+    const rich = t.classList.contains('so-rich');
+    const path = `${bind.split('#')[0]} ${rich}`;
+    if (paths.has(path) || !typeableText(t)) continue;
+    paths.add(path);
+    out.push({ ...descOf(owner), bind, rich });
+  }
+  return out;
+}
+/** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
+function shownText(el) {
+  return !!rectOf(el) && getComputedStyle(el).visibility !== 'hidden';
+}
+/**
+ * Whether marked text can be typed over where it shows: HTML holding no other of the editor's elements or marked
+ * text, as beginTextEdit requires. Through the prototype: a form's control named "querySelector" would hide the form's own.
+ */
+function typeableText(el) {
+  return el instanceof HTMLElement && !Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) && shownText(el);
+}
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
 const partItemMaps = new WeakMap();
@@ -728,7 +769,9 @@ function sendRects() {
     const box = (m.desc ? findAll(m.desc).map(rectOf).find((r) => r && (r.width || r.height)) : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
-  const report = { selected: sel, selectedDesc: selected, hovered: hov, hoveredDesc: hovered, revealed: rev, spacing, slots, marks, empty: emptyArea(), headers, viewport: { width: innerWidth, height: innerHeight, scrollY }, ...(ghost && ghost.shown && ghostSpec ? { ghost: ghostSpec.key } : {}) };
+  // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
+  const texts = first >= 0 && selected.slot === undefined ? selectedTexts(selEls[first]) : [];
+  const report = { selected: sel, selectedDesc: selected, ...(texts.length ? { selectedTexts: texts } : {}), hovered: hov, hoveredDesc: hovered, revealed: rev, spacing, slots, marks, empty: emptyArea(), headers, viewport: { width: innerWidth, height: innerHeight, scrollY }, ...(ghost && ghost.shown && ghostSpec ? { ghost: ghostSpec.key } : {}) };
   const seen = JSON.stringify([navigationId, revision, report]);
   if (timeRects) measuringMs += performance.now() - t0;
   if (seen === rectsPosted) return;
@@ -2372,7 +2415,7 @@ function wordRange(el, node, at) {
  * an earlier double-click than the last one starts nothing: the author has double-clicked something else since.
  */
 /** `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or lists. */
-function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
+function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   // An answer to an older double-click leaves the newer one waiting for its own answer.
   const hit = hitId && pendingHit && pendingHit.id === hitId ? pendingHit : null;
   if (hit) pendingHit = null;
@@ -2387,13 +2430,19 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
-  const el = clicked || findAll(desc)[0];
+  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
+  // the selection it was begun from (`within`), where the editor found it (#2263).
+  const all = clicked ? [] : findAll(desc);
+  const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
+  const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
+  const ok = desc && desc.bind ? typeableText : shownText;
+  const el = clicked || inScope.find(ok) || all.find(ok) || all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
-  if (desc.bind && (!(el instanceof HTMLElement) || el.querySelector(`[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
+  if (desc.bind && (!(el instanceof HTMLElement) || Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
   if (editing) commitEdit();
   // Typed text shown there from the inspector gives way to the page's own text, which the edit then works on.
   restoreDraft(el);
@@ -5770,7 +5819,7 @@ window.addEventListener('message', async (e) => {
       setTyped(m.payload.target);
       break;
     case 'beginTextEdit':
-      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly);
+      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within);
       break;
     case 'linkChecked':
       linkChecked(m.payload);
