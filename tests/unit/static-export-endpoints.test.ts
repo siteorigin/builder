@@ -37,6 +37,8 @@ describe('whether an endpoint is always prerendered', () => {
     }
     expect(endpointPrerenders('ts', 'export const prerender = true as const;\nexport const GET = (): Response => new Response("x");')).toBe(true);
     expect(endpointPrerenders('ts', 'export const prerender: boolean = true;')).toBe(true);
+    expect(endpointPrerenders('ts', 'export const prerender = true satisfies boolean;')).toBe(true);
+    expect(endpointPrerenders('ts', 'export const prerender = false as boolean;')).toBe(false);
   });
 });
 

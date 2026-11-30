@@ -6065,7 +6065,7 @@ export class Controller {
     if (runsOnNode(s.state.site)) return { ok: true, routes: [], complete: true };
     try {
       const found = await staticExportEndpoints(s.dir);
-      if (this.session !== s) return { ok: false, message: 'No project is open.' };
+      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
       return { ok: true, ...found };
     } catch (e) {
       return { ok: false, message: (e as Error).message };

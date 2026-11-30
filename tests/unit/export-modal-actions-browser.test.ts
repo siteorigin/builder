@@ -121,8 +121,8 @@ const ENDPOINTS_BRIDGE = `
   });
   window.__settings = [];
   const project = new Proxy({}, { get: (_, key) =>
-    key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
-    : key === 'exportStatic' ? async () => ({ ok: false, message: 'The website is built as a static website, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
+    key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
+    : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is built as a static website, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) =>
@@ -567,7 +567,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await open(1480, 920, { quiet: true, bridge: ENDPOINTS_BRIDGE });
     const note = page.getByTestId('export-server-endpoints');
     await note.waitFor();
-    expect(await note.innerText()).toContain('2 API endpoints need a server.');
+    expect(await note.innerText()).toContain('2 API endpoints may need a server.');
     expect(await note.innerText()).toContain('/api/search and /api/posts/[id]');
     // Read with the website export it is about.
     expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-describedby')).toContain('export-server-endpoints-summary');
@@ -584,6 +584,32 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
     expect(await page.evaluate('window.__rightTab')).toBe('styles');
     expect(errors).toEqual([]);
+  });
+
+  it('stops a static website export at an endpoint the warning did not name yet, and names it (#2141)', async () => {
+    await open(1480, 920, { quiet: true, bridge: `window.__routes = [];${ENDPOINTS_BRIDGE}` });
+    // Nothing to warn of when the dialog opened; an endpoint made since is found as the export is asked for.
+    await page.evaluate('window.__routes = ["/api/search"]');
+    await page.locator('.export-card:not(.secondary)').click();
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    expect(await page.evaluate('window.__exports ?? 0')).toBe(0);
+    expect(await note.innerText()).toContain('An API endpoint may need a server.');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Turn on Developer mode and open Deployment');
+    // Asked again, knowing: it goes ahead.
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate('window.__exports')).toBe(1);
+    await page.locator('.export-result').waitFor();
+  });
+
+  it('leads from the warning itself to API endpoints, turning Developer mode on (#2141)', async () => {
+    await open(1480, 920, { quiet: true, bridge: ENDPOINTS_BRIDGE });
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    await note.getByRole('button', { name: 'Turn on Developer mode and open API endpoints' }).click();
+    await expect.poll(() => page.evaluate('window.__settings')).toEqual([{ developerMode: true }]);
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    expect(await page.evaluate('window.__rightTab')).toBe('styles');
   });
 
   it('says in the receipt that edits saved during the build are missing, and exports the updated website from it (#1892)', async () => {

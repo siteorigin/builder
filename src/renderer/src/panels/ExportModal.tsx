@@ -1,6 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
-import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
@@ -601,24 +601,38 @@ function fixLabel(d: EditorDestination, s: State): string {
  * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Empty for a
  * Node.js server, and until the answer comes.
  */
-function useStaticExportEndpoints(opening: string | undefined, node: boolean): string[] {
-  const [routes, setRoutes] = useState<{ opening: string; routes: string[] } | null>(null);
+function useStaticExportEndpoints(opening: string | undefined, node: boolean): { routes: string[]; check: () => Promise<string[] | null> } {
+  const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
+  // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
+  const asked = useRef(0);
+  const live = useRef({ opening, node });
+  live.current = { opening, node };
+  /** Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted. */
+  const check = useCallback(async (): Promise<string[] | null> => {
+    const at = live.current.opening;
+    if (!at || live.current.node) return [];
+    const n = ++asked.current;
+    const r = await Promise.resolve()
+      .then(() => api.project.staticExportEndpoints(at))
+      .catch(() => null);
+    if (n !== asked.current || live.current.opening !== at) return null;
+    if (r?.ok !== true || !Array.isArray(r.routes)) return null;
+    const routes = r.routes.filter((x): x is string => typeof x === 'string');
+    setFound({ opening: at, routes });
+    return routes;
+  }, []);
   useEffect(() => {
     if (!opening || node) return;
-    let live = true;
-    const ask = () =>
-      void Promise.resolve()
-        .then(() => api.project.staticExportEndpoints(opening))
-        .then((r) => void (live && r?.ok === true && Array.isArray(r.routes) && setRoutes({ opening, routes: r.routes.filter((x): x is string => typeof x === 'string') })))
-        .catch(() => undefined);
+    const ask = () => void check();
     ask();
     window.addEventListener('focus', ask);
     return () => {
-      live = false;
+      // An answer still on its way is for a dialog, a project or a target that has gone.
+      asked.current++;
       window.removeEventListener('focus', ask);
     };
-  }, [opening, node]);
-  return !node && routes?.opening === opening ? routes.routes : [];
+  }, [opening, node, check]);
+  return { routes: !node && found && found.opening === opening ? found.routes : [], check };
 }
 
 export function ExportModal() {
@@ -685,7 +699,7 @@ export function ExportModal() {
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
-  const serverEndpoints = useStaticExportEndpoints(workspaceKey, node);
+  const { routes: serverEndpoints, check: checkServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
@@ -799,7 +813,7 @@ export function ExportModal() {
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
-  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | null>(null);
+  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | 'endpoints' | null>(null);
   // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
   const laterButton = useRef<HTMLButtonElement>(null);
   // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
@@ -809,7 +823,7 @@ export function ExportModal() {
     if (busy || !settle.current) return;
     // From a result's sample contact details: their review, open, at its first choice.
     const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'endpoints' ? (rootRef.current?.querySelector<HTMLElement>('[data-testid="export-server-endpoints"] button') ?? buttons.current.static) : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
@@ -823,15 +837,23 @@ export function ExportModal() {
     setStage(null);
     setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
+    // The endpoints the warning named when the export was asked for (#2141).
+    const warned = serverEndpoints;
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
       // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
       // while they are saved, the main process is never asked for it.
       const started = await afterEditsSettle(
         () => settleEdits(),
-        async (): Promise<ExportResult | null> => {
+        async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
           if (!job) return await api.project.exportSource(format);
+          if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
+          // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
+          // folder is chosen, the warning now naming it, so the author starts it again knowing.
+          const now = await checkServerEndpoints();
+          if (now?.some((r) => !warned.includes(r))) return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
@@ -857,6 +879,11 @@ export function ExportModal() {
       if (!r) return;
       // Called off: said beside the options, which are as they were, with the website card focused to export again. An
       // earlier report goes: shown again, it would be announced as if it were this attempt's.
+      // Stopped before it started by an endpoint the warning names now: focus goes to the warning.
+      if (r.cancelled && r.endpointsWarned) {
+        settle.current = 'endpoints';
+        return;
+      }
       if (r.cancelled) {
         setResult(null);
         setNotesOpen(false);
@@ -1260,9 +1287,9 @@ export function ExportModal() {
                 <TriangleAlert aria-hidden />
                 <div className="export-note-body">
                   <span className="export-blocker-text" id="export-server-endpoints-summary">
-                    <strong>{serverEndpoints.length === 1 ? 'An API endpoint needs a server.' : `${serverEndpoints.length} API endpoints need a server.`}</strong>{' '}
+                    <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
                     <span>
-                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} prerendered, so building a static website will likely stop at {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
                     </span>
                   </span>
                   <span className="export-blocker-actions">

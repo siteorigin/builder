@@ -86,6 +86,38 @@ describe('the way to Deployment and API endpoints (#2141)', () => {
     expect(store.getState().rightTab).toBe('inspect');
   });
 
+  it('changes nothing in Content mode, where Site styles is held', async () => {
+    const held = starter();
+    store.setState({ snapshot: { state: { ...held, manifest: { ...held.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'opening#1' } });
+    dest.openEditorDestination(DEPLOYMENT);
+    await settle();
+    expect(saved).toEqual([]);
+    expect(store.getState().toasts.at(-1)?.text).toContain('Site styles are the site’s design.');
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    expect(store.getState().rightTab).toBe('inspect');
+  });
+
+  it('leaves a dialog opened while the setting saved, as it is', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    const setSettings = (globalThis as unknown as { window: { builder: { app: { setSettings: (p: object) => Promise<unknown> } } } }).window.builder.app;
+    const real = setSettings.setSettings;
+    setSettings.setSettings = async (p) => (await held, real(p));
+    try {
+      dest.openEditorDestination(ENDPOINTS);
+      // Closed and opened again before Developer mode was saved.
+      const again = { kind: 'export' };
+      store.setState({ modal: again });
+      release();
+      await settle();
+      expect(saved).toEqual([{ developerMode: true }]);
+      expect(store.getState().modal).toBe(again);
+      expect(store.getState().rightTab).toBe('inspect');
+    } finally {
+      setSettings.setSettings = real;
+    }
+  });
+
   it('is the host’s: a guest is told so, and its Developer mode stays as it is', async () => {
     expect(guestReaches(DEPLOYMENT, 'collaborator', starter())).toBe(false);
     expect(guestReaches(ENDPOINTS, 'collaborator', starter())).toBe(false);

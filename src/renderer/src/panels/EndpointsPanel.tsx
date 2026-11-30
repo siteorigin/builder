@@ -130,8 +130,11 @@ export function EndpointsPanel() {
     // An endpoint opened while it was deleted stays open.
     if (shownNow.current?.file === draft.file) {
       reading.current++;
+      // Focus leaves with the editor only when it was there: a field the author moved to meanwhile keeps it.
+      const at = document.activeElement;
+      const inEditor = !at || at === document.body || !!at.closest('.ep-editor');
       setOpen(null);
-      refreshButton.current?.focus();
+      if (inEditor) refreshButton.current?.focus();
     }
     setMessage({ text: `Deleted ${draft.file}.`, tone: 'info' });
     void refresh();

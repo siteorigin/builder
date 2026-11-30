@@ -13,6 +13,8 @@ import { treeFor } from './model';
 import { showAsset, showLibrary } from './place';
 import { runsOnNode } from '@shared/deploy-target';
 import { showProjectTasks } from './project-tasks';
+import { contentMode } from './content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 
 /** The section of Site styles each site field is in, and the control it is reached by (see SiteStyles): a site image's card, by its first button. */
 const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'], { section: string; focus: string }> = {
@@ -163,20 +165,24 @@ export function siteSectionShown(section: Extract<EditorDestination, { kind: 'si
 
 /**
  * Open Deployment or API endpoints in Site styles (#2141), turning Developer mode on first when the section shows only
- * with it. A guest is told the section is the host's; a setting that could not be saved is said, and nothing moves.
+ * with it. A guest is told the section is the host's, and a project in Content mode that Site styles is held; neither
+ * changes a setting or closes the dialog that asked. A setting that could not be saved is said, and nothing moves.
  */
 async function openSiteSection(section: Extract<EditorDestination, { kind: 'siteSection' }>['section']) {
   const s = getState();
   if (s.remote.phase === 'admitted') return toast(`${SITE_SECTION_NAMES[section]} is set on the project’s own computer.`, 'info');
+  if (contentMode(s.snapshot)) return toast(`Site styles are the site’s design. ${CONTENT_MODE_UNLOCK}`, 'info');
   const opening = s.snapshot?.workspaceKey;
+  const asked = s.modal;
   if (!siteSectionShown(section, s)) {
     try {
       await saveSettings({ developerMode: true });
     } catch (e) {
       return toast(`Developer mode could not be turned on: ${(e as Error).message}`, 'error');
     }
-    // Another project opened while the setting saved: its Site styles is not where this was asked.
-    if (getState().snapshot?.workspaceKey !== opening) return;
+    // Another project opened, or the dialog that asked was closed or replaced, while the setting saved: nothing moves.
+    const now = getState();
+    if (now.snapshot?.workspaceKey !== opening || now.modal !== asked) return;
   }
   setState({ modal: null });
   openSiteStyles();

@@ -247,6 +247,10 @@ describe('endpoints on disk', () => {
     write(dir, 'src/routes/(shop)/api/cart/+server.ts', 'cart');
     expect(await deleteEndpoint(dir, 'src/routes/(shop)/api/cart/+server.ts', endpointHash('cart'), open)).toEqual({ ok: true, removed: [] });
     expect(existsSync(join(dir, 'src/routes/(shop)/api/cart'))).toBe(true);
+    // A folder whose name only starts with api is not below it.
+    write(dir, 'src/routes/apiary/+server.js', 'bees');
+    expect(await deleteEndpoint(dir, 'src/routes/apiary/+server.js', endpointHash('bees'), open)).toEqual({ ok: true, removed: [] });
+    expect(existsSync(join(dir, 'src/routes/apiary'))).toBe(true);
   });
 
   it('keeps a folder that holds anything else, and deletes nothing that is not the developer’s endpoint or is reached through a link', async () => {
