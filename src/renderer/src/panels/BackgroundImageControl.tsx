@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
-import type { BackgroundImageValue, ResponsiveScope, StyleValue } from '@shared/types';
+import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
 import { isScrim } from '@shared/styles';
 import { ColorTextInput } from '../components/ColorTextInput';
@@ -100,7 +100,7 @@ export function BackgroundImageControl({
   under?: StyleValue;
   underFrom?: string;
   describedBy?: string;
-  scope: ResponsiveScope;
+  scope: StyleScope;
   /** The size whose crop the focus shows: the one being edited, or the previewed one under All sizes. */
   size: Size;
   /** Whether the canvas shows this value at that size, so the box's shape can be measured there. */

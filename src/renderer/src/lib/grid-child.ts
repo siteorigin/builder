@@ -2,8 +2,8 @@
  * Whether what the Inspector styles sits directly in a grid, and the style rows that follow from it: a grid item's
  * Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle.
  */
-import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
-import { isBinding } from '@shared/types';
+import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
+import { isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { cascadeStyles, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
@@ -169,10 +169,11 @@ function wrapped(state: ProjectState, tree: NodeTree, node: GraphNode, depth = 0
 
 /**
  * Whether the element `ref` styles is a direct item of a grid at the size being edited: the box around it as the site
- * renders it, whatever repeats and slots lie between. Under All sizes, a grid at any screen size counts. `look` is
+ * renders it, whatever repeats and slots lie between. Under All sizes or a container width, a grid at any screen size
+ * counts. `look` is
  * the look a design's own node is styled in. False where it cannot be told, as inside a code component.
  */
-export function isGridChild(state: ProjectState, ref: ElementRef, scope: ResponsiveScope, look?: EditedLook): boolean {
+export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
   const tree = treeFor(state, ref.owner);
   if (!tree) return false;
   const walk: Walk = { state, look, itemId: ref.itemPath?.[ref.itemPath.length - 1] };
@@ -186,7 +187,8 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: Respons
   }
   const node = nodeOf(frame.tree, ref.nodeId);
   if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
-  return parentIsGrid(walk, frame, node.id, scope === 'base' ? ['phone', 'tablet', 'desktop'] : [scope]);
+  // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
+  return parentIsGrid(walk, frame, node.id, scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope]);
 }
 
 /**

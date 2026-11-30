@@ -18,6 +18,7 @@ import { STYLES_DIR, defFile, generateProject, keepWeakerHides, nodeClass, pageN
 import { incomingOrder } from '../../src/renderer/src/lib/insert-drop';
 import { SPACING_HANDLES, beaten, planHandle } from '../../src/renderer/src/lib/spacing-drag';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { containerUnder, stateUnder } from '../../src/renderer/src/lib/style-source';
 import { insertOps } from '../../src/renderer/src/lib/insert-at';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { documentMarkdown } from '@generator/llms';
@@ -135,6 +136,44 @@ describe('container width scopes', () => {
     const v = validateOperation({ type: 'node.setStyle', owner: { kind: 'page', id: 'p' }, nodeId: 'n', scope: 'cq-wide', property: 'layout', value: 'row' });
     expect(v.ok).toBe(true);
     expect(validateOperation({ type: 'node.setStyle', owner: { kind: 'page', id: 'p' }, nodeId: 'n', scope: 'cq-small', property: 'layout', value: 'row' }).ok).toBe(false);
+  });
+});
+
+describe('what shows through in a container width the Inspector edits (#2339)', () => {
+  // A card's design gives a narrow container blue; the placement gives desktop green and a narrow container red.
+  const design = { base: { background: 'white' }, 'cq-narrow': { background: 'blue' } };
+  const placement = { desktop: { background: 'green' }, 'cq-narrow': { background: 'red' } };
+  const layers = [
+    { styles: design, strength: 1 },
+    { styles: placement, strength: 3 }
+  ];
+  const under = (styles: typeof placement | Record<string, Record<string, string>>, preview: 'phone' | 'tablet' | 'desktop' = 'desktop') =>
+    containerUnder({ prop: 'background', range: 'cq-narrow', preview, styles, layers: [layers[0], { styles, strength: 3 }], ownLayer: 1 });
+
+  it('is the previewed size’s own value from a stronger layer, over a weaker layer’s container value', () => {
+    // Taking the placement's narrow red away shows its desktop green, which beats the design's narrow blue.
+    expect(under(placement)).toEqual({ value: 'green', from: 'size' });
+    // At another size the placement sets nothing, so the design's narrow container value wins over its all sizes.
+    expect(under(placement, 'phone')).toEqual({ value: 'blue', from: 'design' });
+    expect(under({ 'cq-narrow': { background: 'red' } })).toEqual({ value: 'blue', from: 'design' });
+    expect(under({ base: { background: 'black' } })).toEqual({ value: 'black', from: 'all-sizes' });
+  });
+
+  it('in a design’s own rules, beats the screen sizes and brings an original value back', () => {
+    const own = { base: { gap: '8px' }, desktop: { gap: '16px' }, 'cq-narrow': { gap: '4px' }, 'cq-wide': { gap: '40px' } };
+    // A design node's own rules are one layer: its other container widths never show through this one.
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [{ styles: own, strength: 1 }], ownLayer: 0 })).toEqual({ value: '16px', from: 'size' });
+    // Editing a design everywhere, a change replaces its original value, which shows again once the change goes.
+    const original = { 'cq-narrow': { gap: '2px' } };
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [{ styles: own, strength: 1 }], ownLayer: 0, inherited: original, designSizesWin: true })).toEqual({ value: '2px', from: 'design' });
+  });
+
+  it('in a state, ranks a container width’s rules over the previewed size’s in the same layer', () => {
+    const styles = { 'desktop:hover': { background: 'green' }, 'cq-narrow': { background: 'red' }, 'cq-medium:hover': { background: 'gold' } };
+    // The own narrow resting value beats the design's hover at every size; the medium width's hover is never in play.
+    const shown = stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles, inherited: { 'cq-narrow:hover': { background: 'blue' } } });
+    expect(shown).toEqual({ value: 'green', from: 'size' });
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'phone', styles, inherited: undefined })).toEqual({ value: 'red', from: 'default' });
   });
 });
 

@@ -327,6 +327,41 @@ await eventually(() => assert.doesNotMatch(siteCss(), /padding-block: var\(--so-
 await win.locator('[aria-label^="Redo"]').first().click();
 await eventually(() => assert.match(siteCss(), phoneRule, 'redo restores the padding rule'));
 
+step('narrow container padding from the Inspector (#2339)');
+{
+  // The section has no query container around it, so a narrow container value is written to the stylesheet but changes
+  // nothing on this canvas. (The canvas applying a container rule where one holds is container-queries-browser.test.ts.)
+  const narrowRule = /@container \(width < 480px\) \{[\s\S]*padding-block: var\(--so-space-sm\)/;
+  const pricingId = async () => {
+    const state = (await projectSnapshot()).state;
+    const page = state.pages[state.site.homePageId];
+    return { page, id: page.rootIds.find((id) => state.components[page.nodes[id]?.definitionId]?.componentId === 'pricing.plans') };
+  };
+  const section = frame.locator('section', { has: frame.getByRole('heading', { name: 'Clear packages, fixed fees' }) }).first();
+  const padding = () => section.evaluate((el) => getComputedStyle(el).paddingTop);
+  const before = await padding();
+  const scopes = win.getByRole('radiogroup', { name: 'Edit styles for' }).first();
+  await scopes.getByRole('radio', { name: /^Narrow container/ }).click();
+  await eventually(async () => assert.match((await win.locator('.style-scope-note').first().innerText()).replace(/\s+/g, ' '), /Narrow container only · inside a query container under 480px wide/, 'the scope says where a narrow container value applies'));
+  const row = win.locator('.style-row', { hasText: 'Vertical padding' }).first();
+  await row.locator('select').selectOption('token:space.sm');
+  await eventually(() => assert.match(siteCss(), narrowRule, 'the narrow container padding rule is generated'));
+  const { page, id } = await pricingId();
+  assert.deepEqual(page.nodes[id].overrides?.root?.['cq-narrow'], { paddingBlock: { token: 'space.sm' } }, 'the value is the placement’s, for a narrow container');
+  assert.ok(page.nodes[id].overrides?.root?.phone?.paddingBlock, 'its phone value stays');
+  await shown((await projectSnapshot()).revision);
+  assert.equal(await padding(), before, 'outside a query container the canvas keeps the screen size’s padding');
+  await win.screenshot({ path: join(OUT, '12b-narrow-container.png') });
+  // Its reset clears the narrow container value alone.
+  await row.getByRole('button', { name: /^Reset Vertical padding on narrow container/ }).click();
+  await eventually(() => assert.doesNotMatch(siteCss(), narrowRule, 'the reset removes the narrow container rule'));
+  await eventually(async () => {
+    const { page: after, id: still } = await pricingId();
+    assert.equal(after.nodes[still].overrides?.root?.['cq-narrow'], undefined, 'nothing is left for a narrow container');
+    assert.ok(after.nodes[still].overrides?.root?.phone?.paddingBlock, 'and the phone value stays');
+  });
+}
+
 step('style one pricing plan without restyling the others (#81)');
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).first().getByRole('radio', { name: 'All sizes', exact: true }).click();
 const plans = frame.locator('li[class*="__plan"]');

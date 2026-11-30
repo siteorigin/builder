@@ -43,7 +43,7 @@ import {
   SearchCheck
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
-import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveScope, ResponsiveStyles, ScalarPropSchema, StyleState, StyleValue, TextNode } from '@shared/types';
+import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
@@ -379,8 +379,8 @@ function applyTableEdit(owner: OwnerRef, nodeId: string, prop: string, edit: Tab
  * exception: each drag, typed value or Center is its own step, so Undo goes back one drag at a time.
  */
 const styleKey = (property: string, key: string) => (property === 'objectPosition' ? undefined : key);
-/** A style change's size, and its interactive state (hover, focus, pressed) when it is for one. */
-const styleAt = (scope: ResponsiveScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
+/** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
+const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
  * around that node shows (see interaction-groups), so a dormant one never reads as what a placement starts from.
@@ -394,7 +394,7 @@ const inGroupAt = (state: ProjectState, owner: OwnerRef, nodeId: string) => encl
  * The resets a Style section asks for, as one step: every change at a size (or at every size), or only the changes
  * of some interactive states there.
  */
-function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' }>, 'scope' | 'state'>, scope?: ResponsiveScope, states?: StyleState[]): EditOperation[] {
+function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' }>, 'scope' | 'state'>, scope?: StyleScope, states?: StyleState[]): EditOperation[] {
   return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
 }
 /** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
