@@ -119,7 +119,10 @@ describe('theme component updates', () => {
 
   it('never replaces a project definition that shares a theme ID', async () => {
     const state = outdated((s) => {
-      s.components['foundation.hero.centered'].owner = 'project';
+      const hero = s.components['foundation.hero.centered'];
+      hero.owner = 'project';
+      // Matching its lock, so that its owner alone is what keeps it.
+      s.themeLock.components[hero.id].hash = definitionHash(hero);
     });
     const before = JSON.stringify(state.components['foundation.hero.centered']);
     expect(themeUpdates(state).available.map((u) => u.id)).not.toContain('foundation.hero.centered');
@@ -129,11 +132,14 @@ describe('theme component updates', () => {
 
   it('keeps a definition a project component builds on through another component', async () => {
     const state = outdated((s) => {
-      const middle = projectDesign(s, card('middle'));
-      nest(ownDesign(s), middle.id);
+      // A theme component between them, so the project's own design reaches the hero only through it.
+      const middle = foundationDesign({ ...card('middle'), componentId: 'faq.list' });
+      s.components[middle.id] = middle;
       nest(middle, 'foundation.hero.centered');
+      s.themeLock.components[middle.id].hash = definitionHash(middle);
+      nest(ownDesign(s), middle.id);
     });
-    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toMatch(/built on/);
+    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toBe('"Card own" is built on this version.');
   });
 
   it('keeps a definition a code component imports', async () => {
@@ -470,6 +476,10 @@ describe('theme component updates', () => {
     expect(definitionHash({ ...hero, name: `${hero.name} ` })).not.toBe(base);
     expect(definitionHash({ ...hero, description: `${hero.description ?? ''} ` })).not.toBe(base);
     expect(definitionHash({ ...hero, source: `${hero.source} ` })).not.toBe(base);
+    const design = foundationDesign(card('hashed'));
+    const renamed = structuredClone(design);
+    renamed.tree!.nodes[renamed.tree!.rootIds[0]].name = 'Another name';
+    expect(definitionHash(renamed)).not.toBe(definitionHash(design));
     expect(definitionHash(structuredClone(hero))).toBe(base);
   });
 

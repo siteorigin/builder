@@ -8,6 +8,9 @@ import type { ChoiceOption, ComponentDefinition, InstanceNode, ListItem, Project
 import type { EditOperation } from '@shared/ops';
 import { definitionHash } from '@shared/definition-hash';
 import { createStarterState } from '@catalogue/starters';
+import { themeUpdates } from '@engine/theme-updates';
+import { generateProject } from '@generator/index';
+import { formFieldKey } from '@shared/form-contract';
 import { getTheme } from '@catalogue/index';
 import { formFieldSettingsHidden, formRefusesUnchoosable, formUnchoosable, offersFormChoices } from '@shared/form-contract';
 import { installComponent, makeInstance } from '@engine/install';
@@ -24,6 +27,13 @@ const contactForm = getTheme('foundation').components.find((c) => c.componentId 
 const withoutChoices: ComponentDefinition = (() => {
   const def = structuredClone(contactForm);
   delete (def.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options;
+  return def;
+})();
+/** And one offering only the plain field types. */
+const plainTypes: ComponentDefinition = (() => {
+  const def = structuredClone(withoutChoices);
+  const type = (def.properties.fields as unknown as { fields: { type: { options: Array<{ value: string }> } } }).fields.type;
+  type.options = type.options.filter((o) => ['text', 'email', 'tel', 'textarea'].includes(o.value));
   return def;
 })();
 
@@ -260,6 +270,10 @@ describe('editing a form’s questions', () => {
     for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
     expect(offersFormChoices(contactForm)).toBe(true);
     expect(offersFormChoices(withoutChoices)).toBe(false);
+    // Choices to hold are not enough without a type that asks for one.
+    const noChoiceType = structuredClone(plainTypes);
+    (noChoiceType.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options = (contactForm.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options;
+    expect(offersFormChoices(noChoiceType)).toBe(false);
     // A copy whose code no longer names fields the theme's way is custom code: its fields are its own business.
     expect(offersFormChoices({ ...contactForm, source: contactForm.source!.replace("'subject', ", '') })).toBe(false);
   });
@@ -338,6 +352,41 @@ describe('editing a form’s questions', () => {
     // Shown as a text field, its label is on the page again.
     const shown = edit(s, nodeId, { type: 'instance.setProp', itemId: 'f1', field: 'type', value: 'text' });
     expect(renderedContent(shown, home(shown)).map((c) => c.value)).toContain('Zanzibar quill');
+  });
+});
+
+describe('a form whose fields hold no choices', () => {
+  const PLAIN_FIELDS = [
+    { id: 'item-1', label: 'Name', name: 'name', type: 'text', required: true, placeholder: '' },
+    { id: 'item-2', label: 'Message', name: 'message', type: 'textarea', required: true, placeholder: '' }
+  ];
+
+  it('works as it is, and takes the theme’s update with its fields unchanged', () => {
+    const { s, nodeId, defId } = withForm(PLAIN_FIELDS, plainTypes);
+    // It offers no choosing type, and nothing about it is reported.
+    rejects(() => edit(s, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }), /must be one of text, email, tel, textarea/);
+    expect(validateState(s).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
+    expect(generateProject(s).size).toBeGreaterThan(0);
+
+    expect(themeUpdates(s).available.map((u) => u.id)).toContain(defId);
+    const pages = JSON.stringify(s.pages);
+    const { state: next } = applyOperations(s, [{ type: 'theme.refresh', definitionIds: [defId] }]);
+    expect(next.components[defId].source).toBe(contactForm.source);
+    expect(JSON.stringify(next.pages)).toBe(pages);
+    // Exported before anything else is edited: a stored field without choices is sent without them.
+    const page = generateProject(next).get('src/routes/+page.svelte')!;
+    const fields = JSON.parse(/^\tfields=\{(.*)\}$/m.exec(page)![1]) as Array<Record<string, unknown>>;
+    expect(fields.map((f) => [f.name, f.type, f.options])).toEqual([
+      ['name', 'text', []],
+      ['message', 'textarea', []]
+    ]);
+    expect(fields.map((f, i) => formFieldKey(f, i))).toEqual(['name', 'message']);
+    // Now its fields can ask a question.
+    const asked = edit(next, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }, { type: 'instance.setProp', itemId: 'item-1', field: 'options', value: ['Mr', 'Ms'] });
+    expect(pairs(choicesOf(asked, nodeId, 'Name'))).toEqual([
+      ['Mr', 'Mr'],
+      ['Ms', 'Ms']
+    ]);
   });
 });
 

@@ -25,7 +25,7 @@ import { ASSET_STUB, writeServerRichRuntime } from './form-runtime';
 /** The contact form Foundation ships, as the app loads it. */
 const contactForm: ComponentDefinition = structuredClone(getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!);
 /** The same form with its check for two fields sharing a key taken out, as a customised copy may be written. */
-const unguarded: ComponentDefinition = { ...contactForm, source: contactForm.source!.replace(AMBIGUOUS_SOURCE, '') };
+const unguarded: ComponentDefinition = { ...contactForm, source: contactForm.source!.replace(AMBIGUOUS_SOURCE, '\tconst ambiguous = false;') };
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

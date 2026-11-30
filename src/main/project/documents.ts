@@ -33,6 +33,20 @@ export function isCanonicalPath(p: string): boolean {
   );
 }
 
+/**
+ * The format `text`, to be written as the canonical document at `path`, declares when it is not the one this app reads:
+ * what an interrupted save or sync would put there. Null for anything else, a text that is no document included.
+ */
+export function foreignFormat(path: string, text: string): number | null {
+  if (!isCanonicalPath(path) || !path.endsWith('.json')) return null;
+  try {
+    const version = (JSON.parse(text) as { schemaVersion?: unknown } | null)?.schemaVersion;
+    return isOtherFormat(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
 export function sourceDocPath(sourceId: string): string {
   return `${DOC_DIR}/sources/${sourceId}/source.json`;
 }

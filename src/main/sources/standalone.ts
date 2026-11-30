@@ -25,7 +25,7 @@ import { VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { droppedLinksText, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
-import { foreignDocument, readState, stateToDocs } from '../project/documents';
+import { foreignDocument, foreignFormat, readState, stateToDocs } from '../project/documents';
 import { DRAFT_ASSETS_DIR } from '../project/draft-assets';
 import { imageProblem, imageInfo } from '../project/media';
 import { ownRouteFiles } from '../project/page-module';
@@ -237,6 +237,8 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
       continue;
     }
     if (!bytes || sha(bytes) !== step.sha) throw new SyncCliError(`${step.rel} of a sync that was cut short is ${bytes ? 'damaged' : 'missing'}, so the sync was not finished. Delete ${PENDING_DIR} and sync again.`);
+    const version = foreignFormat(step.rel, bytes.toString('utf8'));
+    if (version !== null) throw new SyncCliError(`${formatRefusal(`${step.rel} of a sync that was cut short`, version)} Nothing was changed. Delete ${PENDING_DIR} and sync again.`);
     moves.push(!!copy);
   }
   for (const [i, step] of plan.entries()) {

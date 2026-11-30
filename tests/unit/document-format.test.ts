@@ -2,7 +2,8 @@
  * One document format: nothing upgrades a document of any other. Whatever holds one is refused, naming both formats,
  * and nothing is converted, replayed or half opened.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
@@ -13,12 +14,13 @@ import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { foreignDocument, readState } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
-import { syncProject } from '../../src/main/sources/standalone';
+import { PENDING_DIR, syncProject } from '../../src/main/sources/standalone';
 import { sha, toJson } from '../../src/main/project/fsutil';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const s of open.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -66,6 +68,24 @@ function tree(dir: string): Record<string, string> {
 }
 
 const refusal = (path: string, found: number) => `${path} is in format ${found}, from ${found > SCHEMA_VERSION ? 'a newer' : 'an older'} version of SiteOrigin Builder. This version reads only format ${SCHEMA_VERSION}.`;
+/** Store `body` where the app keeps versions, and name it. */
+function blob(dir: string, body: string): string {
+  const hash = sha(body);
+  mkdirSync(join(dir, '.siteorigin/history/blobs'), { recursive: true });
+  writeFileSync(join(dir, `.siteorigin/history/blobs/${hash}.json`), body);
+  return hash;
+}
+/** A journal write putting `body` in place of what `rel` holds now. */
+const journalWrite = (dir: string, rel: string, body: string) => ({ path: rel, blob: blob(dir, body), before: sha(readFileSync(join(dir, rel), 'utf8')) });
+const noRunner = (() => {
+  throw new Error('No source is read.');
+}) as never;
+/** A sync cut short with `data` staged for `rel`. */
+function pendingSync(dir: string, rel: string, data: string) {
+  mkdirSync(join(dir, PENDING_DIR), { recursive: true });
+  writeFileSync(join(dir, PENDING_DIR, '0'), data);
+  writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel, staged: '0', sha: createHash('sha256').update(data).digest('hex') }]));
+}
 const HOME = (dir: string) => `siteorigin/pages/${read(dir, 'siteorigin/site.json').homePageId}.json`;
 
 describe('a project of another document format', () => {
@@ -79,6 +99,8 @@ describe('a project of another document format', () => {
       const original = readFileSync(join(dir, rel), 'utf8');
       const found = i % 2 ? SCHEMA_VERSION + 1 : SCHEMA_VERSION - 1;
       stamp(dir, rel, found);
+      // Seen by the scan that comes before anything is recovered, not only by the read that follows.
+      expect(await foreignDocument(dir), rel).toEqual({ path: rel, version: found });
       const before = tree(dir);
       await expect(ProjectSession.open(dir, 'app'), rel).rejects.toThrow(refusal(rel, found));
       // Not even for inspection, and not by the plain read.
@@ -137,6 +159,74 @@ describe('a project of another document format', () => {
     }
   });
 
+  it('leaves a save another app left after the first look, and writes none of it', async () => {
+    const dir = await project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'), 'utf8');
+    const journal = { schemaVersion: SCHEMA_VERSION - 1, writes: [journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' }))], deletes: [] };
+    const proto = ProjectSession.prototype as unknown as { recoverJournal: () => Promise<void> };
+    const recover = proto.recoverJournal;
+    vi.spyOn(proto, 'recoverJournal').mockImplementation(async function (this: ProjectSession) {
+      write(dir, '.siteorigin/journal.json', journal);
+      return recover.call(this);
+    });
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished save is in format ${SCHEMA_VERSION - 1}`));
+    expect(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).toBe(site);
+    expect(read(dir, '.siteorigin/journal.json')).toEqual(journal);
+  });
+
+  it('writes nothing of an unfinished save that holds a document of another format', async () => {
+    const dir = await project();
+    const rel = HOME(dir);
+    const [site, page] = ['siteorigin/site.json', rel].map((p) => readFileSync(join(dir, p), 'utf8'));
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    const writes = [journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' })), journalWrite(dir, rel, toJson({ ...JSON.parse(page), schemaVersion: SCHEMA_VERSION - 1 }))];
+    write(dir, '.siteorigin/journal.json', { schemaVersion: SCHEMA_VERSION, writes, deletes: [] });
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished save of ${rel} is in format ${SCHEMA_VERSION - 1}`));
+    expect(['siteorigin/site.json', rel].map((p) => readFileSync(join(dir, p), 'utf8'))).toEqual([site, page]);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+  });
+
+  it('finishes a save without installing undo steps of another format', async () => {
+    const dir = await project();
+    const first = await session(dir);
+    expect((await first.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'rename' })).ok).toBe(true);
+    await first.close();
+    open.splice(0);
+    const history = readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8');
+    const site = read(dir, 'siteorigin/site.json');
+    const writes = [journalWrite(dir, 'siteorigin/site.json', toJson({ ...site, name: 'Replayed' }))];
+    write(dir, '.siteorigin/journal.json', { schemaVersion: SCHEMA_VERSION, writes, deletes: [], history: { schemaVersion: SCHEMA_VERSION - 1, entries: [], cursor: 0 } });
+    const s = await session(dir, 'again');
+    expect(s.state.site.name).toBe('Replayed');
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries).toEqual(JSON.parse(history).entries);
+  });
+
+  it('does not keep a file of another format over the one it holds, nor show one to a window that only reads', async () => {
+    const dir = await project();
+    const rel = HOME(dir);
+    // A conflict: the app holds one version of the page while the file holds another.
+    const held = toJson({ ...read(dir, rel), title: 'Held' });
+    write(dir, '.siteorigin/conflicts.json', { conflicts: [{ path: rel, reason: 'Changed outside.', builder: blob(dir, held) }] });
+    const s = await session(dir);
+    expect(s.conflicts.map((c) => c.path)).toEqual([rel]);
+    const ro = await ProjectSession.openReadOnly(dir, { reason: 'Locked elsewhere.', canUnlock: true });
+    open.push(ro);
+    stamp(dir, rel, SCHEMA_VERSION - 1);
+    const stored = readFileSync(join(dir, rel), 'utf8');
+    const loaded = toJson(s.state);
+    const kept = await s.resolveConflict(rel, 'keep');
+    expect(kept.ok).toBe(false);
+    expect(kept.message).toContain(refusal(rel, SCHEMA_VERSION - 1));
+    expect(s.conflicts.map((c) => c.path)).toEqual([rel]);
+    expect(toJson(s.state)).toBe(loaded);
+    expect(readFileSync(join(dir, rel), 'utf8')).toBe(stored);
+    const shown = toJson(ro.state);
+    const r = await ro.reloadFromDisk();
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain(refusal(rel, SCHEMA_VERSION - 1));
+    expect(toJson(ro.state)).toBe(shown);
+  });
+
   it('does not roll an interrupted AI run back to documents of another format', async () => {
     const dir = await project();
     const rel = HOME(dir);
@@ -176,14 +266,21 @@ describe('a project of another document format', () => {
     expect(r).toMatchObject({ ok: false, message: refusal('“April”', SCHEMA_VERSION - 1) });
   });
 
-  it('is not synced from its sources', async () => {
+  it('is not synced from its sources, and no sync that was cut short is finished in it', async () => {
     const dir = await project();
+    pendingSync(dir, 'siteorigin/site.json', toJson({ ...read(dir, 'siteorigin/site.json'), name: 'Synced' }));
     stamp(dir, 'siteorigin/assets.json', SCHEMA_VERSION - 1);
     const before = tree(dir);
-    const runner = (() => {
-      throw new Error('No source is read.');
-    }) as never;
-    await expect(syncProject(dir, { env: {}, runner })).rejects.toThrow(refusal('siteorigin/assets.json', SCHEMA_VERSION - 1));
+    await expect(syncProject(dir, { env: {}, runner: noRunner })).rejects.toThrow(refusal('siteorigin/assets.json', SCHEMA_VERSION - 1));
+    expect(tree(dir)).toEqual(before);
+  });
+
+  it('is never given a file of another format by a sync that was cut short', async () => {
+    const dir = await project();
+    const rel = 'siteorigin/collections/posts/entries/en_spring.json';
+    pendingSync(dir, rel, toJson({ ...read(dir, rel), schemaVersion: SCHEMA_VERSION - 1 }));
+    const before = tree(dir);
+    await expect(syncProject(dir, { env: {}, runner: noRunner })).rejects.toThrow(new RegExp(`${rel} of a sync that was cut short is in format ${SCHEMA_VERSION - 1}`));
     expect(tree(dir)).toEqual(before);
   });
 });
@@ -219,14 +316,17 @@ describe('a component put back from an older copy of the same format', () => {
     expect(toJson(s.state)).toBe(loaded);
     expect(readFileSync(join(dir, page), 'utf8')).toBe(pageBytes);
     writeFileSync(join(dir, GRID), whole);
+    const options = () => Object.keys(s.state.components['foundation.features.grid'].variantAxes!.layout.options);
     lacking(dir, 'two-columns');
     expect((await s.reloadFromDisk()).ok).toBe(true);
+    expect(options()).not.toContain('two-columns');
     // And a page that changes its own choice takes the component that no longer has the old one.
     const doc = read(dir, page);
     doc.nodes[node].variants = { layout: 'default' };
     write(dir, page, doc);
     lacking(dir, 'four-columns');
     expect((await s.reloadFromDisk()).ok).toBe(true);
+    expect(options()).not.toContain('four-columns');
     expect((s.state.pages[s.state.site.homePageId].nodes[node] as InstanceNode).variants).toEqual({ layout: 'default' });
   });
 
@@ -236,6 +336,10 @@ describe('a component put back from an older copy of the same format', () => {
     const s = await session(dir);
     expect((s.state.pages[s.state.site.homePageId].nodes[node] as InstanceNode).variants).toEqual({ layout: 'four-columns' });
     expect(s.diagnostics().some((d) => /four-columns/.test(d.message))).toBe(true);
+    // A choice that already named nothing holds no later load up.
+    write(dir, 'siteorigin/site.json', { ...read(dir, 'siteorigin/site.json'), description: 'Edited outside' });
+    expect((await s.reloadFromDisk()).ok).toBe(true);
+    expect(s.state.site.description).toBe('Edited outside');
   });
 });
 

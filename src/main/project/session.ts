@@ -71,7 +71,7 @@ import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } fro
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
+import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
@@ -2460,10 +2460,11 @@ export class ProjectSession extends EventEmitter {
     } catch {
       return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
     }
+    // Checked again under the lock: another app may have written this journal after the check before it. One of another
+    // format is refused and left where it is, never set aside as a damaged one is.
+    if (isOtherFormat(journal?.schemaVersion)) throw foreignJournal(journal!.schemaVersion!);
     // Only well-formed journals for canonical documents, with verified blobs, are ever replayed.
     if (!journal || journal.schemaVersion !== SCHEMA_VERSION || !Array.isArray(journal.writes) || !Array.isArray(journal.deletes)) return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
-    // Checked again under the lock: another app may have written this journal after the check before it.
-    if (isOtherFormat(journal.schemaVersion)) throw foreignJournal(journal.schemaVersion);
     const allPaths = [...journal.writes, ...journal.deletes].map((e) => e?.path);
     const bad = allPaths.some((p) => typeof p !== 'string' || !isCanonicalPath(p)) || new Set(allPaths).size !== allPaths.length;
     if (bad) return keepAside('An interrupted save referred to files it should not touch, so it was set aside.');
@@ -2483,6 +2484,11 @@ export class ProjectSession extends EventEmitter {
       const c = await this.getBlob(w.blob).catch(() => null);
       if (c === null) return keepAside('An interrupted save was missing data, so it was set aside. Your files were not changed.');
       contents.set(w.path, c);
+    }
+    // Every document it would write is of this format, or none is written.
+    for (const [path, content] of contents) {
+      const version = foreignFormat(path, content);
+      if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished save of ${path}`, version)} Nothing was changed.`);
     }
     const marker = this.local('sessions', 'active-run.json');
     let markerText: string | null;
@@ -8028,15 +8034,11 @@ async function assertKnownRollback(dir: string) {
   if (!paths || typeof paths !== 'object') return;
   for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
     const blob = d?.before;
-    if (!isCanonicalPath(path) || !path.endsWith('.json') || typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
+    if (typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
     const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));
-    let version: unknown;
-    try {
-      version = (JSON.parse(text ?? 'null') as { schemaVersion?: unknown } | null)?.schemaVersion;
-    } catch {
-      continue; // recovery holds what it cannot restore
-    }
-    if (isOtherFormat(version)) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
+    // A version that is missing or damaged is held for the author by the recovery itself.
+    const version = text === null ? null : foreignFormat(path, text);
+    if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
   }
 }
 

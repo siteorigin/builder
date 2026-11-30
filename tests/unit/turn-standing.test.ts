@@ -135,8 +135,7 @@ describe('AI turn standing in History (issue 276)', () => {
     const again = await reopen(dir);
     await edit(again, 'One more');
     const kept = Object.keys(again.historyInfo().droppedRuns ?? {});
-    expect(kept).toHaveLength(200);
-    expect(kept[0]).toBe('run_6');
-    expect(kept.at(-1)).toBe('run_205');
+    expect(kept).toEqual(Array.from({ length: 200 }, (_, i) => `run_${i + 6}`));
+    expect(new Set(Object.values(again.historyInfo().droppedRuns!))).toEqual(new Set(['applied']));
   });
 });
