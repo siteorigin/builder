@@ -1333,17 +1333,17 @@ describe('update_site_brand', () => {
     expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
   });
 
-  it('sets the favicon, text direction, header menu order and not-found wording, and "" restores each (#1950)', async () => {
+  it('sets the favicon, text direction, header menu order, language selector and not-found wording, and "" restores each (#1950, #1868)', async () => {
     const icon = 'a_icon0001';
     let set: ProjectState | null = null;
     const { session, adapter, run } = await setup(
       [
-        () => [call('s1', 'update_site_brand', { favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' })],
+        () => [call('s1', 'update_site_brand', { favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', languageSelector: true, notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' })],
         () => {
           set = structuredClone(session.state);
-          return [call('s2', 'update_site_brand', { favicon: '', direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' })];
+          return [call('s2', 'update_site_brand', { favicon: '', direction: 'auto', headerMenuOrder: 'own', languageSelector: false, notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' })];
         },
-        () => [call('s3', 'update_site_brand', { direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '  ', favicon: '' })],
+        () => [call('s3', 'update_site_brand', { direction: 'auto', headerMenuOrder: 'own', languageSelector: false, notFoundHeading: '  ', favicon: '' })],
         () => [call('s4', 'update_site_brand', { favicon: 'a_missing0', siteName: 'Kept Out' })],
         () => finish()
       ],
@@ -1354,11 +1354,11 @@ describe('update_site_brand', () => {
       }
     );
     await run('Site settings');
-    expect(set!.site).toMatchObject({ favicon: icon, direction: 'rtl', headerMenuOrder: 'follow' });
+    expect(set!.site).toMatchObject({ favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', languageSelector: true });
     // The not-found page's wording is the site language's own visitor text.
     expect(ownVisitorTextFor(set!.site, siteLanguage(set!.site))).toMatchObject({ notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' });
     const site = session.state.site;
-    expect([site.favicon ?? null, site.direction, site.headerMenuOrder]).toEqual([null, undefined, undefined]);
+    expect([site.favicon ?? null, site.direction, site.headerMenuOrder, site.languageSelector]).toEqual([null, undefined, undefined, undefined]);
     expect(ownVisitorTextFor(site, siteLanguage(site))).toEqual({});
     expect(lastResult(adapter.requests[3])).toMatchObject({ ok: true, note: 'The brand already matches.' });
     expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })]);

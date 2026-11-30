@@ -32,6 +32,7 @@ export const VISITOR_TEXT_KEYS = [
   'searchLink',
   'breadcrumb',
   'themeToggle',
+  'languages',
   'formSubmit',
   'formSending',
   'formSendingStatus',
@@ -184,7 +185,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'home', label: 'Home link', hint: 'The name of the logo’s link on a header without a site name, whose logo has no alternative text.' },
       { key: 'searchLink', label: 'Search link', hint: 'The name of the header’s search link, on a header set to show search.' },
       { key: 'breadcrumb', label: 'Breadcrumb', hint: 'The name screen readers give the trail of links back to Home, on a page introduction set to show it.' },
-      { key: 'themeToggle', label: 'Light and dark switch', hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).' }
+      { key: 'themeToggle', label: 'Light and dark switch', hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).' },
+      { key: 'languages', label: 'Language selector', hint: 'The name screen readers give the links to the page in other languages, on a site set to show them (Site details > Language and direction).' }
     ]
   },
   {
@@ -348,6 +350,7 @@ const EN: VisitorText = {
   searchLink: 'Search this site',
   breadcrumb: 'Breadcrumb',
   themeToggle: 'Dark mode',
+  languages: 'Language',
   formSubmit: 'Send message',
   formSending: 'Sending…',
   formSendingStatus: 'Sending your message…',
@@ -462,6 +465,7 @@ const AR: VisitorText = {
   searchLink: 'ابحث في الموقع',
   breadcrumb: 'مسار التنقل',
   themeToggle: 'الوضع الداكن',
+  languages: 'اللغة',
   formSubmit: 'إرسال الرسالة',
   formSending: 'جارٍ الإرسال…',
   formSendingStatus: 'جارٍ إرسال رسالتك…',
@@ -576,6 +580,7 @@ const HE: VisitorText = {
   searchLink: 'חיפוש באתר',
   breadcrumb: 'פירורי לחם',
   themeToggle: 'מצב כהה',
+  languages: 'שפה',
   formSubmit: 'שליחת ההודעה',
   formSending: 'בשליחה…',
   formSendingStatus: 'ההודעה שלך נשלחת…',

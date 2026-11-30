@@ -136,6 +136,7 @@ import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEm
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
+import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type LanguageChoice } from './language-selector';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
@@ -1845,8 +1846,10 @@ export function generateSiteCss(state: ProjectState): string {
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
   const consent = showsConsent(state.site) ? `\n${CONSENT_CSS}` : '';
+  // The visitor's language selector, while some page shows it.
+  const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}\n${DRAFT_NOTE_CSS}`;
+  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}\n${DRAFT_NOTE_CSS}`;
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -5001,6 +5004,14 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // The site's search, offered to AI agents in the visitor's browser while the site declares WebMCP tools (see
   // generator/webmcp.ts). Never in the editor's preview.
   const offerSearch = !opts.instrument && offersSearchTool(state);
+  // The visitor's language selector, above the shared header on each page with published versions in other languages
+  // (see generator/language-selector.ts): each set of versions once, and the set each version is in, by route ID.
+  const languageSets = derived(state, 'languageSelectorSets', languageSelectorSets);
+  const selector = languageSets.length > 0;
+  const languageSetOf = Object.fromEntries(languageSets.flatMap((set, i) => set.map((choice) => [choice.id, i])));
+  const selectorDecl = selector
+    ? `\n\t// The page in each language it has a published version in, for the visitor's language selector.\n\tconst languageSets = ${js(languageSets)};\n\tconst languageSetOf = ${js(languageSetOf)};\n\tconst languageChoices = $derived(page.route.id && Object.hasOwn(languageSetOf, page.route.id) ? languageSets[languageSetOf[page.route.id]] : null);`
+    : '';
   const appearImport = appear ? `${opts.instrument ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { observeAppear } from '../lib/siteorigin/runtime/${APPEAR_FILE}';` : '';
   const appearStart = appear ? `\n\t// Sections and containers with an entrance fade or lift in as they first scroll into view.\n\tonMount(observeAppear);` : '';
   const searchImport = offerSearch ? `${appear ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { offerSearch } from '../lib/siteorigin/runtime/${WEBMCP_SEARCH_FILE}';` : '';
@@ -5051,7 +5062,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import '../lib/siteorigin/styles/site.css';
 	import '../lib/siteorigin/styles/${GLOBAL_CSS_FILE}';
 	import { page } from '$app/state';
-	import { asset${offerSearch ? ', resolve' : ''} } from '$app/paths';
+	import { asset${offerSearch || selector ? ', resolve' : ''} } from '$app/paths';
 	import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';
 	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';
 	import { snapshot${multilingual || opts.instrument ? ', afterNavigate' : ''} } from '$app/navigation';
@@ -5073,7 +5084,7 @@ ${imports}${languages}${devBridge}
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});
 	const showHeader = $derived(!pagesWithoutHeader.has(page.route.id ?? ''));
-	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${toggleStart}
+	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${selectorDecl}${toggleStart}
 ${editing}</script>
 
 <svelte:head>${bootstrap}${scriptsMark}${menuScript}
@@ -5084,7 +5095,7 @@ ${editing}</script>
 </svelte:head>
 
 <a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
-${consentBanner}{#if showHeader}
+${consentBanner}{#if showHeader}${selector ? `\n${LANGUAGE_SELECTOR_MARKUP}` : ''}
 ${header}
 {/if}
 <main id="main">
@@ -5260,7 +5271,8 @@ export function generateVisitorTextJs(state: ProjectState): string {
   // The Light/Dark switch's name goes only to a site that has the switch, and the consent banner's words only to a site
   // that shows it.
   const toggle = usesThemeToggle(state);
-  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS)];
+  // So does the language selector's, to a site that shows one.
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages'])];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));
@@ -5438,6 +5450,32 @@ function publishedVersions(state: ProjectState, page: PageDoc): Array<{ language
     .filter((p) => state.site.pageOrder.includes(p.id) && !isDraftPage(state, p))
     .map((p) => ({ language: pageLanguage(state.site, p), route: p.route, pageId: p.id }));
 }
+
+/**
+ * The sets of versions the visitor's language selector lists (generator/language-selector.ts), while the site shows
+ * it: each published translation set once, in page order, its versions as translationVersions has them. None while
+ * the site does not show it, none for a set whose versions cannot name each other, and none for one whose versions
+ * all hide the shared header, which the bar is shown with (a version that hides it is still listed on the others').
+ */
+export function languageSelectorSets(state: ProjectState): LanguageChoice[][] {
+  if (state.site.languageSelector !== true) return [];
+  const seen = new Set<string>();
+  const sets: LanguageChoice[][] = [];
+  for (const id of state.site.pageOrder) {
+    const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+    const group = page && translationGroup(page);
+    // A draft has no versions of its own, though its published ones do: it never speaks for its set.
+    if (!page || !group || seen.has(group) || isDraftPage(state, page)) continue;
+    seen.add(group);
+    const versions = translationVersions(state, page);
+    // A set none of whose versions shows the shared header shows the bar nowhere.
+    if (versions.some((v) => showsPart(state.pages[v.pageId], 'header'))) sets.push(versions.map((v) => languageChoice(v, routeId(v.route))));
+  }
+  return sets;
+}
+
+/** Whether some page shows the visitor's language selector. */
+export const usesLanguageSelector = (state: ProjectState): boolean => derived(state, 'languageSelectorSets', languageSelectorSets).length > 0;
 
 /** Versions that can name each other: at least two, no two in the same language. Otherwise none. */
 function distinctVersions<T extends { language: string }>(members: T[]): T[] {
