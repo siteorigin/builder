@@ -251,11 +251,11 @@ await eventually(async () =>
     'the damaged file is revealed'
   )
 );
-const cardA = win.locator(`.recent-card[title$="\n${realpathSync(dirA)}"]`);
-assert.equal(await cardA.count(), 1, 'the damaged project is listed');
+const listedA = () => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((b) => b.title.endsWith(`\n${d}`)).length, realpathSync(dirA));
+assert.equal(await listedA(), 1, 'the damaged project is listed');
 await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
 await damaged.waitFor({ state: 'detached' });
-await cardA.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await listedA(), 0, 'Welcome no longer lists it'));
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement !== document.body), true, 'focus moves on from the removed card'));
 writeFileSync(manifestA, goodA);
