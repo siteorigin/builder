@@ -23,21 +23,27 @@ const ARABIC = 'بيروت';
 const SHEKEL_STYLE = '\u200f25.00\u00a0\u200f$';
 /** Arabic words after a Latin name: the page's right-to-left order puts the name at the right and the colon at the left. */
 const MIXED = 'ACME فرع بيروت:';
+/** Marks alone, no figures: in the page's right-to-left order the arrow runs from the first mark to the second. */
+const MARKS = '✗ ← ✓';
+/** A column named by figures alone. */
+const YEARS = '2025 - 2026';
 
 /**
  * Columns: a phone number as the row's heading, the same number split across a bold span, lined up at the end, then an
- * Arabic branch name, one that opens with a Latin name, and a price marked right to left.
+ * Arabic branch name, one that opens with a Latin name, a price marked right to left, marks alone, and two phone links.
  */
 function exportedSite() {
   const s = createStarterState('business', 'Cedar Studio', false);
   const home = s.pages[s.site.homePageId];
   const columns = [
     { id: 'phone', label: 'الهاتف' },
-    { id: 'split', label: 'الهاتف' },
+    { id: 'split', label: YEARS },
     { id: 'end', label: 'الهاتف', align: 'end' },
     { id: 'branch', label: 'الفرع' },
     { id: 'mixed', label: 'الفرع' },
-    { id: 'price', label: 'السعر' }
+    { id: 'price', label: 'السعر' },
+    { id: 'marks', label: 'الحالة' },
+    { id: 'links', label: 'الهاتف' }
   ];
   const rows = [
     {
@@ -48,7 +54,13 @@ function exportedSite() {
         end: PHONE,
         branch: ARABIC,
         mixed: MIXED,
-        price: SHEKEL_STYLE
+        price: SHEKEL_STYLE,
+        marks: MARKS,
+        links: [
+          { text: '+1 555 0100', link: { type: 'tel', target: '+1 555 0100' } },
+          { text: ' / ' },
+          { text: '+1 555 0101', link: { type: 'tel', target: '+1 555 0101' } }
+        ]
       }
     }
   ];
@@ -66,21 +78,25 @@ async function pageHtml(): Promise<string> {
   const files = exportedSite();
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, 'data-table-rtl-numbers-'));
   const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
+  // Each cell on one line, so reading its characters left to right is reading it.
+  const oneLine = '.so-table__cell { white-space: nowrap; }';
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}\n${oneLine}</style></head><body><div id="app">${ssr}</div></body></html>`;
 }
 
 interface CellReading {
-  /** The cell's characters in the order they appear on screen: line by line from the top, each from left to right. */
+  /** The cell's characters in the order they appear on screen, from left to right. */
   visual: string;
+  /** How many lines its characters sit on. */
+  lines: number;
   /** Room between the words and the cell's right and left padding edges. */
   right: number;
   left: number;
 }
 
-/** Each body cell: its characters sorted by where they paint, and where its words sit in it. */
-async function readCells(page: Page): Promise<CellReading[]> {
+/** Each cell the selector finds: its characters sorted by where they paint, and where its words sit in it. */
+async function readCells(page: Page, selector: string): Promise<CellReading[]> {
   return (await page.evaluate(`(() => {
-    const cells = [...document.querySelectorAll('tbody tr:first-child > *')];
+    const cells = [...document.querySelectorAll(${JSON.stringify(selector)})];
     return cells.map((cell) => {
       const chars = [];
       const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
@@ -92,7 +108,7 @@ async function readCells(page: Page): Promise<CellReading[]> {
           range.setStart(n, i);
           range.setEnd(n, i + 1);
           const r = range.getBoundingClientRect();
-          chars.push({ ch: n.data[i], x: r.left + r.width / 2, line: Math.round(r.top + r.height / 2) });
+          chars.push({ ch: n.data[i], x: r.left + r.width / 2, top: Math.round(r.top) });
         }
       }
       const all = document.createRange();
@@ -101,7 +117,8 @@ async function readCells(page: Page): Promise<CellReading[]> {
       const box = cell.getBoundingClientRect();
       const s = getComputedStyle(cell);
       return {
-        visual: chars.sort((a, b) => (Math.abs(a.line - b.line) > 4 ? a.line - b.line : a.x - b.x)).map((c) => c.ch).join(''),
+        visual: chars.sort((a, b) => a.x - b.x).map((c) => c.ch).join(''),
+        lines: new Set(chars.map((c) => c.top)).size,
         right: Math.round(box.right - parseFloat(s.paddingRight) - words.right),
         left: Math.round(words.left - box.left - parseFloat(s.paddingLeft))
       };
@@ -138,7 +155,9 @@ describe.each(ENGINES)('a Data table on a right-to-left page in %s', (_name, eng
       try {
         await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body }));
         await page.goto(`${ORIGIN}/`);
-        const [phone, split, end, branch, mixed, price] = await readCells(page);
+        const [phone, split, end, branch, mixed, price, marks, links] = await readCells(page, 'tbody tr:first-child > *');
+        const [, years] = await readCells(page, 'thead th');
+        for (const cell of [phone, split, end, branch, mixed, price, marks, links, years]) expect(cell.lines, cell.visual).toBe(1);
         const digits = PHONE.replace(/ /g, '');
         // The number reads as written, as the row's heading or a value, whether one span or split across a bold one.
         expect(phone.visual).toBe(digits);
@@ -151,8 +170,14 @@ describe.each(ENGINES)('a Data table on a right-to-left page in %s', (_name, eng
         expect(mixed.visual.endsWith('ACME')).toBe(true);
         // Figures whose own marks say right to left keep that order: the sign at the left, as before.
         expect(price.visual).toBe('$25.00');
+        // Marks alone keep the page's order, and so do two phone links, each reading as written on its own: the first
+        // at the right, where the cell starts.
+        expect(marks.visual).toBe('✓←✗');
+        expect(links.visual).toBe('+15550101/+15550100');
+        // A column named by figures reads as written too.
+        expect(years.visual).toBe('2025-2026');
         // The cell keeps the page's direction: a start-aligned cell sits on the right, an end-aligned one on the left.
-        for (const cell of [phone, split, branch, mixed, price]) expect(Math.abs(cell.right), cell.visual).toBeLessThanOrEqual(1);
+        for (const cell of [phone, split, branch, mixed, price, marks, links, years]) expect(Math.abs(cell.right), cell.visual).toBeLessThanOrEqual(1);
         expect(Math.abs(end.left)).toBeLessThanOrEqual(1);
       } finally {
         await page.close();
