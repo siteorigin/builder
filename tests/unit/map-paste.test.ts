@@ -1,0 +1,64 @@
+/**
+ * Pasted map places (#2124): a coordinate pair, a Google Maps, OpenStreetMap or Apple Maps link, a `geo:` link or a
+ * map's `<iframe>` snippet gives its position, and its address when it names one, to Site details' Map position and
+ * to a Map section's fields.
+ */
+import { describe, expect, it } from 'vitest';
+import { readPastedPlace } from '@shared/map';
+import { checkCoordinates } from '@shared/site-identity';
+
+const place = (text: string) => {
+  const r = readPastedPlace(text);
+  return r.status === 'place' ? r.place : r.status;
+};
+
+describe('reading a pasted map place', () => {
+  it('reads coordinate pairs however they are separated', () => {
+    expect(place('-33.9285, 18.4112')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('-33.9285,18.4112')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('51.4545 -2.5879')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
+    expect(place('(51.4545, -2.5879)')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
+    expect(place('geo:51.4545,-2.5879;u=35')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
+  });
+
+  it('reads Google Maps links: the pin before the view, and the place name as the address', () => {
+    expect(place('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z')).toEqual({ latitude: -33.9285, longitude: 18.4112, address: 'Table Mountain' });
+    expect(place('https://www.google.com/maps/place/Kirstenbosch/@-33.98,18.42,15z/data=!3m1!4b1!4m6!3m5!1s0x1dcc:0x2!8m2!3d-33.9875!4d18.4327!16s')).toEqual({ latitude: -33.9875, longitude: 18.4327, address: 'Kirstenbosch' });
+    expect(place('https://www.google.com/maps/@-33.9285,18.4112,17z')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('https://maps.google.com/?q=-33.9285,18.4112')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('https://www.google.co.uk/maps/search/?api=1&query=12%20Harbour%20Street%2C%20Bristol')).toEqual({ address: '12 Harbour Street, Bristol' });
+    expect(place('www.google.com/maps/@51.4545,-2.5879,15z')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
+  });
+
+  it('reads OpenStreetMap links: the marker before the view', () => {
+    expect(place('https://www.openstreetmap.org/?mlat=-33.9285&mlon=18.4112#map=16/-33.9285/18.4112')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('https://www.openstreetmap.org/#map=16/51.4545/-2.5879')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
+    expect(place('https://www.openstreetmap.org/export/embed.html?bbox=-2.6,51.45,-2.58,51.46&layer=mapnik')).toEqual({ latitude: 51.455, longitude: -2.59 });
+  });
+
+  it('reads the map an <iframe> snippet embeds', () => {
+    expect(place('<iframe width="425" height="350" src="https://www.openstreetmap.org/export/embed.html?bbox=18.40%2C-33.93%2C18.42%2C-33.92&amp;layer=mapnik&amp;marker=-33.9285%2C18.4112" style="border: 1px solid black"></iframe>')).toEqual({ latitude: -33.9285, longitude: 18.4112 });
+    expect(place('<iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3310!2d18.41!3d-33.92!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x0%3A0x0!2zM!5e0!3m2!1sen!2sza!4v1" width="600" height="450" loading="lazy"></iframe>')).toEqual({ latitude: -33.92, longitude: 18.41 });
+    expect(place("<iframe src='https://maps.google.com/maps?q=12%20Harbour%20Street&amp;output=embed'></iframe>")).toEqual({ address: '12 Harbour Street' });
+    expect(readPastedPlace('<iframe src="https://www.youtube.com/embed/abc"></iframe>').status).toBe('refused');
+  });
+
+  it('refuses short links it cannot follow, and leaves text that is no map link alone', () => {
+    expect(readPastedPlace('https://maps.app.goo.gl/AbCdEf123').status).toBe('refused');
+    expect(readPastedPlace('https://www.google.com/maps').status).toBe('refused');
+    for (const text of ['12 Harbour Street, Bristol', 'Bristol', '51.4545', 'north, east', '', 'https://example.com/?q=1,2']) expect(readPastedPlace(text).status).toBe('none');
+  });
+});
+
+describe('Site details’ Map position', () => {
+  it('takes a pasted map link or embed snippet, and says why it refuses one', () => {
+    expect(checkCoordinates('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z')).toEqual({ ok: true, value: { latitude: -33.9285, longitude: 18.4112 } });
+    expect(checkCoordinates('https://www.openstreetmap.org/?mlat=-33.9285&mlon=18.4112#map=16/-33.9285/18.4112')).toEqual({ ok: true, value: { latitude: -33.9285, longitude: 18.4112 } });
+    expect(checkCoordinates('<iframe src="https://www.openstreetmap.org/export/embed.html?marker=-33.9285%2C18.4112"></iframe>')).toEqual({ ok: true, value: { latitude: -33.9285, longitude: 18.4112 } });
+    const short = checkCoordinates('https://maps.app.goo.gl/AbCdEf123');
+    expect(short.ok === false && short.message).toMatch(/short map link/);
+    const named = checkCoordinates('https://www.google.com/maps/search/?api=1&query=Bristol');
+    expect(named.ok === false && named.message).toMatch(/not its position/);
+    expect(checkCoordinates('https://www.google.com/maps/@95.1,18.4,17z').ok).toBe(false);
+  });
+});
