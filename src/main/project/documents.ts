@@ -245,11 +245,36 @@ export function stateToAuthoredSources(state: ProjectState): Map<string, string>
   return out;
 }
 
+/** The project file that stopped a read, and one plain sentence naming it and saying why. */
+export interface DamagedFile {
+  file: string;
+  reason: string;
+}
+
 export class ProjectFormatError extends Error {
-  constructor(message: string, public readonly readOnly = false) {
+  constructor(message: string, public readonly readOnly = false, public readonly damaged?: DamagedFile) {
     super(message);
   }
 }
+
+/** Why a file whose text is not JSON could not be read, in place of the parser's own words. */
+export const NOT_JSON = 'it is incomplete or damaged (not valid JSON)';
+
+/** The sentence naming a file that could not be read and why. */
+export const couldNotRead = (rel: string, why: string) => `Could not read ${rel}: ${why.replace(/[.\s]+$/, '')}.`;
+
+/** A stop at one file: `message` is that sentence unless the file's own check words it. */
+function damagedFile(file: string, message: string, reason = message): ProjectFormatError {
+  return new ProjectFormatError(message, false, { file, reason });
+}
+
+/** A file that cannot be read, for the reason `why`. */
+const unreadable = (rel: string, why: string) => damagedFile(rel, couldNotRead(rel, why));
+
+const NOT_A_DOCUMENT = 'it does not hold a project document';
+
+/** Whether parsed JSON is the object every project document is. */
+const isDocument = (doc: unknown) => !!doc && typeof doc === 'object' && !Array.isArray(doc);
 
 /** Reads one canonical document's file (`abs`, at project-relative `rel`): its text, or null when it cannot be read. */
 export type DocReader = (abs: string, rel: string) => Promise<string | null>;
@@ -369,25 +394,35 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     return [...names].sort();
   };
   const manifestText = await text(MANIFEST_FILE);
-  if (!manifestText) throw new ProjectFormatError('This folder is not a SiteOrigin Builder project (siteorigin.project.json is missing).');
+  if (manifestText === null) throw new ProjectFormatError('This folder is not a SiteOrigin Builder project (siteorigin.project.json is missing).');
   let manifest: ProjectManifest;
   try {
     manifest = JSON.parse(manifestText);
   } catch {
-    throw new ProjectFormatError('siteorigin.project.json is not valid JSON, so the project was not opened. If it was copied or downloaded, it may be incomplete: replace it with a complete copy, or choose another project. The folder was not changed.');
+    throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json is not valid JSON, so the project was not opened. If it was copied or downloaded, it may be incomplete: replace it with a complete copy, or choose another project. The folder was not changed.', couldNotRead(MANIFEST_FILE, NOT_JSON));
   }
-  if (typeof manifest.schemaVersion !== 'number') throw new ProjectFormatError('siteorigin.project.json has no schema version.');
+  if (!isDocument(manifest)) throw unreadable(MANIFEST_FILE, NOT_A_DOCUMENT);
+  if (typeof manifest.schemaVersion !== 'number') throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json has no schema version.');
   if (manifest.schemaVersion > SCHEMA_VERSION && !opts.allowNewer)
     throw new ProjectFormatError(`This project was created by a newer version of SiteOrigin Builder (format ${manifest.schemaVersion}). Update the app to edit it.`, true);
-  if (!isSafeId(manifest.projectId)) throw new ProjectFormatError('siteorigin.project.json has an invalid project ID.');
-  const load = async <T>(rel: string): Promise<T> => {
+  if (!isSafeId(manifest.projectId)) throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json has an invalid project ID.');
+  // `unchecked`: whatever the file holds, for a document whose own check says what is wrong with it.
+  const load = async <T>(rel: string, unchecked = false): Promise<T> => {
+    let t: string | null;
     try {
-      const t = await text(rel);
-      if (t === null) throw new Error('the file is missing');
-      return JSON.parse(t) as T;
+      t = await text(rel);
     } catch (e) {
-      throw new ProjectFormatError(`Could not read ${rel}: ${(e as Error).message}`);
+      throw unreadable(rel, (e as Error).message);
     }
+    if (t === null) throw unreadable(rel, exists(rel) ? 'the file could not be opened' : 'the file is missing');
+    let doc: unknown;
+    try {
+      doc = JSON.parse(t);
+    } catch {
+      throw unreadable(rel, NOT_JSON);
+    }
+    if (!unchecked && !isDocument(doc)) throw unreadable(rel, NOT_A_DOCUMENT);
+    return doc as T;
   };
   const site = await load<SiteDoc>(`${DOC_DIR}/site.json`);
   const tokens = await load<TokensDoc>(`${DOC_DIR}/tokens.json`);
@@ -399,7 +434,8 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   for (const f of await list(`${DOC_DIR}/pages`, (p) => p.match(/^siteorigin\/pages\/([^/]+\.json)$/)?.[1] ?? null)) {
     if (!f.endsWith('.json') || !exists(`${DOC_DIR}/pages/${f}`)) continue;
     const p = await load<PageDoc>(`${DOC_DIR}/pages/${f}`);
-    if (!/^[A-Za-z0-9_-]+$/.test(String(p.id)) || p.id !== f.slice(0, -5)) throw new ProjectFormatError(`${DOC_DIR}/pages/${f} has a mismatched id "${p.id}".`);
+    if (!isDocument(p.nodes) || !Array.isArray(p.rootIds)) throw unreadable(`${DOC_DIR}/pages/${f}`, 'its page content is missing or damaged');
+    if (!/^[A-Za-z0-9_-]+$/.test(String(p.id)) || p.id !== f.slice(0, -5)) throw damagedFile(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${f} has a mismatched id "${p.id}".`);
     pages[p.id] = p;
   }
   const components: Record<string, ComponentDefinition> = {};
@@ -409,7 +445,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     // A folder left behind by an interrupted delete is not a component.
     if (!exists(`${DOC_DIR}/components/${d}/component.json`)) continue;
     const def = await load<ComponentDefinition>(`${DOC_DIR}/components/${d}/component.json`);
-    if (!isSafeId(def.id) || def.id !== d) throw new ProjectFormatError(`${DOC_DIR}/components/${d} has a mismatched id "${def.id}".`);
+    if (!isSafeId(def.id) || def.id !== d) throw damagedFile(`${DOC_DIR}/components/${d}/component.json`, `${DOC_DIR}/components/${d} has a mismatched id "${def.id}".`);
     if (def.sourcePath !== undefined) {
       if (def.kind !== 'code' || def.owner !== 'project' || !CUSTOM_SOURCE_RE.test(def.sourcePath) || sourcePaths.has(def.sourcePath))
         throw new ProjectFormatError(`Component "${def.name}" points to a source file outside src/lib/siteorigin/custom/ or shared with another component.`);
@@ -438,27 +474,27 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     // A folder left behind by an interrupted delete holds neither.
     if (exists(collectionDocPath(c))) {
       const settings = await load<CollectionDoc>(collectionDocPath(c));
-      if (!settings || typeof settings !== 'object' || settings.id !== c) throw new ProjectFormatError(`${collectionDocPath(c)} has a mismatched id "${(settings as { id?: unknown })?.id}".`);
+      if (settings.id !== c) throw damagedFile(collectionDocPath(c), `${collectionDocPath(c)} has a mismatched id "${settings.id}".`);
       collectionDocs.push([collectionDocPath(c), settings]);
     }
     for (const f of entryFiles) {
       if (f.startsWith('.') || !f.endsWith('.json')) continue;
       const eid = f.slice(0, -5);
       const path = `${dir}/entries/${f}`;
-      if (!isEntryId(eid)) throw new ProjectFormatError(`${path} is not named like an entry (en_ followed by letters and numbers).`);
+      if (!isEntryId(eid)) throw damagedFile(path, `${path} is not named like an entry (en_ followed by letters and numbers).`);
       if (!exists(path)) continue;
       const entry = await load<EntryDoc>(path);
-      if (!entry || typeof entry !== 'object' || entry.id !== eid) throw new ProjectFormatError(`${path} has a mismatched id "${(entry as { id?: unknown })?.id}".`);
+      if (entry.id !== eid) throw damagedFile(path, `${path} has a mismatched id "${entry.id}".`);
       collectionDocs.push([path, entry]);
     }
   }
   const { collections, orphans, duplicates } = collectionsFromDocs(collectionDocs);
-  if (orphans.length) throw new ProjectFormatError(`${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`);
-  if (duplicates.length) throw new ProjectFormatError(`${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
+  if (orphans.length) throw damagedFile(orphans[0], `${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`);
+  if (duplicates.length) throw damagedFile(duplicates[0], `${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
   const state: ProjectState = { manifest, site, tokens, assets, themeLock, pages, components, collections };
-  if (exists(BRIEF_FILE)) state.brief = briefDoc(await load<unknown>(BRIEF_FILE));
-  if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE));
-  if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE));
+  if (exists(BRIEF_FILE)) state.brief = briefDoc(await load<unknown>(BRIEF_FILE, true));
+  if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE, true));
+  if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE, true));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
   for (const d of await list(`${DOC_DIR}/sources`, (p) => sourcePathOf(p))) {
@@ -468,12 +504,12 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     if (!exists(path)) continue;
     if (!isSourceId(d)) throw new ProjectFormatError(`${DOC_DIR}/sources/${d} is not a valid source folder name (use lowercase letters, numbers and single hyphens).`);
     const doc = sourceDoc(await loadQuiet(text, path), path, d);
-    if (doc.converter?.code !== undefined) throw new ProjectFormatError(`${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
+    if (doc.converter?.code !== undefined) throw damagedFile(path, `${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
     if (doc.converter) {
       const code = await text(converterDocPath(d)).catch(() => {
-        throw new ProjectFormatError(`Could not read ${converterDocPath(d)}.`);
+        throw damagedFile(converterDocPath(d), `Could not read ${converterDocPath(d)}.`);
       });
-      if (code !== null && code.length > MAX_CONVERTER) throw new ProjectFormatError(`${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
+      if (code !== null && code.length > MAX_CONVERTER) throw damagedFile(converterDocPath(d), `${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
       // One that is missing is said by the source's diagnostics, and its syncs fail until it is back.
       sources[d] = code !== null ? { ...doc, converter: { file: doc.converter.file, code } } : doc;
     } else sources[d] = doc;
@@ -491,13 +527,13 @@ async function loadQuiet(text: (rel: string) => Promise<string | null>, rel: str
   try {
     t = await text(rel);
   } catch {
-    throw new ProjectFormatError(`Could not read ${rel}.`);
+    throw damagedFile(rel, `Could not read ${rel}.`);
   }
-  if (t === null) throw new ProjectFormatError(`Could not read ${rel}: the file is missing`);
+  if (t === null) throw unreadable(rel, 'the file is missing');
   try {
     return JSON.parse(t);
   } catch {
-    throw new ProjectFormatError(`Could not read ${rel}: it is not valid JSON.`);
+    throw damagedFile(rel, `Could not read ${rel}: it is not valid JSON.`);
   }
 }
 
@@ -507,21 +543,21 @@ async function loadQuiet(text: (rel: string) => Promise<string | null>, rel: str
  */
 function tasksDoc(doc: unknown): ProjectTasksDoc {
   const problem = tasksDocProblem(doc);
-  if (problem) throw new ProjectFormatError(`${TASKS_FILE} ${problem}. Restore it from a copy, or correct it.`);
+  if (problem) throw damagedFile(TASKS_FILE, `${TASKS_FILE} ${problem}. Restore it from a copy, or correct it.`);
   return doc as ProjectTasksDoc;
 }
 
 /** A stored record of exported addresses, checked: anything else stops the read. */
 function publishedDoc(doc: unknown): PublishedDoc {
   const problem = publishedDocProblem(doc);
-  if (problem) throw new ProjectFormatError(`${PUBLISHED_FILE} ${problem}. Restore it from a copy, or remove it: the pages’ old addresses are then kept working only from the next export.`);
+  if (problem) throw damagedFile(PUBLISHED_FILE, `${PUBLISHED_FILE} ${problem}. Restore it from a copy, or remove it: the pages’ old addresses are then kept working only from the next export.`);
   return doc as PublishedDoc;
 }
 
 /** A stored source's settings, checked: a credential written into them, or anything else they cannot hold, stops the read. */
 function sourceDoc(doc: unknown, path: string, folder: string): SourceDoc {
   const problem = sourceDocProblem(doc, folder);
-  if (problem) throw new ProjectFormatError(`${path} cannot be used: ${problem}`);
+  if (problem) throw damagedFile(path, `${path} cannot be used: ${problem}`);
   return doc as SourceDoc;
 }
 
@@ -530,8 +566,8 @@ function sourceDoc(doc: unknown, path: string, folder: string): SourceDoc {
  * left out and all (read as empty), so the session's copy of the file is the file, and an edit finds it unchanged.
  */
 function briefDoc(doc: unknown): ProjectBriefDoc {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new ProjectFormatError(`${BRIEF_FILE} is not a project brief. Restore it from a copy, or remove it to start the brief afresh.`);
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} is not a project brief. Restore it from a copy, or remove it to start the brief afresh.`);
   const d = doc as Record<string, unknown>;
-  for (const f of BRIEF_FIELDS) if (d[f] !== undefined && typeof d[f] !== 'string') throw new ProjectFormatError(`${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
+  for (const f of BRIEF_FIELDS) if (d[f] !== undefined && typeof d[f] !== 'string') throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
   return d as unknown as ProjectBriefDoc;
 }

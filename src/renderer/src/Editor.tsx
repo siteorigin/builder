@@ -6,6 +6,7 @@ import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
 import { nearbyOffer } from './lib/nearby-project';
+import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
@@ -544,6 +545,7 @@ export function Editor() {
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
+    const sayDamaged = damagedReply(askedIn);
     void api.projects
       .open(dir, opts)
       .then(
@@ -552,6 +554,7 @@ export function Editor() {
           else if (!r.ok) {
             // Leaving was agreed but the switch did not happen: this project takes input again.
             endEditingHold();
+            if (r.damaged) return sayDamaged(r.damaged);
             // A folder beside a project offers that project (#1433), while this one is open and no live session has
             // taken its place: a project of the author's own opens only once they have left it, as Open project does.
             // Nor while this project is being closed: the notice is outside the editor that leaving holds.

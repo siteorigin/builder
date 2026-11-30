@@ -8,7 +8,8 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
-import { api, errorText, memoryRelease, toast, useStore } from '../store';
+import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
+import { damagedReply } from '../lib/damaged-project';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
@@ -248,6 +249,8 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
   const [since, setSince] = useState<number | null>(null);
   const trusting = since !== null;
   const elapsed = useElapsed(since);
+  // The project open behind the dialog, if any, when it was asked.
+  const askedIn = useStore((s) => s.snapshot?.workspaceKey);
   return (
     <Modal
       title="Trust this project?"
@@ -281,12 +284,14 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
               keepFocusInDialog(e.currentTarget);
               setSince(Date.now());
               memoryRelease.forgone();
+              const sayDamaged = damagedReply(askedIn);
               try {
                 const r = await api.projects.trustAndOpen(project.dir, project.replaces ? { replaces: project.replaces } : undefined);
                 if (!r.ok) {
                   // The project behind the dialog, if any, is still open and takes input again.
                   endEditingHold();
-                  if (r.message) toast(r.message, 'error');
+                  if (r.damaged) sayDamaged(r.damaged);
+                  else if (r.message) toast(r.message, 'error');
                 }
               } catch (e) {
                 endEditingHold();
@@ -323,6 +328,60 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
         <p className="trust-why">
           {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, Builder won’t ask again for this folder unless its setup files change.
         </p>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- Damaged ----------
+
+/**
+ * A project not opened because one of its files is damaged (#2151): which file and why, where the project is, and what
+ * can be done. Show in folder leaves the dialog up, so the entry can still be removed once the file has been looked at.
+ */
+export function DamagedProjectModal() {
+  const project = useStore((s) => s.damagedProject);
+  if (!project) return null;
+  const onClose = () => setState({ damagedProject: null });
+  const remove = async (dir: string) => {
+    try {
+      await api.projects.removeRecent(dir);
+    } catch (e) {
+      toast(`Could not remove the project from Recent projects: ${errorText(e)}`, 'error');
+      return;
+    }
+    // Only this dialog: another project's may have taken its place while the list was saved.
+    if (getState().damagedProject === project) onClose();
+    setState({ removedRecent: { dir } });
+    toast('The project was removed from Recent projects. Its folder is untouched.');
+  };
+  return (
+    <Modal
+      title="Couldn’t open project"
+      describedBy="damaged-body"
+      icon={<CircleAlert />}
+      onClose={onClose}
+      footer={
+        <>
+          {project.recent !== undefined && (
+            <button className="btn damaged-remove" onClick={() => void remove(project.recent!)}>
+              Remove from Recent projects
+            </button>
+          )}
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn btn-primary" data-autofocus onClick={() => void api.projects.reveal(project.reveal)}>
+            Show in folder
+          </button>
+        </>
+      }
+    >
+      <div id="damaged-body" className="damaged-body">
+        <p>{project.reason}</p>
+        <span className="sr-only">Project folder:</span>
+        <PathReadout path={project.dir} />
+        <p className="damaged-help">Restore the file from a backup or an earlier version, then open the project again.</p>
       </div>
     </Modal>
   );

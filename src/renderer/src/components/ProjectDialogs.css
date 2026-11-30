@@ -187,6 +187,12 @@
   /* What trusting allows first, then exactly which project, then why it is asked. The shield takes the warning's
      amber, the meaning hue the dialog gives its title icon. */
   .modal:has(> .modal-body > .trust-body) > .modal-head > svg { color: var(--amber); }
+  .damaged-body { display: flex; flex-direction: column; gap: 12px; }
+  .damaged-body p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+  .damaged-body .damaged-help { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+  /* Three buttons: zoomed far in, they wrap rather than lose one off the dialog's edge. */
+  .modal:has(> .modal-body > .damaged-body) > .modal-foot { flex-wrap: wrap; }
+  .modal-foot .damaged-remove { margin-right: auto; }
   .trust-body { display: flex; flex-direction: column; gap: 14px; }
   .trust-risk { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent); border-radius: var(--r-sm); background: var(--amber-soft); font-size: 13px; line-height: 1.45; color: var(--text); }
   .trust-risk > svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--amber); }

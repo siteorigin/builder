@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, chooseMenu, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, answerChoosers, chooseMenu, desktopCursor, desktopIntents, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('lifecycle');
 const dirA = join(WORK, 'sites', 'quayside-studio');
@@ -187,9 +187,17 @@ const goodManifest = readFileSync(manifestB, 'utf8');
 writeFileSync(manifestB, goodManifest.slice(0, 40));
 await pickFolder(dirB);
 await menu('Open Project…');
-// Each error names its own folder in full, in quotes (one project's folder name starts with the other's).
-const damaged = (dir) => win.locator('.toast.error', { hasText: `"${realpathSync(dir)}"` }).filter({ hasText: 'siteorigin.project.json' });
-await damaged(dirB).waitFor();
+// The dialog names the file, and shows its own folder in full (one project's folder name starts with the other's).
+const damaged = win.getByRole('dialog', { name: 'Couldn’t open project' });
+/** The dialog about `dir`'s damaged manifest, then closed, so menus and cards take input again. */
+async function saidDamaged(dir) {
+  await damaged.waitFor();
+  assert.match(await damaged.innerText(), /Could not read siteorigin\.project\.json: it is incomplete or damaged \(not valid JSON\)\./);
+  assert.equal((await damaged.locator('.path-text').textContent())?.replace(/\u200b/g, ''), realpathSync(dir), 'the dialog shows the damaged project’s folder');
+  await damaged.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await damaged.waitFor({ state: 'detached' });
+}
+await saidDamaged(dirB);
 await stillEditing(dirA, 'Kept through New Project', 'after a damaged project failed to open');
 writeFileSync(manifestB, goodManifest);
 await pickFolder(dirB);
@@ -207,7 +215,7 @@ writeFileSync(manifestC, goodC.slice(0, 40));
 const openButton = win.locator('.welcome-action:not([disabled])', { hasText: 'Open project…' });
 await pickFolder(dirC);
 await openButton.click();
-await damaged(dirC).waitFor();
+await saidDamaged(dirC);
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 writeFileSync(manifestC, goodC);
 await pickFolder(dirC);
@@ -217,10 +225,6 @@ await trustPrompt.getByRole('button', { name: 'Trust and open' }).click();
 await eventually(async () => assert.equal(await openDir(), realpathSync(dirC), 'the repaired project opens from Welcome'));
 await menu('Close Project');
 await win.waitForSelector('.welcome');
-// Already trusted (a recent project): the damage is explained the same way, and the card opens it once repaired.
-const manifestA = join(dirA, 'siteorigin.project.json');
-const goodA = readFileSync(manifestA, 'utf8');
-writeFileSync(manifestA, goodA.slice(0, 40));
 const openRecent = (dir) =>
   eventually(async () => {
     const clicked = await win.evaluate((d) => {
@@ -230,8 +234,35 @@ const openRecent = (dir) =>
     }, realpathSync(dir));
     assert.equal(clicked, true, 'the recent project can be chosen');
   });
+// A listed project can be taken off the list from the dialog, which leaves its folder as it was.
+const listed = (dir) => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.title.endsWith(`\n${d}`)).length, realpathSync(dir));
+writeFileSync(manifestB, goodManifest.slice(0, 40));
+await openRecent(dirB);
+await damaged.waitFor();
+assert.equal(await listed(dirB), 1, 'the damaged project is listed');
+await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
+await damaged.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await listed(dirB), 0, 'Welcome no longer lists it'));
+await eventually(async () => assert.equal(await win.evaluate(() => !!document.activeElement?.classList.contains('recent-card')), true, 'focus moves on to another card'));
+assert.equal(readFileSync(manifestB, 'utf8'), goodManifest.slice(0, 40), 'its folder is untouched');
+// Already trusted (a recent project): the damage is explained the same way, and the card opens it once repaired.
+const manifestA = join(dirA, 'siteorigin.project.json');
+const goodA = readFileSync(manifestA, 'utf8');
+writeFileSync(manifestA, goodA.slice(0, 40));
 await openRecent(dirA);
-await damaged(dirA).waitFor();
+await damaged.waitFor();
+// Its file can be shown, which leaves the dialog up.
+await damaged.getByRole('button', { name: 'Remove from Recent projects' }).waitFor();
+const before = await desktopCursor(app);
+await damaged.getByRole('button', { name: 'Show in folder' }).click();
+await eventually(async () =>
+  assert.deepEqual(
+    (await desktopIntents(app, before)).map((i) => [i.kind, i.target]),
+    [['reveal', join(realpathSync(dirA), 'siteorigin.project.json')]],
+    'the damaged file is revealed'
+  )
+);
+await saidDamaged(dirA);
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 writeFileSync(manifestA, goodA);
 await openRecent(dirA);

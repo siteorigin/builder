@@ -595,6 +595,12 @@ export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };
+/**
+ * A project that was not opened because one of its files could not be read (#2151): its folder, the sentence naming the
+ * file and why, what Show in folder reveals (the file, or the project's manifest when the file is not there), and its
+ * entry's folder on Recent projects when it is listed.
+ */
+export type DamagedProject = { dir: string; reason: string; reveal: string; recent?: string };
 
 /**
  * A project ZIP file being unpacked: into a new folder in `dir`, named `folder` unless that name is taken (then a
@@ -1961,7 +1967,7 @@ export interface BuilderApi {
      * listed the same project (#217). Pass it on to trustAndOpen when the project asks for trust first. A chosen folder
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
      */
-    open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject }>;
+    open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
@@ -1974,7 +1980,7 @@ export interface BuilderApi {
      * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.
      */
     warm(dir: string | null): Promise<void>;
-    trustAndOpen(dir: string, opts?: { replaces?: string }): Promise<{ ok: boolean; message?: string }>;
+    trustAndOpen(dir: string, opts?: { replaces?: string }): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /** ok is false when the author chose to keep editing a change that could not be saved. */
     close(): Promise<{ ok: boolean }>;
     /** Copy the open project's source to a new folder, which is trusted and listed in Recent projects; the open project stays open. */
@@ -2262,7 +2268,7 @@ export interface BuilderApi {
     dismissSavedCopy(id: string): Promise<{ ok: boolean; message?: string }>;
     /** Put a saved copy taken off the list in this opening of the project back on it (Undo). */
     restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }>;
-    unlock(): Promise<{ ok: boolean; message?: string }>;
+    unlock(): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /**
      * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
      * workspaceKey): ProjectManifest.editingMode, saved outside History.

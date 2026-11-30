@@ -3,7 +3,7 @@ import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatSta
 import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
-import { UnpackingModal } from './components/ProjectDialogs';
+import { DamagedProjectModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
 import { Toasts, openDialogs, openMenus } from './components/ui';
 import { ConfirmHost } from './components/ConfirmDialog';
@@ -311,6 +311,7 @@ export function App() {
       </p>
       {booted && <JoinLiveDialog />}
       <UnpackingModal />
+      <DamagedProjectModal />
       <Toasts />
       <ConfirmHost />
       {/* The app's question before an AI change to where a form sends, in its own dialog wherever the chat is (#1130). */}
@@ -371,6 +372,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     screen: 'editor',
     // The project has arrived: the outline from a click on its card is the editor's now (App).
     openingProject: null,
+    // Why an earlier one was not opened is not said over it.
+    damagedProject: null,
     openingSince: since,
     // Its frame has shown nothing yet, and nothing has gone wrong on it: the last opening's page is not this one's.
     frameReady: false,
