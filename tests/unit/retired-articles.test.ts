@@ -74,6 +74,11 @@ describe('what the assistant may no longer do with dated articles (#2318)', () =
       tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'section', children: ['list'] }, list: { id: 'list', kind: 'instance', definitionId: news, props: {} } } }
     };
     expect(refused(kept, design('project.news-band'))).toBeNull();
+    // A second placement beside the one it had is new.
+    const twice = design('project.news-band') as unknown as { nodes: Array<Record<string, unknown>> };
+    twice.nodes[0].children = ['list', 'more'];
+    twice.nodes.push({ kind: 'instance', id: 'more', definitionId: news });
+    expect(refused(kept, twice as unknown as EditOperation)).toMatch(/content\.news/);
   });
 
   it('leaves every other change to an article page and its sections, and the author’s own copy of a retired design', () => {

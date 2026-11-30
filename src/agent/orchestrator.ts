@@ -870,11 +870,11 @@ function blogGuidance(state: ProjectState, run: RunTools): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
   const never = 'never pages (no /blog/ page, no dated article pages: those are no longer made)';
   // A blog synced from an external source is written there: no tool here writes it, and widening makes none.
-  if (blog && isSyncedCollection(blog.settings)) return `\n- News, announcements and blog posts are posts of the blog, the "posts" collection, which is synced from an external source (readOnly), so its posts are written there, ${never}: say so rather than writing one here.`;
+  if (blog && isSyncedCollection(blog.settings)) return `\n- News, announcements to publish and blog posts are posts of the blog, the "posts" collection, which is synced from an external source (readOnly), so its posts are written there, ${never}: say so rather than writing one here. (A notice shown on every page is the header's, not a post.)`;
   if (has && offered('upsert_collection_entry')) return `\n- A blog post, news item or announcement to publish is an entry of the blog, the "posts" collection, ${never}: write each one with upsert_collection_entry. (A notice shown on every page is the header's, not a post.)`;
   if (!has && offered('define_collection'))
     return `\n- A blog, news items, announcements to publish, or posts for one, are the ready-made "posts" collection (a notice shown on every page is the header's, not a post), ${never}: define_collection { action: "create", collectionId: "posts" } with nothing else makes it, with its index at /blog/, categories, tags and the RSS feed (when a page already has /blog/, ask the user first). Then write each post with upsert_collection_entry, and link to the blog with { "type": "collection", "target": "posts" }.`;
-  if (run.mode === 'page') return `\n- A blog, news, announcements, or posts for one, are the ${has ? '' : 'ready-made '}"posts" collection, ${never}: ask with request_clarification (widenScope: true) before ${has ? 'writing its posts' : 'starting it'}.`;
+  if (run.mode === 'page') return `\n- A blog, news items, announcements to publish, or posts for one, are the ${has ? '' : 'ready-made '}"posts" collection (a notice shown on every page is the header's, not a post), ${never}: ask with request_clarification (widenScope: true) before ${has ? 'writing its posts' : 'starting it'}.`;
   return '';
 }
 

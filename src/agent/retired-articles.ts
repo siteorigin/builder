@@ -16,11 +16,15 @@ function retiredDefinition(state: ProjectState, definitionId: string | undefined
   return def && def.owner === 'theme' && isRetiredComponent(def.componentId) ? def.componentId : null;
 }
 
-/** The retired designs a managed component's new design places that its current one does not. */
+/**
+ * A retired design a managed component's new design places where its current one does not: a placement is kept by its
+ * node, so a rebuild keeps one it already had, and a second one beside it is new.
+ */
 function newRetiredReferences(state: ProjectState, op: Extract<EditOperation, { type: 'component.upsert' }>): string | null {
   const current = op.definitionId !== undefined && Object.hasOwn(state.components, op.definitionId) ? state.components[op.definitionId] : undefined;
-  const had = new Set(Object.values(current?.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])));
-  for (const n of op.nodes) if (n.kind === 'instance' && !had.has(n.definitionId)) {
+  const nodes = current?.tree?.nodes ?? {};
+  const had = (id: string, definitionId: string) => Object.hasOwn(nodes, id) && nodes[id].kind === 'instance' && (nodes[id] as { definitionId: string }).definitionId === definitionId;
+  for (const n of op.nodes) if (n.kind === 'instance' && !had(n.id, n.definitionId)) {
     const retired = retiredDefinition(state, n.definitionId);
     if (retired) return retired;
   }
