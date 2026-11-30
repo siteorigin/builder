@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { audioInfo } from '../../src/main/project/audio';
 import { mp4Tracks, webmTracks } from '../../src/main/project/assets';
 import { cleanMedia, mediaMetadata, sniffMediaType } from '../../src/main/project/media-metadata';
-import { GPS, GPS_SAMPLE, WAV_SOUND, WEBM_FRAME, apeTag, box, el, fieldRecording, id3, id3v1, mpegFrame, oggCrc, phoneClip, recordedWebm, unknownSize, vorbisRecording } from './fixtures/media';
+import { GPS, GPS_SAMPLE, WAV_SOUND, WEBM_FRAME, apeTag, box, el, fieldRecording, full, id3, id3v1, mpegFrame, oggCrc, phoneClip, recordedWebm, unknownSize, vorbisRecording, XMP_UUID } from './fixtures/media';
 
 /** Clean `input`, checking the input is untouched and a second pass finds nothing more. */
 function clean(input: Buffer) {
@@ -21,7 +21,10 @@ function clean(input: Buffer) {
 }
 const text = (b: Buffer) => b.toString('latin1');
 const expectGone = (out: Buffer, secrets: string[]) => {
-  for (const s of secrets) expect(text(out), s).not.toContain(s);
+  for (const s of secrets) {
+    expect(text(out), s).not.toContain(s);
+    expect(out.toString('utf8'), s).not.toContain(s);
+  }
 };
 
 describe('MP4 and M4A', () => {
@@ -82,7 +85,9 @@ describe('MP4 and M4A', () => {
     const { file } = phoneClip();
     expect(cleanMedia(file.subarray(0, file.length - 3))).toBeNull();
     expect(cleanMedia(Buffer.concat([box('ftyp', 'isom', Buffer.alloc(4)), box('mdat', 'x')]))).toBeNull();
-    const plain = Buffer.concat([box('ftyp', 'isom', Buffer.alloc(4), 'isom'), box('moov', box('mvhd', Buffer.alloc(100))), box('mdat', 'x')]);
+    // A movie with nothing to play is no video this follows.
+    expect(cleanMedia(Buffer.concat([box('ftyp', 'isom', Buffer.alloc(4), 'isom'), box('moov', box('mvhd', Buffer.alloc(100))), box('mdat', 'x')]))).toBeNull();
+    const plain = cleanMedia(file)!.data;
     expect(cleanMedia(plain)).toMatchObject({ changed: false, location: false, device: false, data: plain });
   });
 });
@@ -150,7 +155,7 @@ describe('Ogg', () => {
     expect(r).toMatchObject({ changed: true, location: true, device: true });
     expect(r.data.length).toBe(file.length);
     expectGone(r.data, ['12 Main St', GPS, 'Pixel 9', 'notes']);
-    for (const kept of ['ARTIST=Jane Doe', 'COPYRIGHT=2026 Jane Doe', 'REPLAYGAIN_TRACK_GAIN=-3.2 dB', 'libVorbis']) expect(text(r.data)).toContain(kept);
+    for (const kept of ['ARTIST=Jane Doe', 'COPYRIGHT=2026 Jane Doe', 'REPLAYGAIN_TRACK_GAIN=-3.2 dB']) expect(text(r.data)).toContain(kept);
     // Every page's checksum is right.
     for (let at = 0; at < r.data.length; ) {
       const page = r.data.subarray(at);
@@ -166,7 +171,8 @@ describe('Ogg', () => {
   });
 
   it('refuses a stream that is neither Vorbis nor Opus', () => {
-    const file = vorbisRecording(['ARTIST=Jane']);
+    const file = vorbisRecording([`ARTIST=${'Jane '.repeat(60)}`]);
+    expect(cleanMedia(file)).not.toBeNull();
     const theora = Buffer.from(file);
     theora.write('theora', 28 + 1, 'latin1');
     expect(cleanMedia(theora)).toBeNull();
@@ -207,5 +213,89 @@ describe('sniffing', () => {
     expect(sniffMediaType(Buffer.concat([box('ftyp', 'avif', Buffer.alloc(4), 'avifmif1')]))).toBeNull();
     expect(sniffMediaType(Buffer.from('<!doctype html><html></html>'))).toBeNull();
     expect(mediaMetadata(phoneClip().file)).toEqual({ location: true, device: true });
+  });
+});
+
+describe('structures the cleaner refuses or follows further (#2197 review)', () => {
+  it('refuses a sample table with two chunk-offset tables, a run not starting at the first chunk, or an impossible count', () => {
+    expect(cleanMedia(phoneClip({ extra: { stbl: [full('co64', Buffer.alloc(4))] } }).file)).toBeNull();
+    const { file } = phoneClip();
+    const stsc = file.indexOf('stsc') + 8;
+    const shifted = Buffer.from(file);
+    shifted.writeUInt32BE(2, stsc + 4);
+    expect(cleanMedia(shifted)).toBeNull();
+    // A fixed sample size of 1 with four billion samples is refused at once, not counted out.
+    const stsz = file.indexOf('stsz') + 8;
+    const huge = Buffer.from(file);
+    huge.writeUInt32BE(1, stsz);
+    huge.writeUInt32BE(0xffffffff, stsz + 4);
+    const t = Date.now();
+    expect(cleanMedia(huge)).toBeNull();
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+
+  it('removes vendor boxes from a sample table, a sample entry, a fragment and event messages', () => {
+    const vendor = (label: string) => box('uuid', Buffer.alloc(16, 3), label);
+    const extra = { stbl: [vendor('STBL-SECRET')], entry: [vendor('ENTRY-SECRET')], moof: [vendor('MOOF-SECRET')], top: [full('emsg', 'urn:x\0GPS-EVENT\0')] };
+    const r = clean(phoneClip({ fragment: true, extra }).file);
+    expectGone(r.data, ['STBL-SECRET', 'ENTRY-SECRET', 'MOOF-SECRET', 'GPS-EVENT']);
+    expect(text(r.data)).toContain('avcC');
+  });
+
+  it('refuses metadata that places items in the media data, and a compressed movie', () => {
+    expect(cleanMedia(phoneClip({ extra: { moov: [full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4)))] } }).file)).toBeNull();
+    expect(cleanMedia(phoneClip({ extra: { moov: [box('cmov', box('dcom', 'zlib'))] } }).file)).toBeNull();
+  });
+
+  it('refuses a nested box that claims to run to the end, and leaves an XMP box’s credits in place', () => {
+    const { file } = phoneClip();
+    const stts = file.indexOf('stts') - 4;
+    const zeroSize = Buffer.from(file);
+    zeroSize.writeUInt32BE(0, stts);
+    expect(cleanMedia(zeroSize)).toBeNull();
+    const r = clean(file);
+    const at = r.data.indexOf(XMP_UUID);
+    expect(r.data.subarray(at + 16, at + 400).toString('utf8')).toContain('Jane Doe');
+  });
+
+  it('drops anything between and after MP3 frames that is not a frame or a tag, and never a frame that ends in TAG', () => {
+    const last = mpegFrame(0x77);
+    last.write('TAG', last.length - 128, 'latin1');
+    const file = Buffer.concat([mpegFrame(0x11), Buffer.from(`home at ${GPS}`), mpegFrame(0x22), last, Buffer.from('LYRICSBEGININD00002LYRICS200'), apeTag('Pixel 9'), Buffer.alloc(4)]);
+    const r = clean(file);
+    expectGone(r.data, [GPS, 'LYRICS', 'Pixel 9', 'APETAGEX']);
+    expect(r.data.equals(Buffer.concat([mpegFrame(0x11), mpegFrame(0x22), last]))).toBe(true);
+  });
+
+  it('refuses a second WebM joined onto one of unknown size, and zeroes padding and free-text targets it keeps', () => {
+    expect(cleanMedia(Buffer.concat([recordedWebm(), recordedWebm()]))).toBeNull();
+    const header = el(0x1a45dfa3, el(0x4282, 'webm'));
+    const tags = el(0x1254c367, el(0x7373, el(0x63c0, el(0x68ca, Buffer.from([50])), el(0x63ca, 'HOME-STUDIO')), el(0x67c8, el(0x45a3, 'ARTIST'), el(0x4487, 'Jane Doe'))));
+    const cluster = unknownSize(0x1f43b675, el(0xe7, Buffer.from([0])), el(0xec, `void ${GPS}`), el(0xa3, Buffer.from([0x81, 0, 0, 0x80]), WEBM_FRAME));
+    const tracks = el(0x1654ae6b, el(0xae, el(0xd7, Buffer.from([1])), el(0x83, Buffer.from([1])), el(0x86, 'V_VP9')));
+    const r = clean(Buffer.concat([header, unknownSize(0x18538067, tracks, cluster, tags)]));
+    expectGone(r.data, [GPS, 'HOME-STUDIO']);
+    expect(text(r.data)).toContain('Jane Doe');
+    expect(webmTracks(r.data)).toBe('video');
+  });
+
+  it('empties an Ogg encoder’s vendor string and refuses a serial that starts again', () => {
+    const file = vorbisRecording([`ARTIST=${'Jane '.repeat(60)}`]);
+    const r = clean(file);
+    expect(r.device).toBe(true);
+    expectGone(r.data, ['libVorbis']);
+    expect(audioInfo(r.data, 'ogg')).toEqual(audioInfo(file, 'ogg'));
+    expect(cleanMedia(Buffer.concat([file, file]))).toBeNull();
+  });
+
+  it('never takes a WAV’s metadata after an empty sound chunk for sound', () => {
+    const le = (n: number) => {
+      const b = Buffer.alloc(4);
+      b.writeUInt32LE(n);
+      return b;
+    };
+    const ixml = Buffer.from(`<BWFXML><LOCATION>${GPS}</LOCATION></BWFXML>`);
+    const body = Buffer.concat([Buffer.from('WAVEfmt ', 'latin1'), le(16), Buffer.from([1, 0, 1, 0]), le(8000), le(8000), Buffer.from([1, 0, 8, 0]), Buffer.from('data', 'latin1'), le(0), Buffer.from('iXML', 'latin1'), le(ixml.length), ixml]);
+    expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(body.length), body]))).toBeNull();
   });
 });

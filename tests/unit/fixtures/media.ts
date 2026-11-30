@@ -20,36 +20,39 @@ const bytes = (...parts: Array<Buffer | string>) => Buffer.concat(parts.map((p) 
 // ISO base media
 // ---------------------------------------------------------------------------
 
+export const full = (type: string, ...parts: Array<Buffer | string>) => box(type, Buffer.alloc(4), ...parts);
 export const box = (type: string, ...parts: Array<Buffer | string>) => {
   const body = bytes(...parts);
   return bytes(u32(8 + body.length), type, body);
 };
-const full = (type: string, ...parts: Array<Buffer | string>) => box(type, Buffer.alloc(4), ...parts);
 /** An iTunes-style list item holding UTF-8 text. */
-const item = (type: string, text: string) => box(type, full('data', u32(0), Buffer.from(text, 'utf8')));
+/** An iTunes-style value: its type (1, UTF-8 text), its locale, then the value. */
+const data = (text: string) => box('data', u32(1), u32(0), Buffer.from(text, 'utf8'));
+const item = (type: string, text: string) => box(type, data(text));
 const hdlr = (handler: string, name: string) => full('hdlr', u32(0), handler, Buffer.alloc(12), name, '\0');
 /** A visual sample entry (avc1) whose compressor label is `label`. */
-function avc1(label: string) {
+function avc1(label: string, extra: Buffer[] = []) {
   const name = Buffer.alloc(32);
   name[0] = label.length;
   name.write(label, 1, 'latin1');
-  return box('avc1', Buffer.alloc(6), Buffer.from([0, 1]), Buffer.alloc(16), Buffer.from([0, 64, 0, 48]), u32(0x480000), u32(0x480000), u32(0), Buffer.from([0, 1]), name, Buffer.from([0, 24, 0xff, 0xff]), box('avcC', Buffer.from([1, 0x64, 0, 0x1f])));
+  return box('avc1', Buffer.alloc(6), Buffer.from([0, 1]), Buffer.alloc(16), Buffer.from([0, 64, 0, 48]), u32(0x480000), u32(0x480000), u32(0), Buffer.from([0, 1]), name, Buffer.from([0, 24, 0xff, 0xff]), box('avcC', Buffer.from([1, 0x64, 0, 0x1f])), ...extra);
 }
 /** A sample table with one chunk per sample, at `offsets`. */
-function stbl(entry: Buffer, sizes: number[], offsets: number[], wide = false) {
+function stbl(entry: Buffer, sizes: number[], offsets: number[], extra: Buffer[] = []) {
   return box(
     'stbl',
     full('stsd', u32(1), entry),
     full('stts', u32(1), u32(sizes.length), u32(1)),
     full('stsc', u32(1), u32(1), u32(1), u32(1)),
     full('stsz', u32(0), u32(sizes.length), ...sizes.map(u32)),
-    wide ? full('co64', u32(offsets.length), ...offsets.map((o) => Buffer.concat([u32(0), u32(o)]))) : full('stco', u32(offsets.length), ...offsets.map(u32))
+    full('stco', u32(offsets.length), ...offsets.map(u32)),
+    ...extra
   );
 }
-function trak(handler: string, name: string, entry: Buffer, sizes: number[], offsets: number[], opts: { url?: string; udta?: Buffer } = {}) {
+function trak(handler: string, name: string, entry: Buffer, sizes: number[], offsets: number[], opts: { url?: string; udta?: Buffer; stbl?: Buffer[] } = {}) {
   const dref = full('dref', u32(1), opts.url ? box('url ', Buffer.from([0, 0, 0, 1]), opts.url, '\0') : full('url ', ''));
   const head = handler === 'vide' ? full('vmhd', Buffer.alloc(8)) : handler === 'soun' ? full('smhd', Buffer.alloc(4)) : full('nmhd');
-  return box('trak', full('tkhd', Buffer.alloc(80)), box('mdia', full('mdhd', Buffer.alloc(20)), hdlr(handler, name), box('minf', head, box('dinf', dref), stbl(entry, sizes, offsets))), ...(opts.udta ? [opts.udta] : []));
+  return box('trak', full('tkhd', Buffer.alloc(80)), box('mdia', full('mdhd', Buffer.alloc(20)), hdlr(handler, name), box('minf', head, box('dinf', dref), stbl(entry, sizes, offsets, opts.stbl))), ...(opts.udta ? [opts.udta] : []));
 }
 
 export const VIDEO_SAMPLES = [Buffer.from('VIDEO-FRAME-ONE-'), Buffer.from('VIDEO-FRAME-TWO--')];
@@ -71,6 +74,8 @@ export interface IsoOptions {
   telemetryOffset?: number;
   /** Add a movie fragment after the media data. */
   fragment?: boolean;
+  /** Boxes added to the video track's sample table and sample entry, the movie, the fragment, or the file's end. */
+  extra?: { stbl?: Buffer[]; entry?: Buffer[]; moov?: Buffer[]; moof?: Buffer[]; top?: Buffer[] };
 }
 
 /**
@@ -103,20 +108,20 @@ export function phoneClip(opts: IsoOptions = {}): { file: Buffer; samples: Array
       box('\xa9mod', u32(0x00090000), 'iPhone 15'),
       box('\xa9nam', u32(0x000a0000), '12 Main St'),
       box('cprt', Buffer.alloc(6), '(c) 2026 Jane Doe\0'),
-      full('meta', hdlr('mdir', ''), box('ilst', item('\xa9ART', 'Jane Doe'), item('\xa9too', 'Lavf60 on alice-macbook'), box('----', full('mean', 'com.apple.iTunes'), full('name', 'iTunSMPB'), item('data', ' 00000000 00000840')), item('covr', 'COVER-ART-JPEG'))),
+      full('meta', hdlr('mdir', ''), box('ilst', item('\xa9ART', 'Jane Doe'), item('\xa9too', 'Lavf60 on alice-macbook'), box('----', full('mean', 'com.apple.iTunes'), full('name', 'iTunSMPB'), data(' 00000000 00000840')), item('covr', 'COVER-ART-JPEG'))),
       box('free', 'old \xa9xyz +51.5074-000.1278/')
     );
     const mdta = box('meta', hdlr('mdta', ''), full('keys', u32(2), box('mdta', 'com.apple.quicktime.location.ISO6709'), box('mdta', 'com.apple.quicktime.model')), box('ilst', box(u32(1).toString('latin1'), item('data', '+51.5074-000.1278+010.000/')), box(u32(2).toString('latin1'), item('data', 'iPhone 15 Pro'))));
     const tracks = [
-      ...(opts.audio ? [] : [trak('vide', 'Core Media Video', avc1('alice@studio-mac'), VIDEO_SAMPLES.map((s) => s.length), v, { url: 'file:///Users/alice/Clinic/rec.mp4', udta: box('udta', box('\xa9xyz', u32(0), GPS)) })]),
+      ...(opts.audio ? [] : [trak('vide', 'Core Media Video', avc1('alice@studio-mac', opts.extra?.entry), VIDEO_SAMPLES.map((s) => s.length), v, { url: 'file:///Users/alice/Clinic/rec.mp4', udta: box('udta', box('\xa9xyz', u32(0), GPS)), stbl: opts.extra?.stbl })]),
       trak('soun', 'Core Media Audio', box('mp4a', Buffer.alloc(28)), SOUND_SAMPLES.map((s) => s.length), a),
       ...(opts.telemetry ? [trak('meta', 'GoPro MET', box('gpmd', Buffer.alloc(8)), [GPS_SAMPLE.length], t)] : [])
     ];
-    return box('moov', full('mvhd', Buffer.alloc(96)), ...tracks, udta, mdta, box('uuid', Buffer.alloc(16, 7), 'VENDOR SERIAL SN-99887'), ...(opts.fragment ? [box('mvex', full('trex', Buffer.alloc(20)))] : []));
+    return box('moov', full('mvhd', Buffer.alloc(96)), ...tracks, udta, mdta, box('uuid', Buffer.alloc(16, 7), 'VENDOR SERIAL SN-99887'), ...(opts.fragment ? [box('mvex', full('trex', Buffer.alloc(20)))] : []), ...(opts.extra?.moov ?? []));
   };
   let file: Buffer;
   let mdatAt: number;
-  const tail = [xmp, ...(opts.fragment ? [box('moof', full('mfhd', u32(1)))] : [])];
+  const tail = [xmp, ...(opts.fragment ? [box('moof', full('mfhd', u32(1)), ...(opts.extra?.moof ?? []))] : []), ...(opts.extra?.top ?? [])];
   if (opts.moovLast) {
     mdatAt = ftyp.length;
     file = bytes(ftyp, mdat, build(mdatAt), ...tail);

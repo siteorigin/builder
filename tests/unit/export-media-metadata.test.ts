@@ -4,13 +4,15 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import type { AssetRecord } from '@shared/types';
 import { cleanBuiltSite, cleanWebsiteMedia, locatedMedia, mediaLocationKeptNote, mediaLocationRemovedNote, uncleanableMediaMessage, uncleanableMessage } from '../../src/main/export';
 import { cleanMedia } from '../../src/main/project/media-metadata';
-import { fieldRecording, phoneClip, recordedWebm } from './fixtures/media';
+import { fieldRecording, id3, mpegFrame, phoneClip, recordedWebm } from './fixtures/media';
+import { geotaggedJpeg } from './fixtures/photos';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -57,6 +59,21 @@ describe('website videos and recordings', () => {
     expect(uncleanableMessage({ located: [], failed: [] }, result)).toBeUndefined();
   });
 
+  it('rewrites a file with device details and no location, a precompressed copy beside it, and leaves a photo named as a video to the photo pass', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const dir = temp();
+    const song = Buffer.concat([id3(3, [['TPE1', 'Jane Doe'], ['TSSE', 'Recorder on Pixel 9']]), mpegFrame(0x11), mpegFrame(0x22)]);
+    put(dir, 'static/song.mp3', song);
+    put(dir, 'static/tour.mp4', phoneClip().file);
+    put(dir, 'static/tour.mp4.gz', gzipSync(phoneClip().file));
+    put(dir, 'static/portrait.mp4', geotaggedJpeg());
+    const result = await cleanWebsiteMedia(dir, state);
+    expect(result).toEqual({ located: ['static/tour.mp4'], failed: [] });
+    expect(readFileSync(join(dir, 'static/song.mp3')).toString('latin1')).not.toContain('Pixel 9');
+    expect(gunzipSync(readFileSync(join(dir, 'static/tour.mp4.gz'))).equals(readFileSync(join(dir, 'static/tour.mp4')))).toBe(true);
+    expect(readFileSync(join(dir, 'static/portrait.mp4')).equals(geotaggedJpeg())).toBe(true);
+  });
+
   it('names every video or recording it could not clean, and the export stops on photos first', async () => {
     const state = createStarterState('blank', 'Test', false);
     const broken = media('broken', 'Broken clip', 'static/assets/broken-33333333.mp4', 'video');
@@ -91,11 +108,16 @@ describe('website videos and recordings', () => {
 
   it('names the library videos and recordings an editable project keeps with their location, and words the notes', async () => {
     const state = createStarterState('blank', 'Test', false);
-    state.assets.assets = { a: media('a', 'Studio tour', 'static/assets/tour-11111111.mp4', 'video'), b: media('b', 'Plain', 'static/assets/plain-22222222.mp4', 'video') };
+    state.assets.assets = {
+      a: media('a', 'Studio tour', 'static/assets/tour-11111111.mp4', 'video'),
+      b: media('b', 'Plain', 'static/assets/plain-22222222.mp4', 'video'),
+      c: media('c', 'Field notes', 'static/assets/notes-33333333.m4a', 'audio')
+    };
     const dir = temp();
     put(dir, 'static/assets/tour-11111111.mp4', phoneClip().file);
     put(dir, 'static/assets/plain-22222222.mp4', cleanMedia(phoneClip().file)!.data);
-    expect(await locatedMedia(dir, state)).toEqual(['Studio tour']);
+    put(dir, 'static/assets/notes-33333333.m4a', phoneClip({ audio: true }).file);
+    expect(await locatedMedia(dir, state)).toEqual(['Field notes', 'Studio tour']);
     expect(mediaLocationRemovedNote([])).toBeUndefined();
     expect(mediaLocationRemovedNote(['Studio tour'])).toBe('The website leaves out where Studio tour was recorded. The original in your project keeps its location.');
     expect(mediaLocationRemovedNote(['Field notes', 'Studio tour'])).toBe('The website leaves out where these were recorded: Field notes and Studio tour. The originals in your project keep their locations.');

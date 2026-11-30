@@ -1135,14 +1135,17 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState): P
     const path = join(project, rel);
     const buf = await readExportFile(path).catch(() => null);
     const name = owners.get(rel)?.name ?? rel;
+    // A picture under a video's name is the photo pass's.
+    if (buf && sniffImageType(buf.subarray(0, 64))) continue;
     const r = buf && cleanMedia(buf);
     if (!r) {
       failed.add(name);
       continue;
     }
     if (r.location) located.add(name);
-    // A new file renamed into place: a hard link back into the project is replaced, never written through.
-    if (r.changed) await atomicWrite(path, r.data);
+    // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
+    // replaced, never written through.
+    if (r.changed) await rewriteBuilt(path, r.data);
   }
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
@@ -1218,14 +1221,19 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
     if (media) {
       bytes = await readExportFile(path).catch(() => null);
       if (bytes) inspect?.(rel, bytes);
-      const r = bytes && cleanMedia(bytes);
-      if (!r) failed.push(rel);
-      else if (r.changed) await rewrite(rel, path, r.data);
-      continue;
+      // A picture under a video's name is cleaned as a picture.
+      if (bytes && sniffImageType(bytes.subarray(0, 64))) raster = true;
+      else {
+        const r = bytes && cleanMedia(bytes);
+        if (!r) failed.push(rel);
+        else if (r.changed) await rewrite(rel, path, r.data);
+        continue;
+      }
     }
     if (raster) {
+      const read = !bytes;
       bytes ??= await readExportFile(path).catch(() => null);
-      if (bytes && !host) inspect?.(rel, bytes);
+      if (bytes && !host && read) inspect?.(rel, bytes);
       const r = bytes && cleanPhoto(bytes);
       if (!r) failed.push(rel);
       // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
@@ -2915,7 +2923,7 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
 export function nodeUncleanedMessage(files: string[]): string {
   const shown = files.slice(0, 3).map((f) => f.split('/').slice(1).join('/') || f);
   const named = files.length > shown.length ? `${shown.join(', ')} and ${files.length - shown.length} more` : listNames(shown);
-  return `The Node.js server’s build has ${files.length === 1 ? 'an image' : 'images'} with photo details (such as where it was taken) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
+  return `The Node.js server’s build has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
 /** How a website built as a Node.js server is started where it is published, for the export's success screen. */
