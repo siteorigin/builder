@@ -277,6 +277,10 @@ describe('saved versions', () => {
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review).toMatchObject({ unchanged: false, components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
     expect(describeReview(review!)).toEqual(['Changes 1 external data source: “People API”']);
+    // Its settings and its converter both changed: still one source, named once.
+    await ok(s.apply({ operations: [{ ...upsert('export default (records) => records.slice(2);\n'), name: 'Renamed API' } as EditOperation] }, { label: 'Rename and edit' }));
+    const twice = (await ok(s.reviewVersion(saved.id!))).review!;
+    expect(twice).toMatchObject({ components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
   });
 
   both('reviews a version whose only difference is the theme lock, never with an empty list (#2281)', async () => {
@@ -308,6 +312,10 @@ describe('saved versions', () => {
     const edited = (await ok(s.reviewVersion(saved.id!))).review!;
     expect(edited).toMatchObject({ unchanged: false, components: 1, other: false });
     expect(describeReview(edited)).toEqual(['Changes 1 component']);
+    // Its document alone changes too: its code back as saved, its name not.
+    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>One</p>\n' }, { type: 'component.rename', definitionId: badge.id, name: 'Pill' }] }, { label: 'Rename badge' }));
+    const renamed = (await ok(s.reviewVersion(saved.id!))).review!;
+    expect(renamed).toMatchObject({ unchanged: false, components: 1, other: false });
   });
 
   both('puts back a file changed in place outside the app, and the version saved before restoring holds the changed one', async (mode) => {
