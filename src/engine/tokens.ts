@@ -2,6 +2,7 @@ import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
+import { effectiveTokens } from '@generator/index';
 import { colorAtStrength, linkOf } from '@shared/styles';
 import { allTrees } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
@@ -261,4 +262,34 @@ export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'):
     }
   }
   return null;
+}
+
+/** A token's value after following its links, in one palette. */
+export function resolvedTokenValue(state: ProjectState, tokenId: string, scheme: 'light' | 'dark' = 'light'): TokenDef['value'] | undefined {
+  const tokens = effectiveTokens(state, scheme);
+  let v = tokens.find((t) => t.id === tokenId)?.value;
+  const seen = new Set([tokenId]);
+  while (v && typeof v === 'object' && 'token' in v) {
+    const ref = (v as { token: string }).token;
+    if (seen.has(ref)) throw new Error('That site style refers to itself in a loop.');
+    seen.add(ref);
+    v = tokens.find((t) => t.id === ref)?.value;
+  }
+  if (v === undefined) throw new Error('That site style refers to a style that does not exist.');
+  return v;
+}
+
+/** Whether a colour looks different in the dark palette and is used directly by a style: one value cannot be kept for both palettes. */
+export function darkBlocksKeep(state: ProjectState, t: TokenDef): boolean {
+  if (t.group !== 'color' || !state.tokens.darkOverrides) return false;
+  try {
+    if (JSON.stringify(resolvedTokenValue(state, t.id, 'dark')) === JSON.stringify(resolvedTokenValue(state, t.id))) return false;
+  } catch {
+    return false;
+  }
+  let direct = false;
+  forEachTokenRef(state, (id, site) => {
+    if (id === t.id && site.kind === 'style') direct = true;
+  });
+  return direct;
 }

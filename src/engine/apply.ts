@@ -102,7 +102,7 @@ import { clone, definitionHash, freshListIds, installComponent, makeInstance, pl
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
-import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
+import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
 import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
 import { formDefaults, settleFormKeys } from './form-keys';
@@ -3718,12 +3718,8 @@ function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResult {
     const dark = t.group === 'color' && state.tokens.darkOverrides ? resolvedTokenValue(state, t.id, 'dark') : literal;
     const differs = JSON.stringify(dark) !== JSON.stringify(literal);
     // Kept while the dark palette is turned off too: turning it back on must find each use as it was.
-    if (differs) {
-      let direct = 0;
-      forEachTokenRef(state, (id, site) => id === t.id && site.kind === 'style' && direct++);
-      if (direct)
-        fail(`"${t.label}" has a different color in the dark palette${hasDarkPalette(state.tokens) ? '' : ' (kept for when it is turned back on)'}, so the places that use it cannot keep one color for both. Choose a replacement color.`);
-    }
+    if (darkBlocksKeep(state, t))
+      fail(`"${t.label}" has a different color in the dark palette${hasDarkPalette(state.tokens) ? '' : ' (kept for when it is turned back on)'}, so the places that use it cannot keep one color for both. Choose a replacement color.`);
     const darkMap = state.tokens.darkOverrides;
     // A dark palette never made yet makes the theme's own colours when it is first turned on: none is kept for them.
     const theme = state.tokens.darkPending ? new Set(getTheme(state.site.themeId).tokens.map((x) => x.id)) : null;

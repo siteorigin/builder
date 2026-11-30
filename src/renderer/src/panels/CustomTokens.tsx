@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@generator/index';
-import { tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
+import { darkBlocksKeep, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, linkOf, textMetrics } from '@shared/styles';
 import { applyOps, commitOps, toast, undoAction } from '../store';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
@@ -292,7 +292,7 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
   const others = tokens.filter((x) => x.group === t.group && x.id !== t.id && !followers.has(x.id));
   // What the menu shows is what Remove sends: text styles cannot keep a plain value.
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.
-  const keepable = t.group !== 'text' && !propUses;
+  const keepable = t.group !== 'text' && !propUses && !(used && darkBlocksKeep(state, t));
   const options = [...(keepable ? ['__keep'] : []), ...others.map((o) => o.id)];
   const replacement = options.includes(choice) ? choice : (options[0] ?? '');
   const ref = linkOf(t.value, t.group);
