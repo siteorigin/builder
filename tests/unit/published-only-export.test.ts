@@ -1,0 +1,199 @@
+/**
+ * The editable project exported with published content only (#2140): the handoff holds what the website publishes and
+ * nothing the author kept back. No draft page or entry, no library file the website leaves out, no uncropped original
+ * of a cropped picture, and no photo that says where it was taken. It opens in SiteOrigin Builder with nothing missing.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import { geotaggedJpeg } from './fixtures/photos';
+
+const env = vi.hoisted(() => ({ userData: '', dialogs: 0 }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: {
+    showOpenDialog: async () => (env.dialogs++, { canceled: true, filePaths: [] }),
+    showSaveDialog: async () => (env.dialogs++, { canceled: true })
+  },
+  utilityProcess: { fork: () => undefined }
+}));
+
+const { Controller, sourceExportOptions } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const { applyOperations } = await import('@engine/apply');
+const { sha } = await import('../../src/main/project/fsutil');
+
+const filesIn = (dir: string): string[] =>
+  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+
+const dirs: string[] = [];
+const controllers: Array<InstanceType<typeof Controller>> = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-pubonly-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+beforeEach(() => {
+  env.userData = temp('userdata');
+  env.dialogs = 0;
+});
+afterEach(async () => {
+  for (const c of controllers.splice(0)) await c.close();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+async function open(dir: string) {
+  const c = new Controller(() => null);
+  c.send = () => undefined;
+  c.startRuntime = async () => undefined;
+  controllers.push(c);
+  expect((await c.trustAndOpen(dir)).ok).toBe(true);
+  await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+  return c;
+}
+
+const CROPPED = 'static/assets/team-5e6f7a8b.svg';
+const ORIGINAL = 'static/assets/team-1a2b3c4d.svg';
+const PHOTO = 'static/assets/porch-6a7b8c9d.jpg';
+const SKETCH = 'static/assets/winter-sketch-2b3c4d5e.svg';
+const SPARE = 'static/assets/spare-3c4d5e6f.pdf';
+const MENU = 'static/assets/menu-4d5e6f7a.pdf';
+
+/**
+ * A business site whose home page shows a cropped picture (its uncropped original kept for the crop, #1932) and a photo
+ * that records where it was taken, and links to a menu; a draft page shows a sketch; a draft entry beside a published
+ * one; and a PDF nothing uses.
+ */
+async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean } = {}) {
+  const dir = temp('project');
+  const svg = (label: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`);
+  const bytes: Record<string, Buffer> = { [CROPPED]: svg('cropped'), [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'), [PHOTO]: geotaggedJpeg(), [SKETCH]: svg('sketch'), [SPARE]: Buffer.from('%PDF-1.4 spare'), [MENU]: Buffer.from('%PDF-1.4 menu') };
+  const record = (id: string, name: string, file: string, mime: string, kind: AssetRecord['kind'], extra: Partial<AssetRecord> = {}): AssetRecord => ({ id, name, file, mime, bytes: bytes[file].length, hash: sha(bytes[file]), kind, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+  let state: ProjectState = createStarterState('business', 'Bookshop', false);
+  const home = { kind: 'page' as const, id: state.site.homePageId };
+  const draft = { kind: 'page' as const, id: 'pg_winter01' };
+  state = applyOperations(state, [
+    { type: 'asset.add', asset: record('a_team', 'Team photo', CROPPED, 'image/svg+xml', 'image', { width: 10, height: 10, edit: { rotate: 90, source: { file: ORIGINAL, mime: 'image/svg+xml', bytes: bytes[ORIGINAL].length, hash: sha(bytes[ORIGINAL]), width: 20, height: 20 } } }) },
+    { type: 'asset.add', asset: record('a_porch', 'Porch', PHOTO, 'image/jpeg', 'image', { width: 4, height: 3 }) },
+    { type: 'asset.add', asset: record('a_sketch', 'Winter sketch', SKETCH, 'image/svg+xml', 'image', { width: 10, height: 10 }) },
+    { type: 'asset.add', asset: record('a_spare', 'Spare', SPARE, 'application/pdf', 'document') },
+    { type: 'asset.add', asset: record('a_menu', 'Menu', MENU, 'application/pdf', 'document') },
+    { type: 'node.insert', owner: home, primitive: 'image', newNodeId: 'n_team' },
+    { type: 'node.setContent', owner: home, nodeId: 'n_team', field: 'image', value: { assetId: 'a_team', alt: 'The team' } },
+    { type: 'node.insert', owner: home, primitive: 'image', newNodeId: 'n_porch' },
+    { type: 'node.setContent', owner: home, nodeId: 'n_porch', field: 'image', value: { assetId: 'a_porch', alt: 'The porch' } },
+    { type: 'node.insert', owner: home, primitive: 'button', newNodeId: 'n_menu', text: 'Menu' },
+    { type: 'node.setContent', owner: home, nodeId: 'n_menu', field: 'link', value: { type: 'document', target: 'a_menu' } },
+    { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' },
+    { type: 'page.update', pageId: 'pg_winter01', draft: true },
+    { type: 'node.insert', owner: draft, primitive: 'image', newNodeId: 'n_sketch' },
+    { type: 'node.setContent', owner: draft, nodeId: 'n_sketch', field: 'image', value: { assetId: 'a_sketch', alt: 'A sketch of the winter window' } },
+    { type: 'collection.create', collectionId: 'books' },
+    { type: 'entry.create', collectionId: 'books', entryId: 'en_live1', title: 'Out now', publishedAt: '2026-01-12', draft: false },
+    { type: 'entry.create', collectionId: 'books', entryId: 'en_draft1', title: 'Coming in spring', publishedAt: '2026-01-13', draft: true },
+    ...(opts.draftLink ? [{ type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' }, { type: 'node.setContent' as const, owner: home, nodeId: 'n_soon', field: 'link', value: { type: 'page' as const, target: 'pg_winter01' } }] : [])
+  ]).state;
+  if (opts.contentMode) state = { ...state, manifest: { ...state.manifest, editingMode: 'content' } };
+  await (await ProjectSession.create(dir, state)).close();
+  for (const [rel, data] of Object.entries(bytes)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), data);
+  }
+  return { dir, bytes, c: await open(dir) };
+}
+
+describe('exporting the editable project with published content only (#2140)', () => {
+  it('leaves out drafts, unused and draft-only files, the uncropped original and photo locations, and opens with nothing missing', async () => {
+    const { dir, bytes, c } = await privateProject();
+    const out = join(temp('out'), 'handoff');
+    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    expect(r.ok, r.message).toBe(true);
+    expect(r.message).toContain('drafts, unused library files and the originals of cropped or rotated images were left out');
+
+    // No draft page, its generated route, or a word of the draft entry anywhere in the handoff.
+    expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(false);
+    expect(existsSync(join(out, 'src/routes/winter-stock-preview'))).toBe(false);
+    for (const rel of filesIn(out).filter((f) => !f.startsWith('node_modules/'))) {
+      const text = readFileSync(join(out, rel), 'latin1');
+      expect(text.includes('Coming in spring'), rel).toBe(false);
+      expect(text.includes('Winter stock preview'), rel).toBe(false);
+      expect(text.includes('confidential whiteboard'), rel).toBe(false);
+    }
+    // Only the files the website uses, cropped as it shows them; nothing held aside for an opening to put back.
+    expect(filesIn(join(out, 'static/assets')).sort()).toEqual(['menu-4d5e6f7a.pdf', 'porch-6a7b8c9d.jpg', 'team-5e6f7a8b.svg']);
+    expect(existsSync(join(out, 'siteorigin/draft-assets'))).toBe(false);
+    expect(readFileSync(join(out, CROPPED))).toEqual(bytes[CROPPED]);
+    // The photo no longer says where it was taken; the author's own keeps it.
+    const photo = readFileSync(join(out, PHOTO), 'latin1');
+    expect(photo).not.toContain('Shot at 12 Main St');
+    expect(photo).not.toContain('GPSLatitude');
+    expect(readFileSync(join(dir, PHOTO))).toEqual(bytes[PHOTO]);
+    expect(r.warnings).toContain('The exported project leaves out where Porch was taken. The original in your project keeps its location.');
+    // The library lists what it ships, with no crop to go back to.
+    const library = (JSON.parse(readFileSync(join(out, 'siteorigin/assets.json'), 'utf8')) as { assets: Record<string, AssetRecord> }).assets;
+    expect(Object.keys(library).sort()).toEqual(['a_menu', 'a_porch', 'a_team']);
+    expect(library.a_team.edit).toBeUndefined();
+    expect(library.a_porch.hash).toBe(sha(readFileSync(join(out, PHOTO))));
+    // The README says nothing of drafts it does not have.
+    expect(readFileSync(join(out, 'README.md'), 'utf8')).not.toContain('draft');
+
+    // The author's project is as it was.
+    for (const rel of [ORIGINAL, SKETCH, SPARE]) expect(readFileSync(join(dir, rel)), rel).toEqual(bytes[rel]);
+    expect(existsSync(join(dir, 'siteorigin/pages/pg_winter01.json'))).toBe(true);
+
+    // Opened in SiteOrigin Builder, the handoff has its published pages and entries, and nothing is missing or changed.
+    await c.close();
+    const reopened = await open(out);
+    const state = reopened.snapshot()!.state;
+    expect(Object.hasOwn(state.pages, 'pg_winter01')).toBe(false);
+    expect(Object.keys(state.collections.books.entries)).toEqual(['en_live1']);
+    expect(await reopened.fileDiagnostics()).toEqual([]);
+    expect(reopened.snapshot()!.conflicts).toEqual([]);
+    expect(existsSync(join(out, ORIGINAL))).toBe(false);
+  });
+
+  it('keeps everything in the complete export, as before', async () => {
+    const { c } = await privateProject();
+    const out = join(temp('out'), 'handoff');
+    const r = await c.exportSourceTo(out, 'folder');
+    expect(r.ok, r.message).toBe(true);
+    expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(true);
+    expect(readFileSync(join(out, PHOTO), 'latin1')).toContain('Shot at 12 Main St');
+    expect(readFileSync(join(out, SPARE), 'utf8')).toBe('%PDF-1.4 spare');
+    expect(filesIn(join(out, 'siteorigin/draft-assets')).sort()).toEqual(['team-1a2b3c4d.svg', 'winter-sketch-2b3c4d5e.svg']);
+  });
+
+  it('keeps Content mode, as every editable project does', async () => {
+    const { c } = await privateProject({ contentMode: true });
+    const out = join(temp('out'), 'handoff');
+    expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
+    expect(JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8')).editingMode).toBe('content');
+  });
+
+  it('stops before asking where to save it while a published page links to a draft, and the complete export still goes', async () => {
+    const { c } = await privateProject({ draftLink: true });
+    const asked = env.dialogs;
+    const r = await c.exportSource('folder', { publishedOnly: true });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.message).toContain('Winter stock preview');
+    expect(env.dialogs).toBe(asked);
+    const direct = join(temp('out'), 'handoff');
+    expect(await c.exportSourceTo(direct, 'folder', { publishedOnly: true })).toMatchObject({ ok: false, message: r.message });
+    expect(existsSync(direct)).toBe(false);
+    expect((await c.exportSourceTo(join(temp('out'), 'complete'), 'folder')).ok).toBe(true);
+  });
+
+  it('reads the options the renderer sends, refusing malformed ones rather than exporting everything', () => {
+    expect(sourceExportOptions(undefined)).toEqual({});
+    expect(sourceExportOptions({})).toEqual({});
+    expect(sourceExportOptions({ publishedOnly: true })).toEqual({ publishedOnly: true });
+    expect(sourceExportOptions({ publishedOnly: false })).toEqual({});
+    for (const bad of ['published', 1, [], { publishedOnly: 'yes' }, { publishedOnly: true, extra: 1 }]) expect(sourceExportOptions(bad), JSON.stringify(bad)).toBeNull();
+  });
+});

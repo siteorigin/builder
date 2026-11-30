@@ -2277,7 +2277,8 @@ export interface BuilderApi {
     renameVersion(id: string, name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Delete saved version `id`, freeing what only it held. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-    exportSource(format?: ExportFormat): Promise<ExportResult>;
+    /** Export the editable project; with `publishedOnly`, only what the website publishes (#2140). */
+    exportSource(format?: ExportFormat, options?: { publishedOnly?: boolean }): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
