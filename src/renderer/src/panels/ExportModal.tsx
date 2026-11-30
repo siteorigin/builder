@@ -1017,7 +1017,7 @@ export function ExportModal() {
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">
-        <ContentModeSetting hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
+        <ContentModeSetting disabled={!!busy || !!reviewBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
       </div>
     </div>
   );

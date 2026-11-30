@@ -4,25 +4,23 @@
  * and in the shared header and footer, a page's title and search details, a dated article's details, the posts of a
  * collection (written, published, removed, ordered), new pictures in the library and the project's private brief and
  * to-do list; it refuses everything that shapes
- * the site: its styles and theme, what is on a page and how it is arranged, the header and footer's structure,
+ * the site: adding or clearing words and pictures (which shows or hides what holds them), its styles and theme, what is on a page and how it is arranged, the header and footer's structure,
  * designs, collections' settings and layouts, addresses, redirects and the site's own settings.
  *
  * A guardrail against accidental change, never a lock: Unlock design editing turns it off. One check for every batch
  * the project saves (ProjectSession.apply), so a change refused in the Inspector is refused however it arrives.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ProjectManifest, ProjectState, PropSchema } from '@shared/types';
+import type { InstanceNode, ProjectState, PropSchema } from '@shared/types';
+import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { isBinding } from '@shared/types';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { carriesBinding } from '@shared/live/copy-editor';
 import { formDestinationLookup } from './form-destinations';
+import { present } from './copy-editor';
 import { getTree } from './tree';
 
-/** Whether a project is in Content mode. */
-export const contentModeOn = (state: { manifest: Pick<ProjectManifest, 'editingMode'> } | null | undefined): boolean => state?.manifest.editingMode === 'content';
-
-/** What a refusal adds, so the author knows how to make the change anyway. */
-export const CONTENT_MODE_UNLOCK = 'Content mode protects the site’s design: unlock design editing to change it.';
+export { contentModeOn, CONTENT_MODE_UNLOCK };
 
 /** A page's own details a client may change: its title, menu label, search details and a dated article's details. */
 const PAGE_FIELDS: ReadonlySet<string> = new Set([
@@ -43,6 +41,9 @@ const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'excerpt'
 ]);
 
+/** A dated article's own details, which a page that is not one never takes. */
+const ARTICLE_FIELDS = ['articleDate', 'byline', 'excerpt'] as const;
+
 /** What an element shows that is content: its words, its picture, where it links and how it is read aloud. */
 const NODE_CONTENT_FIELDS: ReadonlySet<string> = new Set(['text', 'label', 'image', 'link', 'ariaLabel']);
 
@@ -61,6 +62,26 @@ const own = <T>(record: Record<string, T> | undefined, key: string): T | undefin
 const keepsLink = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { type?: unknown }).type === 'string' && (value as { type: string }).type !== 'none';
 
 const LINK_KEPT = 'A link can go somewhere else, but taking it away changes how the page is arranged.';
+const SHOWN_KEPT = 'Words and pictures can be changed, but adding or clearing them changes how the page is arranged.';
+
+/** Why a link may not go to this destination: a draft page, which the website leaves out. */
+function linkProblem(state: ProjectState, value: unknown): string | null {
+  if (!keepsLink(value)) return LINK_KEPT;
+  const { type, target } = value as { type: string; target?: unknown };
+  const page = type === 'page' && typeof target === 'string' ? own(state.pages, target) : undefined;
+  return page?.draft ? 'A link can go only to a published page: publishing a page changes how the site is arranged.' : null;
+}
+
+/**
+ * What a placement shows for the value an edit replaces: its own, or its design's default, for the whole property, a
+ * list item's field or an object's field.
+ */
+function shownValue(node: InstanceNode, schema: PropSchema, op: Extract<EditOperation, { type: 'instance.setProp' }>): unknown {
+  const value = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : (schema as { default?: unknown }).default;
+  if (op.field === undefined) return value;
+  if (op.itemId !== undefined) return Array.isArray(value) ? (value as Array<Record<string, unknown>>).find((i) => i?.id === op.itemId)?.[op.field] : undefined;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[op.field] : undefined;
+}
 const DESIGN = 'That changes the site’s design.';
 const STRUCTURE = 'That changes how the site is arranged.';
 
@@ -74,13 +95,30 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       const field = Object.keys(op).find((k) => !PAGE_FIELDS.has(k));
       if (field === 'route') return 'A page’s address is part of how the site is arranged.';
       if (field === 'draft') return 'Publishing or unpublishing a page changes how the site is arranged.';
-      return field ? STRUCTURE : null;
+      if (field) return STRUCTURE;
+      // A dated article's details are its content; a date makes an ordinary page an article, which News lists show.
+      const article = ARTICLE_FIELDS.some((k) => op[k] !== undefined);
+      return article && !own(state.pages, op.pageId)?.article ? 'Making a page a dated article adds it to the site’s News lists.' : null;
     }
     case 'node.setContent': {
       if (op.owner.kind !== 'page' && op.owner.kind !== 'shell') return DESIGN;
       if (!NODE_CONTENT_FIELDS.has(op.field)) return DESIGN;
-      if (op.field === 'link' && !keepsLink(op.value)) return LINK_KEPT;
-      return carriesBinding(op.value) ? STRUCTURE : null;
+      if (carriesBinding(op.value)) return STRUCTURE;
+      let node;
+      try {
+        node = own(getTree(state, op.owner).nodes, op.nodeId);
+      } catch {
+        return STRUCTURE;
+      }
+      if (!node) return STRUCTURE;
+      if (op.field === 'link') {
+        // A container that links nowhere is not a card: giving it a destination makes it one.
+        if (node.kind !== 'link' && !(node.kind === 'element' && node.link)) return STRUCTURE;
+        return linkProblem(state, op.value);
+      }
+      if (op.field === 'ariaLabel') return null;
+      const was = op.field === 'text' && node.kind === 'text' ? node.text : op.field === 'label' && node.kind === 'link' ? node.label : op.field === 'image' && node.kind === 'image' ? node.image : undefined;
+      return present(was, state) === present(op.value, state) ? null : SHOWN_KEPT;
     }
     case 'instance.setProp': {
       if (op.owner.kind !== 'page' && op.owner.kind !== 'shell') return DESIGN;
@@ -105,8 +143,11 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
               : undefined
             : schema;
       if (!target || !CONTENT_PROP_TYPES.has(target.type)) return `“${(schema.label || op.prop).slice(0, 60)}” is part of the design.`;
-      if (target.type === 'link' && !keepsLink(op.value)) return LINK_KEPT;
       if (isBinding(own(node.props, op.prop)) || carriesBinding(op.value)) return 'That content comes from elsewhere.';
+      if (target.type === 'link') {
+        const problem = linkProblem(state, op.value);
+        if (problem) return problem;
+      } else if (present(shownValue(node, schema, op), state) !== present(op.value, state)) return SHOWN_KEPT;
       if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
       // A list filled from a collection chooses its entries by these.
       if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;

@@ -11,12 +11,15 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
-import { ProjectSession } from '../../src/main/project/session';
+import { ProjectSession, type HistoryEntry } from '../../src/main/project/session';
 import { publicationState } from '../../src/main/publication';
 import { liveSnapshot } from '@shared/live/snapshot';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+/** History's steps as the session keeps them, with what each was saved under. */
+const savedSteps = (s: ProjectSession) => (s as unknown as { history: { entries: HistoryEntry[] } }).history.entries;
 
 const business = () => createStarterState('business', 'Handoff', false);
 const inContentMode = (s: ProjectState): ProjectState => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
@@ -43,6 +46,12 @@ describe('Content mode’s check', () => {
   const cta = placed(state, 'foundation.cta.banner');
   const features = firstList(state, 'foundation.features.grid', 'items');
   const refused = (ops: EditOperation[]) => contentModeRefusal(state, ops);
+  // A draft page to link to, and the shared header's own placement, whose notice bar shows only while it has words.
+  const draftId = Object.values(state.pages).find((p) => p.id !== home)!.id;
+  const withDraft: ProjectState = { ...state, pages: { ...state.pages, [draftId]: { ...state.pages[draftId], draft: true } } };
+  const header = state.site.shell.header;
+  const headerPlaced = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: header.rootIds[0] };
+  const headerNode = header.nodes[headerPlaced.nodeId] as InstanceNode;
 
   it('lets nothing through a project in full editing unchecked', () => {
     expect(contentModeOn(business())).toBe(false);
@@ -62,6 +71,30 @@ describe('Content mode’s check', () => {
     ['a picture’s description', { type: 'asset.update', assetId: 'a1', description: 'The studio at dusk' }],
     ['the project brief', { type: 'brief.update', notes: 'Client: Ana' }]
   ])('allows %s', (_, op) => expect(refused([op])).toBeNull());
+
+  it('allows the words of the shared header, but never empties what they show', () => {
+    const notice = { type: 'instance.setProp' as const, ...headerPlaced, prop: 'notice' };
+    const shown = typeof headerNode.props.notice === 'string' && headerNode.props.notice.trim() !== '';
+    // Rewording keeps the notice bar as it is; clearing it, or giving words to one that shows none, adds or removes it.
+    if (shown) {
+      expect(refused([{ ...notice, value: 'Closed for the holidays' }])).toBeNull();
+      expect(refused([{ ...notice, value: '' }])?.message).toMatch(/adding or clearing/);
+    } else expect(refused([{ ...notice, value: 'Closed for the holidays' }])?.message).toMatch(/adding or clearing/);
+    expect(refused([{ type: 'instance.setProp', ...cta, prop: 'primaryLabel', value: '  ' }])?.message).toMatch(/adding or clearing/);
+  });
+
+  it('links only to a published page', () => {
+    const link = (target: string): EditOperation => ({ type: 'instance.setProp', ...cta, prop: 'primaryLink', value: { type: 'page', target } });
+    expect(contentModeRefusal(withDraft, [link(home)])).toBeNull();
+    expect(contentModeRefusal(withDraft, [link(draftId)])?.message).toMatch(/published page/);
+  });
+
+  it('gives article details only to a page that is already an article', () => {
+    const article = { ...state, pages: { ...state.pages, [draftId]: { ...state.pages[draftId], article: { date: '2026-11-01' } } } } as ProjectState;
+    const op: EditOperation = { type: 'page.update', pageId: draftId, articleDate: '2026-11-30', byline: 'By Ana' };
+    expect(contentModeRefusal(article, [op])).toBeNull();
+    expect(contentModeRefusal(state, [op])?.message).toMatch(/News lists/);
+  });
 
   it.each<[string, EditOperation]>([
     ['a brand color', { type: 'token.set', tokenId: 'color.brand', value: '#123456' }],
@@ -104,11 +137,11 @@ describe('Content mode in a project session', () => {
 
   it('is saved in the manifest outside History, and kept when the project is opened again', async () => {
     const { dir, s } = await open();
-    const steps = s.history.entries.length;
+    const steps = s.historyInfo().entries.length;
     expect(await s.setEditingMode('content')).toMatchObject({ ok: true });
     expect(contentModeOn(s.state)).toBe(true);
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')).editingMode).toBe('content');
-    expect(s.history.entries).toHaveLength(steps);
+    expect(s.historyInfo().entries).toHaveLength(steps);
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     expect(contentModeOn(again.state)).toBe(true);
@@ -125,12 +158,16 @@ describe('Content mode in a project session', () => {
     expect(copy.ok).toBe(true);
     const seo = await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, seoTitle: 'Visit us' }] }, { label: 'Edit SEO' });
     expect(seo.ok).toBe(true);
-    const before = { tokens: s.state.tokens, revision: s.revision, steps: s.history.entries.length };
+    const before = { tokens: s.state.tokens, revision: s.revision, steps: s.historyInfo().entries.length };
     const design = await s.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }] }, { label: 'Brand color' });
     expect(design).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
     const structure = await s.apply({ operations: [{ type: 'node.remove', ...cta }] }, { label: 'Remove section' });
     expect(structure.ok).toBe(false);
-    expect({ tokens: s.state.tokens, revision: s.revision, steps: s.history.entries.length }).toEqual(before);
+    // One design change refuses the whole batch, the content with it.
+    const mixed = await s.apply({ operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Not saved' }, { type: 'token.set', tokenId: 'color.brand', value: '#000000' }] }, { label: 'Mixed' });
+    expect(mixed.ok).toBe(false);
+    expect((s.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe('Book a visit today');
+    expect({ tokens: s.state.tokens, revision: s.revision, steps: s.historyInfo().entries.length }).toEqual(before);
     expect(s.state.pages[cta.owner.id].nodes[cta.nodeId]).toBeDefined();
     // The client's own changes are undone and redone as ever.
     expect((await s.undo()).ok).toBe(true);
@@ -173,13 +210,15 @@ describe('Content mode in a project session', () => {
     await s.close();
   });
 
-  it('never joins a client’s step to one made before Content mode', async () => {
+  it('joins a client’s typing into one step, but never to one made before Content mode', async () => {
     const { s } = await open();
     const cta = placed(s.state, 'foundation.cta.banner');
     await s.apply({ operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'One' }] }, { label: 'Edit heading', coalesceKey: 'heading' });
     await s.setEditingMode('content');
     await s.apply({ operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Two' }] }, { label: 'Edit heading', coalesceKey: 'heading' });
-    expect(s.history.entries.slice(-2).map((e) => !!e.contentMode)).toEqual([false, true]);
+    await s.apply({ operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Three' }] }, { label: 'Edit heading', coalesceKey: 'heading' });
+    expect(savedSteps(s).slice(-2).map((e) => !!e.contentMode)).toEqual([false, true]);
+    expect(savedSteps(s).filter((e) => e.contentMode)).toHaveLength(1);
     await s.close();
   });
 

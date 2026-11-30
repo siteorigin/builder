@@ -6,7 +6,7 @@
  * guest edits by the role the host gave it.
  */
 import type { ProjectSnapshot } from '@shared/api';
-import { contentModeOn } from '@engine/content-mode';
+import { contentModeOn } from '@shared/content-mode';
 import { api, confirmDialog, getState, toast } from '../store';
 import { isRemoteOpening } from './remote-snapshot';
 

@@ -453,6 +453,8 @@ export function Editor() {
   const modal = remoteShell && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
   // Content mode (#2403) protects the site's design: nothing to insert, and no Site styles.
   const contentOn = useStore((s) => contentMode(s.snapshot));
+  // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
+  const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
   const leftTabs = remoteShell ? LEFT_TABS.filter((t) => remoteLeft.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert') : LEFT_TABS;
   const stylesRail = (!remoteShell || remoteTabs.has('styles')) && !contentOn;
   const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
@@ -897,7 +899,7 @@ export function Editor() {
             <strong>Content mode</strong>
             <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
           </p>
-          <button className="btn btn-sm mode-band-studio" title="Change the site’s styles, sections and layout again" onClick={() => void setContentMode(false)}>
+          <button className="btn btn-sm mode-band-studio" title="Change the site’s styles, sections and layout again" disabled={contentHeld} onClick={() => void setContentMode(false)}>
             <LockOpen aria-hidden="true" />
             Unlock design editing
           </button>

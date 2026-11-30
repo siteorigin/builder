@@ -112,7 +112,7 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
  * spaces, a list or rich text with anything in it, a picture that is in the library. A Copy Editor's edit never
  * changes it, so an element shown only while its copy is set stays shown or hidden as it was, and no layout moves.
  */
-function present(value: unknown, state: ProjectState): boolean {
+export function present(value: unknown, state: ProjectState): boolean {
   if (typeof value === 'string') return value.trim().length > 0;
   // Rich text as the site is generated from it: empty paragraphs and list items are dropped before it is shown.
   if (Array.isArray(value)) return toRichText(value).length > 0;

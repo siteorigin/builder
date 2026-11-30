@@ -49,6 +49,7 @@ import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -1200,7 +1201,18 @@ export function canInlineEdit(ref: ElementRef): boolean {
  * Edit a collection's layout on the canvas, shown on one of its entries (the one given while the collection has it,
  * else its first), with its layers in view. Every entry's page shows what is edited here.
  */
+/**
+ * Content mode (#2403) keeps the views that only change the design closed, however they are asked for (a command, a
+ * link in Project health, a shortcut), and says why: true when it held one back.
+ */
+function designHeld(what: string): boolean {
+  if (!contentMode(getState().snapshot)) return false;
+  toast(`${what} ${CONTENT_MODE_UNLOCK}`, 'info');
+  return true;
+}
+
 export function openLayout(collectionId: string, entryId?: string) {
+  if (designHeld('A collection’s layout is part of the site’s design.')) return;
   const st = getState().snapshot?.state;
   if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
   const samples = sampleEntries(st, collectionId);
@@ -1556,6 +1568,7 @@ export function setMode(mode: 'edit' | 'preview') {
  * placement's list it was picked in. False when there is no such component of the project's own.
  */
 export function openComponentStudio(definitionId: string): boolean {
+  if (designHeld('A component’s design is part of the site’s design.')) return false;
   const s = getState();
   const st = s.snapshot?.state;
   const def = st && Object.hasOwn(st.components, definitionId) ? st.components[definitionId] : undefined;
@@ -1634,6 +1647,7 @@ export function openOutline(pageId?: string | null) {
  *  must never sit over site-wide controls. A change to them is watched on the page, so a workspace over the canvas
  *  (the SEO view, the post writer) gives way too (#1108). */
 export function openSiteStyles() {
+  if (designHeld('Site styles are the site’s design.')) return;
   // A Preview still waiting on the writer's save never began. It goes first, so the page is never seen as previewed.
   const asked = getState();
   if (activeWorkspace(asked) === 'write' && asked.mode === 'preview') setMode('edit');

@@ -23,17 +23,17 @@ const ref: ElementRef = { owner: { kind: 'page', id: home.id }, instancePath: []
 
 describe('Content mode in the editor', () => {
   it('is the local project’s own setting', () => {
-    expect(contentMode({ state: handedOff, workspaceKey: 'local:1' })).toBe(true);
-    expect(contentMode({ state: start, workspaceKey: 'local:1' })).toBe(false);
+    expect(contentMode({ state: handedOff, workspaceKey: '/Users/ana/Sites/handoff#1' })).toBe(true);
+    expect(contentMode({ state: start, workspaceKey: '/Users/ana/Sites/handoff#1' })).toBe(false);
     // A guest's editor follows the role the host gave it, never the host's own setting.
     expect(contentMode({ state: handedOff, workspaceKey: 'remote:join-1' })).toBe(false);
     expect(contentMode(null)).toBe(false);
   });
 
   it('offers no section to move, duplicate or remove while it is on', () => {
-    setState({ snapshot: { state: start, workspaceKey: 'local:1' } });
+    setState({ snapshot: { state: start, workspaceKey: '/Users/ana/Sites/handoff#1' } });
     expect(structuralTarget(ref, { state: start })).toMatchObject({ nodeId: section.id });
-    setState({ snapshot: { state: handedOff, workspaceKey: 'local:1' } });
+    setState({ snapshot: { state: handedOff, workspaceKey: '/Users/ana/Sites/handoff#1' } });
     expect(structuralTarget(ref, { state: handedOff })).toBeNull();
   });
 });

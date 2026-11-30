@@ -7099,7 +7099,8 @@ export class ProjectSession extends EventEmitter {
       // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
       // still has a step, so its turn can be undone.
       const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
-      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state), ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
+      // Content mode's step (#2403) only when all it saved passed the check: files the run wrote beside its documents never did.
+      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state) && !Object.keys(files).length, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;

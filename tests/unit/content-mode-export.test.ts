@@ -96,6 +96,8 @@ describe('Content mode in an editable export', () => {
       expect(contentModeOn(client.state)).toBe(true);
       expect(client.readOnly).toBeFalsy();
       expect((await client.apply({ operations: [{ type: 'instance.setProp', ...heading(client.state), value: 'New season, new hours' }] }, { label: 'Edit heading' })).ok).toBe(true);
+      const at = heading(client.state);
+      expect((client.state.pages[at.owner.id].nodes[at.nodeId] as InstanceNode).props.heading).toBe('New season, new hours');
       expect((await client.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#ff0000' }] }, { label: 'Brand color' })).ok).toBe(false);
       // Unlocked, the owner edits the design again.
       expect((await client.setEditingMode('full')).ok).toBe(true);
