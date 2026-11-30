@@ -115,8 +115,8 @@ import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedRowFields, f
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows } from './collection-loops';
-import { archiveFile, generateArchive, hasArchiveLayout, siteArchives } from './archive';
-import { archiveNoindex, archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import { archiveFile, generateArchive, siteArchives } from './archive';
+import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
 import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, stateActionProblem } from '@engine/schema';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -1842,7 +1842,7 @@ export function generateSiteCss(state: ProjectState): string {
     }
   }
   // The entrance rules, while the site has entrances: they only ever animate what the entrance observer arms.
-  const appear = derived(state, 'usesAppear', usesAppear) ? `\n${APPEAR_CSS}` : '';
+  const appear = appearPlumbing(state) ? `\n${APPEAR_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
@@ -2797,7 +2797,9 @@ function anchorAttr(ctx: EmitCtx, node: GraphNode): string {
  * before.
  */
 function appearPlumbing(state: ProjectState): boolean {
-  return derived(state, 'usesAppear', usesAppear);
+  // Asked of every node written, and answering reads the collections' pages: once per state in a cached run, and
+  // once per run without a cache.
+  return isTracked(state) ? derived(state, 'usesAppear', usesAppear) : perRun(state, 'usesAppear', usesAppear);
 }
 
 /**
@@ -4529,6 +4531,11 @@ function designRowsExpr(schema: ListProp, rctx: ResolveContext, query: EntryQuer
 }
 
 export function generateManagedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
+  // One run, also when asked for alone: what every node asks of the whole site is worked out once (perRun).
+  return inGenerationRun(() => managedComponent(state, def, opts, standalone));
+}
+
+function managedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
   const file = defFile(def);
   // A collection loop in a design shows the same entries wherever the design is placed: its rows are written in.
   const { tree, loops } = prepareLoops(state, def.tree!, { state }, true);
@@ -4830,6 +4837,10 @@ export function breadcrumbContext(state: ProjectState, tree: NodeTree, steps: (s
 }
 
 export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
+  return inGenerationRun(() => pageSource(state, page, opts));
+}
+
+function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state, pageId: page.id });
   const ctx: EmitCtx = {
@@ -5061,7 +5072,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // the author's behalf (issue #193). The hold is in place before any form's own code, and the bridge removes it.
   // Sections and containers with an entrance come in as they first scroll into view (see generator/appear.ts). The
   // editor's layout already imports onMount for its bridge.
-  const appear = derived(state, 'usesAppear', usesAppear);
+  const appear = appearPlumbing(state);
   // The site's search, offered to AI agents in the visitor's browser while the site declares WebMCP tools (see
   // generator/webmcp.ts). Never in the editor's preview.
   const offerSearch = !opts.instrument && offersSearchTool(state);
@@ -6602,7 +6613,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.
-  if (usesAppear(state)) put(`${RUNTIME_DIR}/${APPEAR_FILE}`, () => appearJs(!!opts.instrument));
+  if (appearPlumbing(state)) put(`${RUNTIME_DIR}/${APPEAR_FILE}`, () => appearJs(!!opts.instrument));
   // The visitor's Light/Dark switch, while the site's palettes have one; the layout that starts it is written after it.
   if (usesThemeToggle(state)) put(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`, () => themeToggleJs(themeStorageKey(state), !!opts.instrument));
   put(`${RUNTIME_DIR}/not-found.js`, () => NOT_FOUND_JS);
@@ -6662,7 +6673,7 @@ function shellTools(state: ProjectState): { header: ReadonlyMap<string, string>;
 /** The library alone (see addLibrary), as generateProject makes it, without the routes that use it. */
 export function generateLibrary(state: ProjectState, opts: GenerateOptions = {}): FileMap {
   const files: FileMap = new Map();
-  addLibrary(state, opts, files, (_key, make) => make(state));
+  inGenerationRun(() => addLibrary(state, opts, files, (_key, make) => make(state)));
   return files;
 }
 

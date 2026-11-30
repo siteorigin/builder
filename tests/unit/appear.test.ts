@@ -8,9 +8,12 @@ import type { ElementNode, InstanceNode, OwnerRef, ProjectState, RepeatNode } fr
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { GenerationCache } from '@generator/cache';
 import { designAppear } from '@engine/tree';
 import { installComponent } from '@engine/install';
-import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, pageFile, publishedState } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, defFile, generateManagedComponent, generateProject, pageFile, publishedState } from '@generator/index';
+import { generateComponentPreview } from '@generator/preview';
+import { countSiteEntryWalks } from '@shared/collections';
 import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { compile } from 'svelte/compiler';
 import { projectDesign } from './fixtures/packs';
@@ -485,5 +488,171 @@ describe('entrances in the generated site', () => {
     expect(files.get(defFile(s.components[wrapDef]))).toContain('so_appear={so_appear ?? "fade"}');
     expect(files.get(defFile(s.components[hero.definitionId]))).toContain(`data-appear={so_appear === 'none' ? undefined : so_appear}`);
     compiles(files);
+  });
+});
+
+describe('entrances on collection layouts (#2309)', () => {
+  const LAYOUTS = ['template', 'archive'] as const;
+  type Layout = (typeof LAYOUTS)[number];
+
+  /** A blank site with a Notes collection whose entry and index layouts are its own, and no entrance anywhere. */
+  function notes(pages: { detail: boolean; archive: boolean } = { detail: true, archive: true }): ProjectState {
+    return apply(createStarterState('blank', 'Blank', false), [
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages },
+      { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
+    ]);
+  }
+  const entry = (s: ProjectState, draft = false) => apply(s, [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'One', publishedAt: '2026-01-12', draft }]);
+  /** A stack that lifts in, in a new section of one of the layouts. */
+  function lifting(s: ProjectState, kind: Layout): ProjectState {
+    const layout: OwnerRef = { kind, id: 'notes' };
+    s = apply(s, [{ type: 'node.insert', newNodeId: 'n_lift', owner: layout, parentId: null, componentId: 'layout.section' }]);
+    s = apply(s, [{ type: 'node.insert', newNodeId: 'n_liftstack', owner: layout, parentId: 'n_lift', slot: 'content', primitive: 'stack' }]);
+    s = apply(s, [{ type: 'node.insert', owner: layout, parentId: 'n_liftstack', primitive: 'heading', text: 'Opening hours' }]);
+    return apply(s, [appear(layout, 'n_liftstack', 'lift')]);
+  }
+  const page = { template: 'src/routes/notes/one/+page.svelte', archive: 'src/routes/notes/+page.svelte' };
+
+  function plays(s: ProjectState, kind: Layout, instrument = false) {
+    expect(usesAppear(s)).toBe(true);
+    const files = generateProject(s, { instrument });
+    expect(files.has(runtime)).toBe(true);
+    expect(files.get('src/routes/+layout.svelte')).toContain('onMount(observeAppear)');
+    expect(files.get(`${STYLES_DIR}/site.css`)).toContain('@keyframes so-appear-wait');
+    expect(files.get(page[kind])).toContain('data-appear="lift"');
+    compiles(files);
+  }
+  function still(s: ProjectState) {
+    expect(usesAppear(s)).toBe(false);
+    const files = generateProject(s);
+    expect(files.has(runtime)).toBe(false);
+    expect(files.get('src/routes/+layout.svelte')).not.toContain('observeAppear');
+    expect(files.get(`${STYLES_DIR}/site.css`)).not.toContain('so-appear');
+  }
+
+  it.each(LAYOUTS)('plays an entrance only the %s layout holds, in preview and on the website', (kind) => {
+    const s = lifting(entry(notes()), kind);
+    plays(s, kind, true);
+    plays(publishedState(s), kind);
+  });
+
+  it('counts the index layout before any entry is published, and the entry layout only while an entry has a page', () => {
+    plays(publishedState(lifting(notes(), 'archive')), 'archive');
+    still(lifting(notes(), 'template'));
+    const draft = lifting(entry(notes(), true), 'template');
+    // The editor previews the draft entry's page; the website has none.
+    plays(draft, 'template', true);
+    still(publishedState(draft));
+  });
+
+  it('ignores a layout no page is written from', () => {
+    still(lifting(entry(notes({ detail: true, archive: false })), 'archive'));
+    still(lifting(entry(notes({ detail: false, archive: false })), 'template'));
+  });
+
+  it('counts the shared footer a collection’s pages show though every page hides it', () => {
+    let s = notes();
+    s = placeOn(s, { kind: 'shell', id: 'footer' }, projectDesign(s, BANNER));
+    s = apply(s, [appear({ kind: 'shell', id: 'footer' }, s.site.shell.footer.rootIds.at(-1)!, 'fade')]);
+    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showFooter: false })));
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).has(runtime)).toBe(true);
+  });
+
+  it('counts a design only a layout places, unless its placement turns the design’s entrance off', () => {
+    let s = entry(notes());
+    const def = projectDesign(s, BANNER);
+    const layout: OwnerRef = { kind: 'template', id: 'notes' };
+    s = placeOn(s, layout, def);
+    const placed = s.collections.notes.settings.template!.rootIds.at(-1)!;
+    s = apply(s, [appear({ kind: 'component', id: def.id }, s.components[def.id].tree!.rootIds[0], 'fade')]);
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).get(page.template)).toBeDefined();
+    expect(generateProject(s).has(runtime)).toBe(true);
+    still(apply(s, [appear(layout, placed, 'none')]));
+  });
+
+  it.each([
+    ['entry pages alone', { detail: true, archive: false }],
+    ['an index of ready-made cards alone', { detail: true, archive: true }]
+  ])('counts the shared header on a collection with %s', (_, pages) => {
+    let s = apply(createStarterState('blank', 'Blank', false), [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages }]);
+    // Without an entry there is a page only where there is an index.
+    if (!pages.archive) s = entry(s);
+    s = placeOn(s, { kind: 'shell', id: 'header' }, projectDesign(s, BANNER));
+    s = apply(s, [appear({ kind: 'shell', id: 'header' }, s.site.shell.header.rootIds.at(-1)!, 'fade')]);
+    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).has(runtime)).toBe(true);
+  });
+
+  it('counts a design a shown layout places after one no page is written from, in a later collection', () => {
+    let s = notes({ detail: true, archive: false });
+    const def = projectDesign(s, BANNER);
+    // Notes has no entry, so its layout is shown nowhere; Work's index is a page from the start.
+    s = placeOn(s, { kind: 'template', id: 'notes' }, def);
+    s = apply(s, [
+      appear({ kind: 'component', id: def.id }, s.components[def.id].tree!.rootIds[0], 'fade'),
+      { type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'editorial', route: '/work/' },
+      { type: 'collection.update', collectionId: 'work', archiveTemplate: 'start' }
+    ]);
+    still(s);
+    s = placeOn(s, { kind: 'archive', id: 'work' }, s.components[def.id]);
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).has(runtime)).toBe(true);
+  });
+
+  it('reads the entries only for a layout that holds an entrance, and once for a whole preview', () => {
+    let s = entry(notes());
+    const def = projectDesign(s, FEATURES);
+    s = placeOn(s, owner(s), def);
+    let walks = 0;
+    const counted = (run: () => unknown) => {
+      walks = 0;
+      countSiteEntryWalks(() => walks++);
+      try {
+        run();
+      } finally {
+        countSiteEntryWalks(null);
+      }
+      return walks;
+    };
+    expect(counted(() => usesAppear(s))).toBe(0);
+    // Layouts kept by a collection with its pages off.
+    const off = lifting(lifting(entry(notes({ detail: false, archive: false })), 'template'), 'archive');
+    expect(counted(() => usesAppear(off))).toBe(0);
+    s = lifting(s, 'template');
+    const once = counted(() => usesAppear(s));
+    expect(once).toBe(1);
+    // The design's many containers each ask whether the site has entrances.
+    expect(counted(() => generateManagedComponent(s, s.components[def.id], {}))).toBeLessThanOrEqual(once + 1);
+    const plain = counted(() => generateComponentPreview(entry(notes()), { componentId: 'layout.section' }));
+    expect(counted(() => generateComponentPreview(s, { definitionId: def.id }))).toBeLessThanOrEqual(plain + once + 1);
+  });
+
+  it('turns the observer on and off again across cached runs', () => {
+    const cache = new GenerationCache();
+    const run = (s: ProjectState, on: boolean) => {
+      const files = generateProject(s, {}, cache);
+      expect(files).toEqual(generateProject(s));
+      expect(files.has(runtime)).toBe(on);
+      expect(files.get(page.template)?.includes('data-appear="lift"') ?? false).toBe(on);
+      expect(files.get('src/routes/+layout.svelte')!.includes('observeAppear')).toBe(on);
+      expect(files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')).toBe(on);
+    };
+    const plain = entry(notes());
+    const lifted = lifting(plain, 'template');
+    run(plain, false);
+    run(lifted, true);
+    run(publishedState(apply(lifted, [{ type: 'entry.update', collectionId: 'notes', entryId: 'en_first', draft: true }])), false);
+    run(lifted, true);
+    // The index layout's entrance follows whether the collection has an index.
+    const indexed = lifting(plain, 'archive');
+    const files = () => generateProject(indexed, {}, cache);
+    expect(files().get(page.archive)).toContain('data-appear="lift"');
+    const gone = apply(indexed, [{ type: 'collection.update', collectionId: 'notes', pages: { detail: true, archive: false } }]);
+    expect(generateProject(gone, {}, cache)).toEqual(generateProject(gone));
+    expect(generateProject(gone, {}, cache).has(runtime)).toBe(false);
+    expect(files().has(runtime)).toBe(true);
   });
 });
