@@ -188,3 +188,39 @@ export function dragRect(start: CropRect, handle: CropHandle, dx: number, dy: nu
   }
   return { x: west ? right - width : left, y: north ? bottom - height : top, width, height };
 }
+
+/**
+ * A point of a picture, as fractions (0 to 1) across and down it, once the picture is turned clockwise by `rotate`.
+ */
+function turnPoint(u: number, v: number, rotate: QuarterTurn): [number, number] {
+  switch (rotate) {
+    case 90:
+      return [1 - v, u];
+    case 180:
+      return [1 - u, 1 - v];
+    case 270:
+      return [v, 1 - u];
+    default:
+      return [u, v];
+  }
+}
+
+/**
+ * Where a point of the picture one edit shows (fractions across and down it) sits in the picture another edit shows,
+ * both made from a source of `source` size (null being the source as it is). The point is followed through the
+ * source, so the same part of the picture stays under it; one the new crop leaves out lands beyond 0 or 1.
+ */
+export function editedPoint(px: number, py: number, from: ImageEdit | null | undefined, to: ImageEdit | null | undefined, source: Size): [number, number] {
+  const frame = (e: ImageEdit | null | undefined) => {
+    const rotate = e?.rotate ?? 0;
+    const turned = turnedSize(source, rotate);
+    return { rotate, turned, crop: e?.crop ?? wholeRect(turned) };
+  };
+  const a = frame(from);
+  const b = frame(to);
+  // Into the source, as fractions of it: across the old crop of the old turned picture, then turned back.
+  const [su, sv] = turnPoint((a.crop.x + px * a.crop.width) / a.turned.width, (a.crop.y + py * a.crop.height) / a.turned.height, ((360 - a.rotate) % 360) as QuarterTurn);
+  // Then turned as the new edit turns it, and across its crop.
+  const [tu, tv] = turnPoint(su, sv, b.rotate);
+  return [(tu * b.turned.width - b.crop.x) / b.crop.width, (tv * b.turned.height - b.crop.y) / b.crop.height];
+}
