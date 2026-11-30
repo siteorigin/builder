@@ -95,7 +95,8 @@ export function translationGroup(page: Pick<PageDoc, 'translationGroup'>): strin
 /** Every page in a translation group, in page order (pages missing from the order last). */
 export function translationMembers(state: Pick<ProjectState, 'site' | 'pages'>, group: string): PageDoc[] {
   const ordered = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id));
-  const rest = Object.keys(state.pages).filter((id) => !ordered.includes(id));
+  const listed = new Set(ordered);
+  const rest = Object.keys(state.pages).filter((id) => !listed.has(id));
   return [...ordered, ...rest].map((id) => state.pages[id]).filter((p) => p && translationGroup(p) === group);
 }
 

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import type { EditOperation, ProjectState } from '@shared/types';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ProjectSession } from '../../src/main/project/session';
+import { findRemoval } from '@engine/restore';
+import { reviewOnlyChange } from '@engine/translation-review';
+import type { EditOperation } from '@shared/ops';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
@@ -58,7 +65,7 @@ describe('translation review (#2127)', () => {
     const { s, en, fr } = trilingual();
     expect(toReview(apply(s, { type: 'page.update', pageId: en, title: 'About us' }), fr)).toEqual([en]);
     expect(toReview(apply(s, { type: 'page.update', pageId: en, description: 'Who we are and what we charge.' }), fr)).toEqual([en]);
-    const quiet = apply(s, { type: 'page.update', pageId: en, route: '/about-us/', noindex: true, showFooter: false, updatedAt: '2026-11-30' });
+    const quiet = apply(s, { type: 'page.update', pageId: en, route: '/about-us/', language: 'en-GB', noindex: true, showFooter: false, updatedAt: '2026-11-30' });
     expect(quiet.pages[fr].translationReview).toBeUndefined();
     const styled = apply(s, { type: 'node.setStyle', owner: { kind: 'page', id: en }, nodeId: section(s, en).id, scope: 'base', property: 'paddingBlock', value: '2rem' } as EditOperation);
     expect(styled.pages[fr].translationReview).toBeUndefined();
@@ -91,20 +98,25 @@ describe('translation review (#2127)', () => {
     t = apply(t, editText(t, de, 'Preise ab 110 €'));
     t = apply(t, { type: 'page.update', pageId: de, translationUpToDate: true });
     expect(t.pages[de].translationReview).toBeUndefined();
+    // French is behind both English and German: marking it up to date clears both.
+    expect(toReview(t, fr)).toEqual([en, de]);
     t = apply(t, { type: 'page.update', pageId: fr, translationUpToDate: true });
+    expect(t.pages[fr].translationReview).toBeUndefined();
     t = apply(t, editText(t, de, 'Neue Öffnungszeiten'));
     expect(toReview(t, en)).toEqual([de]);
     expect(toReview(t, fr)).toEqual([de]);
   });
 
   it('keeps a fresh change pending when the batch also marks the page up to date, in either order', () => {
-    const { s, en, fr } = trilingual();
+    const { s, en, fr, de } = trilingual();
+    const t = apply(s, editText(s, en, 'Prices from €110'));
     const mark: EditOperation = { type: 'page.update', pageId: fr, translationUpToDate: true };
     for (const ops of [
-      [editText(s, en, 'Prices from €120'), mark],
-      [mark, editText(s, en, 'Prices from €120')]
+      [editText(t, de, 'Preise ab 120 €'), mark],
+      [mark, editText(t, de, 'Preise ab 120 €')]
     ]) {
-      expect(toReview(applyOperations(s, ops).state, fr)).toEqual([en]);
+      // English's change is cleared by the mark; German's, made in the same batch, is not.
+      expect(review(applyOperations(t, ops).state, fr)).toEqual({ [de]: 'pending' });
     }
   });
 
@@ -127,6 +139,31 @@ describe('translation review (#2127)', () => {
     const copyId = (copy.results[0] as { pageId: string }).pageId;
     expect(copy.state.pages[copyId].translationReview).toBeUndefined();
     expect(toReview(copy.state, fr)).toEqual([en]);
+  });
+
+  it('drops the records naming a page that is removed', () => {
+    const { s, en, fr, de } = trilingual();
+    const t = apply(s, editText(s, fr, 'Nos prix'));
+    expect(toReview(t, en)).toEqual([fr]);
+    const removed = apply(t, { type: 'page.remove', pageId: fr });
+    expect(removed.pages[en].translationReview).toBeUndefined();
+    expect(removed.pages[de].translationReview).toBeUndefined();
+  });
+
+  it('gives a page joining a set nothing to review, whatever records it carried', () => {
+    const { s, en } = trilingual();
+    const es = create(s, 'Sobre nosotros');
+    const hand = structuredClone(es.s);
+    hand.pages[es.id].translationReview = { [en]: 'pending' };
+    const t = apply(hand, { type: 'page.update', pageId: es.id, language: 'es', linkTranslationTo: en });
+    expect(t.pages[es.id].translationReview).toBeUndefined();
+  });
+
+  it('unlinks a page whose other version holds a record written by hand as something else', () => {
+    const { s, en, fr } = trilingual();
+    const hand = structuredClone(s);
+    hand.pages[en].translationReview = 'pending' as unknown as Record<string, 'pending'>;
+    expect(() => apply(hand, { type: 'page.update', pageId: fr, linkTranslationTo: null })).not.toThrow();
   });
 
   it('starts afresh when a page leaves its set and joins it again in one batch', () => {
@@ -177,7 +214,74 @@ describe('translation review (#2127)', () => {
     expect(destinationLabel(dest!)).toBe('Go to Translation review');
     // Advice only: it never stops a save.
     expect(validateState(t, { sectionLinks: false }).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
+    // A page behind two versions names both.
+    const both = apply(t, { type: 'page.update', pageId: de, translationUpToDate: true }, editText(t, de, 'Neue Preise'));
+    const two = validateState(both).find((d) => d.code === TRANSLATION_REVIEW_CODE && d.owner?.id === fr)!;
+    expect(two.message).toContain(both.pages[en].title);
+    expect(two.message).toContain(both.pages[de].title);
     const cleared = apply(t, { type: 'page.update', pageId: fr, translationUpToDate: true });
     expect(validateState(cleared).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
+  });
+
+  it('tells a removal apart from the review records it moved, as History undoes it on its own', () => {
+    const { s, en, fr, de } = trilingual();
+    const op: EditOperation = { type: 'node.remove', owner: { kind: 'page', id: en }, nodeId: section(s, en).id };
+    // English was behind French, so the removal moves its own record too.
+    const t = apply(s, editText(s, fr, 'Nos prix'));
+    const after = apply(t, op);
+    expect(review(after, en)).toEqual({ [fr]: 'updated' });
+    expect(findRemoval(t.pages[en], after.pages[en])?.rootId).toBe(section(s, en).id);
+    // German is told of the removal; French, which English was catching up with, is not.
+    expect(reviewOnlyChange(t.pages[de], after.pages[de])).toBe(true);
+    expect(after.pages[fr]).toBe(t.pages[fr]);
+    expect(reviewOnlyChange(t.pages[en], after.pages[en])).toBe(false);
+  });
+});
+
+describe('translation review in History (#2127)', () => {
+  const dirs: string[] = [];
+  const sessions: ProjectSession[] = [];
+  afterEach(async () => {
+    for (const s of sessions.splice(0)) await s.close();
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  async function open() {
+    const { s, en, fr, de } = trilingual();
+    const dir = mkdtempSync(join(tmpdir(), 'so-tr-review-'));
+    dirs.push(dir);
+    const session = await ProjectSession.create(dir, s);
+    sessions.push(session);
+    return { session, en, fr, de };
+  }
+
+  it('undoes an older section deletion on its own, flagging the other versions again', async () => {
+    const { session, en, fr } = await open();
+    const nodeId = section(session.state, en).id;
+    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
+    expect(removed.ok).toBe(true);
+    expect(toReview(session.state, fr)).toEqual([en]);
+    await session.apply({ operations: [{ type: 'page.update', pageId: fr, translationUpToDate: true }] }, { label: 'Mark up to date', source: 'user' });
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' })).ok).toBe(true);
+    const undone = await session.undoEntry(removed.entryId!);
+    expect(undone.ok, JSON.stringify(undone)).toBe(true);
+    expect(Object.hasOwn(session.state.pages[en].nodes, nodeId)).toBe(true);
+    expect(session.state.pages[en].seo.noindex).toBe(true);
+    expect(toReview(session.state, fr)).toEqual([en]);
+  });
+
+  it('takes an AI turn back on its own after a later change to a version it only flagged', async () => {
+    const { session, en, fr } = await open();
+    const heading = (section(session.state, en) as InstanceNode).props.heading;
+    await session.beginRun('run_tr');
+    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_tr', history: false })).ok).toBe(true);
+    expect(await session.completeRun('AI: Update prices')).toBe(true);
+    expect(toReview(session.state, fr)).toEqual([en]);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_tr')!;
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: fr, route: '/fr/qui-sommes-nous/' }] }, { label: 'Move', source: 'user' })).ok).toBe(true);
+    const review = await session.reviewAiEntry(turn.id);
+    expect(review.review?.revert, JSON.stringify(review.review?.later)).toEqual({ ok: true });
+    expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
+    expect((section(session.state, en) as InstanceNode).props.heading).toBe(heading);
+    expect(session.state.pages[fr].route).toBe('/fr/qui-sommes-nous/');
   });
 });

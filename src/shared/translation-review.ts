@@ -5,7 +5,7 @@
  * how an edit moves them.
  */
 import type { PageDoc, ProjectState, TranslationReviewState } from './types';
-import { translationPeers } from './languages';
+import { translationGroup } from './languages';
 
 /** Project health's finding for a page behind a newer version of it in another language. */
 export const TRANSLATION_REVIEW_CODE = 'TRANSLATION_REVIEW';
@@ -25,13 +25,24 @@ export function reviewRecords(page: Pick<PageDoc, 'translationReview'>): Record<
   return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, TranslationReviewState] => isReviewState(e[1])));
 }
 
+/** Whether `otherId` is another version of `page`: another page of the project in the same translation group. */
+export function isTranslationOf(state: Pick<ProjectState, 'pages'>, page: Pick<PageDoc, 'id' | 'translationGroup'>, otherId: string): boolean {
+  const group = translationGroup(page);
+  return !!group && otherId !== page.id && Object.hasOwn(state.pages, otherId) && !!state.pages[otherId] && translationGroup(state.pages[otherId]) === group;
+}
+
 /**
  * The other versions of a page whose changes it has a record of, in page order. A record naming a page that is not one
- * of its versions now (unlinked, removed, or written by hand) is no record.
+ * of its versions now (unlinked, removed, or written by hand) is no record. Reads only the pages its records name.
  */
 export function translationReview(state: Pick<ProjectState, 'site' | 'pages'>, page: PageDoc): TranslationReviewEntry[] {
-  const records = reviewRecords(page);
-  return translationPeers(state, page).flatMap((p) => (Object.hasOwn(records, p.id) ? [{ page: p, state: records[p.id] }] : []));
+  const records = Object.entries(reviewRecords(page)).filter(([id]) => isTranslationOf(state, page, id));
+  if (!records.length) return [];
+  const at = (id: string) => {
+    const i = state.site.pageOrder.indexOf(id);
+    return i < 0 ? Infinity : i;
+  };
+  return records.sort(([a], [b]) => at(a) - at(b)).map(([id, s]) => ({ page: state.pages[id], state: s }));
 }
 
 /** The other versions of a page that changed since it was last edited or marked up to date: what it needs reviewed against. */

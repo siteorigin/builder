@@ -17,6 +17,7 @@ import { asksConsent } from '@shared/integrations';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
+import { translationReview } from '@shared/translation-review';
 import { effectiveTokens } from '@generator/index';
 import { cellText, columnTitle, readTable, rowTitle as tableRowTitle } from './table';
 
@@ -244,7 +245,8 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   socialImage: ['Search & sharing', 'Sharing image'],
   noindex: ['Search & sharing', 'Hide from search engines'],
   canonical: ['Search & sharing', 'Canonical URL'],
-  structuredData: ['Structured data', 'Page type']
+  structuredData: ['Structured data', 'Page type'],
+  translationReview: ['Translation review', 'Mark up to date']
 };
 export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
@@ -286,6 +288,9 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
     const home = state.site.homePageId === page.id;
     // The Home page is always published, and always at /.
     if (dest.field === 'draft' && home) return { ok: false, message: 'The home page is always published: it has no draft setting.' };
+    // Shown only while another version changed since this one was last updated (#2127).
+    const review = translationReview(state, page);
+    if (dest.field === 'translationReview' && !review.length) return { ok: false, message: 'No version of this page in another language has changed since it was last updated: it has no Translation review.' };
     const seo = record(page.seo);
     const values: Record<PageField, unknown> = {
       pageTitle: page.title,
@@ -298,7 +303,8 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       socialImage: imageNamed(state, seo.socialImage),
       noindex: !!seo.noindex,
       canonical: seo.canonical ?? '',
-      structuredData: PAGE_STRUCTURED_TYPE_LABELS[inspectPageStructuredData(seo.structuredData).type]
+      structuredData: PAGE_STRUCTURED_TYPE_LABELS[inspectPageStructuredData(seo.structuredData).type],
+      translationReview: review.filter((e) => e.state === 'pending').map((e) => e.page.title).join(', ') || null
     };
     return { ok: true, path: [page.title, ...setting], value: values[dest.field] };
   }

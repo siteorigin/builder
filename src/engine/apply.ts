@@ -1714,7 +1714,10 @@ function leaveTranslations(state: ProjectState, page: PageDoc) {
   delete page.translationReview;
   if (!group) return;
   const rest = translationMembers(state, group);
-  for (const p of rest) if (p.translationReview && Object.hasOwn(p.translationReview, page.id)) delete p.translationReview[page.id];
+  for (const p of rest) {
+    const review: unknown = p.translationReview;
+    if (review && typeof review === 'object' && !Array.isArray(review) && Object.hasOwn(review, page.id)) delete (review as Record<string, unknown>)[page.id];
+  }
   if (rest.length === 1) delete rest[0].translationGroup;
 }
 

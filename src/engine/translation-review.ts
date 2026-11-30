@@ -11,16 +11,19 @@
  * matter and a change made and taken back in one batch flags nothing.
  */
 import type { PageDoc, ProjectState, TranslationReviewState } from '@shared/types';
-import { translationPeers } from '@shared/languages';
-import { reviewRecords } from '@shared/translation-review';
+import { translationGroup } from '@shared/languages';
+import { isTranslationOf, reviewRecords } from '@shared/translation-review';
 import { sameValue } from './restore';
 
 /** A page's settings that say nothing a visitor reads in it: where it is, its language and links, how it is published. */
 const NOT_CONTENT = ['id', 'schemaVersion', 'route', 'language', 'translationGroup', 'translationReview', 'draft', 'showHeader', 'showFooter', 'preferStaticHtml', 'updatedAt'];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
-/** An element's look and its name in Layers, which one version may change without the words it shows changing. */
-const NOT_CONTENT_NODE = ['name', 'styles', 'overrides', 'itemOverrides', 'variants', 'appear'];
+/**
+ * An element's look and its name in Layers, which one version may change without the words it shows changing. A
+ * placement's design choices (variants) stay: one may say something, such as which plan is recommended.
+ */
+const NOT_CONTENT_NODE = ['name', 'styles', 'overrides', 'itemOverrides', 'appear'];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -44,39 +47,54 @@ export function pageContentChanged(before: PageDoc, after: PageDoc): boolean {
   return !sameValue(pageContent(before), pageContent(after));
 }
 
+/** Whether a page's change from `before` to `after` is to its translation review alone (see History's own undo). */
+export function reviewOnlyChange(before: unknown, after: unknown): boolean {
+  const page = (v: unknown) => (isRecord(v) && isRecord(v.nodes) ? { ...v, translationReview: undefined } : null);
+  const [a, b] = [page(before), page(after)];
+  return !!a && !!b && !sameValue(before, after) && sameValue(a, b);
+}
+
 /**
  * `after`, the project a batch leaves `before` as, with its pages' translation review moved by what the batch changed:
  * pages whose records change are new documents in a new map of pages; nothing `before` or `after` holds is changed in
- * place. Records naming a page that is no longer another version of the page (unlinked, removed) are dropped.
+ * place. A record is kept only between pages that were versions of each other before the batch and still are, so a
+ * page joining a set (again) starts with nothing to review. Only the pages the batch wrote, and the versions its edits
+ * flag, are looked at.
  */
 export function settleTranslationReview(before: ProjectState, after: ProjectState): void {
   if (after.pages === before.pages) return;
   const next = new Map<string, Record<string, TranslationReviewState>>();
   const records = (id: string) => next.get(id) ?? reviewRecords(after.pages[id]);
   const was = (id: string) => (Object.hasOwn(before.pages, id) ? before.pages[id] : undefined);
-  const edited = Object.values(after.pages).filter((p) => {
-    const old = p && was(p.id);
-    return !!old && old !== p && pageContentChanged(old, p);
+  const written = Object.values(after.pages).filter((p) => p && p !== was(p.id));
+  const edited = written.filter((p) => {
+    const old = was(p.id);
+    return !!old && !!translationGroup(p) && pageContentChanged(old, p);
   });
   // An edited version has caught up with the changes it was waiting on.
   for (const page of edited) {
     const own = records(page.id);
     if (Object.values(own).includes('pending')) next.set(page.id, Object.fromEntries(Object.entries(own).map(([id, s]) => [id, 'updated' as const])));
   }
-  // Its other versions are behind it: those it was already linked to, and not one it was catching up with itself. A
-  // page that only now joins a set starts with nothing to review.
-  for (const page of edited) {
-    const started = reviewRecords(was(page.id)!);
-    const linked = new Set(translationPeers(before, was(page.id)!).map((p) => p.id));
-    for (const peer of translationPeers(after, page)) {
-      if (!linked.has(peer.id) || Object.hasOwn(started, peer.id)) continue;
-      next.set(peer.id, { ...records(peer.id), [page.id]: 'pending' });
+  // Its other versions are behind it: those it was already linked to, and not one it was catching up with itself.
+  if (edited.length) {
+    const groups = new Map<string, string[]>();
+    for (const p of Object.values(after.pages)) {
+      const g = p && translationGroup(p);
+      if (g) groups.set(g, [...(groups.get(g) ?? []), p.id]);
+    }
+    for (const page of edited) {
+      const started = reviewRecords(was(page.id)!);
+      for (const id of groups.get(translationGroup(page)!) ?? []) {
+        if (id === page.id || Object.hasOwn(started, id) || !isTranslationOf(before, was(page.id)!, id)) continue;
+        next.set(id, { ...records(id), [page.id]: 'pending' });
+      }
     }
   }
-  for (const page of Object.values(after.pages)) {
-    if (!page || (page.translationReview === undefined && !next.has(page.id))) continue;
-    const peers = new Set(translationPeers(after, page).map((p) => p.id));
-    next.set(page.id, Object.fromEntries(Object.entries(records(page.id)).filter(([id]) => peers.has(id))));
+  for (const page of written) {
+    if (page.translationReview === undefined && !next.has(page.id)) continue;
+    const old = was(page.id);
+    next.set(page.id, Object.fromEntries(Object.entries(records(page.id)).filter(([id]) => isTranslationOf(after, page, id) && !!old && isTranslationOf(before, old, id))));
   }
   let pages = after.pages;
   for (const [id, review] of next) {

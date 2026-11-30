@@ -1,6 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X } from 'lucide-react';
+import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -19,6 +19,7 @@ import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
+import { openEditorDestination } from '../lib/open-destination';
 import { isDraftPage } from '@generator/index';
 import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -683,6 +684,8 @@ export function PagesPanel() {
     openAt([
       { heading: st.pages[id].title },
       { label: 'Page settings', icon: <Settings2 />, onSelect: () => (open(id, false, null), setState({ rightTab: 'inspect', dockOpen: true })) },
+      // Another version changed since this one was last updated (#2127): its Translation review, with the versions to check.
+      ...(translationsToReview(st, st.pages[id]).length ? [{ label: 'Review translation', icon: <Languages />, onSelect: () => openEditorDestination({ kind: 'pageSeo', pageId: id, field: 'translationReview' }) }] : []),
       // The page opens and the chat becomes an edit of it alone, the message box ready.
       { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) },
       { label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) },
