@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
 import { normalizeLink, normalizeRichText } from '@engine/values';
-import { linkToTarget, richTextToMarkdown } from '@shared/richtext';
+import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import type { EditOperation } from '@shared/ops';
 import { siteHref } from '../../src/generator/llms';
 import { pageIds } from '../../src/generator/checks';
@@ -3048,8 +3048,8 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
   it('keeps a WordPress featured picture’s description on the entry, and a gallery picture’s caption', async () => {
     const items = (loafAlt: string) => [
       picture(5000, 'loaf.jpg', `${meta('_wp_attachment_image_alt', loafAlt)}<excerpt:encoded><![CDATA[Baked at <em>dawn</em> &amp; sold by &lt;noon&gt;]]></excerpt:encoded>`),
-      picture(5001, 'tart.jpg', '<excerpt:encoded><![CDATA[]]></excerpt:encoded>'),
-      item(1, { ...published, title: 'Loaf' }, 'Text\n\n[gallery ids="5000,5001"]') + featured(5000),
+      picture(5001, 'tart.jpg', `<excerpt:encoded><![CDATA[<a href="https://credit.example/${'x'.repeat(1200)}">Photo credit</a> &#xE000;0&#xE001;]]></excerpt:encoded>`),
+      item(1, { ...published, title: 'Loaf' }, 'Text\n\n[gallery ids="5000,5001"]\n\n<pre><img src="x.jpg" alt="Code"></pre>') + featured(5000),
       item(2, { ...published, title: 'Tart' }, 'Text') + featured(5001)
     ];
     const source = await readWordPress(exportWith(items('A loaf  on\na board')), {});
@@ -3058,16 +3058,20 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     expect(tart.featured).toBe('m2');
     expect(tart.featuredAlt).toBeUndefined();
     // The caption is the attachment's excerpt, as text: nothing in it is read as markup.
-    expect(loaf.body.slice(1)).toEqual([
+    // A caption's characters never stand in for the post's code (a mark only code may be).
+    expect(loaf.body.slice(1, 3)).toEqual([
       { type: 'image', assetId: 'm1', alt: 'A loaf on a board', caption: 'Baked at dawn & sold by <noon>' },
-      { type: 'image', assetId: 'm2', alt: '' }
+      // A link's long address never takes its words with it.
+      { type: 'image', assetId: 'm2', alt: '', caption: 'Photo credit 0' }
     ]);
+    expect(loaf.body.filter(isImageBlock).length).toBe(2);
     const { after: first } = commit(site(), source);
     const entries = Object.values(first.collections.posts.entries);
     expect(entries.map((e) => [e.title, e.featuredImageAlt])).toEqual([
       ['Loaf', 'A loaf on a board'],
       ['Tart', undefined]
     ]);
+    expect(entries[0].body.filter(isImageBlock).map((b) => b.caption)).toEqual(['Baked at dawn & sold by <noon>', 'Photo credit 0']);
     // A later import brings the description the source has now.
     const again = await readWordPress(exportWith(items('A rye loaf')), {}, undefined, knownPosts(first));
     const { after } = commit(structuredClone(first), again, 'update');
@@ -3100,7 +3104,9 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
       // Another picture's description is never borrowed: `image_alt` is the hero's, not the cover's.
       'g.md': md('title: Two pictures\nimage: g.jpg\nimage_alt: The image\ncover: e.jpg\ncover_alt: The cover'),
       'h.md': md('title: Theirs\nimage: e.jpg\nhero: e.jpg\nhero_alt: The hero\nalt: Plain'),
-      'i.md': md('title: Other name\ncover: e.jpg\nimage_alt: Named image'),
+      'i.md': md('title: Other name\ncover: e.jpg\nimage_alt: Named image\nalt: Plain'),
+      // A YAML null is no picture, and no description.
+      'j.md': md('title: Nulls\nimage: null\ncover: e.jpg\ncover_alt: ~\nalt: Plain'),
       ...Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'g'].map((n) => [`${n}.jpg`, 'jpg']))
     });
     const source = await readMarkdownFolder(dir, {});
@@ -3113,16 +3119,18 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
       ['No picture', undefined],
       ['Two pictures', 'The image'],
       ['Theirs', 'Plain'],
-      ['Other name', 'Named image']
+      ['Other name', 'Named image'],
+      ['Nulls', 'Plain']
     ]);
     const { after } = commit(site(), source);
-    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined, 'The image', 'Plain', 'Named image']);
+    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined, 'The image', 'Plain', 'Named image', 'Plain']);
   });
 
   it('shortens a featured picture’s description to what an entry holds, and says so', async () => {
     const source = await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: Long\ndate: 2020-01-01\nimage: a.jpg\nimage_alt: ${'word '.repeat(100)}\n---\nText`, 'a.jpg': 'jpg' }), {});
     const plan = planPostImport(site(), source, '2026-11-24');
-    expect(plan.posts[0].featuredAlt!.length).toBeLessThanOrEqual(TEXT_LIMITS.imageAlt);
+    expect(TEXT_LIMITS.imageAlt).toBe(300);
+    expect(plan.posts[0].featuredAlt).toBe(`${Array(60).fill('word').join(' ')}…`);
     expect(plan.posts[0].notes).toContain(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
   });
 });

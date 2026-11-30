@@ -258,8 +258,9 @@ function galleryFigures(attrs: string, gallery: GalleryPictures, report: HtmlRep
     else if (budget.left <= 0) report.galleryOverflow++;
     else {
       budget.left--;
-      // The caption is plain text, so nothing in it is read as markup.
-      out += `<figure><img src="${escapeAttr(pic.src)}" alt="${escapeAttr(pic.alt)}">${pic.caption ? `<figcaption>${escapeAttr(pic.caption)}</figcaption>` : ''}</figure>`;
+      // The caption is plain text, so nothing in it is read as markup, nor as the marks code stands in as (outsideCode).
+      const caption = pic.caption?.replace(/[\uE000\uE001]/g, '');
+      out += `<figure><img src="${escapeAttr(pic.src)}" alt="${escapeAttr(pic.alt.replace(/[\uE000\uE001]/g, ''))}">${caption ? `<figcaption>${escapeAttr(caption)}</figcaption>` : ''}</figure>`;
     }
   }
   if (missing || !ids.length) report.galleries.push({ pictures: ids.length, missing });

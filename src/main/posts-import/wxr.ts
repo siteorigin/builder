@@ -185,7 +185,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const id = childText(item, 'wp:post_id').trim();
       const altMeta = metaValue(item, '_wp_attachment_image_alt');
       // An attachment's caption is its excerpt, as WordPress's media library writes it.
-      const caption = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, FIELD_CHARS)).replace(/\s+/g, ' ').trim();
+      // Read before it is cut, so a long address in a link never takes the caption's words with it.
+      const caption = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)).replace(/\s+/g, ' ').trim().slice(0, FIELD_CHARS);
       attachments.set(id, { src: childText(item, 'wp:attachment_url').trim(), alt: altMeta ? childText(altMeta, 'wp:meta_value').trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
       const parent = childText(item, 'wp:post_parent').trim();
       // A gallery that names no pictures shows the post's attached images, never its documents or sound.

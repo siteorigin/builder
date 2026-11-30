@@ -278,12 +278,17 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     } catch {
       notes.push('Its excerpt could not be read, so it was left out.');
     }
-    const pictureKey = PICTURE_KEYS.find((k) => text(fm.data[k]));
-    const picture = pictureKey ? text(fm.data[pictureKey]) : undefined;
+    // A YAML null names no picture and describes none.
+    const given = (k: string) => {
+      const t = text(fm.data[k]);
+      return t && !/^(?:null|~)$/i.test(t) ? t : undefined;
+    };
+    const pictureKey = PICTURE_KEYS.find(given);
+    const picture = pictureKey ? given(pictureKey) : undefined;
     // Its description: the one beside the key the picture came from, or one beside a key that names no other picture
     // (`image_alt` for a `cover`), or else a plain `alt`.
-    const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !text(fm.data[k])).map((k) => `${k}_alt`), 'alt'];
-    const pictureAlt = picture ? altKeys.map((k) => text(fm.data[k])).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
+    const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !given(k)).map((k) => `${k}_alt`), 'alt'];
+    const pictureAlt = picture ? altKeys.map(given).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
     const author = text(fm.data.author);
     add({
       key,
