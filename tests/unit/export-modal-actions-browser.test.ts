@@ -12,7 +12,7 @@ import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
-import { HOST_MARK_PATHS } from '../../src/renderer/src/components/HostMark';
+import { HOST_MARK_PATHS } from '@shared/host-marks';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -1812,11 +1812,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await option.locator('svg[data-host-mark="cloudflare"]').getAttribute('aria-hidden')).toBe('true');
       // What the path is painted with, the colour of the host's name beside it, and how much of the box it fills.
       const paint = () =>
-        mark.evaluate((el) => {
-          const path = el.querySelector('path')!;
+        page.evaluate<{ fill: string; title: string; width: number; height: number }>(`(() => {
+          const panel = document.querySelector('[data-testid="host-panel-cloudflare"]');
+          const path = panel.querySelector('svg[role="img"] path');
           const box = path.getBBox();
-          return { fill: getComputedStyle(path).fill, title: getComputedStyle(el.closest('.host-panel')!.querySelector('.host-panel-title strong')!).color, width: box.width, height: box.height };
-        });
+          return { fill: getComputedStyle(path).fill, title: getComputedStyle(panel.querySelector('.host-panel-title strong')).color, width: box.width, height: box.height };
+        })()`);
       await page.evaluate(`document.documentElement.dataset.appearance = 'light'`);
       const light = await paint();
       await page.evaluate(`document.documentElement.dataset.appearance = 'dark'`);

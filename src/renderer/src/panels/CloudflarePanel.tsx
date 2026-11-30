@@ -30,7 +30,10 @@ const BUSY_TEXT: Record<Busy, string> = {
   disconnect: 'Disconnecting…'
 };
 
-const said = (r: unknown, fallback: string) => (r && typeof (r as { message?: unknown }).message === 'string' && (r as { message: string }).message) || fallback;
+const said = (r: unknown, fallback: string): string => {
+  const message = (r as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message ? message : fallback;
+};
 
 export function CloudflarePanel({ connection, binding, disabled, refresh, setTarget }: HostPanelProps) {
   const id = useId();
