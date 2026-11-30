@@ -55,33 +55,30 @@ describe.skipIf(!installed)("New project body width (#2143)", () => {
     try {
       await pg.setContent(page(rule));
       // Grow the text to the widest that still fits one line, then one character more at each width found.
-      const n = await pg.evaluate(() => {
-        const p = document.getElementById("p")!;
+      // Page code goes in as strings: this file is type-checked without the DOM lib.
+      const n = (await pg.evaluate(`(() => {
+        const p = document.getElementById("p");
         let i = 1;
         for (; i < 400; i++) {
           p.textContent = "x".repeat(i);
           if (p.offsetHeight > 20) break;
         }
         return i;
-      });
+      })()`)) as number;
       let count = 0;
       for (let len = n - 5; len <= n + 5; len++) {
         await pg.evaluate(
-          (l) => (document.getElementById("p")!.textContent = "x".repeat(l)),
-          len,
+          `document.getElementById("p").textContent = "x".repeat(${len})`,
         );
-        const samples = await pg.evaluate(
-          () =>
-            new Promise<number[]>((done) => {
-              const out: number[] = [];
-              const art = document.querySelector(".art")!;
-              const tick = (): void => {
-                out.push(art.getBoundingClientRect().height);
-                out.length < 20 ? requestAnimationFrame(tick) : done(out);
-              };
-              tick();
-            }),
-        );
+        const samples = (await pg.evaluate(`new Promise((done) => {
+          const out = [];
+          const art = document.querySelector(".art");
+          const tick = () => {
+            out.push(art.getBoundingClientRect().height);
+            out.length < 20 ? requestAnimationFrame(tick) : done(out);
+          };
+          tick();
+        })`)) as number[];
         count += new Set(samples.slice(5)).size - 1;
       }
       return count;
