@@ -4,10 +4,11 @@ import { Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, 
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
-import { collectionHasBody, collectionKind, entryPickerLabel, entryRoute, entryTitleCounts, hasDetailPages, orderedEntries } from '@shared/collections';
+import { collectionHasBody, collectionKind, entryRoute, hasDetailPages } from '@shared/collections';
 import { formatArticleDate, isArticleDate, todayArticleDate } from '@shared/articles';
 import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, sameRichText } from '@shared/richtext';
 import { linkIndexes } from '../lib/link-indexes';
+import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
 import { newId } from '@shared/ids';
 import { normalizeRichText } from '@engine/values';
@@ -1951,19 +1952,6 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
       )}
     </div>
   );
-}
-
-/** What a link can go to: every entry with a page of its own (drafts too), newest first within each collection. */
-function linkablePosts(state: ProjectState, self: string) {
-  return Object.keys(state.collections ?? {})
-    .filter((id) => hasDetailPages(state.collections[id].settings))
-    .sort()
-    .flatMap((id) => {
-      const collection = state.collections[id];
-      const titles = entryTitleCounts(collection);
-      return orderedEntries(collection).map((e) => ({ id: e.id, title: entryPickerLabel(collection, e, titles), collectionId: id, collection: collection.settings.name }));
-    })
-    .filter((p) => p.id !== self);
 }
 
 /** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */

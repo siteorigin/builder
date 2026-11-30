@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
-import type { LinkRel } from '@shared/types';
+import type { LinkRel, LinkValue } from '@shared/types';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
 import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
 import { pastedRichText } from '../lib/post-dom';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
-import { DraftInput, useLockedFields, type DraftHandle } from './ui';
+import { DraftInput, SwitchRow, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
 import { api, getState, markDraft, type PendingEdit } from '../store';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -230,11 +230,17 @@ interface LinkDraft {
   /** What the link says about a web address when the field opened, and as ticked since. */
   fromRel: LinkRel[];
   rel: LinkRel[];
+  /** Whether the link opens a new tab when the field opened, and as switched since. */
+  fromNewTab: boolean;
+  newTab: boolean;
   /** What is wrong with the destination: the field is marked invalid. */
   error?: string;
   /** Something to know that is not wrong with the destination (not applied yet, the words moved): said plainly. */
   notice?: string;
 }
+
+/** Whether a link can open a new tab: one that takes a visitor to a page. Mail and phone links open their own apps. */
+const tabbed = (l: LinkValue | null): boolean => !!l && (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry');
 
 /**
  * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
@@ -260,7 +266,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   valueNow.current = value;
   // A destination typed but not applied is an edit still to be made: Save and Close say so, rather than drop it.
   const draftKey = useId();
-  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join());
+  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab);
   useEffect(() => void markDraft(draftKey, linkDirty), [draftKey, linkDirty]);
   useEffect(() => () => markDraft(draftKey, false), [draftKey]);
 
@@ -414,8 +420,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       if (!f) return;
       const target = f.kind === 'link' ? f.tokens[0].target : '';
       const rel = f.kind === 'link' ? f.tokens[0].rel : [];
+      const newTab = f.kind === 'link' && f.tokens[0].newTab;
       const said = f.kind === 'link' ? linkWords(before.text, before.start, f.tokens) : before.text.slice(f.from, f.to);
-      setLinkDraft({ at: before, existing: f.kind === 'link', key: linkKey(f, before), words: quoted(said), from: target, target, fromRel: rel, rel });
+      setLinkDraft({ at: before, existing: f.kind === 'link', key: linkKey(f, before), words: quoted(said), from: target, target, fromRel: rel, rel, fromNewTab: newTab, newTab });
       return;
     }
     const edit =
@@ -474,20 +481,24 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     setLinkDraft(null);
     apply(edit, null);
   };
+  /** A typed destination as Apply takes it: a page, web, email or phone address, or a collection's index by its address as the project has it now. */
+  const destination = (target: string): LinkValue | null => {
+    const live = getState().snapshot?.state;
+    return typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live)) : null);
+  };
   const applyLink = () => {
     if (!link || stale(link)) return;
     // An emptied destination is not a way to remove a link: that is Remove link's job, so Enter never takes one off.
     if (!link.target.trim()) return setLinkDraft({ ...link, error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.' });
-    // Or a collection's index by its address, as the project has it now: it is stored, and written, by the collection.
-    const live = getState().snapshot?.state;
-    const to = typedLink(link.target, pages) ?? (live ? linkFromTarget(link.target, pages, false, undefined, collectionIndexRoutes(live)) : null);
+    // A collection's index is stored, and written, by the collection.
+    const to = destination(link.target);
     if (!to) {
       const t = link.target.trim();
       // A page address no page has: say so, and where the pages are, rather than ask for what was just typed.
       if (t.startsWith('/')) return setLinkDraft({ ...link, notice: undefined, error: `No page has the address ${quoted(t)}.${listed ? ' Choose one from the list.' : ''}` });
       return setLinkDraft({ ...link, notice: undefined, error: 'Try /about/, a web address, an email address or a phone number.' });
     }
-    const edit = setLink(link.at, pages, to, link.rel);
+    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) && link.newTab);
     // Refused for the words, not the destination (it cuts through formatting): the address stays as typed, unmarked.
     // Refused for the words chosen (a recovery from the start: Cancel, choose again, Link), or for the link itself (as said).
     if (typeof edit === 'string') return setLinkDraft({ ...link, error: undefined, notice: edit.startsWith('Select') ? 'Cancel, select words on one line that don’t cut through bold or italic, then press Link.' : edit });
@@ -545,6 +556,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const typed = link ? typedLink(link.target, pages) : null;
   // Pages to choose from while the destination could be one.
   const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
+  // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page.
+  const opensTab = !!link && tabbed(destination(link.target));
 
   return (
     <div className="rich-field" ref={root}>
@@ -662,6 +675,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
             </div>
           )}
           {/* Only a web address says anything about the site it goes to. */}
+          {opensTab && <SwitchRow checked={link.newTab} onChange={(newTab) => setLinkDraft({ ...link, newTab, error: undefined, notice: undefined })} label="Open in a new tab" />}
           {typed?.type === 'url' && <LinkRelControls value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />}
           <div className="rich-link-actions">
             {link.existing && (
