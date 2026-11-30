@@ -96,6 +96,7 @@ describe('syntax-tree code checks', () => {
     for (const strict of [false, true]) {
       expect(await errors(imp('$app/env'), strict)).toEqual([]);
       expect((await errors(imp('$app/env/private'), strict)).length).toBeGreaterThan(0);
+      expect((await errors(imp('$app/env/./private'), strict)).length).toBeGreaterThan(0);
     }
     const old = await checkSvelteSource(imp('$app/environment'), { strict: true });
     expect(old.filter((p) => p.severity === 'error')).toEqual([]);

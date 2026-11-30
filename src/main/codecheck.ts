@@ -124,7 +124,11 @@ export function declaredPackages(packageJson: string | null | undefined): Set<st
 export function importAllowed(spec: string, strict = false, packages?: ReadonlySet<string>): boolean {
   if (spec === 'svelte' || spec.startsWith('svelte/')) return !strict || !spec.startsWith('svelte/compiler');
   // Server-only modules fail SvelteKit's client import guard, so components never import them.
-  if (spec.startsWith('$app/')) return strict ? ['$app/env', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : spec !== '$app/server' && spec !== '$app/env/private' && !spec.startsWith('$app/env/private/');
+  if (spec.startsWith('$app/')) {
+    // Vite resolves `$app/env/./private` to the same module, so the path is normalized before it is compared.
+    const norm = posix.normalize(spec);
+    return strict ? ['$app/env', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
+  }
   const pkg = packageOf(spec);
   if (pkg !== null) return !strict && !!packages?.has(pkg);
   const p = resolveSpec(spec);
