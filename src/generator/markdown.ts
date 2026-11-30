@@ -15,7 +15,7 @@
  * and the cards of page lists that lead to one are left out where the list is filled, before any design hands them
  * on; and a link to one keeps its words but not where it goes.
  */
-import type { ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, PageDoc, ProjectState, TableValue } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { asParagraphList, fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
@@ -262,9 +262,10 @@ const endsOwnBlock = (block: string) => /^(>|[-+*] |\d+[.)] )/.test(block);
 
 /**
  * A page's content as Markdown, its headings one level below their own: the document's title is its only top heading.
- * Empty when it shows no words.
+ * Empty when it shows no words. `page` is a page, or a layout read as one (an entry's page, a collection's index):
+ * `owner` then names the layout, whose cards the site's card analysis keys by it.
  */
-export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
+export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick<PageDoc, 'id' | 'language'>>, owner: OwnerRef = { kind: 'page', id: page.id ?? '' }): string {
   const { state } = ctx;
   const hidden = hiddenLayers(page);
   const root: Frame = { kind: 'root', blocks: [] };
@@ -331,7 +332,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
   const isCard = (n: GraphNode, def: ComponentDefinition | undefined) => {
     if (!isCardLink(n)) return false;
     broken ??= new Set(derived(state, 'brokenCards', sortedBrokenCards));
-    return !broken.has(cardKey({ owner: def ? { kind: 'component', id: def.id } : { kind: 'page', id: page.id }, cardId: n.id }));
+    return !broken.has(cardKey({ owner: def ? { kind: 'component', id: def.id } : owner, cardId: n.id }));
   };
 
   const open = (n: GraphNode, scope: Scope, def: ComponentDefinition | undefined): Frame => {
@@ -540,13 +541,4 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     code: (def, props, _reportId, _placement, n, scope) => code(def, props, n, scope)
   });
   return root.blocks.join('\n\n');
-}
-
-// ---------------------------------------------------------------------------
-// Collection entries
-// ---------------------------------------------------------------------------
-
-/** An entry's text as Markdown: its body, whose headings (Heading 2 and below) sit under the entry's title. */
-export function entryMarkdown(ctx: MarkdownContext, entry: EntryDoc): string {
-  return richTextMarkdown(ctx, toRichText(entry.body));
 }
