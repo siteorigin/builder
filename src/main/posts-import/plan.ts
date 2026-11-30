@@ -97,6 +97,8 @@ export interface PlannedPage {
   redirectFrom?: string;
   /** That old address, when it can't keep working (its note says why). */
   lostAddress?: string;
+  /** It was the old site's front page, whose address (the website's own) stays with the project's Home page. */
+  frontPage?: true;
   draft: boolean;
   draftReason?: string;
   /** Its text, one text section each, links to imported pages already going to their pages. */
@@ -853,9 +855,14 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
     const at = oldAt(p);
+    // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
+    const frontPage = at === '/' && !!p.frontPage;
     if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
+    } else if (frontPage) {
+      // WordPress's static front page: its address is the website's own, which goes on showing the Home page there.
+      notes.push(`It was the old website’s front page. Its old address (${p.oldPath}) stays with the Home page, so this page is at ${pr}.`);
     } else if (at !== null && lower(at) !== lower(pr)) {
       const k = lower(at);
       // One an export delivered for this very page comes back with it, while nothing else has its address since.
@@ -905,6 +912,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
+      ...(frontPage ? { frontPage: true as const } : {}),
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,

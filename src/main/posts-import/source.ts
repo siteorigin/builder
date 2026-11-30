@@ -102,6 +102,8 @@ export interface SourcePage {
   body: RichText;
   /** The address it had on the old site, when that was a path a static site can have. */
   oldPath?: string;
+  /** It was the old site's front page, at the site's own address. */
+  frontPage?: true;
   /** Its search settings, when the source gives any. */
   seo?: SourceSeo;
   /** What reading it left out or changed, in plain words. */

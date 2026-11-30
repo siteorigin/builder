@@ -2157,6 +2157,42 @@ describe('last review: what a draft setting, an address or a name can hide', () 
     expect(source.posts[0].excerpt).toBe('The words.');
   });
 
+  it('takes a post’s excerpt from its teaser before a “more” marker when the export gives none (#2279)', async () => {
+    const day = { 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' };
+    const source = await readWordPress(
+      wxr([
+        // A classic post: the teaser, the marker (with its own link words), then the rest.
+        item(1, { title: 'Classic', ...day }, 'Our <strong>winter</strong> menu is here.\n\n[caption id="a"]A loaf[/caption]\n<!--more Keep reading-->\nThe full menu.'),
+        // A block-editor post: WordPress wraps the classic marker in its More block.
+        item(2, { title: 'Blocks', ...day }, '<!-- wp:paragraph -->\n<p>Spring opening hours.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:more {"customText":"Hours"} -->\n<!--more Hours-->\n<!-- /wp:more -->\n\n<!-- wp:paragraph -->\n<p>Every day but Monday.</p>\n<!-- /wp:paragraph -->'),
+        // The export’s own excerpt comes first.
+        item(3, { title: 'Written', ...day, 'excerpt:encoded': 'The written excerpt.' }, 'Teaser.<!--more-->Rest.'),
+        // No marker, or nothing but markup before it: no excerpt.
+        item(4, { title: 'Plain', ...day }, '<p>Just text.</p>'),
+        item(5, { title: 'Picture', ...day }, '<p><img src="https://old.example/a.jpg"></p><!--more-->Rest.'),
+        // A shortcode around the marker leaves no brackets in the teaser.
+        item(6, { title: 'Boxed', ...day }, '[box]Lead.<!--more-->Rest.[/box]'),
+        // WordPress's own marker only, as WordPress finds it: not a comment that mentions more, a More block's name in an
+        // example or a marker never closed.
+        item(7, { title: 'Aside', ...day }, '<p>Text.</p><!-- more below --><pre><code>Example <!-- wp:more /--> code.</code></pre><!--more'),
+        item(8, { title: 'Example', ...day }, '<p>Intro.</p><pre><code>Example <!-- wp:more /--> code.</code></pre><p>Still lead.</p><!--more-->Rest.')
+      ]),
+      {}
+    );
+    expect(source.posts.map((p) => [p.title, p.excerpt])).toEqual([
+      ['Classic', 'Our winter menu is here. A loaf'],
+      ['Blocks', 'Spring opening hours.'],
+      ['Written', 'The written excerpt.'],
+      ['Plain', undefined],
+      ['Picture', undefined],
+      ['Boxed', 'Lead.'],
+      ['Aside', undefined],
+      ['Example', 'Intro. Example code. Still lead.']
+    ]);
+    // The marker takes nothing out of the post’s own text.
+    expect(text(source.posts[0].body).join(' ')).toContain('The full menu.');
+  });
+
   it('maps a link with a tracking query by its path, and reads no RSS date whose time is not one', async () => {
     const source = await readWordPress(
       wxr([
@@ -2587,7 +2623,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const { plan, after } = commit(s, source);
     const rows = plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null]);
     expect(rows).toEqual([
-      ['Welcome', '/home/', null, '/'],
+      ['Welcome', '/home/', null, null],
       ['About us', '/about-2/', null, '/about/'],
       ['Team', '/about/team/', null, null],
       ['Visit', '/old-visit-2/', null, '/old-visit/'],
@@ -2596,7 +2632,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ['Staff', '/about/staff-2/', null, '/about/staff/']
     ]);
     const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
-    expect(notes['Welcome']).toEqual(['Its old address (/) can’t keep working, because it is the Home page.']);
+    // WordPress's front page (#2279): its old address is still the website's own, at Home, so nothing is lost.
+    expect(notes['Welcome']).toEqual(['It was the old website’s front page. Its old address (/) stays with the Home page, so this page is at /home/.']);
+    expect(plan.pages.find((p) => p.title === 'Welcome')!.frontPage).toBe(true);
     expect(notes['About us']).toEqual([`Its old address (/about/) can’t keep working, because it is the address of the page “${about.title}”.`]);
     expect(notes['Visit']).toEqual(['Its old address (/old-visit/) can’t keep working, because it is already a redirect to /contact/.']);
     expect(notes['Blog']).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
@@ -2614,8 +2652,31 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(at(after, '/about/')!.id).toBe(about.id);
     expect(after.site.redirects).toContainEqual({ from: '/old-visit/', to: '/contact/', custom: true });
     const preview = postImportPreview('r', plan);
-    expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 5 });
+    expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 4 });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps only the old site’s own front page with Home on a website published in a folder (#2279)', async () => {
+    const s = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://old.example/news' }]).state;
+    /** The export of a WordPress site installed at `home` on old.example. */
+    const exported = (home: string, items: string[]) => {
+      const file = wxr(items);
+      writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', `<link>https://old.example${home}</link>`));
+      return file;
+    };
+    const rows = (plan: ReturnType<typeof planPostImport>) => plan.pages.map((p) => [p.title, p.route, p.lostAddress ?? null, p.frontPage ?? false, p.notes]);
+    // WordPress in the same folder: its front page is the website's own address, which Home keeps.
+    const folder = commit(s, await read(exported('/news', [page(10, live('Welcome', 'welcome', 'https://old.example/news/'), '<p>Hello.</p>')]), s)).plan;
+    expect(rows(folder)).toEqual([['Welcome', '/welcome/', null, true, ['It was the old website’s front page. Its old address (/news/) stays with the Home page, so this page is at /welcome/.']]]);
+    expect(postImportPreview('r', folder).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
+    // WordPress at the host's root: a page that happens to be at the folder was never its front page, and its front page
+    // is outside the website.
+    const root = commit(s, await read(exported('', [page(10, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hello.</p>'), page(11, live('News', 'news', 'https://old.example/news/'), '<p>Latest.</p>')]), s)).plan;
+    expect(rows(root)).toEqual([
+      ['Welcome', '/welcome/', '/', false, ['Its old address (/) can’t keep working, because it is outside /news/, where the website is published.']],
+      ['News', '/news/', '/news/', false, ['Its old address (/news/) can’t keep working, because it is the Home page.']]
+    ]);
+    expect(postImportPreview('r', root).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 2 });
   });
 
   it('takes a page’s old address as routes spell it, and keeps a draft’s working once it is published', async () => {

@@ -397,7 +397,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
       ...(() => {
-        const excerpt = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS));
+        const excerpt = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)) || teaser(childText(item, 'content:encoded'));
         return excerpt ? { excerpt } : {};
       })(),
       categories: terms(item, 'category'),
@@ -415,6 +415,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const { item, key, status } = acceptedPages.shift()!;
     const ownLink = childText(item, 'link').trim();
     const oldPath = oldPathOf(ownLink, siteOrigin);
+    // WordPress's static front page is at the site's own address.
+    const { url } = ownUrl(item);
+    const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
     const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
     const read = readText(item, true);
@@ -431,6 +434,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
       ...(oldPath ? { oldPath } : {}),
+      ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes]
     });
@@ -453,6 +457,23 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
 }
 
 /** The post's ID on its site, when the export gives a real one. */
+/**
+ * The words before a post's “more” marker (`<!--more-->`, which the block editor's More block holds too), as WordPress
+ * finds it: the teaser it showed for a post with no excerpt of its own. Empty without one.
+ */
+function teaser(content: string): string {
+  const marker = /<!--more(.*?)?-->/.exec(content);
+  if (!marker || marker.index > 200 * FIELD_CHARS) return '';
+  // A shortcode the marker sits inside is closed, so its opening tag is read as one and leaves no brackets behind.
+  const closers = [...new Set([...content.slice(marker.index).matchAll(/\[\/[a-z][a-z0-9_-]{0,40}\]/gi)].slice(0, 100).map((m) => m[0].toLowerCase()))].join('');
+  try {
+    return htmlToPlain(`${content.slice(0, marker.index)}${closers}`, { autop: true, shortcodes: true });
+  } catch {
+    // Too long or too deep to read: the post goes without, as one with no marker does.
+    return '';
+  }
+}
+
 function postIdOf(item: XmlElement): { postId?: string } {
   const id = childText(item, 'wp:post_id').trim();
   return /^\d{1,20}$/.test(id) ? { postId: id } : {};
