@@ -20,7 +20,7 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { ComponentThumb } from ${renderer('components/ComponentThumb')};`,
+  `import { ComponentThumb, SavedComponentThumb } from ${renderer('components/ComponentThumb')};`,
   `import { useStore } from ${renderer('store')};`,
   'const sketch = h("b", null, "sketch");',
   'function App({ open }) {',
@@ -28,7 +28,9 @@ const ENTRY = [
   '    Array.from({ length: 10 }, (_, i) => h("div", { key: i, style: { height: "100px" } }, h(ComponentThumb, { definitionId: "c" + i, active: open, fallback: sketch }))));',
   '}',
   "const root = createRoot(document.getElementById('root'));",
+  "const savedRoot = createRoot(document.getElementById('saved'));",
   'window.so = {',
+  '  saved: (open, tiles) => flushSync(() => savedRoot.render(h("div", null, tiles.map(([id, thumb]) => h(SavedComponentThumb, { key: id, id, thumb, active: open, fallback: sketch }))))),',
   '  render: (open) => flushSync(() => root.render(h(App, { open }))),',
   "  revision: (revision, opening = 'opening-1') => flushSync(() => useStore.setState({ snapshot: { workspaceKey: opening, revision }, runtime: { state: 'ready' } })),",
   '  runtime: (state) => flushSync(() => useStore.setState({ runtime: { state } })),',
@@ -55,8 +57,13 @@ const BRIDGE = `
     if (window.failing.has(id)) return Promise.resolve({ state: 'failed', key, message: 'Boom' });
     return Promise.resolve(have === key ? { state: 'ready', key } : { state: 'ready', key, url: window.pic(window.look) });
   };
+  window.savedAsked = [];
+  const savedComponentThumb = (id, thumb) => {
+    window.savedAsked.push(id + '.' + thumb);
+    return Promise.resolve(thumb.startsWith('none') ? null : window.pic(thumb.length));
+  };
   window.builder = new Proxy({}, {
-    get: (_, key) => (key === 'project' ? new Proxy({}, { get: (_, k) => (k === 'componentThumb' ? componentThumb : any('project.' + String(k))) }) : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key)))
+    get: (_, key) => (key === 'project' ? new Proxy({}, { get: (_, k) => (k === 'componentThumb' ? componentThumb : k === 'savedComponentThumb' ? savedComponentThumb : any('project.' + String(k))) }) : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key)))
   });
 `;
 
@@ -97,7 +104,7 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><div id="saved"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   }, 120_000);
@@ -184,5 +191,32 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
     await settle();
     expect(await asked()).toEqual([{ id: 'c1', have: null }]);
     expect(await shown('c1')).toBe('ready');
+  });
+
+  it('shows a saved component’s picture, asked for once per copy saved, and the library’s mark without one (#2205)', async () => {
+    const savedAsked = async (): Promise<string[]> => page.evaluate('window.savedAsked.splice(0)');
+    const savedShown = (id: string) => page.locator(`[data-saved-id="${id}"]`).getAttribute('data-thumb');
+    const savedSrc = (id: string) => page.locator(`[data-saved-id="${id}"] img`).getAttribute('src');
+    // Out of the project's tiles' way: the saved list sits below them, so the project's scroller is hidden.
+    await page.evaluate("so.render(false); document.getElementById('root').style.display = 'none'");
+    // The panel closed: nothing is asked.
+    await page.evaluate("so.saved(false, [['s0', 'aa'], ['s1', undefined], ['s2', 'none']])");
+    await settle();
+    expect(await savedAsked()).toEqual([]);
+    await page.evaluate("so.saved(true, [['s0', 'aa'], ['s1', undefined], ['s2', 'none']])");
+    await settle();
+    // One without a picture yet asks nothing and shows the library's mark; one main has no file for shows it too.
+    expect(await savedAsked()).toEqual(['s0.aa', 's2.none']);
+    expect([await savedShown('s0'), await savedShown('s1'), await savedShown('s2')]).toEqual(['ready', 'none', 'pending']);
+    expect(await savedSrc('s0')).toBe(await pic(2));
+    // Listed again with nothing new: nothing asked again.
+    await page.evaluate("so.saved(true, [['s0', 'aa'], ['s1', undefined], ['s2', 'none']])");
+    await settle();
+    expect(await savedAsked()).toEqual([]);
+    // Saved again: a new token, a new picture.
+    await page.evaluate("so.saved(true, [['s0', 'bbb'], ['s1', 'cccc'], ['s2', 'none']])");
+    await settle();
+    expect((await savedAsked()).sort()).toEqual(['s0.bbb', 's1.cccc']);
+    expect([await savedSrc('s0'), await savedSrc('s1')]).toEqual([await pic(3), await pic(4)]);
   });
 });

@@ -10,13 +10,20 @@
  * one it describes. Removing takes the card first. A package no card names is swept when its component is next saved or
  * removed. Inserting or removing names the generation the panel showed, so a menu opened before a newer save never
  * acts on that save.
+ *
+ * Its picture for Insert (#2205) is `{id}.{thumb}.png`, photographed from the project it was saved from once the save
+ * has landed. Every save gives the card a new `thumb`, so a picture of the copy saved before never shows for the new
+ * one, and a picture is written only while the card still names it: one that lands after the component was removed or
+ * saved again writes nothing. Renaming in the library writes a new package generation with the new name and keeps the
+ * picture.
  */
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { SavedInsertPlace } from '@shared/api';
 import { validateOperation } from '@shared/ops';
-import type { PackagedDefinition } from '@engine/component-package';
-import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_DEFINITIONS } from '@shared/component-package';
+import { migratePackage, packagedDefinitions, type PackagedDefinition } from '@engine/component-package';
+import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, decodeComponentPackage } from '@shared/component-package';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, removeDurable, sha } from './project/fsutil';
 
@@ -27,6 +34,15 @@ const SAVED_ID = /^sc_[A-Za-z0-9]{8,32}$/;
 const DIGEST = /^[a-f0-9]{24}$/;
 /** The largest card read or written: room for a package's every component and what each renders. */
 const MAX_CARD_BYTES = 1024 * 1024;
+/** A saved component's picture token: a new one for each save. */
+const THUMB = /^[a-f0-9]{16}$/;
+const THUMB_SUFFIX = '.png';
+/** The largest picture kept or read: far more than a 320 by 200 thumbnail takes. */
+const MAX_THUMB_BYTES = 2 * 1024 * 1024;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const isPng = (b: Buffer) => b.length > PNG_SIGNATURE.length && b.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
+/** The longest name a saved component is given in the library: a project component's own limit. */
+export const SAVED_NAME_MAX = 60;
 
 /** A saved component, as its card on disk keeps it: what the panel shows, and what it needs to say more. */
 export interface SavedCard {
@@ -44,11 +60,17 @@ export interface SavedCard {
   from?: string;
   /** The project and component it was saved from: saving the same one again replaces it rather than adding another. */
   origin: { projectId: string; definitionId: string };
+  /** The token of its picture (see thumbPath), new with each save; the picture is there once it has been photographed. */
+  thumb?: string;
+  /** Renamed in the library: saving it again from its project keeps this name rather than the project's. */
+  renamed?: true;
 }
 type Card = SavedCard;
 
 export const isSavedId = (id: unknown): id is string => typeof id === 'string' && SAVED_ID.test(id);
 export const isDigest = (d: unknown): d is string => typeof d === 'string' && DIGEST.test(d);
+export const isThumbToken = (t: unknown): t is string => typeof t === 'string' && THUMB.test(t);
+const thumbPath = (root: string, id: string, thumb: string) => join(root, `${id}.${thumb}${THUMB_SUFFIX}`);
 const cardPath = (root: string, id: string) => join(root, `${id}${CARD_SUFFIX}`);
 /** Where the package generation `digest` of saved component `id` is. Throws for anything that isn't one. */
 export function packagePath(root: string, id: string, digest: string): string {
@@ -87,6 +109,8 @@ function readCard(raw: string, id: string): Card | null {
   if (!isRecord(origin) || !text(origin.projectId, 200) || !text(origin.definitionId, 200)) return null;
   if (c.description !== undefined && !text(c.description, 1000)) return null;
   if (c.from !== undefined && !text(c.from, 200)) return null;
+  if (c.thumb !== undefined && !isThumbToken(c.thumb)) return null;
+  if (c.renamed !== undefined && c.renamed !== true) return null;
   return {
     id,
     digest: c.digest,
@@ -96,7 +120,9 @@ function readCard(raw: string, id: string): Card | null {
     definitions: definitions as PackagedDefinition[],
     savedAt: c.savedAt as string,
     ...(c.from ? { from: c.from as string } : {}),
-    origin: { projectId: origin.projectId as string, definitionId: origin.definitionId as string }
+    origin: { projectId: origin.projectId as string, definitionId: origin.definitionId as string },
+    ...(c.thumb ? { thumb: c.thumb } : {}),
+    ...(c.renamed ? { renamed: true as const } : {})
   };
 }
 
@@ -156,6 +182,11 @@ export interface SaveInput {
   /** The project's name, for the row's line. */
   from?: string;
   origin: { projectId: string; definitionId: string };
+  /**
+   * Update in library (#2205): the generation the panel listed, which this save replaces. Refused (SaveStale) when the
+   * component was removed or saved again since, so a stale menu never brings back a removed one or replaces a newer one.
+   */
+  replaces?: string;
 }
 
 /** Changes to the library, one at a time: two saves of one component never interleave their files. */
@@ -167,15 +198,44 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Remove the package generations of saved component `id` other than `keep` (none kept when it is null), as far as it
- * can: tidying never fails what it follows, and whatever is left is swept next time.
+ * Remove the package generations and pictures of saved component `id` other than the ones `keep` names (none kept when
+ * it is null), as far as it can: tidying never fails what it follows, and whatever is left is swept next time.
  */
-async function sweep(root: string, id: string, keep: string | null): Promise<void> {
+async function sweep(root: string, id: string, keep: Pick<Card, 'digest' | 'thumb'> | null): Promise<void> {
   const names = await fs.readdir(root).catch(() => [] as string[]);
   for (const name of names) {
-    if (!name.startsWith(`${id}.`) || !name.endsWith(COMPONENT_PACKAGE_SUFFIX)) continue;
-    const digest = name.slice(id.length + 1, -COMPONENT_PACKAGE_SUFFIX.length);
-    if (isDigest(digest) && digest !== keep) await fs.rm(join(root, name), { force: true }).catch(() => undefined);
+    if (!name.startsWith(`${id}.`)) continue;
+    if (name.endsWith(COMPONENT_PACKAGE_SUFFIX)) {
+      const digest = name.slice(id.length + 1, -COMPONENT_PACKAGE_SUFFIX.length);
+      if (isDigest(digest) && digest !== keep?.digest) await fs.rm(join(root, name), { force: true }).catch(() => undefined);
+    } else if (name.endsWith(THUMB_SUFFIX)) {
+      const thumb = name.slice(id.length + 1, -THUMB_SUFFIX.length);
+      if (isThumbToken(thumb) && thumb !== keep?.thumb) await fs.rm(join(root, name), { force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * The package text with its component (the root) given `name`, checked to read back as a package: only the name
+ * changes, whatever else the text holds. Throws when it doesn't read back.
+ */
+export function renamePackageText(text: string, name: string): string {
+  const raw: unknown = JSON.parse(text);
+  const rootId = isRecord(raw) ? raw.rootId : undefined;
+  const defs = isRecord(raw) && Array.isArray(raw.definitions) ? raw.definitions : [];
+  const root = defs.find((d: unknown): d is Record<string, unknown> => isRecord(d) && d.id === rootId);
+  if (!root) throw new Error('its package could not be read.');
+  root.name = name;
+  const out = `${JSON.stringify(raw, null, 2)}\n`;
+  if (Buffer.byteLength(out) > MAX_PACKAGE_BYTES) throw new Error('its package is too large.');
+  migratePackage(decodeComponentPackage(out));
+  return out;
+}
+
+/** A save, rename or update asked for a generation that is no longer the one the library has (removed, or saved again). */
+export class SaveStale extends Error {
+  constructor() {
+    super('Changed');
   }
 }
 
@@ -196,25 +256,32 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
   return serial(async () => {
     if (stillWanted && !stillWanted()) throw new SaveCanceled();
     const id = savedIdFor(input.origin.projectId, input.origin.definitionId);
-    const replaced = !!(await cardOf(root, id));
+    const before = await cardOf(root, id);
+    const replaced = !!before;
+    if (input.replaces !== undefined && before?.digest !== input.replaces) throw new SaveStale();
+    // A name given in the library stays: the package is saved under it.
+    const name = before?.renamed ? before.name : input.name;
+    const pkgText = name === input.name ? input.text : renamePackageText(input.text, name);
     const card: Card = {
       id,
-      digest: sha(input.text).slice(0, 24),
-      name: input.name,
+      digest: sha(pkgText).slice(0, 24),
+      name,
       ...(input.description ? { description: input.description.slice(0, 1000) } : {}),
       role: input.role,
       definitions: input.definitions,
       savedAt: new Date().toISOString(),
       ...(input.from ? { from: input.from.slice(0, 200) } : {}),
-      origin: input.origin
+      origin: input.origin,
+      thumb: randomBytes(8).toString('hex'),
+      ...(before?.renamed ? { renamed: true as const } : {})
     };
     const cardText = `${JSON.stringify(card, null, 2)}\n`;
     if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('it needs more components than one saved component can list.');
     // Asked again as the first file is written: the earlier copy was read meanwhile.
     if (stillWanted && !stillWanted()) throw new SaveCanceled();
-    await atomicWrite(savedPackagePath(root, card), input.text);
+    await atomicWrite(savedPackagePath(root, card), pkgText);
     await atomicWrite(cardPath(root, id), cardText);
-    await sweep(root, id, card.digest);
+    await sweep(root, id, card);
     return { card, replaced };
   });
 }
@@ -239,6 +306,62 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
     return 'removed';
   });
 }
+
+/**
+ * Rename generation `digest` of saved component `id` in the library: its package is written again with the new name
+ * (inserting it names the component that way, and Export writes that), then its card, which keeps its picture and
+ * remembers the name, so saving it again from its project keeps it. `changed` when the library has another generation
+ * now, `gone` when it has none.
+ */
+export function renameSaved(root: string, id: string, digest: string, name: string): Promise<{ result: 'renamed'; card: SavedCard } | { result: 'changed' | 'gone' }> {
+  return serial(async () => {
+    const n = name.trim();
+    if (!n || n.length > SAVED_NAME_MAX) throw new Error(n ? `Names can be up to ${SAVED_NAME_MAX} characters.` : 'Enter a component name.');
+    const card = isSavedId(id) ? await cardOf(root, id) : null;
+    if (!card || !(await hasPackage(root, card))) return { result: 'gone' as const };
+    if (card.digest !== digest) return { result: 'changed' as const };
+    if (n === card.name) return { result: 'renamed' as const, card };
+    const stored = await readRegularFile(savedPackagePath(root, card), MAX_PACKAGE_BYTES);
+    // Only the package the card describes is renamed: one changed on disk since is never taken on as the saved copy.
+    if (sha(stored).slice(0, 24) !== card.digest) throw new Error('its saved copy has changed on disk. Save it to your library again.');
+    const text = renamePackageText(stored.toString('utf8'), n);
+    const pkg = migratePackage(decodeComponentPackage(text));
+    const next: Card = { ...card, digest: sha(text).slice(0, 24), name: n, definitions: packagedDefinitions(pkg.definitions), renamed: true };
+    const cardText = `${JSON.stringify(next, null, 2)}\n`;
+    if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('its card could not be written.');
+    await atomicWrite(savedPackagePath(root, next), text);
+    await atomicWrite(cardPath(root, id), cardText);
+    await sweep(root, id, next);
+    return { result: 'renamed' as const, card: next };
+  });
+}
+
+/**
+ * Keep `png` as the picture of saved component `id`, only while its card still names picture `thumb`: one photographed
+ * for a copy since removed, saved again or replaced writes nothing. Says whether it was kept.
+ */
+export function keepSavedThumb(root: string, id: string, thumb: string, png: Buffer): Promise<boolean> {
+  return serial(async () => {
+    if (!isThumbToken(thumb) || !isPng(png) || png.length > MAX_THUMB_BYTES) return false;
+    const card = isSavedId(id) ? await cardOf(root, id) : null;
+    if (!card || card.thumb !== thumb) return false;
+    await atomicWrite(thumbPath(root, id, thumb), png, { durable: false });
+    return true;
+  });
+}
+
+/** The picture `thumb` of saved component `id`, while its card names it and it is there as a PNG, else null. */
+export async function readSavedThumb(root: string, id: string, thumb: string): Promise<Buffer | null> {
+  if (!isSavedId(id) || !isThumbToken(thumb)) return null;
+  const card = await cardOf(root, id);
+  if (!card || card.thumb !== thumb) return null;
+  const png = await readRegularFile(thumbPath(root, id, thumb), MAX_THUMB_BYTES).catch(() => null);
+  return png && isPng(png) ? png : null;
+}
+
+/** Whether saved component `id` has its picture `thumb` on disk, as a plain file. */
+export const hasSavedThumb = async (root: string, card: Pick<SavedCard, 'id' | 'thumb'>): Promise<boolean> =>
+  !!card.thumb && !!(await fs.lstat(thumbPath(root, card.id, card.thumb)).catch(() => null))?.isFile();
 
 /**
  * Where the renderer asked a saved component to go, checked as the place of an ordinary insert is, or null when it

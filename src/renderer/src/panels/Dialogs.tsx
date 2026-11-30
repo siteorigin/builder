@@ -1,7 +1,7 @@
 import './Dialogs.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bookmark, Box, Check, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileText, FolderSync, History, House, Info, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
+import { ArrowRightLeft, Bookmark, Box, Check, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
 import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { AiTurnReview, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
@@ -1319,6 +1319,78 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
           <strong>{shown.name || 'This component'}</strong> has been deleted, so there is nothing to rename.
         </GoneNotice>
       )}
+    </Modal>
+  );
+}
+
+/**
+ * Rename a component in the personal library (#2205): the name Insert lists it under in every project, and the name
+ * it takes when it is inserted or exported. Projects that inserted it keep their own copies and names.
+ */
+export function RenameSavedModal({ entry }: { entry: { id: string; digest: string; name: string } }) {
+  const [name, setName] = useState(entry.name);
+  const [busy, setBusy] = useState(false);
+  const input = useSelectedOnOpen();
+  const close = useCloseOwn();
+  const ready = !!name.trim() && !busy;
+  const save = async () => {
+    if (!ready) return;
+    const n = name.trim();
+    if (n === entry.name) return close();
+    setBusy(true);
+    const r = await api.project.renameSavedComponent(entry.id, entry.digest, n).catch((e: Error) => ({ ok: false, changed: false, message: `It couldn’t be renamed: ${e.message}` }));
+    if (r.ok || r.changed) setState({ libraryVersion: getState().libraryVersion + 1 });
+    if (!r.ok) {
+      setBusy(false);
+      if (r.message) toast(r.message, r.changed ? 'info' : 'error');
+      if (r.changed) close();
+      return;
+    }
+    close();
+  };
+  const nameError = name.trim() ? undefined : 'Enter a component name.';
+  return (
+    <Modal
+      title="Rename saved component"
+      icon={<Badge icon={<Pencil />} />}
+      onClose={close}
+      busy={busy}
+      describedBy="rename-saved-desc rename-saved-subject"
+      footer={
+        <>
+          <button className="btn" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={!ready} onClick={() => void save()}>
+            {busy ? 'Renaming…' : 'Rename'}
+          </button>
+        </>
+      }
+    >
+      <div className="authoring-form">
+        <FormStatus text={busy ? 'Renaming component' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
+        <p id="rename-saved-desc" className="confirm-lead">
+          The new name shows in Insert in every project, and is the name it takes when you insert or export it. Projects it was inserted into keep their own copies.
+        </p>
+        <Subject id="rename-saved-subject" icon={<Library />} name={entry.name} note="In your personal library" />
+        <Field label="Component name" hint={nameHint(name, 'Shown in Insert under Saved across projects.')} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
+          <input
+            ref={input}
+            className="input"
+            autoFocus
+            readOnly={busy}
+            aria-required="true"
+            maxLength={NAME_MAX}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || isImeComposing(e)) return;
+              e.preventDefault();
+              void save();
+            }}
+          />
+        </Field>
+      </div>
     </Modal>
   );
 }

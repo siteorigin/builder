@@ -971,10 +971,19 @@ function registerIpc() {
   handle('project:importComponent', () => controller.importComponent());
   // The personal component library (#372): files the main process names, in its own folder.
   handle('project:savedComponents', (opening: unknown) => (typeof opening === 'string' ? controller.savedComponents(opening) : []));
-  handle('project:saveComponentToLibrary', (id: unknown, opening: unknown) =>
-    typeof id === 'string' && typeof opening === 'string' ? controller.saveComponentToLibrary(id, opening) : { ok: false, message: 'That component is no longer in this project.' }
+  handle('project:saveComponentToLibrary', (id: unknown, opening: unknown, replaces?: unknown) =>
+    typeof id === 'string' && typeof opening === 'string' && (replaces === undefined || typeof replaces === 'string')
+      ? controller.saveComponentToLibrary(id, opening, undefined, replaces)
+      : { ok: false, message: 'That component is no longer in this project.' }
   );
   handle('project:removeSavedComponent', (id: unknown, digest: unknown) => controller.removeSavedComponent(String(id ?? ''), String(digest ?? '')));
+  handle('project:savedComponentThumb', (id: unknown, thumb: unknown) => (typeof id === 'string' && typeof thumb === 'string' ? controller.savedComponentThumb(id, thumb) : null));
+  handle('project:renameSavedComponent', (id: unknown, digest: unknown, name: unknown) =>
+    typeof id === 'string' && typeof digest === 'string' && typeof name === 'string' ? controller.renameSavedComponent(id, digest, name) : { ok: false, changed: true, message: 'That component is no longer in your library.' }
+  );
+  handle('project:exportSavedComponent', (id: unknown, digest: unknown) =>
+    typeof id === 'string' && typeof digest === 'string' ? controller.exportSavedComponent(id, digest) : { ok: false, changed: true, message: 'That component is no longer in your library.' }
+  );
   handle('project:insertSavedComponent', (id: unknown, digest: unknown, place: unknown, opening: unknown, revision: unknown) => {
     const at = readInsertPlace(place);
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };

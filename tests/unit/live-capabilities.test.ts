@@ -101,6 +101,8 @@ const HOST_ONLY_METHODS = [
   'project.exportReviewSheet',
   'project.exportComponent',
   'project.importComponent',
+  'project.renameSavedComponent',
+  'project.exportSavedComponent',
   'project.importAssets',
   'project.readSource',
   'project.generatedSource',
