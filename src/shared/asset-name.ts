@@ -12,12 +12,13 @@ export const nameFromStem = (stem: string, kind: AssetRecord['kind']): string =>
 
 /**
  * The default name for a record's file: from the name it was imported under, or, for a record without one, from its
- * stored file's, less the content hash the library ends it with.
+ * stored file's, less the start of its content hash, which the library ends it with. Other digits are part of the name.
  */
-export function defaultAssetName({ originalName, file, kind }: Pick<AssetRecord, 'originalName' | 'file' | 'kind'>): string {
+export function defaultAssetName({ originalName, file, hash, kind }: Pick<AssetRecord, 'originalName' | 'file' | 'hash' | 'kind'>): string {
   const name = originalName || file.slice(file.lastIndexOf('/') + 1);
   // As Node's extname splits it: a name that is all extension (".notes") is its own stem.
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  return nameFromStem(originalName ? stem : stem.replace(/-[a-f0-9]{8}$/, ''), kind);
+  const suffix = `-${hash.slice(0, 8)}`;
+  return nameFromStem(!originalName && stem.endsWith(suffix) ? stem.slice(0, -suffix.length) : stem, kind);
 }

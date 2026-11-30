@@ -309,8 +309,8 @@ describe('linking to a document', () => {
   it('renames a document still named for its old file after its new one, and keeps a name the author chose (#2261)', () => {
     const { s } = withGuide();
     const named = (name: string, originalName: string | undefined, file = 'static/assets/2025-safety-handbook-1a2b3c4d.pdf') => {
-      const state = applyOperations(s, [{ type: 'asset.add', asset: { id: 'a_hand', name, file, mime: 'application/pdf', bytes: 1, hash: 'h5', kind: 'document', ...(originalName ? { originalName } : {}), createdAt: '' } }]).state;
-      return (next: { file: string; originalName?: string }) => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_hand', mime: 'application/pdf', bytes: 2, hash: 'h6', ...next }]).state.assets.assets.a_hand.name;
+      const state = applyOperations(s, [{ type: 'asset.add', asset: { id: 'a_hand', name, file, mime: 'application/pdf', bytes: 1, hash: '1a2b3c4d'.repeat(8), kind: 'document', ...(originalName ? { originalName } : {}), createdAt: '' } }]).state;
+      return (next: { file: string; originalName?: string }) => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_hand', mime: 'application/pdf', bytes: 2, hash: '9f8e7d6c'.repeat(8), ...next }]).state.assets.assets.a_hand.name;
     };
     const next = { file: 'static/assets/2026-safety-handbook-9f8e7d6c.pdf', originalName: '2026-Safety-Handbook.pdf' };
     expect(named('2025 Safety Handbook', '2025-Safety-Handbook.pdf')(next)).toBe('2026 Safety Handbook');
@@ -318,6 +318,9 @@ describe('linking to a document', () => {
     // A record with no original name is known by its stored file, as the new one is when it comes without a name.
     expect(named('2025 safety handbook', undefined)(next)).toBe('2026 Safety Handbook');
     expect(named('2025 safety handbook', undefined)({ file: next.file })).toBe('2026 safety handbook');
+    // Eight digits that are not the file's own content hash are part of its name: a date, say.
+    expect(named('report 20260101', undefined, 'static/assets/report-20260101.pdf')(next)).toBe('2026 Safety Handbook');
+    expect(named('report', undefined, 'static/assets/report-20260101.pdf')(next)).toBe('report');
     // The original name decides when there is one: a name that only matches the stored file's was typed by the author.
     expect(named('2025 safety handbook', '2025-Safety-Handbook.pdf')(next)).toBe('2025 safety handbook');
     // A file whose name says nothing leaves the plain name an import would give it, and that is refreshed in turn.
