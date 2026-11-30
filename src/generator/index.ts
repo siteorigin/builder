@@ -46,7 +46,7 @@ import type {
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
-import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -1867,6 +1867,8 @@ function sortedDefs(state: ProjectState): ComponentDefinition[] {
 interface EmitCtx {
   /** On an entry's page: the layout's rich texts that show the entry's own text, which ARTICLE_STYLE styles. */
   articleBody?: ReadonlySet<string>;
+  /** On an entry's page: the layout's links to the entries beside it and the nav naming them, by node ID (ENTRY_NAV_CLASS). */
+  entryNav?: ReadonlySet<string>;
   /**
    * In the shared header: the placements whose menu ends with the language switcher's links (see ./language-switcher),
    * and the expression that gives those links for the page shown.
@@ -2777,6 +2779,7 @@ function classExpr(ctx: EmitCtx, node: GraphNode, extra: string[] = []): string 
     return `{[${parts.join(', ')}]}`;
   }
   const parts = [js(pageNodeClass(node.id)), ...detached, ...extra];
+  if (ctx.entryNav?.has(node.id)) parts.push(js(ENTRY_NAV_CLASS));
   return `{[${parts.join(', ')}]}`;
 }
 
@@ -5623,7 +5626,8 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     rctx: { state, entry: { collectionId, entryId } },
     indent: 0,
     locals: new Map(),
-    articleBody: articleBodyIds(collection)
+    articleBody: articleBodyIds(collection),
+    entryNav: entryNavIds(collection)
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, tree, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
@@ -5706,6 +5710,26 @@ function articleBodyIds(collection: { settings: { template?: unknown } }): Set<s
   const ids = new Set<string>();
   for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {}))
     if (n && n.kind === 'text' && n.rich && isBinding(n.text) && (n.text as { $entry?: unknown }).$entry === 'body') ids.add(n.id);
+  return ids;
+}
+
+/**
+ * The class of an entry page's links to the entries listed beside it, and of the nav its layout names for them: ways
+ * around the site that a theme can leave out of print.
+ */
+const ENTRY_NAV_CLASS = 'so-entry-nav';
+
+/**
+ * The nodes of a collection's layout that take ENTRY_NAV_CLASS, by node ID: links to the previous or next entry
+ * (`{ $entry: 'prevEntry' }`, `{ $entry: 'nextEntry' }`), wherever the author put them, and an element named for them
+ * (`ariaLabel: { $entry: 'entryNavLabel' }`).
+ */
+function entryNavIds(collection: { settings: { template?: unknown } }): Set<string> {
+  const nodes = (collection.settings.template as { nodes?: Record<string, GraphNode> } | undefined)?.nodes;
+  const ids = new Set<string>();
+  const bound = (v: unknown, fields: readonly string[]) => isEntryBinding(v) && fields.includes(v.$entry);
+  for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {}))
+    if ((n?.kind === 'link' && bound(n.link, ['prevEntry', 'nextEntry'])) || (n?.kind === 'element' && bound(n.ariaLabel, ['entryNavLabel']))) ids.add(n.id);
   return ids;
 }
 
