@@ -74,7 +74,8 @@ export type StyleTokenRef = { token: string; alpha?: number };
 /**
  * A library image painted behind an element's content (a hero's photograph): how it fills the box (`cover`, the
  * default, or `contain`), the point that stays in view when it is cropped ("X% Y%", centred by default) and an
- * optional scrim, a colour or one gradient painted over it so text on top stays readable. Only the `backgroundImage`
+ * optional scrim, a colour (which may follow a site colour by its variable) or one gradient painted over it so text on
+ * top stays readable. Only the `backgroundImage`
  * style property holds one (see shared/background-image.ts); it never names a token.
  */
 export type BackgroundImageValue = { assetId: string; size?: 'cover' | 'contain' | 'tile'; tileSize?: number; position?: string; scrim?: string; token?: never };

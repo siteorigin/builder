@@ -118,10 +118,21 @@ describe('the backgroundImage value', () => {
     expect(validateStyleValue('backgroundImage', { assetId: '' })).toMatch(/assetId/);
     expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', size: 'stretch' } as never)).toMatch(/cover/);
     expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', position: '120% 10%' })).toMatch(/percentages/);
-    // A scrim is a colour or one gradient spelled out in full: it never fetches anything, stacks layers, names a
-    // variable (one naming nothing, or the picture itself, would make the browser drop the picture) or leaves a colour
-    // to be read at run time.
+    // A scrim is a colour or one gradient: it never fetches anything, stacks layers, names a variable other than a site
+    // colour's (one naming the picture itself would make the browser drop the picture) or leaves a colour to be read
+    // at run time. A site colour's variable, alone or mixed, follows the dark palette (#2330).
     for (const scrim of [
+      'var(--so-color-brand)',
+      'linear-gradient(var(--so-color-fade), #000)',
+      'color-mix(in srgb, var(--so-color-background) 80%, transparent)',
+      'color-mix(in oklab, #000 40%, var(--so-color-brand))',
+      'color-mix(in srgb, red, blue)',
+      'linear-gradient(to bottom, color-mix(in srgb, var(--so-color-background) 90%, transparent), transparent 70%)',
+      'oklch(0.2 0.05 260 / 0.6)',
+      'oklch(20% 0.05 260deg)',
+      'oklab(0.3 -0.02 0.04 / 50%)',
+      'lch(30 20 120)',
+      'lab(30 10 -20 / 0.4)',
       'rgb(0 0 0 / 0.5)',
       'rgb(0% 0% 0% / 50%)',
       'hsl(210deg 40% 20%)',
@@ -141,9 +152,21 @@ describe('the backgroundImage value', () => {
       'image-set(url(/x.jpg) 1x)',
       'linear-gradient(#000, #fff), linear-gradient(#fff, #000)',
       'linear-gradient(#000, #fff), #000',
-      'var(--so-color-brand)',
       'linear-gradient(var(--so-bg-image), black)',
-      'linear-gradient(var(--so-color-fade), #000)',
+      `var(${fileVar('a_hero')})`,
+      'var(--so-color-brand, #000)',
+      'var(--so-space-lg)',
+      'color-mix(in srgb, var(--so-bg-image), transparent)',
+      'color-mix(in srgb, color-mix(in srgb, red, blue), transparent)',
+      'color-mix(in oklch longer hue, red, blue)',
+      'color-mix(in srgb, red 0%, blue 0%)',
+      'color-mix(in srgb, red 120%, blue)',
+      'color-mix(in srgb, red, blue, green)',
+      'color-mix(srgb, red, blue)',
+      'color-mix(in srgb, url(/x.jpg), red)',
+      'oklch(0.2, 0.05, 260)',
+      'oklch(0.2 0.05 calc(260deg))',
+      'oklch(0.2 0.05)',
       'rgb(from red r g b)',
       '#00000',
       'linear-gradient(90deg in hsl longer hue, #f00, #00f)',
@@ -311,6 +334,37 @@ describe('a tiled background image', () => {
     expect(tiled).toContain(`var(${fileVar('a_hero', 768)});`);
     expect(own).toContain(`${fileVar('a_hero')}: url("/assets/harbour-1a2b3c4d.jpg");`);
     expect(own).toContain(`${fileVar('a_hero', 768)}: image-set(`);
+  });
+});
+
+describe('a scrim that follows a site colour (#2330)', () => {
+  const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
+  const band = `.${pageNodeClass('n_band')}`;
+
+  it('is stored and written as the variable, so the dark palette repaints it', () => {
+    const s = setBg(studio(), { assetId: 'a_hero', scrim: FADE });
+    expect(home(s).nodes.n_band.styles?.base?.backgroundImage).toEqual({ assetId: 'a_hero', scrim: FADE });
+    expect(generateSiteCss(s)).toContain(`${band} {\n\t--so-bg-image: linear-gradient(${FADE}, ${FADE}), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;`);
+  });
+
+  it('refuses a site colour the site doesn’t have, and paints the picture alone if one goes missing', () => {
+    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(/--so-color-nowhere, which is not one of the site's colors/);
+    const s = studio();
+    home(s).nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_hero', size: 'contain', scrim: 'linear-gradient(var(--so-color-nowhere), #000)' } } };
+    const css = generateSiteCss(s);
+    // The picture, its own size and nothing of the scrim: a variable naming nothing would take the picture with it.
+    expect(css).toContain(`${band} {\n\t--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: contain;\n\t--so-bg-position: 50% 50%;\n\t--so-bg-repeat: no-repeat;`);
+    expect(css).not.toContain('--so-color-nowhere');
+    const found = validateState(s).filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d));
+    expect(found.map((d) => [d.severity, d.code, d.site])).toEqual([['warning', 'STYLE_VALUE_INVALID', 'n_band|own|base|backgroundImage']]);
+    expect(found[0].message).toMatch(/overlay names --so-color-nowhere/);
+  });
+
+  it('keeps a custom colour a scrim names from being removed', () => {
+    let s = apply(studio(), [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
+    const teal = s.tokens.custom.find((t) => t.label === 'Teal')!;
+    s = setBg(s, { assetId: 'a_hero', scrim: `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)` });
+    expect(() => apply(s, [{ type: 'token.remove', tokenId: teal.id, detach: true }])).toThrow(`"Teal" is written into ${home(s).title}. Change those first.`);
   });
 });
 

@@ -24,6 +24,7 @@ import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/varia
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from './table';
+import { missingScrimColor } from './tokens';
 import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
 import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
@@ -1413,6 +1414,12 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           if (shape) out.push({ severity: 'error', code: 'STYLE_VALUE_INVALID', message: `${label}: ${shape} Nothing is written for it until it is fixed.`, owner, nodeId, site });
           else if (!asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: a background image references a missing asset. Nothing is written for it until another picture is chosen.`, owner, nodeId, site });
           else if (!isPictureAsset(asset)) out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: a background image shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`, owner, nodeId, site });
+          else {
+            // The generator leaves out an overlay naming a colour the site doesn't have, and paints the picture alone.
+            const scrim = (v as BackgroundImageValue).scrim;
+            const missing = typeof scrim === 'string' ? missingScrimColor(state, scrim) : undefined;
+            if (missing) out.push({ severity: 'warning', code: 'STYLE_VALUE_INVALID', message: `${label}: a background image's overlay names ${missing}, which is not one of the site's colors, so the picture shows without its overlay until it is changed.`, owner, nodeId, site });
+          }
           continue;
         }
         if (isStylePropRef(v)) {

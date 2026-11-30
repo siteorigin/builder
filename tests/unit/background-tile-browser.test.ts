@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateSiteCss, pageNodeClass } from '@generator/index';
+import { effectiveTokens, generateSiteCss, pageNodeClass } from '@generator/index';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://tile.test';
@@ -142,7 +142,7 @@ const ENTRY = [
   'function Host() {',
   "  const inherited = location.search === '?inherited';",
   "  const [value, setValue] = useState(inherited ? undefined : { assetId: 'a_grain', position: '30% 20%', scrim: '#0008' });",
-  "  return h(BackgroundImageControl, { label: 'Background image', value, underText: '', under: inherited ? { assetId: 'a_grain', size: 'tile', tileSize: 64 } : undefined, underFrom: 'From All sizes', scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });",
+  "  return h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', under: inherited ? { assetId: 'a_grain', size: 'tile', tileSize: 64 } : undefined, underFrom: 'From All sizes', scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -181,10 +181,11 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
     page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     const project = JSON.stringify(studio()).replace(/</g, '\\u003c');
+    const tokens = JSON.stringify(effectiveTokens(studio())).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   }, 180_000);

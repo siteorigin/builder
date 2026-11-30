@@ -155,6 +155,66 @@ function colorReader(tokens: TokenDef[]) {
   };
 }
 
+/**
+ * A scrim that is one colour, as it paints in this palette: a site colour's variable followed, and a color-mix() worked
+ * out where it can be (one with `transparent`, in any space, or two colours in srgb, mixed as a browser does, with
+ * premultiplied alpha). Null for anything else, which is then measured as an overlay that can't be known.
+ */
+function scrimColor(scrim: string, tokens: TokenDef[], read: (v: StyleValue | undefined) => Rgba | null): Rgba | null {
+  const color = (text: string): Rgba | null => {
+    const v = /^var\(\s*(--so-color-[A-Za-z0-9-]+)\s*\)$/.exec(text.trim());
+    if (!v) return parseColor(text);
+    const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === v[1]);
+    return t ? read({ token: t.id }) : null;
+  };
+  const mix = /^color-mix\(\s*in\s+([a-z0-9-]+)\s*,(.*)\)$/is.exec(scrim.trim());
+  if (!mix) return color(scrim);
+  const sides = splitArgs(mix[2]).map((side) => {
+    const m = /^(.*?)(?:\s+(\d+(?:\.\d+)?)%)?$/s.exec(side.trim())!;
+    return { text: m[1].trim(), share: m[2] === undefined ? undefined : Number(m[2]) / 100 };
+  });
+  if (sides.length !== 2) return null;
+  const [a, b] = sides;
+  // Shares as CSS reads them: a missing one is what the other leaves, both missing are half each; a total under 100%
+  // makes the mix see-through by that much.
+  const pa = a.share ?? (b.share === undefined ? 0.5 : 1 - b.share);
+  const pb = b.share ?? 1 - pa;
+  const total = pa + pb;
+  if (!(total > 0)) return null;
+  const scale = Math.min(1, total);
+  const clear = (x: { text: string }) => /^transparent$/i.test(x.text);
+  if (clear(a) || clear(b)) {
+    const [solid, share] = clear(a) ? [b, pb] : [a, pa];
+    const c = color(solid.text);
+    return c ? { ...c, a: c.a * (share / total) * scale } : null;
+  }
+  if (mix[1].toLowerCase() !== 'srgb') return null;
+  const [ca, cb] = [color(a.text), color(b.text)];
+  if (!ca || !cb) return null;
+  const [wa, wb] = [ca.a * (pa / total), cb.a * (pb / total)];
+  const alpha = wa + wb;
+  if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+  const ch = (k: 'r' | 'g' | 'b') => (ca[k] * wa + cb[k] * wb) / alpha;
+  return { r: ch('r'), g: ch('g'), b: ch('b'), a: alpha * scale };
+}
+
+/** A function's arguments, split at the commas outside any brackets. */
+function splitArgs(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (depth === 0 && ch === ',') {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
 /** `top` over a ground, as a ground: an opaque colour covers it; a see-through one is laid over both its ends. */
 function over(top: Rgba, ground: Ground | null): Ground | null {
   if (top.a >= 1) return { lo: top, hi: top, exact: true };
@@ -661,7 +721,7 @@ function treeContrast(
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;
           const scrim = typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string' ? (image as { scrim: string }).scrim.trim() : '';
-          const solid = scrim && !isGradient(scrim) ? parseColor(scrim) : null;
+          const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens, read) : null;
           if (!scrim) [next.ground, next.picture] = [null, 'bare'];
           else if (!solid) [next.ground, next.picture] = [null, 'gradient'];
           else {

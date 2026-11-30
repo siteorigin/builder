@@ -197,7 +197,7 @@ export const STYLE_VALUE: JsonSchema = {
         size: { type: 'string', enum: ['cover', 'contain', 'tile'], description: 'cover (the default) fills the box and crops; contain shows the whole picture; tile repeats it, for a pattern or grain.' },
         tileSize: { type: 'integer', minimum: TILE_SIZE.min, maximum: TILE_SIZE.max, description: 'tile only: the width of one tile in CSS pixels. Without it the picture keeps its own size.' },
         position: { type: 'string', description: 'The focus kept in view when cropped: "X% Y%" across and down, such as "50% 30%". Defaults to the center.' },
-        scrim: { type: 'string', description: 'A color such as "rgba(0, 0, 0, 0.55)" or one linear-gradient() painted over the picture, so text on top stays readable.' }
+        scrim: { type: 'string', description: 'A color such as "rgba(0, 0, 0, 0.55)" or one linear-gradient() painted over the picture, so text on top stays readable. "color-mix(in srgb, var(--so-color-background) 75%, transparent)" follows a site color in both palettes.' }
       },
       required: ['assetId'],
       additionalProperties: false

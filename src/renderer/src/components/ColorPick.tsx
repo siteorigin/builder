@@ -87,6 +87,7 @@ export function ColorPick({
   onOwn,
   presets,
   propId,
+  problemOf,
   label = 'Color',
   title,
   className = ''
@@ -105,6 +106,8 @@ export function ColorPick({
   presets?: ColorPreset[];
   /** The style property the colour is for, so the picker's text field takes what the property takes ('background' also takes a gradient). */
   propId?: string;
+  /** Why text typed in the picker can't be saved, for a colour that takes something other than a style property's (a scrim). */
+  problemOf?: (text: string) => { message: string } | null;
   /** What the colour is for, such as "Brand color": the swatch and the picker are named after it. */
   label?: string;
   title?: string;
@@ -219,6 +222,7 @@ export function ColorPick({
           onOwn={onOwn}
           presets={presets}
           propId={propId}
+          problemOf={problemOf}
           pick={pick}
           busy={() => inflight.current.length > 0}
           onClose={(refocus) => {
@@ -247,6 +251,7 @@ function ColorPopover({
   onOwn,
   presets,
   propId,
+  problemOf,
   pick,
   busy,
   onClose
@@ -262,6 +267,7 @@ function ColorPopover({
   onOwn?: () => unknown;
   presets?: ColorPreset[];
   propId?: string;
+  problemOf?: (text: string) => { message: string } | null;
   pick: (next: Hsva | string, withAlpha?: boolean) => void;
   busy: () => boolean;
   onClose: (refocus: boolean) => void;
@@ -571,7 +577,7 @@ function ColorPopover({
               {alphaProblem} Not saved.
             </div>
           )}
-          <ColorTextInput propId={propId} className="input sm mono color-pop-hex" errorClassName="color-pop-error" value={shown} ariaLabel={`${label} value`} onSave={(v) => take(v)} />
+          <ColorTextInput propId={propId} problemOf={problemOf} className="input sm mono color-pop-hex" errorClassName="color-pop-error" value={shown} ariaLabel={`${label} value`} onSave={(v) => take(v)} />
           {!!presets?.length && <Presets presets={presets} onChoose={take} />}
         </>
       )}

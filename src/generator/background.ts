@@ -13,7 +13,7 @@
  * page imports defines nothing, ships no picture, and its rules paint none; every rule keeps its place in the cascade.
  */
 import { backgroundImageError, backgroundPosition, isPictureAsset } from '@shared/background-image';
-import { isScrim } from '@shared/styles';
+import { isScrim, scrimVars } from '@shared/styles';
 import { stableHash } from '@shared/ids';
 import { copyMime } from '@shared/picture-formats';
 import type { AssetRecord, BackgroundImageValue, StyleValue } from '@shared/types';
@@ -88,11 +88,19 @@ function imageFor(asset: AssetRecord, original: string, span?: number): string {
   return `image-set(${used.map((c) => `${c.url} ${density(c)}x`).join(', ')})`;
 }
 
-/** What a background image paints with, from the library: the record and the original's address, or null when nothing can be painted. */
-function resolve(raw: StyleValue, assets: Record<string, AssetRecord>): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
+/**
+ * What a background image paints with, from the library: the record and the original's address, or null when nothing
+ * can be painted. A scrim naming a site colour the site doesn't have (`colors`: the variables its colours write) is
+ * left out: the variable would name nothing, and the browser would drop the picture with it.
+ */
+function resolve(raw: StyleValue, assets: Record<string, AssetRecord>, colors: ReadonlySet<string> = new Set()): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
   // Read again here: a hand-edited document never reached validation.
   if (backgroundImageError(raw, isScrim)) return null;
-  const value = raw as BackgroundImageValue;
+  let value = raw as BackgroundImageValue;
+  if (typeof value.scrim === 'string' && scrimVars(value.scrim).some((v) => !colors.has(v))) {
+    value = { ...value };
+    delete value.scrim;
+  }
   const asset = Object.hasOwn(assets, value.assetId) ? assets[value.assetId] : undefined;
   if (!asset || !isPictureAsset(asset)) return null;
   const original = fileUrl(asset.file);
@@ -146,11 +154,11 @@ function layers(r: NonNullable<ReturnType<typeof resolve>>, screen: number | und
 /**
  * The declarations a background image writes in one rule: its variables and the longhands that paint them. `span`
  * is the widest the screen can be where the rule applies (a phone's or tablet's rule picks a copy for it; without one,
- * the original). Nothing for a value that does not name a library image's file, a scrim outside its grammar, or a
- * hand-edited shape.
+ * the original); `colors`, the variables the site's colours write, which a scrim may name. Nothing for a value that
+ * does not name a library image's file, a scrim outside its grammar, or a hand-edited shape.
  */
-export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>): string[] {
-  const r = resolve(raw, assets);
+export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>, colors?: ReadonlySet<string>): string[] {
+  const r = resolve(raw, assets, colors);
   if (!r) return [];
   const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
   const own = placement(r.value, r.asset);
@@ -164,7 +172,7 @@ export function backgroundImageDecls(raw: StyleValue, assets: Record<string, Ass
  * sets, so the original is fetched only where a screen needs it. Written even when the size takes the original, so a
  * rule for every size that wins over another's keeps winning at each size. Null for a value that paints nothing.
  */
-export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>): string | null {
-  const r = resolve(raw, assets);
+export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>, colors?: ReadonlySet<string>): string | null {
+  const r = resolve(raw, assets, colors);
   return r ? `${BG_VARS.image}: ${layers(r, span, files)}` : null;
 }

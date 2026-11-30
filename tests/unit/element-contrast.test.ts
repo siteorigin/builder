@@ -287,6 +287,33 @@ describe('text over a background picture (#1489)', () => {
   });
 });
 
+describe('text over a picture whose overlay follows a site colour (#2330)', () => {
+  const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
+  const photo = (scrim: string, color: unknown) => page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+  /** The picture with this overlay and the site's own text colour, on a site whose visitors can switch to dark. */
+  const switchable = (scrim: string) => {
+    const s = page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color: { token: 'color.text' } } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+    s.tokens.colorSchemeMode = 'toggle';
+    s.tokens.darkOverrides = { 'color.background': '#111111', 'color.text': '#f5f5f5' };
+    return s;
+  };
+
+  it('measures it in each palette, as that palette paints it', () => {
+    expect(contrast(switchable(FADE))).toEqual([]);
+    // The fixed white overlay it replaces reads in light, and fails once the dark palette turns the text light.
+    expect(contrast(switchable('rgba(255, 255, 255, 0.75)')).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 19))).toEqual(['In the dark palette']);
+  });
+
+  it('works out a mix with transparent in any space and two colours in srgb, and leaves other mixes unmeasured', () => {
+    expect(contrast(photo('color-mix(in srgb, #000000 50%, #222222)', '#ffffff'))).toEqual([]);
+    expect(contrast(photo('color-mix(in oklab, transparent, #000000 65%)', '#ffffff'))).toEqual([]);
+    // Half black is Darken's 45% and a bit: light parts of the picture still show through.
+    expect(contrast(photo('color-mix(in srgb, #000000 50%, transparent)', '#ffffff')).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(contrast(photo('color-mix(in oklch, #000000, #222222)', '#ffffff')).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(contrast(photo('oklch(0.1 0 0)', '#ffffff'))).toEqual([]);
+  });
+});
+
 describe('the check as Project health runs it', () => {
   it('starts a page from the theme’s colours only when its body rule paints with them alone', () => {
     const ok = 'body { margin: 0; background: var(--so-color-background); color: var( --so-color-text ); }';

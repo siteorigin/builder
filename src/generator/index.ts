@@ -1057,6 +1057,8 @@ const ORDER = styleDeclOrder;
 /** What a background image is written from (see RuleOpts.media). */
 interface MediaOpts {
   assets: Record<string, AssetRecord>;
+  /** The variables the site's colours write (`--so-color-background`): the ones a scrim may name. */
+  colors: ReadonlySet<string>;
   /**
    * A design's rules: each picture is named by its file variable (see background.ts), whose value is kept here for
    * the design's own file to define. Without it (page rules, in site.css), each rule names its file.
@@ -1071,12 +1073,12 @@ interface MediaOpts {
  */
 function addBackgroundImage(rules: RuleSet, selector: string, value: StyleValue, scope: StyleScope, state: StyleState | null, media: MediaOpts, decls: string[], strong?: boolean) {
   const span = scope === 'phone' ? RANGE_WIDTHS.phone : scope === 'tablet' ? RANGE_WIDTHS.tablet : undefined;
-  const own = backgroundImageDecls(value, media.assets, span, media.files);
+  const own = backgroundImageDecls(value, media.assets, span, media.files, media.colors);
   if (!own.length) return;
   decls.push(...own);
   if (scope !== 'base') return;
   for (const size of ['phone', 'tablet'] as const) {
-    const at = backgroundImageAt(value, media.assets, RANGE_WIDTHS[size], media.files);
+    const at = backgroundImageAt(value, media.assets, RANGE_WIDTHS[size], media.files, media.colors);
     if (at) rules.copies[state ?? 'rest'][size].push(`${selector} {\n\t${strong ? important(at) : at};\n}`);
   }
 }
@@ -1398,7 +1400,15 @@ function designMedia(state: ProjectState, def: ComponentDefinition | undefined, 
 
 /** The background image options for an element that can carry one (see RuleOpts.media). */
 function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, string>): MediaOpts | undefined {
-  return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
+  return capable ? { assets: state.assets.assets, colors: colorVars(state), ...(files ? { files } : {}) } : undefined;
+}
+
+/** The variables the site's colours write, worked out once per project state. */
+const COLOR_VARS = new WeakMap<ProjectState, ReadonlySet<string>>();
+function colorVars(state: ProjectState): ReadonlySet<string> {
+  let out = COLOR_VARS.get(state);
+  if (!out) COLOR_VARS.set(state, (out = new Set(effectiveTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])))));
+  return out;
 }
 
 /** Whether a design, or a placement in it, sets a background image anywhere. */

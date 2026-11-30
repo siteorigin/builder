@@ -106,7 +106,7 @@ import { clone, definitionHash, freshListIds, installComponent, makeInstance, pl
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
-import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
+import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, missingScrimColor, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
 import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
 import { formDefaults, settleFormKeys } from './form-keys';
@@ -2921,6 +2921,10 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
   const a = own(state.assets.assets, value.assetId);
   if (!a) fail(`Background image: asset "${value.assetId}" does not exist.`);
   if (!isPictureAsset(a)) fail(`Background image: "${a!.name}" is not an image.`);
+  // A scrim may follow a site colour by its variable, but only one the site has: the generator leaves out a scrim
+  // naming anything else.
+  const missing = typeof value.scrim === 'string' ? missingScrimColor(state, value.scrim) : undefined;
+  if (missing) fail(`Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`);
 }
 
 /** Style rules a definition's variant sets on one of its nodes. */
