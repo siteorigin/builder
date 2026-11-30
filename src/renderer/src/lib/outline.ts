@@ -87,7 +87,7 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   const page: ElementRef = { owner: h.owner, instancePath: [], nodeId: h.nodeId };
   // A heading in a component inside the placed one: through the placements between, as the canvas selects it.
   if (h.instancePath?.length && h.defNodeId) return { owner: h.owner, instancePath: h.instancePath, nodeId: h.defNodeId, ...(h.partId ? { partId: h.partId } : {}) };
-  if (!h.direct || !h.defNodeId) return page;
+  if (!h.direct) return page;
   const tree = h.owner.kind === 'page' ? state.pages[h.owner.id] : h.owner.kind === 'shell' ? state.site.shell[h.owner.id as 'header' | 'footer'] : undefined;
   const node = tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -99,7 +99,7 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
     if (h.itemPath?.length) part.itemPath = h.itemPath;
     return isCodePart(state, part) ? part : page;
   }
-  if (!def?.tree || !Object.hasOwn(def.tree.nodes, h.defNodeId)) return page;
+  if (!h.defNodeId || !def?.tree || !Object.hasOwn(def.tree.nodes, h.defNodeId)) return page;
   const part: ElementRef = { owner: h.owner, instancePath: [h.nodeId], nodeId: h.defNodeId };
   const partId = partIdFor(def, h.defNodeId);
   if (partId) part.partId = partId;

@@ -144,7 +144,10 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   // The selected heading's row: the one picked here when it is among those that select it, else the first of them.
   const matching = rows.filter((r) => sameRef(selection, headingTarget(state, r.heading)));
   // The row picked here stays marked while the selection it made stands, also when that is its placement (editLevel).
-  const current = (picked?.selection === selection ? rows.find((r) => r.key === picked.key) : undefined) ?? matching[0];
+  const pickedRow = picked?.selection === selection ? rows.find((r) => r.key === picked.key) : undefined;
+  // Only while that row still selects it, or its level field's placement (editLevel): an edit can move the row's heading.
+  const stillPicked = pickedRow && (sameRef(selection, headingTarget(state, pickedRow.heading)) || (selection?.instancePath.length === 0 && levelField(state, pickedRow.heading)?.nodeId === selection.nodeId));
+  const current = (stillPicked ? pickedRow : undefined) ?? matching[0];
   // The one row that takes Tab: the one focus is on, else the selected heading's, else the first.
   const stop = (focused && rows.some((r) => r.key === focused) ? focused : null) ?? current?.key ?? rows[0]?.key;
 

@@ -4001,6 +4001,26 @@ export function partHeadings(state: ProjectState, part: ShellPart): OutlineHeadi
   return headingsIn(state, [[{ kind: 'shell', id: part }, state.site.shell[part]]]).outline;
 }
 
+const parentsOf = new WeakMap<ComponentDefinition, Map<string, string>>();
+/**
+ * The declared part (other than the root) a node of a shipped section's design is, or is the nearest one inside: the
+ * part a click on it in the canvas selects, as a team member's name heading inside its `name` part.
+ */
+function enclosingPart(def: ComponentDefinition, nodeId: string): string | undefined {
+  const nodes = def.tree?.nodes ?? {};
+  let parents = parentsOf.get(def);
+  if (!parents) {
+    parents = new Map();
+    for (const [id, n] of Object.entries(nodes)) for (const c of 'children' in n && Array.isArray(n.children) ? n.children : []) parents.set(c, id);
+    parentsOf.set(def, parents);
+  }
+  for (let at: string | undefined = nodeId; at; at = parents.get(at)) {
+    const partId = Object.entries(def.parts).find(([, part]) => part.nodeId === at)?.[0];
+    if (partId && partId !== 'root') return partId;
+  }
+  return undefined;
+}
+
 /** The headings `trees` render in turn, as collectHeadings reads them, and whether code among them shows headings that cannot be read. */
 function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean } {
   const out: OutlineHeading[] = [];
@@ -4069,7 +4089,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           const trail = (scope.trail ?? '').split('/').filter(Boolean);
           // A shipped section's code has none of the design's nodes to select: its placement is selected instead.
           if (!outlined && !scope.placement && trail.length > 1 && !trail.some((t) => t.includes('[')) && !scope.path?.length) where.instancePath = trail;
-          const partId = def && Object.entries(def.parts).find(([, part]) => part.nodeId === n.id)?.[0];
+          const partId = def && (outlined ? enclosingPart(def, n.id) : Object.entries(def.parts).find(([, part]) => part.nodeId === n.id)?.[0]);
           if (partId) where.partId = partId;
         }
         if (n.rich) {
@@ -4128,7 +4148,9 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           // Left out with its part, or the whole section, where the placement hides it at every size.
           if (codePartsHidden(def, n, ['root', 'heading'])) return;
           const level = levelOf(props.headingLevel);
-          return heading(props.heading, level, inDef ? {} : { levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
+          // Placed on the page, its heading is the part its contract declares, selected as a click on the canvas selects it.
+          const part = Object.hasOwn(def.parts, 'heading') ? { direct: true, partId: 'heading' } : {};
+          return heading(props.heading, level, inDef ? {} : { ...part, levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
         }
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';

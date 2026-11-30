@@ -229,13 +229,17 @@ describe('heading outline', () => {
     expect(at('Services')).toEqual({ owner, instancePath: [grid], nodeId: 'heading', partId: 'heading' });
     expect(at('Design')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['a'] });
     expect(at('Build')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['b'] });
-    // A heading its section's contract declares no part for is selected through its placement.
-    expect(at('Ada')).toEqual({ owner, instancePath: [], nodeId: team });
+    // A member's name heading sits inside the part that names them, picked for that member as the canvas picks it.
+    expect(at('Ada')).toEqual({ owner, instancePath: [team], nodeId: 'name', partId: 'name', itemPath: ['m'] });
     // The section's level is still opened in the Inspector on its placement, now that its heading selects the part.
     expect(levelField(r, own(r, home).find((h) => h.text === 'Services')!)).toEqual({ owner, nodeId: grid, prop: 'headingLevel', label: 'Heading level' });
+    // The plan comparison's heading, read from its code rather than a design, is its declared heading part too.
+    const compared = applyOperations(r, [{ type: 'node.insert', owner, componentId: 'pricing.compare', props: { heading: 'Compare plans', headingLevel: 'h2' } }]).state;
+    const compare = compared.pages[home].rootIds.at(-1)!;
+    expect(headingTarget(compared, own(compared, home).find((h) => h.text === 'Compare plans')!)).toEqual({ owner, instancePath: [compare], nodeId: compared.components[(compared.pages[home].nodes[compare] as InstanceNode).definitionId].parts.heading.nodeId, partId: 'heading' });
     // Cards a collection fills are its entries, which the canvas cannot pick one by one: the section is selected.
     const design = own(r, home).find((h) => h.text === 'Design')!;
-    (r.pages[home].nodes[grid] as InstanceNode).listSources = { items: {} } as InstanceNode['listSources'];
+    (r.pages[home].nodes[grid] as InstanceNode).listSources = { items: {} } as unknown as InstanceNode['listSources'];
     expect(headingTarget(r, design)).toEqual({ owner, instancePath: [], nodeId: grid });
   });
 

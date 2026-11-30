@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ElementRef } from '@shared/types';
+import type { ElementRef, InstanceNode } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 
@@ -104,7 +104,7 @@ describe.skipIf(!browserInstalled)('Layers → Headings on Foundation’s sectio
 
   it('selects the section’s heading and each card’s heading, and scrolls to each pick, a repeated one too', async () => {
     const owner = { kind: 'page', id: home };
-    const cards = (state.pages[home].nodes[grid] as { props: { items: Array<{ id: string; title: string }> } }).props.items;
+    const cards = (state.pages[home].nodes[grid] as InstanceNode).props.items as Array<{ id: string; title: string }>;
     const before = (await picked()).showSelection;
     await row('Everything your project').click();
     expect(await picked()).toEqual({ selection: { owner, instancePath: [grid], nodeId: 'heading', partId: 'heading' }, showSelection: before + 1 });
