@@ -495,12 +495,14 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
 
   /** Drag `names` (files, or text when none) over Welcome's main pane, and `drop` them where the cue then is. */
   const drag = async (type: 'dragenter' | 'dragover' | 'dragleave' | 'drop', names: string[] | null, selector = '.welcome-main') => {
-    const dataTransfer = await page.evaluateHandle((n) => {
+    // Built in the page, whose DOM this file's own types (Node's) do not have.
+    const dataTransfer = await page.evaluateHandle(`(() => {
       const dt = new DataTransfer();
-      if (n) for (const name of n) dt.items.add(new File(['x'], name));
+      const names = ${JSON.stringify(names)};
+      if (names) for (const name of names) dt.items.add(new File(['x'], name));
       else dt.setData('text/plain', 'Some words');
       return dt;
-    }, names);
+    })()`);
     await page.dispatchEvent(selector, type, { dataTransfer, bubbles: true, cancelable: true });
   };
 
@@ -544,17 +546,23 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('packsReady');
     await drag('dragenter', ['cafe-source.zip']);
     await expect.poll(() => visible('.welcome-drop')).toBe(true);
+    // Left before the drag moved onto the cue: Chromium tells what it was over last, the pane under the cue.
+    await drag('dragleave', ['cafe-source.zip'], '.welcome-main');
+    await expect.poll(() => count('.welcome-drop')).toBe(0);
+    // Left from over the cue itself.
+    await drag('dragenter', ['cafe-source.zip']);
+    await expect.poll(() => visible('.welcome-drop')).toBe(true);
     await drag('dragleave', ['cafe-source.zip'], '.welcome-drop');
     await expect.poll(() => count('.welcome-drop')).toBe(0);
     // An open on its way: a drop meanwhile starts no second one.
     expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
     await expect.poll(opens).toHaveLength(1);
-    await page.evaluate(() => {
+    await page.evaluate(`(() => {
       const dt = new DataTransfer();
       dt.items.add(new File(['x'], 'cafe-source.zip'));
-      const welcome = (globalThis as unknown as { document: { querySelector(s: string): { dispatchEvent(e: unknown): void } } }).document.querySelector('.welcome')!;
+      const welcome = document.querySelector('.welcome');
       for (const type of ['dragenter', 'drop']) welcome.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
-    });
+    })()`);
     expect(await count('.welcome-drop')).toBe(0);
     expect(await opens()).toHaveLength(1);
   });

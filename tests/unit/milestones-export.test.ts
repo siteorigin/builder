@@ -155,6 +155,25 @@ describe('a project handed over (#2405)', () => {
   });
 });
 
+describe('a project handed over with a note (#2406)', () => {
+  it.each(['folder', 'zip'] as const)('carries the client handover note into the exported project, which opens with it [%s]', async (format) => {
+    const dir = await project();
+    const c = await open(dir);
+    expect((await c.session!.apply({ operations: [{ type: 'handover.update', note: 'Hi Ana!\nStart on the Classes page.' }] }, { label: 'Edit handover note' })).ok).toBe(true);
+    const out = join(temp('out'), format === 'zip' ? 'noted.zip' : 'noted');
+    expect(await c.exportSourceTo(out, format)).toMatchObject({ ok: true });
+    await c.close();
+    let received = out;
+    if (format === 'zip') {
+      const zip = await readProjectZip(out);
+      if (zip.kind !== 'project') throw new Error('not a project ZIP');
+      received = await unpackProject(out, zip, temp('received'), 'noted');
+    }
+    const client = await open(received);
+    expect(client.session!.state.handover?.note).toBe('Hi Ana!\nStart on the Classes page.');
+  });
+});
+
 describe('the milestone of an export (#1156)', () => {
   it.each(['objects', 'git'])('lists the website as exported once it is delivered, once for the same site [%s]', async (mode) => {
     git.enabled = mode === 'git';

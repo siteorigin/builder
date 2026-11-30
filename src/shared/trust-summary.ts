@@ -12,7 +12,10 @@ export interface TrustSummaryText {
   code: string[];
   /** Other things worth knowing that are not code: its own <head> markup without scripts. */
   other: string[];
-  /** What to say when it brings no code of its own, or null when it does. */
+  /**
+   * What to say when it brings none of the code counted, or null when it does: only of what is counted, never that it
+   * has no code at all (its own setup files, a server hook, can still run).
+   */
   none: string | null;
   /** Set when part of the project could not be read, so there may be more than is listed. */
   partial: string | null;
@@ -33,7 +36,7 @@ export function trustSummaryText(s: ProjectTrustSummary): TrustSummaryText {
     pages: s.pages === null ? null : `${count(s.pages, 'page', 'pages')}.`,
     code,
     other,
-    none: code.length ? null : partial ? 'No code of its own was found in the files that could be read.' : 'No code of its own: no custom code components, API endpoints, head scripts or added npm packages.',
+    none: code.length ? null : partial ? 'None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.' : 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.',
     partial
   };
 }

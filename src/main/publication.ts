@@ -168,7 +168,9 @@ export function publicationState(state: ProjectState): ProjectState {
   void _dropped;
   const redirects = [...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)), ...keptPublishedAddresses(live)];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
-  const { brief: _brief, tasks: _tasks, sources: _sources, published: _published, ...rest } = live;
+  // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
+  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, ...rest } = live;
+  void _handover;
   void _brief;
   void _tasks;
   void _sources;

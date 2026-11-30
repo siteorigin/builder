@@ -8434,7 +8434,8 @@ export class Controller {
           unsaved = `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
         }
       }
-      await timed('export.copySource', () => copyProjectSource(s.dir, dest))();
+      // The handover note (#2406) goes with an editable project, never into what builds the website.
+      await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
       // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
       if (milestone?.version.git && !(await copiedAsCaptured(s.dir, dest, milestone.files, new Set(Object.keys(milestone.version.docs))))) return stop('The project changed on disk while it was being exported. Export again.');
       await writeExportedSources(dest, s.state, { keep: !opts.forBuild });

@@ -15,19 +15,26 @@ export function handoverNote(doc: Partial<ProjectHandoverDoc> | null | undefined
   return typeof doc?.note === 'string' ? doc.note : '';
 }
 
+/** cyrb53: a 53-bit hash of `text`, from `seed`. Fast and well mixed; not for security. */
+function cyrb53(text: string, seed: number): number {
+  let h1 = 0xdeadbeef ^ seed;
+  let h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
 /**
  * What a note is known by on this computer once it has been seen (written here, or shown as the welcome card): a hash
  * of its text, so the same note in a copy of the project (a ZIP unpacked again, Duplicate project) is not shown again,
- * and a note rewritten since is. Never the text itself, which stays in the project.
+ * and a note rewritten since is. Never the text itself, which stays in the project. Two 53-bit hashes from different
+ * seeds, so two different notes are as good as never taken for one.
  */
 export function handoverNoteKey(note: string): string {
-  // FNV-1a over the UTF-16 code units, twice with different offsets, for 64 bits: a short, stable key, not security.
-  let a = 0x811c9dc5;
-  let b = 0x01000193 ^ note.length;
-  for (let i = 0; i < note.length; i++) {
-    const c = note.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c, 0x01000193 ^ 0x5bd1e995) >>> 0;
-  }
-  return `${a.toString(16).padStart(8, '0')}${b.toString(16).padStart(8, '0')}`;
+  return `${cyrb53(note, 0).toString(16).padStart(14, '0')}${cyrb53(note, 0x9e3779b9).toString(16).padStart(14, '0')}`;
 }

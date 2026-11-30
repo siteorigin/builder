@@ -46,8 +46,30 @@ async function plainEntries(dir: string, rel: string): Promise<Dirent[] | null> 
   }
 }
 
-/** The JSON document at `rel`, read only when it is a plain file of a sensible size: undefined when it is not there, null when it cannot be read. */
+/** Whether every folder on the way to `rel` below `dir` is a plain folder, reached through no link. */
+async function plainFolders(dir: string, rel: string): Promise<boolean | undefined> {
+  let at = dir;
+  for (const part of rel.split('/').slice(0, -1)) {
+    at = join(at, part);
+    try {
+      const st = await fs.lstat(at);
+      if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The JSON document at `rel`, read only when it is a plain file of a sensible size reached through plain folders:
+ * undefined when it is not there, null when it cannot be read (or is reached through a link, or is not a file).
+ */
 async function plainJson(dir: string, rel: string): Promise<unknown> {
+  const folders = await plainFolders(dir, rel);
+  if (folders === undefined) return undefined;
+  if (!folders) return null;
   const abs = join(dir, rel);
   try {
     const st = await fs.lstat(abs);
@@ -117,7 +139,7 @@ async function countConverters(dir: string): Promise<number | null> {
     if (!s.isDirectory()) continue;
     const files = await plainEntries(dir, `siteorigin/sources/${s.name}`);
     if (files === null) return null;
-    if (files.some((f) => f.name === 'converter.mjs')) count++;
+    if (files.some((f) => f.isFile() && f.name === 'converter.mjs')) count++;
   }
   return count;
 }

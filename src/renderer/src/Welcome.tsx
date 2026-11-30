@@ -553,8 +553,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     e.dataTransfer.dropEffect = takes ? 'copy' : 'none';
     if (takes !== dropping) setDropping(takes);
   };
+  // Out of the window, or the drag called off (Escape): Chromium sends that to whatever the drag was last over, the cue or
+  // what was under it before the cue came up, so it is heard on Welcome itself. Moving within the window is not leaving.
   const dragOut = (e: DragEvent<HTMLElement>) => {
-    // Out of the window, or the drag called off: not when it only passes over the cue's own text.
     if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false);
   };
   const drop = (e: DragEvent<HTMLElement>) => {
@@ -569,7 +570,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   };
 
   return (
-    <div className="welcome" hidden={covered || undefined} onDragEnter={dragInto} onDragOver={dragInto} onDrop={drop}>
+    <div className="welcome" hidden={covered || undefined} onDragEnter={dragInto} onDragOver={dragInto} onDragLeave={dragOut} onDrop={drop}>
       <aside className="welcome-side drag">
         <div className="brand">
           <BrandMark />
@@ -813,7 +814,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       {creating && !covered && <NewProjectModal onClose={() => setCreating(false)} />}
       {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
       {dropping && (
-        <div className="welcome-drop no-drag" onDragLeave={dragOut}>
+        // A press never comes in the middle of a drag: a cue still up then is one the drag's end never took down.
+        <div className="welcome-drop no-drag" onPointerDown={() => setDropping(false)}>
           <div className="welcome-drop-card" aria-hidden="true">
             <FolderOpen size={28} />
             <strong>Drop to open</strong>

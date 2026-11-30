@@ -8,8 +8,11 @@ import { handoverNote, handoverNoteKey } from '@shared/handover-note';
 import type { ProjectHandoverDoc } from '@shared/types';
 
 const STORE_KEY = 'handover-notes-seen';
-/** The most notes remembered: the oldest is forgotten first. */
-const MAX_SEEN = 200;
+/**
+ * The most notes remembered, the oldest forgotten first: far more than one computer will ever see (each is 28
+ * characters), so an author's own note is never forgotten and shown to them as a welcome.
+ */
+const MAX_SEEN = 5000;
 
 function seenKeys(): string[] {
   try {

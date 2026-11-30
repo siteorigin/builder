@@ -22,8 +22,8 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
   `import { ProjectBrief } from ${renderer('panels/ProjectBrief')};`,
-  `import { HandoverCard } from ${renderer('components/HandoverCard')};`,
-  `import { handoverCardOnOpen, handoverUnseen } from ${renderer('lib/handover-seen')};`,
+  `import { HandoverCard, useHandoverWelcome } from ${renderer('components/HandoverCard')};`,
+  `import { handoverUnseen } from ${renderer('lib/handover-seen')};`,
   `import { useStore } from ${renderer('store')};`,
   'const state = window.__project;',
   'window.sent = [];',
@@ -35,9 +35,10 @@ const ENTRY = [
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
   '};',
   "const snapshot = { state, revision: 1, workspaceKey: 'w1' };",
-  // As App.openSnapshot does when the project arrives.
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'chat', modal: handoverCardOnOpen(snapshot, { remote: false, dialogOpen: false }) }));",
-  "const Card = () => { const m = useStore((s) => s.modal); return m?.kind === 'handover' ? h(HandoverCard) : null; };",
+  // As the project arrives, with a dialog up when the test asks for one (Export, chosen while it was on its way).
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'chat', modal: window.__dialog ? { kind: 'export' } : null }));",
+  // As the editor does: it offers the card, and shows it for its own opening only.
+  "const Card = () => { useHandoverWelcome(); const m = useStore((s) => s.modal); const o = useStore((s) => s.snapshot?.workspaceKey); return m?.kind === 'handover' && m.opening === o ? h(HandoverCard) : null; };",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'panel-body' }, h(ProjectBrief)), h(Card))));",
   'window.store = useStore;',
   'window.unseen = () => handoverUnseen(useStore.getState().snapshot.state.handover);'
@@ -91,7 +92,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     expect(errors).toEqual([]);
   });
 
-  async function open(state: ProjectState) {
+  async function open(state: ProjectState, opts: { dialog?: boolean } = {}) {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -99,7 +100,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = ${!!opts.dialog};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
     await page.getByLabel('Handover note').waitFor();
@@ -143,11 +144,36 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
     await page.getByRole('button', { name: /Start editing/ }).click();
     expect(await modal()).toBeNull();
-    expect(await page.evaluate("window.store.getState().rightTab")).toBe('inspect');
+    expect(await page.evaluate('(({ mode, leftTab, rightTab, dockOpen }) => ({ mode, leftTab, rightTab, dockOpen }))(window.store.getState())')).toEqual({ mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
     // Escape dismisses it too.
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
     await expect.poll(() => dialog().count()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(() => dialog().count()).toBe(0);
+  });
+
+  it('waits for a dialog up as the project arrives, then greets, and only once for the opening', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    await open(state, { dialog: true });
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await page.evaluate('window.unseen()')).toBe(true);
+    await page.evaluate('window.store.setState({ modal: null })');
+    await expect.poll(() => dialog().count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog().count()).toBe(0);
+    // Another dialog opening and closing later brings no second greeting.
+    await page.evaluate("window.store.setState({ modal: { kind: 'export' } })");
+    await page.evaluate('window.store.setState({ modal: null })');
+    expect(await dialog().count()).toBe(0);
+  });
+
+  it('keeps Start editing and Export from a project opened read-only, and the note and AI settings within reach', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    await open(state);
+    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    expect(await page.getByRole('button', { name: /Start editing/ }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: /Export the site/ }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: /Connect an AI provider/ }).isDisabled()).toBe(false);
+    expect(await dialog().textContent()).toContain('Hi Ana!');
   });
 });

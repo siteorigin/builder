@@ -29,7 +29,7 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { ProjectBrief } from './panels/ProjectBrief';
-import { HandoverCard } from './components/HandoverCard';
+import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
@@ -470,6 +470,8 @@ export function Editor() {
   const remoteTabs = useStore((s) => remoteRightTabs(admittedRemote(s)?.role));
   const remoteLeft = useStore((s) => remoteLeftTabs(admittedRemote(s)?.role));
   useFirstStepsTracking();
+  // A note left for whoever the project was handed to (#2406), once on this computer.
+  useHandoverWelcome();
   const leftTab = useStore((s) => s.leftTab);
   const rightTab = useStore((s) => s.rightTab);
   const leftWidth = useStore((s) => s.leftWidth);

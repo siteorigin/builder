@@ -129,7 +129,7 @@ describe('opening a received project', () => {
     // Not dropped, the same path is a listed project's folder that has gone: nothing is offered.
     expect((await c.open(holder)).nearby).toBeUndefined();
     // The project's own folder, dropped, asks for trust as Open project… does.
-    expect((await c.open(dir, { dropped: true })).needsTrust).toMatchObject({ dir, name: 'Fynbos and Fern', reason: 'new' });
+    expect((await c.open(dir, { dropped: true })).needsTrust).toEqual({ dir, name: 'Fynbos and Fern', reason: 'new', summary: { pages: 0, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } });
     // A drop names its path: no picker is shown for it.
     expect(vi.mocked(dialog.showOpenDialog).mock.calls.length).toBe(pickers);
   });
@@ -213,7 +213,7 @@ describe('opening a project ZIP file (#263)', () => {
     const c = new Controller(() => null);
     const r = await c.open(zip);
     // What it holds is said beside the trust prompt's warning (#2406), read from the unpacked copy before it is trusted.
-    expect(r).toEqual({ ok: false, needsTrust: { dir: join(parent, 'cafe'), name: 'Cafe', reason: 'unpacked', summary: expect.objectContaining({ pages: 1, codeComponents: 0, endpoints: 0, headCode: 'none' }) } });
+    expect(r).toEqual({ ok: false, needsTrust: { dir: join(parent, 'cafe'), name: 'Cafe', reason: 'unpacked', summary: { pages: 1, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } } });
     // The project is at the top of its folder, with its pages and media as exported, and nothing else is left beside it.
     expect(readdirSync(parent)).toEqual(['cafe']);
     expect(JSON.parse(readFileSync(join(parent, 'cafe', 'siteorigin.project.json'), 'utf8')).name).toBe('Cafe');

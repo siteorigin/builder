@@ -416,7 +416,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no note at all' },
-      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'carry the handover note in an editable export, where the private brief stays behind' },
+      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'carry the handover note in an editable export and the project’s own copy' },
       { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'is written in the Project panel and never greets its author' },
       { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'greets whoever opens a project with a note not seen here' }
     ],

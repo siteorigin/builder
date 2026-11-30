@@ -25,9 +25,13 @@ const { liveSnapshot } = await import('@shared/live/snapshot');
 const { isCanonicalPath, newestStoredVersion, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { docChanges } = await import('../../src/main/project/turn-review');
-const { copyProjectSource } = await import('../../src/main/export');
+const { copyProjectSource, isHandoverNote } = await import('../../src/main/export');
+const { createPreviewStage, removePreviewStage, syncPreviewStage } = await import('../../src/main/runtime/stage');
+const { previewFsPolicy } = await import('../../src/runtime/policy');
+const { publicationState } = await import('../../src/main/publication');
+const { canEditOperation } = await import('@shared/live/capabilities');
 const { handoverCardOnOpen, handoverUnseen, markHandoverSeen } = await import('../../src/renderer/src/lib/handover-seen');
-const { checkHeld, placeOf, readField, typedText } = await import('../../src/renderer/src/lib/held');
+const { checkHeld, placeOf, readField, shownField, typedText } = await import('../../src/renderer/src/lib/held');
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -54,8 +58,8 @@ describe('the handover.update operation', () => {
   });
 
   it('keeps the note as typed, and is no document once it holds nothing but spaces', () => {
-    const noted = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
-    expect(noted.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: NOTE });
+    const noted = apply(fresh(), [{ type: 'handover.update', note: `  ${NOTE}\n` }]);
+    expect(noted.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: `  ${NOTE}\n` });
     expect(apply(noted, [{ type: 'handover.update', note: ' \n ' }]).handover).toBeUndefined();
     expect(apply(noted, [{ type: 'handover.update', note: '' }]).handover).toBeUndefined();
   });
@@ -129,23 +133,60 @@ describe('the handover note in a project session', () => {
 });
 
 describe('copies of the project', () => {
-  it('carry the handover note in an editable export, where the private brief stays behind', async () => {
+  function project(): string {
     const src = temp('src');
     mkdirSync(join(src, 'siteorigin'), { recursive: true });
     writeFileSync(join(src, 'siteorigin.project.json'), '{}');
     writeFileSync(join(src, 'siteorigin/site.json'), '{}');
     writeFileSync(join(src, HANDOVER_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: NOTE }));
     writeFileSync(join(src, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, notes: 'private' }));
-    const exported = join(temp('export'), 'site');
-    await copyProjectSource(src, exported);
-    expect(readFileSync(join(exported, HANDOVER_FILE), 'utf8')).toBe(readFileSync(join(src, HANDOVER_FILE), 'utf8'));
-    expect(existsSync(join(exported, BRIEF_FILE))).toBe(false);
+    return src;
+  }
+
+  it('carry the handover note in an editable export and the project’s own copy, and never into what builds the website', async () => {
+    const src = project();
+    const editable = join(temp('export'), 'site');
+    await copyProjectSource(src, editable, { handover: true });
+    expect(readFileSync(join(editable, HANDOVER_FILE), 'utf8')).toBe(readFileSync(join(src, HANDOVER_FILE), 'utf8'));
+    expect(existsSync(join(editable, BRIEF_FILE))).toBe(false);
+    const duplicate = join(temp('dup'), 'site');
+    await copyProjectSource(src, duplicate, { keepPrivate: true });
+    expect(existsSync(join(duplicate, HANDOVER_FILE))).toBe(true);
+    // The copy a website export or a publication builds from.
+    const build = join(temp('build'), 'site');
+    await copyProjectSource(src, build);
+    expect(existsSync(join(build, HANDOVER_FILE))).toBe(false);
+    expect(existsSync(join(build, 'siteorigin/site.json'))).toBe(true);
+    for (const p of ['siteorigin/handover.json', 'siteorigin/Handover.JSON', 'siteorigin/handover.json~', 'siteorigin/.handover.json.swp']) expect(isHandoverNote(src, join(src, p)), p).toBe(true);
+    for (const p of ['siteorigin/site.json', 'handover.json', 'siteorigin/pages/handover.json']) expect(isHandoverNote(src, join(src, p)), p).toBe(false);
+  });
+
+  it('keep the note out of the preview’s copy, what the preview server serves, and a publication', async () => {
+    const src = project();
+    // The preview runs on the project's installed tools, which its copy takes along.
+    mkdirSync(join(src, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(src, 'node_modules', 'pkg', 'index.js'), '');
+    const stage = await createPreviewStage(src, temp('stages'));
+    try {
+      expect(existsSync(join(stage, 'siteorigin/site.json'))).toBe(true);
+      expect(existsSync(join(stage, HANDOVER_FILE))).toBe(false);
+      writeFileSync(join(src, HANDOVER_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: 'Changed' }));
+      await syncPreviewStage(src, stage);
+      expect(existsSync(join(stage, HANDOVER_FILE))).toBe(false);
+    } finally {
+      await removePreviewStage(stage);
+    }
+    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/handover.json*');
+    const state = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
+    expect(publicationState(state).handover).toBeUndefined();
   });
 
   it('keep the note from the guests of a live session', () => {
     const state = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
     const snap = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] }, []);
     expect('handover' in snap.state).toBe(false);
+    // Nor can a guest write it.
+    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) expect(canEditOperation(role, 'handover.update'), role).toBe(false);
     expect(JSON.stringify(snap)).not.toContain('Change the class times');
   });
 });
@@ -164,6 +205,7 @@ describe('History and held edits', () => {
     expect(readField(s, op)).toEqual({ found: true, value: { note: '' } });
     expect(typedText(op)).toBe(NOTE);
     expect(placeOf(s, op)).toBe('Handover note');
+    expect(shownField(op, { note: 'Earlier note' })).toBe('Earlier note');
     expect(checkHeld(apply(s, [{ type: 'brief.update', notes: 'Elsewhere' }]), [op], [{ note: '' }])).toEqual({ kind: 'apply' });
     expect(checkHeld(apply(s, [{ type: 'handover.update', note: 'Changed elsewhere' }]), [op], [{ note: '' }]).kind).toBe('changed');
   });
@@ -191,9 +233,12 @@ describe('the welcome card on this computer', () => {
   it('keeps no note’s text in this computer’s storage, and remembers only so many', () => {
     markHandoverSeen(NOTE);
     expect([...store.values()].join('')).not.toContain('Ana');
-    for (let i = 0; i < 250; i++) markHandoverSeen(`note ${i}`);
-    expect(JSON.parse(store.get('handover-notes-seen')!)).toHaveLength(200);
-    expect(handoverUnseen(doc('note 249'))).toBe(false);
+    // Seen again, a note is remembered once, as the newest.
+    markHandoverSeen(NOTE);
+    expect(JSON.parse(store.get('handover-notes-seen')!)).toHaveLength(1);
+    for (let i = 0; i < 5050; i++) markHandoverSeen(`note ${i}`);
+    expect(JSON.parse(store.get('handover-notes-seen')!)).toHaveLength(5000);
+    expect(handoverUnseen(doc('note 5049'))).toBe(false);
     expect(handoverUnseen(doc('note 0'))).toBe(true);
   });
 
@@ -210,8 +255,15 @@ describe('the welcome card on this computer', () => {
 
   it('knows a note by a short, stable key of its text', () => {
     expect(handoverNoteKey(NOTE)).toBe(handoverNoteKey(NOTE));
-    expect(handoverNoteKey(NOTE)).toMatch(/^[0-9a-f]{16}$/);
+    expect(handoverNoteKey(NOTE)).toMatch(/^[0-9a-f]{28}$/);
     expect(handoverNoteKey('a')).not.toBe(handoverNoteKey('b'));
+    // Two notes that differ early and share a long ending, which an earlier key took for one.
+    const tail = '\nUse the Project panel to read these instructions again.';
+    expect(handoverNoteKey(`Your reference number is 2795235770.${tail}`)).not.toBe(handoverNoteKey(`Your reference number is 2206905225.${tail}`));
+    // Both halves of the key depend on the text.
+    const [a, b] = [handoverNoteKey('first note'), handoverNoteKey('second note')];
+    expect(a.slice(0, 14)).not.toBe(b.slice(0, 14));
+    expect(a.slice(14)).not.toBe(b.slice(14));
   });
 
   it('still greets, and never fails, when this computer’s storage cannot be read', () => {

@@ -126,15 +126,17 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
 /**
  * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
  * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project): an editable
- * export carries them only as writeExportedNotes writes them, when its author asked (#2194). External
- * sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
+ * export carries them only as writeExportedNotes writes them, when its author asked (#2194). The handover note (#2406)
+ * is no part of the website: it goes only into a copy that is the project (`keepPrivate`) or one handed to someone to
+ * edit (`handover`: an editable project export). External sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
  */
-export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean } = {}) {
+export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean; handover?: boolean } = {}) {
   // An entry's own type says whether it is a link, which is never copied, so nothing is looked at twice.
   await copyTree(src, dest, (p, e) => {
     if (e.isSymbolicLink() || !sourcePathKept(src, p)) return false;
     // A folder is never the brief or the list, whatever its name.
     if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
+    if (!opts.keepPrivate && !opts.handover && !e.isDirectory() && isHandoverNote(src, p)) return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
@@ -253,6 +255,11 @@ export async function writeExportedNotes(dest: string, state: ProjectState, aske
   for (const n of notes) await fs.writeFile(join(dest, n.file), toJson(n.doc), { flag: 'wx' });
   if (!notes.length) return null;
   return `The ${notes.map((n) => n.name).join(' and ')} ${notes.length === 1 ? 'is' : 'are'} included: anyone with this copy can read ${notes.length === 1 ? 'it' : 'them'}.`;
+}
+
+/** Is `p` the handover note (#2406) of the project in `root`, or a copy of it an editor left beside it? Without case. */
+export function isHandoverNote(root: string, p: string): boolean {
+  return /^siteorigin\/[.#]?handover\.json(?:[~#]|\.[^/]+)?$/i.test(relative(root, p).split(sep).join('/'));
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */

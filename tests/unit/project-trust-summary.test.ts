@@ -58,8 +58,10 @@ describe('trustSummary', () => {
     const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
     write(dir, 'siteorigin/site.json', json({ ...site, headCode: '<!-- analytics -->\n<script src="https://example.com/a.js"></script>' }));
     const pkg = JSON.parse(STARTER_PKG);
-    write(dir, 'package.json', json({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' }, devDependencies: { ...pkg.devDependencies, sharp: '1' } }));
-    expect(await trustSummary(dir)).toEqual({ pages: 4, codeComponents: 2, endpoints: 2, converters: 1, headCode: 'scripts', packages: 2 });
+    write(dir, 'package.json', json({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' }, devDependencies: { ...pkg.devDependencies, sharp: '1' }, optionalDependencies: { fsevents: '2' } }));
+    // A folder named like a converter is none.
+    mkdirSync(join(dir, 'siteorigin/sources/blog/converter.mjs'), { recursive: true });
+    expect(await trustSummary(dir)).toEqual({ pages: 4, codeComponents: 2, endpoints: 2, converters: 1, headCode: 'scripts', packages: 3 });
   });
 
   it('tells head markup without scripts from scripts, comments aside', async () => {
@@ -68,6 +70,8 @@ describe('trustSummary', () => {
     expect((await trustSummary(dir)).headCode).toBe('markup');
     write(dir, 'siteorigin/site.json', json({ name: 'x', headCode: '  ' }));
     expect((await trustSummary(dir)).headCode).toBe('none');
+    write(dir, 'siteorigin/site.json', json({ name: 'x', headCode: '<SCRIPT SRC="https://example.com/a.js"></SCRIPT>' }));
+    expect((await trustSummary(dir)).headCode).toBe('scripts');
   });
 
   it('says what it could not read, and still counts the rest, an endpoint beside damaged documents included', async () => {
@@ -93,6 +97,22 @@ describe('trustSummary', () => {
     expect(s.endpoints).toBe(0);
   });
 
+  it('reads no document through a link, whether the document or a folder on its way is the link', async () => {
+    const dir = plainProject();
+    const elsewhere = temp();
+    write(elsewhere, 'site.json', json({ headCode: '<script>1</script>' }));
+    write(elsewhere, 'package.json', json({ dependencies: { a: '1' } }));
+    rmSync(join(dir, 'package.json'));
+    symlinkSync(join(elsewhere, 'package.json'), join(dir, 'package.json'));
+    // The whole documents folder a link to another project's.
+    rmSync(join(dir, 'siteorigin'), { recursive: true });
+    symlinkSync(elsewhere, join(dir, 'siteorigin'));
+    const s = await trustSummary(dir);
+    expect(s.headCode).toBeNull();
+    expect(s.packages).toBeNull();
+    expect(s.pages).toBeNull();
+  });
+
   it('reads a folder with no project documents at all without failing', async () => {
     expect(await trustSummary(temp())).toEqual({ pages: 0, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 });
   });
@@ -102,7 +122,7 @@ describe('trustSummaryText', () => {
   const plain: ProjectTrustSummary = { pages: 4, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 };
 
   it('says a project of visual pages brings no code of its own', () => {
-    expect(trustSummaryText(plain)).toEqual({ pages: '4 pages.', code: [], other: [], none: 'No code of its own: no custom code components, API endpoints, head scripts or added npm packages.', partial: null });
+    expect(trustSummaryText(plain)).toEqual({ pages: '4 pages.', code: [], other: [], none: 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.', partial: null });
     expect(trustSummaryText({ ...plain, pages: 1 }).pages).toBe('1 page.');
   });
 
@@ -121,7 +141,10 @@ describe('trustSummaryText', () => {
   it('never claims there is no code when part could not be read', () => {
     const t = trustSummaryText({ ...plain, pages: null, endpoints: null });
     expect(t.pages).toBeNull();
-    expect(t.none).toBe('No code of its own was found in the files that could be read.');
+    expect(t.none).toBe('None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.');
+    // Any one part unread is enough to say so.
+    expect(trustSummaryText({ ...plain, packages: null }).partial).not.toBeNull();
+    expect(trustSummaryText({ ...plain, headCode: null }).partial).not.toBeNull();
     expect(t.partial).toMatch(/couldn’t be read/);
     // What was found is still listed.
     expect(trustSummaryText({ ...plain, endpoints: null, codeComponents: 2 }).code).toEqual(['2 custom code components']);

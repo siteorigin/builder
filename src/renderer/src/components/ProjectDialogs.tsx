@@ -347,7 +347,7 @@ function TrustSummary({ summary }: { summary: ProjectTrustSummary }) {
       {text.pages && <p>{text.pages}</p>}
       {text.code.length > 0 && (
         <>
-          <p>Code of its own, which runs when its preview is built:</p>
+          <p>Code of its own:</p>
           <ul>
             {text.code.map((line) => (
               <li key={line}>{line}</li>
