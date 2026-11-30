@@ -104,7 +104,8 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   const select = (r: OutlineRow) => {
     const target = headingTarget(state, r.heading);
     setPicked({ key: r.key, selection: target });
-    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true });
+    // Scrolled to on the page as Layers shows a layer, also when it is selected already and has scrolled away.
+    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
   };
   /**
    * Edit a flagged heading's level where it is set: select it, and open the placement's field that sets it in the
@@ -115,7 +116,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
     if (!field) return;
     const target = headingTarget(state, r.heading);
     setPicked({ key: r.key, selection: target });
-    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, inspectorFocus: { seq: Date.now(), at: Date.now(), opening: snap.workspaceKey, ...field } });
+    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1, inspectorFocus: { seq: Date.now(), at: Date.now(), opening: snap.workspaceKey, ...field } });
   };
   /**
    * Give a heading another level. Focus stays in the outline, on the same heading's row once it has its new level,

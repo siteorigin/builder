@@ -5,7 +5,7 @@
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
-import { partIdFor } from './model';
+import { isCodePart, partIdFor } from './model';
 
 /** One row of the outline. */
 export interface OutlineRow {
@@ -91,6 +91,14 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   const tree = h.owner.kind === 'page' ? state.pages[h.owner.id] : h.owner.kind === 'shell' ? state.site.shell[h.owner.id as 'header' | 'footer'] : undefined;
   const node = tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  // A code component (each of Foundation's sections) has no tree: its heading is the part its contract declares, as a
+  // click on the canvas selects it, for the one card it is shown in. One its contract does not declare (or an item its
+  // list no longer shows) selects the placement, or the part across its items.
+  if (def?.kind === 'code' && h.partId && Object.hasOwn(def.parts, h.partId)) {
+    const part: ElementRef = { owner: h.owner, instancePath: [h.nodeId], nodeId: def.parts[h.partId].nodeId, partId: h.partId };
+    if (h.itemPath?.length && isCodePart(state, { ...part, itemPath: h.itemPath })) return { ...part, itemPath: h.itemPath };
+    return isCodePart(state, part) ? part : page;
+  }
   if (!def?.tree || !Object.hasOwn(def.tree.nodes, h.defNodeId)) return page;
   const part: ElementRef = { owner: h.owner, instancePath: [h.nodeId], nodeId: h.defNodeId };
   const partId = partIdFor(def, h.defNodeId);
