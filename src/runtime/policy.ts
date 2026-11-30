@@ -4,7 +4,7 @@ import { isPreviewTarget } from '@shared/live/preview';
 import { sep } from 'node:path';
 
 /** Folders of the project the dev server does not watch, and the build configuration files it does not either. */
-const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output'];
+const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.vercel', '.netlify', '.wrangler'];
 const UNWATCHED_FILES = ['vite.config.js', 'vite.config.ts', 'svelte.config.js', 'package.json', 'package-lock.json'];
 /** The local environment files at the project's top (any case, as a Windows path is compared). */
 export const LOCAL_ENV = /^\.env(\..*)?$/i;
@@ -213,7 +213,7 @@ export function liveGuestPlugin() {
 }
 
 export function previewFsPolicy(dir: string) {
-  return { strict: true, allow: [dir], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
+  return { strict: true, allow: [dir], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
 }
 
 type HeaderValue = string | number | readonly string[];

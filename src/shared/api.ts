@@ -289,6 +289,10 @@ export interface SavedVersionInfo {
   auto: boolean;
   /** Saved by the app after a restore, with Git snapshots on: the site as that restore left it (#1155). */
   restored?: boolean;
+  /** Protected from being deleted until it is unpinned (#2405). */
+  pinned?: boolean;
+  /** The project as it was handed over (#2405). */
+  handover?: boolean;
   /** How many pages it holds. */
   pages: number;
   /**
@@ -2275,7 +2279,9 @@ export interface BuilderApi {
     restoreVersion(id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, workspaceKey: string): Promise<RestoreVersionResult>;
     /** Give saved version `id` a new name; what it holds and when it was saved stay. */
     renameVersion(id: string, name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
-    /** Delete saved version `id`, freeing what only it held. */
+    /** Pin saved version `id`, which protects it from being deleted, or unpin it (#2405). */
+    pinVersion(id: string, pinned: boolean, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
+    /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
     /** Export the editable project; with `publishedOnly`, only what the website publishes (#2140). */
     exportSource(format?: ExportFormat, options?: { publishedOnly?: boolean }): Promise<ExportResult>;

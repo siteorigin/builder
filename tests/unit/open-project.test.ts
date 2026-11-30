@@ -3,7 +3,7 @@
  * and folder, leaves the folder untouched, and never rejects the call (which left the Open button disabled).
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, promises as fsp, readFileSync, statSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, statSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -199,6 +199,8 @@ describe('opening a project ZIP file (#263)', () => {
     expect(JSON.parse(readFileSync(join(parent, 'cafe', 'siteorigin.project.json'), 'utf8')).name).toBe('Cafe');
     expect(readFileSync(join(parent, 'cafe', 'siteorigin', 'pages', 'home.json'), 'utf8')).toBe('{"title":"Home"}');
     expect(readFileSync(join(parent, 'cafe', 'static', 'assets', 'photo-1234abcd.jpg'))).toEqual(Buffer.alloc(64 * 1024, 9));
+    // Marked as handed over, so its first writable opening keeps it as it arrived (#2405).
+    expect(existsSync(join(parent, 'cafe', '.siteorigin-handover'))).toBe(true);
     // Nothing opened or remembered before the recipient trusts it, and the ZIP file is as it was.
     expect(c.session).toBeNull();
     expect((await loadSettings()).recents.some((x) => x.dir.startsWith(parent))).toBe(false);

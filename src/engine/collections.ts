@@ -33,6 +33,7 @@ import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
+import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
@@ -663,6 +664,37 @@ function setStructuredData(settings: CollectionDoc, input: unknown) {
   else delete settings.structuredData;
 }
 
+/**
+ * The facts a collection's record cards show (#2165), as given, checked against the fields and kind the collection has
+ * once the rest of the change is made, and put in the order of those fields.
+ */
+function cardFieldsOf(settings: CollectionDoc, input: readonly string[]): string[] {
+  const problem = cardFieldsProblem(settings, input);
+  if (problem) fail(`${settings.name}: ${problem}`);
+  return chosenCardFields(settings.fields, input);
+}
+
+/** Why a choice of card facts can't be the collection's, or null. */
+function cardFieldsProblem(s: CollectionDoc, input: unknown): string | null {
+  if (collectionKind(s) !== 'structured') return 'only a collection of records chooses the facts on its cards.';
+  if (!Array.isArray(input) || !input.every((k) => typeof k === 'string') || input.length > RECORD_CARD_FACTS || new Set(input).size !== input.length) return `the facts on its cards are a list of at most ${RECORD_CARD_FACTS} fields, each once.`;
+  const chosen = new Set(chosenCardFields(s.fields, input));
+  const other = input.find((k) => !chosen.has(k));
+  if (other === undefined) return null;
+  const label = own(s.fields ?? {}, other)?.label;
+  return `a card’s facts are single-line text, number, choice, date or reference fields, and ${typeof label === 'string' ? `“${label}”` : `"${other.slice(0, 80)}"`} is none of those.`;
+}
+
+/**
+ * Keeps a collection's choice of card facts to what a change leaves it with: a field that went, or can no longer be a
+ * fact, leaves the choice (which stays a choice, even of none), and a collection of articles has none.
+ */
+function settleCardFields(settings: CollectionDoc) {
+  if (settings.cardFields === undefined) return;
+  if (collectionKind(settings) !== 'structured') delete settings.cardFields;
+  else settings.cardFields = chosenCardFields(settings.fields, settings.cardFields);
+}
+
 /** Sets or removes a collection's browsing (see browseOf). */
 function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined) {
   if (browse) settings.browse = browse;
@@ -705,6 +737,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.rssContent === 'full') settings.rssContent = op.rssContent;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
   if (op.structuredData) setStructuredData(settings, op.structuredData);
+  if (op.cardFields) settings.cardFields = cardFieldsOf(settings, op.cardFields);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
@@ -874,6 +907,10 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   }
   if (op.structuredData === null) delete c.settings.structuredData;
   else if (op.structuredData !== undefined) setStructuredData(c.settings, op.structuredData);
+  // Likewise its choice of card facts, once its kind and fields are what the change makes them.
+  if (op.cardFields === null) delete c.settings.cardFields;
+  else if (op.cardFields !== undefined) c.settings.cardFields = cardFieldsOf(c.settings, op.cardFields);
+  else if (op.fields !== undefined || op.kind !== undefined) settleCardFields(c.settings);
   // Once its fields and groupings are what the change makes them.
   if (op.browse === null) delete c.settings.browse;
   else if (op.browse !== undefined) setBrowse(c.settings, browseOf(c.settings, op.browse));
@@ -1714,6 +1751,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   const terms = s.taxonomies?.categories?.terms;
   const term = terms && typeof terms === 'object' ? Object.entries(terms).find(([, t]) => t && typeof t === 'object' && longDescription(t.description)) : undefined;
   if (term) return `what the category “${typeof term[1].label === 'string' ? term[1].label : term[0]}” tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
+  const cards = s.cardFields === undefined ? null : cardFieldsProblem(s, s.cardFields);
+  if (cards) return cards;
   return browseProblem(s, (k) => `"${k.slice(0, 80)}"`);
 }
 

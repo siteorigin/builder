@@ -34,6 +34,7 @@ import { redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
+import { markHandover } from './project/handover-marker';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import { StaticPreviews } from './static-preview';
@@ -1968,7 +1969,7 @@ export class Controller {
       sent = now;
       this.send('projects:unpacking', { name, dir: parent, folder, done, total } satisfies Unpacking);
     };
-    const run = unpackProject(file, project, parent, slug, { signal: abort.signal, beforePublish: (dir) => untrust(canonicalDir(dir)), onProgress: progress });
+    const run = unpackProject(file, project, parent, slug, { signal: abort.signal, beforePublish: (dir) => untrust(canonicalDir(dir)), onProgress: progress, handover: true });
     // Quitting calls it off and waits for it, as for a new project being made.
     this.creations.set(run, abort);
     this.unpacking = abort;
@@ -4425,6 +4426,13 @@ export class Controller {
     const s = this.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     return s.renameVersion(id, name);
+  }
+
+  /** Pin or unpin saved version `id` in the opening `key` only (#2405). */
+  async pinVersion(id: string, pinned: boolean, key: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    return s.pinVersion(id, pinned);
   }
 
   /** Delete saved version `id` in the opening `key` only. */
@@ -7188,6 +7196,8 @@ export class Controller {
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
       if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
+      // Whoever receives it keeps it as it was delivered (#2405).
+      await markHandover(folder);
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);

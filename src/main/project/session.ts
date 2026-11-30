@@ -24,6 +24,7 @@ import { frozen } from '@engine/draft';
 import { clone } from '@engine/install';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName, EngineError, instancesOf } from '@engine/tree';
+import { lockedChange } from '@engine/locks';
 import { madeRequiredBy } from '@engine/required';
 import { findRemoval, restoreRemoval } from '@engine/restore';
 import { reviewOnlyChange, revertedReview, withReview } from '@engine/translation-review';
@@ -76,6 +77,7 @@ import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFile
 
 export { statTrusted };
 import { claimedFiles, heldAsMedia, isVersionMedia, newVersionId, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, type PendingOutcome, type SavedVersion } from './versions';
+import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
 import { gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit, type VersionsGit } from './versions-git';
 import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
 import { GitError, type FileInput } from '../git/protocol';
@@ -192,7 +194,7 @@ const MENTION_CACHE_LIMIT = 200_000;
 /** Project files are searched this much at a time, so a file of any size can be searched. */
 const SEARCH_CHUNK = 1024 * 1024;
 /** Top-level folders that are not the project's own work: tools, caches, history and builds. */
-const NOT_SEARCHED = new Set(['node_modules', '.git', LOCAL_DIR, '.svelte-kit', 'build']);
+const NOT_SEARCHED = new Set(['node_modules', '.git', LOCAL_DIR, '.svelte-kit', 'build', '.vercel', '.netlify', '.wrangler']);
 /** Folders never searched wherever they are: installed packages and version control. */
 const NEVER_SEARCHED = new Set(['node_modules', '.git']);
 /** Top-level folders searched even through a link, as the project's documents, source and public files. */
@@ -249,6 +251,8 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
 
 /** The version the app saves of a project that has never had one (#1156). */
 export const STARTING_VERSION = 'Starting version';
+/** The starting version of a project handed over (#2405), pinned. */
+export const ORIGINAL_HANDOVER = 'Original handover';
 /** The version the app saves of the site before its theme is switched (#1156). */
 export const BEFORE_THEME = 'Before changing theme';
 
@@ -4311,6 +4315,9 @@ export class ProjectSession extends EventEmitter {
       // Paste places what the editor copied; an AI run never sends it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
         return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true } };
+      // A lock is the author's (#2404): only the editor locks or unlocks a section, never an AI run.
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setLocked'))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.', recoverable: true } };
       // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
       // as its brief tool composed, when the author asked (#1407).
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {
@@ -5420,6 +5427,8 @@ export class ProjectSession extends EventEmitter {
         time: v.time,
         auto: !!v.auto,
         ...(v.restored ? { restored: true } : {}),
+        ...(v.pinned ? { pinned: true } : {}),
+        ...(v.handover ? { handover: true } : {}),
         pages: Object.keys(v.docs).filter((p) => PAGE_DOC.test(p)).length,
         bytes: store.exclusiveBytes(v),
         missing: Object.keys(v.media).filter((p) => v.media[p] === null)
@@ -5723,15 +5732,41 @@ export class ProjectSession extends EventEmitter {
   private leavingAbort = new AbortController();
 
   /**
+   * What tells whether a project handed over (#2405) changed between attempts to save it: its documents, and each media
+   * file a version of them holds by its bytes (a file's time changes when the same one is put back). The record of what was published and the brief are no part of one.
+   */
+  private async handoverContents(): Promise<Array<[string, string]>> {
+    const contents = [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE);
+    for (const rel of await this.versionMediaPaths(this.docs)) {
+      // A link, or a file that can't be read, counts as missing, as a version holds it.
+      const path = join(this.dir, rel);
+      const bytes = (await fs.lstat(path).catch(() => null))?.isFile() ? await fs.readFile(path).catch(() => null) : null;
+      contents.push([rel, bytes ? sha(bytes) : '']);
+    }
+    return contents;
+  }
+
+  /**
    * Save the "Starting version" (#1156) of a project that has never had a version saved: a new project once it is
    * created, locked and generated, or an existing one on its first writable opening. A project with a list of versions
    * (even one whose versions were all deleted) gets none, so reopening never adds another. Queued in turn with every
    * other command, so it holds the project as it was opened, ahead of any edit. A failure leaves the project as usable
    * as ever, with a notice saying so; the next opening tries again. Gives back whether one was saved.
+   *
+   * A project marked as handed over (#2405) gets "Original handover" instead, pinned, while History holds no change
+   * and its documents and media are those the first attempt found (stampHandover): one changed since it was delivered is never
+   * saved as what was delivered. The mark is removed once a version is listed.
    */
   recordStartingVersion(): Promise<boolean> {
     return this.serialize(async () => {
-      if (this.leaving || this.readOnly || this.versions.listed || this.versions.problem) return false;
+      if (this.leaving || this.readOnly || this.versions.problem) return false;
+      const marked = await handoverMarked(this.dir);
+      if (this.versions.listed) {
+        // A mark left behind (its removal failed, or it was checked out again) says nothing once there is a list.
+        if (marked && !(await this.writeBlocked())) await clearHandoverMark(this.dir).catch(() => undefined);
+        return false;
+      }
+      let handover = false;
       // Only a project in a settled state, as an edit would find it: never one waiting for a format update, a save to
       // finish on reopening, or a choice between versions of a file.
       if (this.unsettled || this.migrationDue || this.migrationFailed || this.pending.size || this.conflicts.length || this.activeRun) return false;
@@ -5739,15 +5774,22 @@ export class ProjectSession extends EventEmitter {
       try {
         // A change outside the app not loaded yet: the next opening saves it, loaded.
         if (await this.unloadedEdit(new Set())) return false;
-        const v = await this.captureAuto(STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
+        if (marked) handover = (await stampHandover(this.dir, await this.handoverContents())) && !this.history.entries.length;
+        const captured = await this.captureAuto(handover ? ORIGINAL_HANDOVER : STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
+        const v: SavedVersion = handover ? { ...captured, pinned: true, handover: true } : captured;
         if (this.leaving) return false;
         const late = await this.unloadedEdit(new Set());
         if (late || this.leaving) return false;
         await this.listAuto(v, undefined, () => this.leaving);
+        if (marked) await clearHandoverMark(this.dir).catch(() => undefined);
         return true;
       } catch (e) {
         if (this.leaving || e instanceof CaptureStopped) return false;
-        this.recoveryNotes.push(`The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`);
+        this.recoveryNotes.push(
+          handover
+            ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} Builder tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
+            : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
+        );
         this.emit('history');
         return false;
       }
@@ -6059,7 +6101,7 @@ export class ProjectSession extends EventEmitter {
       this.activeRun = null;
       let r: RestoreVersionResult;
       try {
-        r = await this.restoreNow(id, expectedRevision, reviewed, stopped);
+        r = await this.restoreNow(id, expectedRevision, reviewed, stopped, true);
       } catch (e) {
         // Saved, and something after the save failed (a listener): the restore landed, and is reported as it stands, with
         // the History step it made when that is the newest.
@@ -6079,7 +6121,8 @@ export class ProjectSession extends EventEmitter {
   }
 
   /** restoreVersion's work, run inside serialize once nothing stops a restore. */
-  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+  /** `forRun`: an AI request restoring it for the author, which never changes what the author locked (#2404). */
+  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun = false): Promise<RestoreVersionResult> {
     // A saved version holds the site's design as it was: Content mode (#2403) never puts that back.
     if (contentModeOn(this.state)) return { ok: false, message: `Restoring a saved version brings back its design too. ${CONTENT_MODE_UNLOCK}` };
     {
@@ -6089,6 +6132,8 @@ export class ProjectSession extends EventEmitter {
       if (expectedRevision !== this.revision) return stale;
       const plan = await this.restorePlan(v);
       if (!plan.ok) return { ok: false, message: plan.message };
+      const lock = forRun ? lockedChange(this.state, plan.state) : null;
+      if (lock) return { ok: false, message: `Restoring “${v.name}” would change “${lock.name}”, which the author locked, so nothing was restored. The author can unlock it, or restore the version from History, Versions.` };
       // A file changed outside the app since the review would be put back without the author having been told.
       const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
       if (reviewed && (!same(reviewed.files, plan.files.map((f) => f.path)) || !same(reviewed.replaced, plan.files.filter((f) => f.replaces).map((f) => f.path)))) return stale;
@@ -6321,7 +6366,32 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
-  /** Delete saved version `id`, and what no other version holds. */
+  /** Pin saved version `id`, which protects it from being deleted (#2405), or unpin it. */
+  pinVersion(id: string, pinned: boolean): Promise<{ ok: boolean; message?: string }> {
+    return this.serialize(async () => {
+      const blocked = await this.writeBlocked();
+      if (blocked) return { ok: false, message: blocked.error?.message };
+      if (this.versions.problem) return { ok: false, message: this.versions.problem };
+      const v = this.versions.versions.find((x) => x.id === id);
+      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
+      if (!!v.pinned === pinned) return { ok: true };
+      try {
+        await this.versions.publish(
+          this.versions.versions.map((x) => {
+            if (x.id !== id) return x;
+            const { pinned: _pinned, ...rest } = x;
+            return pinned ? { ...rest, pinned: true } : rest;
+          })
+        );
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+      this.emit('history');
+      return { ok: true };
+    });
+  }
+
+  /** Delete saved version `id`, and what no other version holds. A pinned one is refused. */
   deleteVersion(id: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     return this.serialize(async () => {
       const blocked = await this.writeBlocked();
@@ -6329,6 +6399,7 @@ export class ProjectSession extends EventEmitter {
       if (this.versions.problem) return { ok: false, message: this.versions.problem };
       const left = this.versions.versions.filter((v) => v.id !== id);
       if (left.length === this.versions.versions.length) return { ok: true, freed: 0 };
+      if (this.versions.versions.some((v) => v.id === id && v.pinned)) return { ok: false, message: 'That version is pinned. Unpin it before deleting it.' };
       try {
         await this.versions.forgetPending(id);
         await this.versions.publish(left);
@@ -6445,6 +6516,9 @@ export class ProjectSession extends EventEmitter {
     if (unsaveable) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${unsaveable}.`, recoverable: false } };
     // The documents it does not change are the very objects the project holds (shareUnchanged).
     const next = shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs);
+    // A request's step never changes what the author locked (#2404): that Undo or Redo is the author's to take.
+    const lock = checkpointRun ? lockedChange(this.state, next) : null;
+    if (lock) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `That ${direction === 'undo' ? 'Undo' : 'Redo'} would change “${lock.name}”, which the author locked, so only the author can take it: from the toolbar or History.`, recoverable: false } };
     // History restores only its own documents, and another may have changed outside the app since (a page now on
     // a route this restores, an old address kept there): never save a project that could not be opened again.
     const fatal = (s: ProjectState) => this.coreOf(s).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));

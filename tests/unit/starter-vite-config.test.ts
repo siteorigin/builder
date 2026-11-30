@@ -1,36 +1,90 @@
 /**
  * The starter's vite.config.js under the project's own tests (#2232): `npm test` runs Vitest, which reads this config
- * in its "test" mode, beside a preview that may be running on it in the same folder.
+ * in its "test" mode, beside a preview that may be running on it in the same folder. And the adapter it builds with
+ * (#2523): a static website's, or a server's, for Node.js unless SITEORIGIN_ADAPTER names a host for that build.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UserConfig } from 'vite';
 
-const kit = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>> }));
+const kit = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>>, paths: '{}', made: [] as string[] }));
 vi.mock('@sveltejs/kit/vite', () => ({ sveltekit: (options: Record<string, unknown>) => (kit.options.push(options), { name: 'sveltekit' }) }));
-vi.mock('@sveltejs/adapter-node', () => ({ default: () => ({ name: 'node' }) }));
-vi.mock('@sveltejs/adapter-static', () => ({ default: () => ({ name: 'static' }) }));
+// Each adapter notes when it is made: a host's only for its own build.
+for (const name of ['node', 'static', 'vercel', 'netlify', 'cloudflare']) vi.doMock(`@sveltejs/adapter-${name}`, () => ({ default: (options?: unknown) => (kit.made.push(name), { name, options }) }));
+// The project's paths.json, as the generator writes it.
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const readFileSync = ((file: unknown, ...rest: unknown[]) => (String(file).endsWith('/src/lib/siteorigin/paths.json') ? kit.paths : (fs.readFileSync as (...a: unknown[]) => unknown)(file, ...rest))) as typeof fs.readFileSync;
+  return { ...fs, readFileSync, default: { ...fs, readFileSync } };
+});
 
 // The starter's own file, untyped: what a project made from it runs.
 const starterConfig = new URL('../../templates/sveltekit-brochure/files/vite.config.js', import.meta.url).href;
-const { default: config } = (await import(/* @vite-ignore */ starterConfig)) as { default: (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => UserConfig & { test?: { exclude?: string[] } } };
+const { default: config } = (await import(/* @vite-ignore */ starterConfig)) as { default: (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => Promise<UserConfig & { test?: { exclude?: string[] } }> };
 
 /** The config as Vite resolves it for `env`, and the options it gave SvelteKit. */
-const resolve = (env: { command: 'serve' | 'build'; mode: string }) => {
+const resolve = async (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => {
   kit.options.length = 0;
-  const resolved = config(env);
+  const resolved = await config(env);
   return { resolved, kit: kit.options[0] };
 };
 
+/** The hosts' adapters made so far. */
+const hostsMade = () => kit.made.filter((name) => name !== 'node' && name !== 'static');
+
+/** The adapter a production build uses, with the site's paths.json and SITEORIGIN_ADAPTER as given. */
+const adapterFor = async (paths: object, host?: string, env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean } = { command: 'build', mode: 'production' }) => {
+  kit.paths = JSON.stringify(paths);
+  if (host === undefined) vi.stubEnv('SITEORIGIN_ADAPTER', undefined);
+  else vi.stubEnv('SITEORIGIN_ADAPTER', host);
+  return (await resolve(env)).kit.adapter as { name: string; options?: Record<string, unknown> };
+};
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  kit.paths = '{}';
+  kit.made.length = 0;
+});
+
 describe('the starter’s vite.config.js', () => {
-  it('keeps the tests’ generated SvelteKit files apart from the preview’s and the build’s', () => {
-    expect(resolve({ command: 'serve', mode: 'test' }).kit.outDir).toBe('.svelte-kit/vitest');
-    expect(resolve({ command: 'serve', mode: 'development' }).kit).not.toHaveProperty('outDir');
-    expect(resolve({ command: 'build', mode: 'production' }).kit).not.toHaveProperty('outDir');
+  it('keeps the tests’ generated SvelteKit files apart from the preview’s and the build’s', async () => {
+    expect((await resolve({ command: 'serve', mode: 'test' })).kit.outDir).toBe('.svelte-kit/vitest');
+    expect((await resolve({ command: 'serve', mode: 'development' })).kit).not.toHaveProperty('outDir');
+    expect((await resolve({ command: 'build', mode: 'production' })).kit).not.toHaveProperty('outDir');
   });
 
-  it('looks for tests in the project’s own code, never in the site’s files, a build or the app’s folders', () => {
-    const exclude = resolve({ command: 'serve', mode: 'test' }).resolved.test?.exclude ?? [];
-    for (const dir of ['**/node_modules/**', '**/.git/**', '.siteorigin/**', '.svelte-kit/**', 'build/**', 'static/**']) expect(exclude).toContain(dir);
+  it('looks for tests in the project’s own code, never in the site’s files, a build or the app’s folders', async () => {
+    const exclude = (await resolve({ command: 'serve', mode: 'test' })).resolved.test?.exclude ?? [];
+    for (const dir of ['**/node_modules/**', '**/.git/**', '.siteorigin/**', '.svelte-kit/**', 'build/**', 'static/**', '.vercel/**', '.netlify/**', '.wrangler/**']) expect(exclude).toContain(dir);
     expect(exclude.some((glob) => glob.startsWith('src') || glob.startsWith('tests'))).toBe(false);
+  });
+});
+
+describe('the adapter the starter builds with', () => {
+  const server = { base: '', deployTarget: 'node' };
+
+  it('builds a server for Node.js unless SITEORIGIN_ADAPTER names a host, and makes no host’s adapter for it', async () => {
+    expect(await adapterFor(server)).toEqual({ name: 'node', options: { out: 'build' } });
+    expect(await adapterFor(server, 'node')).toEqual({ name: 'node', options: { out: 'build' } });
+    expect(hostsMade()).toEqual([]);
+  });
+
+  it('builds a server with the host’s own adapter for that build alone', async () => {
+    for (const host of ['vercel', 'netlify', 'cloudflare']) expect((await adapterFor(server, host)).name).toBe(host);
+    expect(hostsMade()).toEqual(['vercel', 'netlify', 'cloudflare']);
+    // The next build without it is the Node.js server again: the site's settings never changed.
+    expect((await adapterFor(server)).name).toBe('node');
+  });
+
+  it('refuses a host it does not know, naming the ones it does', async () => {
+    for (const host of ['heroku', '', 'Vercel']) await expect(adapterFor(server, host)).rejects.toThrow(`SITEORIGIN_ADAPTER is "${host}": set it to one of node, vercel, netlify, cloudflare`);
+    expect(hostsMade()).toEqual([]);
+  });
+
+  it('builds a static website as one whatever host is named, and the preview and tests never with a host’s adapter', async () => {
+    for (const host of ['vercel', 'netlify', 'cloudflare', 'heroku']) expect((await adapterFor({ base: '' }, host)).name).toBe('static');
+    expect((await adapterFor(server, 'cloudflare', { command: 'serve', mode: 'development' })).name).toBe('static');
+    expect((await adapterFor(server, 'cloudflare', { command: 'serve', mode: 'test' })).name).toBe('static');
+    expect((await adapterFor(server, 'netlify', { command: 'serve', mode: 'production', isPreview: true })).name).toBe('static');
+    expect(hostsMade()).toEqual([]);
   });
 });

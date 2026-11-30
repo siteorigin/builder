@@ -8,6 +8,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
+import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
@@ -1057,12 +1058,14 @@ export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: Abo
 /**
  * Run a production build of the project in a one-shot worker. It always settles: on the build's result, the
  * worker exiting, an error the worker reports without exiting, a time limit, or `signal` calling it off (#1891). The
- * worker never outlives it.
+ * worker never outlives it. A website built as a server is built for Node.js unless `host` names a host whose own
+ * adapter builds it instead, for this build alone (shared/deploy-target.ts); a static website ignores it.
  */
-export function buildProject(dir: string, signal?: AbortSignal): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost } = {}): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
-    const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env: projectEnv(BUILD_ENV), execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
+    const env = projectEnv({ ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
+    const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env, execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
     let done = false;
     let exited = false;
     const onExit: Array<() => void> = [];

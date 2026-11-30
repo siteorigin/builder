@@ -1093,6 +1093,9 @@ function registerIpc() {
   handle('project:renameVersion', (id: unknown, name: unknown, key: unknown) =>
     typeof id === 'string' && typeof name === 'string' && typeof key === 'string' ? controller.renameVersion(id, name, key) : { ok: false, message: 'Give the version a name.' }
   );
+  handle('project:pinVersion', (id: unknown, pinned: unknown, key: unknown) =>
+    typeof id === 'string' && typeof pinned === 'boolean' && typeof key === 'string' ? controller.pinVersion(id, pinned, key) : { ok: false, message: 'That saved version is no longer there.' }
+  );
   handle('project:deleteVersion', (id: unknown, key: unknown) =>
     typeof id === 'string' && typeof key === 'string' ? controller.deleteVersion(id, key) : { ok: false, message: 'That saved version is no longer there.' }
   );

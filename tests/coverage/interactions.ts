@@ -779,6 +779,22 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Move up, Move down, Move into… and Move within… (Before…, To the end) in the Layers and canvas menus, and Shift+Cmd/Ctrl+↑, are never chosen by an e2e script', owner: 'layers' }]
   },
   {
+    id: 'layers.lock',
+    area: 'layers',
+    intent: 'Lock a section or element so nothing changes or deletes it by accident, and unlock it again',
+    start: 'Business site, a section selected',
+    routes: ['item:Canvas:<data>', 'item:Inspector:Lock', 'item:Layers:<data>'],
+    outcome: 'Lock and Unlock are each one change Undo takes back; a locked section or element, and what it holds, refuses deleting, duplicating, moving and typing on the page, saying why, and the assistant is told of it and refused a change to it; a read-only project offers neither',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers Lock, then Unlock, and each is one change Undo takes back' },
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'holds back delete, duplicate, move and typing on the page for locked content, saying why' },
+      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers neither Lock nor Unlock in a read-only project' },
+      { test: 'tests/unit/locks.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'Lock and Unlock in the canvas, Layers and Inspector menus are never chosen by an e2e script', owner: 'layers' }]
+  },
+  {
     id: 'layers.duplicate-delete',
     area: 'layers',
     intent: 'Duplicate or delete an element',

@@ -12,9 +12,10 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType, RssContent } from '@shared/types';
 import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
+import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftEntryType, draftFactFields, draftFeedChoice, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import './CollectionSchemaDialog.css';
 
@@ -44,6 +45,9 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
   const addMenu = useMenu();
   if (!snap || !collection || !draft || !base || snap.workspaceKey !== opening) return null;
   const state = snap.state;
+  // Only records with an index have cards of facts; a choice already made is kept while the index is off.
+  const hasCards = draft.kind === 'structured' && draft.detail && draft.archive;
+  const cards = draftCardFields(draft);
   // A refusal stays said while it still holds: one made stale by a change elsewhere goes only when the settings reload.
   const set = (patch: Partial<SchemaDraft>) => (setDraft({ ...draft, ...patch }), !stale && setError(null));
   /** Move field `i` by `step`, keeping focus on the button that moved it. */
@@ -58,7 +62,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     const dir = (j === 0 && step === -1) || (j === fields.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-move="${CSS.escape(`${rowKey}:${dir}`)}"]`)?.focus());
   };
-  const setField = (i: number, row: FieldRow) => set({ fields: draft.fields.map((f, j) => (j === i ? row : f)) });
+  const setField = (i: number, row: FieldRow) => set(draftFieldEdit(draft, i, row));
   const collections = Object.values(state.collections)
     .map((c) => c.settings)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -247,6 +251,19 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
         <section className="cs-part" aria-labelledby={`${uid}-fields`}>
           <h3 id={`${uid}-fields`}>Fields</h3>
           <p className="cs-note">{draft.fields.length ? 'Each entry fills these in, in this order, and a hint is shown under its field. A saved field keeps its kind: to change it, remove the field and add another.' : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}</p>
+          {hasCards && (
+            <SwitchRow
+              checked={!!cards}
+              onChange={(on) => set(draftChooseCards(draft, on))}
+              label="Choose the facts on index cards"
+              hint={
+                (cards
+                  ? `${cards.length} of at most ${RECORD_CARD_FACTS} chosen: tick “Show on index cards” on single-line text, number, choice, date or reference fields. A card leaves out one with nothing to show, and no other field takes its place; with none ticked, cards show no facts.`
+                  : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has to show, in field order, so cards can differ.`) +
+                (collection.settings.archiveTemplate ? ' The index has its own design: this applies to the ready-made cards only.' : '')
+              }
+            />
+          )}
           {draft.fields.length > 0 && (
             <ol className="cs-fields">
               {draft.fields.map((f, i) => {
@@ -275,7 +292,17 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                         <Trash2 />
                       </button>
                     </div>
-                    <FieldSettings row={f} collectionId={collectionId} collections={collections} onChange={(row) => setField(i, row)} />
+                    <FieldSettings
+                      row={f}
+                      collectionId={collectionId}
+                      collections={collections}
+                      onChange={(row) => setField(i, row)}
+                      card={
+                        hasCards && cards && isFactField(f.schema)
+                          ? { shown: cards.includes(rowKey), full: cards.length >= RECORD_CARD_FACTS, onChange: (on) => set(draftCardChoice(draft, rowKey, on)) }
+                          : undefined
+                      }
+                    />
                   </li>
                 );
               })}
@@ -408,7 +435,20 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
 }
 
 /** One field's settings: its label (its name follows it until saved), kind, and what that kind takes, each labelled. */
-function FieldSettings({ row, collectionId, collections, onChange }: { row: FieldRow; collectionId: string; collections: Array<{ id: string; name: string }>; onChange: (row: FieldRow) => void }) {
+function FieldSettings({
+  row,
+  collectionId,
+  collections,
+  onChange,
+  card
+}: {
+  row: FieldRow;
+  collectionId: string;
+  collections: Array<{ id: string; name: string }>;
+  onChange: (row: FieldRow) => void;
+  /** Whether the field is on the records' index cards, while the collection chooses them and the field can be there. */
+  card?: { shown: boolean; full: boolean; onChange: (shown: boolean) => void };
+}) {
   const uid = useId();
   const s = row.schema;
   const put = (schema: CollectionFieldSchema) => onChange({ ...row, schema });
@@ -492,6 +532,11 @@ function FieldSettings({ row, collectionId, collections, onChange }: { row: Fiel
       {s.type === 'string' && (
         <label className="cs-check">
           <input type="checkbox" checked={!!s.multiline} onChange={(e) => put({ ...s, multiline: e.target.checked || undefined })} /> Several lines
+        </label>
+      )}
+      {card && (
+        <label className="cs-check">
+          <input type="checkbox" aria-label={`Show on index cards: ${s.label || 'Untitled field'}`} checked={card.shown} disabled={!card.shown && card.full} onChange={(e) => card.onChange(e.target.checked)} /> Show on index cards
         </label>
       )}
       {s.type === 'reference' &&

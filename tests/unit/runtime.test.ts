@@ -71,6 +71,22 @@ describe('production build worker', () => {
     workers[1].emit('exit', 1);
   });
 
+  it('names the host a server is built for in that build’s environment alone (#2523)', async () => {
+    const hosts = ['vercel', 'netlify', 'cloudflare'] as const;
+    const builds = hosts.map((host) => buildProject('/project', undefined, { host }));
+    // One that names none, started while they run: a Node.js server, or a static website, as the site's settings say.
+    const plain = buildProject('/project');
+    hosts.forEach((host, i) => expect(forked[i].env).toMatchObject({ NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0', SITEORIGIN_ADAPTER: host }));
+    expect(forked[3].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
+    for (const w of workers) w.emit('message', { type: 'built', ok: true, logs: [] });
+    await Promise.all([...builds, plain]);
+    // Nor does one after them.
+    const after = buildProject('/project');
+    expect(forked[4].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
+    workers[4].emit('message', { type: 'built', ok: true, logs: [] });
+    await after;
+  });
+
   it('keeps what a failed build wrote to stderr', async () => {
     const p = buildProject('/project');
     workers[0].stderr.emit('data', 'no element with id="gone" exists on /contact/\n');

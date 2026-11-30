@@ -247,4 +247,6 @@
   .layers-subject svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
   /* Forced colours drop the fill and inset shadow: the open switcher keeps a system-colour ring. */
   @media (forced-colors: active) { .layers-subject[aria-expanded='true'] { outline: 1px solid Highlight; outline-offset: -1px; } }
+  /* Locked (#2404). */
+  .layers-tree .layer-lock { color: var(--text-2); }
 }

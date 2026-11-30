@@ -15,6 +15,7 @@ import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
+import { RECORD_CARD_FACTS } from './entry-feed';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
@@ -315,6 +316,16 @@ export const COLLECTION_STRUCTURED_DATA = z
     `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity; CreativeWork suits portfolio works and case studies, and takes no fields or publisher role). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. byPublisher true says the entries are the site's publisher's own: it sells the products, provides the services and courses and organizes the events; only when the author says so, since a collection may list other people's. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
   );
 
+/** The facts a collection chooses for its records' cards, as collection.create and collection.update (and define_collection) take it. */
+export const COLLECTION_CARD_FIELDS = z
+  .array(z.string().min(1).max(40))
+  .max(RECORD_CARD_FACTS)
+  .nullable()
+  .optional()
+  .describe(
+    `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -373,7 +384,8 @@ const COLLECTION_SETTINGS = {
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts, the facts a record\'s ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     ),
-  structuredData: COLLECTION_STRUCTURED_DATA
+  structuredData: COLLECTION_STRUCTURED_DATA,
+  cardFields: COLLECTION_CARD_FIELDS
 };
 
 /**
@@ -625,6 +637,9 @@ export const OPERATION_SCHEMAS = {
     index: z.number().int().min(0).optional()
   }),
   'node.rename': z.object({ type: z.literal('node.rename'), owner, nodeId: z.string(), name: z.string().max(60) }),
+  // Editor only (#2404): lock a section or element of a page or the shared header or footer against every other change,
+  // or unlock it. The one change a locked node, or one inside it, takes.
+  'node.setLocked': z.object({ type: z.literal('node.setLocked'), owner, nodeId: z.string(), locked: z.boolean() }),
   'node.setStyle': z.object({
     type: z.literal('node.setStyle'),
     owner,

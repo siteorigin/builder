@@ -29,6 +29,7 @@ import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
+import { HANDOVER_MARKER } from './project/handover-marker';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
@@ -115,7 +116,8 @@ import { NOT_FOUND_FILE, notFoundPath } from '@shared/not-found';
 import type { ReviewPage } from '@shared/review-edition';
 import type { PageCheck } from './page-check';
 
-const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'build', '.git', '.DS_Store']);
+/** Top-level folders never copied with the project's source: its tools, the editor's data, and builds (a host's too). */
+const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'build', '.vercel', '.netlify', '.git', '.DS_Store']);
 
 
 /**
@@ -311,6 +313,8 @@ function sourcePathKept(root: string, p: string): boolean {
   // The editor's own data (history, which holds every version of the brief) by any spelling: on a case-insensitive
   // disk, `.SiteOrigin` is the same folder.
   if (EXCLUDE_TOP.has(top) || top.toLowerCase() === '.siteorigin' || /\.tmp$/.test(p)) return false;
+  // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
+  if (rel.toLowerCase() === HANDOVER_MARKER) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
   if (rel.split(sep).some((part) => part.toLowerCase() === '.wrangler')) return false;
@@ -2048,6 +2052,18 @@ node build/index.js
 
 It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the address it is published at, and set the environment variables its endpoints read (declared in \`src/env.js\`) on the host. The \`.env\` file SiteOrigin Builder keeps their local values in is never exported.
 
+### Building for Vercel, Netlify or Cloudflare
+
+The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build without the variable is the Node.js server again.
+
+\`\`\`sh
+SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/, for Vercel
+SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/, for Netlify
+SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudflare Worker with static assets
+\`\`\`
+
+In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). When the host builds the site from its Git repository, set \`SITEORIGIN_ADAPTER\` in its build environment instead, with \`npm run build\` as the build command. A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
+
 `;
 
 /** A README without its handover section (#2134), which is written from the project and so is never the same twice. */
@@ -2211,7 +2227,7 @@ The build names each file in \`build/_app/immutable/\` (the site's scripts, styl
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
-- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages and \`_redirects\`. It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read${node ? '' : ' (see Caching above)'}.
+- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and \`_redirects\`'}.${node ? '' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above).'}
 - \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
 
 Files generated by SiteOrigin Builder start with a comment. If you edit them by hand, SiteOrigin Builder keeps your version and asks before regenerating them.
