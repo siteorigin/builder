@@ -517,7 +517,9 @@ describe('a request for a page for each item of a list (#2536)', () => {
       'Set up a detail page for every project',
       'A page per service, please',
       'Turn these cards into individual pages',
-      'Give each one a page of its own'
+      'Give each one a page of its own',
+      'Create separate pages for all our services',
+      'Create a page for each beginner language course'
     ])
       expect([asksForPagePerItem(text), asksForCollection(text, state)], text).toEqual([true, true]);
     // One page, a list on a page, or a page per language is not.

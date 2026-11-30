@@ -238,6 +238,8 @@ describe('a page for each item of a list (#2536)', () => {
     expect(said).toMatch(/upsert_collection_entry[^]*draft: false[^]*left out of the exported site/);
     // In the list's own order, which entries written together would otherwise lose.
     expect(said).toMatch(/draft: false[^]*reorder_collection_entries[^]*connect_collection_list: query sort \[\{ "field": "entryOrder" \}\][^]*entryLink/);
+    // A list a collection already fills is given pages, never copied, keeping what it shows.
+    expect(said).toMatch(/already shown from a collection copies nothing[^]*every entry of that collection gets a page[^]*synced one cannot be changed[^]*query and fields as they are/);
     // Separate pages: where they go is asked too, and each item links to its page.
     expect(said).toMatch(/For individual pages, ask where they go[^]*"\/about\/<name>\/"[^]*"\/team\/<name>\/"[^]*link each item of the list to its page/);
   });

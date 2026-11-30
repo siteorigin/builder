@@ -937,10 +937,11 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 export function asksForPagePerItem(text: string): boolean {
   const languages = String.raw`(?:languages?|locales?|translations?)\b`;
   // "for each language", "for each of our supported languages", "per target language".
-  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+|your\s+)?(?:[\p{L}'-]+\s+)?${languages})`;
+  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+|your\s+)?(?:(?:target|supported|other|available|site'?s?|website'?s?)\s+)?${languages})`;
   const kind = String.raw`(?:a|an|one|new|own|separate|individual|custom|dedicated|detail|profile|single)`;
-  // "add a page for each one of these", "create pages for every member", "a page per service".
-  const perItem = new RegExp(String.raw`\b(?:(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:${kind}\s+){0,4}|${kind}\s+(?:${kind}\s+){0,3})pages?\s+(?:for\s+(?:each|every)\s+|per\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
+  // "add a page for each one of these", "create pages for every member", "a page per service", "separate pages for all our
+  // services" (never one page "for all" of them).
+  const perItem = new RegExp(String.raw`\b(?:(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:${kind}\s+){0,4}|${kind}\s+(?:${kind}\s+){0,3})(?:pages?\s+(?:for\s+(?:each|every)\s+|per\s+)|pages\s+for\s+all\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
   // "give each one its own page", "each member a page of their own".
   const own = new RegExp(String.raw`\b(?:each|every)\b(?:(?!\b${languages})[^.?!\n]){0,40}?\b(?:(?:its|their)\s+own\s+(?:(?:detail|profile|separate|individual)\s+)?pages?|pages?\s+of\s+(?:its|their)\s+own)\b`, 'iu');
   // "turn these cards into individual pages".
