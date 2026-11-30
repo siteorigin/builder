@@ -19,6 +19,8 @@ import { secretEnvName } from './sources/standalone';
 
 /** The heading of the section, which `isGeneratedReadme` reads to take it off before it compares the rest. */
 export const HANDOVER_HEADING = '## Handover: services and accounts';
+/** What the section's first paragraph starts with, which tells the app's section from one the owner wrote under the same heading. */
+export const HANDOVER_INTRO = 'To make routine edits without the terminal, open this folder';
 
 const HOSTS = {
   cloudflare: 'Cloudflare Pages',
@@ -41,7 +43,8 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === '
 function destination(raw: unknown): string | null {
   const given = text(raw).trim();
   if (!given) return null;
-  if (given.startsWith('/') && !given.startsWith('//')) return `the site’s own endpoint ${code(given.split(/[?#]/)[0])}`;
+  // A path on the site itself: letters, digits and plain separators only, so nothing else passes as one.
+  if (/^\/[\w./-]*(?:[?#].*)?$/.test(given) && !given.startsWith('//')) return `the site’s own endpoint ${code(given.split(/[?#]/)[0])}`;
   try {
     const url = new URL(given.startsWith('//') ? `https:${given}` : given);
     return url.host ? code(url.host) : null;
@@ -58,7 +61,9 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
   const embeds: Use[] = [];
   const maps: Use[] = [];
   const videos: Use[] = [];
-  for (const { tree, label } of trees) {
+  for (const { tree, label: named } of trees) {
+    // A draft page stays in the project and is left out of the website (its services are used only once it is published).
+    const label = (tree as { draft?: boolean }).draft === true ? `${named} (draft)` : named;
     walkRendered(state, tree, {
       kept: true,
       code: (def, props) => {
@@ -134,7 +139,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
-    'To make routine edits without the terminal, open this folder (or the ZIP it came in) in [SiteOrigin Builder](https://siteorigin.com) with File › Open Project… (Open Project Folder… for a folder on Windows and Linux), change the content there and export again. This section lists what the site depends on outside this folder. It names accounts and services, never a key or secret value: those stay with the accounts, and whoever takes over needs access to them.',
+    `${HANDOVER_INTRO} (or the ZIP it came in) in [SiteOrigin Builder](https://siteorigin.com) with File › Open Project… (Open Project Folder… for a folder on Windows and Linux), change the content there and export again. This section lists what the site depends on outside this folder. It names accounts and services, never a key or secret value: those stay with the accounts, and whoever takes over needs access to them.`,
     ''
   );
   const url = publicUrl(site);
@@ -148,7 +153,11 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     '### Forms',
     '',
     ...(forms.length
-      ? ['Where each form sends its enquiries, by page (the header and footer are shown on the pages that use them). The service’s account receives them, so it must be handed over too:', '', ...grouped(forms)]
+      ? [
+          'Where each form sends its enquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
+          '',
+          ...grouped(forms)
+        ]
       : ['No form on this site sends enquiries to an outside service.']),
     ''
   );
@@ -177,7 +186,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
       const adapter = SOURCE_ADAPTERS[s.adapter]?.label ?? s.adapter;
       const secrets = sourceSecretNames(s);
       lines.push(
-        `- ${plain(s.name)} (${adapter}${where ? `, ${where}` : ''}) fills the collection ${code(s.collectionId)}${secrets.length ? `; needs ${secrets.map((n) => code(secretEnvName(n))).join(', ')} set in the environment of \`npm run sync\`, with values from the source’s own account` : ''}`
+        `- ${plain(s.name)} (${adapter}${where ? `, ${where}` : ''}) fills the collection ${code(s.collectionId)}${secrets.length ? `; needs ${secrets.map((n) => code(secretEnvName(n))).join(', ')} set in the environment when the sources are synced (\`npm run sync\`, where the project has that script), with values from the source’s own account` : ''}`
       );
     }
   }

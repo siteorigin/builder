@@ -149,12 +149,28 @@ describe('the handover section of an exported README', () => {
     ]);
     s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
     s.pages[s.site.homePageId].title = 'Home [click](https://evil.example)';
-    s.pages[s.site.homePageId].nodes.n_form2.props.provider = { toString: null };
+    (s.pages[s.site.homePageId].nodes.n_form2 as unknown as { props: Record<string, unknown> }).props.provider = { toString: null };
     const text = projectHandover(s, trees(s));
     expect(text).toContain('`forms.example`');
     expect(text).toContain('video files from `cdn.example.com`');
     expect(text).toContain('Cloudflare Web Analytics');
     expect(text).toContain('Home \\[click\\]\\(https://evil.example\\)');
     for (const leak of ['PASSWORD', 'SECRET', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
+  });
+
+  it('marks a draft page’s services, refuses odd local paths, and leaves an owner’s own handover heading alone', () => {
+    const base = handoverSite();
+    const owner: OwnerRef = { kind: 'page', id: 'pg_draft' };
+    const s = apply(base, [
+      { type: 'page.create', pageId: 'pg_draft', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft', draft: true },
+      { type: 'node.insert', newNodeId: 'n_dform', owner, parentId: null, componentId: 'contact.form' },
+      { type: 'instance.setProp', owner, nodeId: 'n_dform', prop: 'endpoint', value: '/\\user:PASSWORD@forms.example/submit' }
+    ]);
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('Soon \\(draft\\)');
+    expect(text).not.toContain('PASSWORD');
+    const ownersOwn = projectReadme('Mine').replace('## Notices', `${HANDOVER_HEADING}\n\nCall Sam for the keys.\n\n## Notices`);
+    expect(isGeneratedReadme(ownersOwn)).toBe(false);
   });
 });

@@ -28,7 +28,7 @@ import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
-import { HANDOVER_HEADING, projectHandover } from './handover';
+import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
@@ -2014,7 +2014,7 @@ It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the add
 
 /** A README without its handover section (#2134), which is written from the project and so is never the same twice. */
 const withoutHandover = (text: string): string => {
-  const at = text.indexOf(`\n${HANDOVER_HEADING}\n`);
+  const at = text.indexOf(`\n${HANDOVER_HEADING}\n\n${HANDOVER_INTRO}`);
   if (at < 0) return text;
   const end = text.indexOf('\n## ', at + 1);
   return end < 0 ? text : text.slice(0, at) + text.slice(end);
