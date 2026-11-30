@@ -28,7 +28,9 @@ const ENTRY = [
   'const state = window.__project;',
   "const target = { owner: { kind: 'component', id: window.__defId }, instancePath: [], nodeId: window.__nodeId };",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'turn-into-slot', ref: target, workspaceKey: 'w1' }, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(TurnIntoSlotModal, { target, workspaceKey: 'w1' })));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(TurnIntoSlotModal, { target, workspaceKey: 'w1' })));",
+  // The project changed while the dialog is open (an Undo, the AI, a collaborator), for a test to send.
+  'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but the project's apply records what it was sent and never lands. */
@@ -62,7 +64,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
  * Home holds a Row made into an Actions component: its Actions row holds a button and a note. `placed` keeps the
  * placement on Home; otherwise it is removed, so the component is placed nowhere, as one built in Component Studio is.
  */
-function actions(placed: boolean): { state: ProjectState; defId: string; nodeId: string } {
+function actions(placed: boolean): { state: ProjectState; defId: string; nodeId: string; other: ProjectState } {
   const start = createStarterState('blank', 'Bakery', false);
   const page: OwnerRef = { kind: 'page', id: start.site.homePageId };
   const ops: EditOperation[] = [
@@ -76,9 +78,10 @@ function actions(placed: boolean): { state: ProjectState; defId: string; nodeId:
   const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: 'n_card', name: 'Actions' }]);
   s = made.state;
   const defId = made.results[0].definitionId as string;
-  if (!placed) s = applyOperations(s, [{ type: 'node.remove', owner: page, nodeId: made.results[0].nodeId as string }]).state;
+  const unplaced = applyOperations(s, [{ type: 'node.remove', owner: page, nodeId: made.results[0].nodeId as string }]).state;
   const nodeId = Object.values(s.components[defId].tree!.nodes).find((n) => n.name === 'Actions row')!.id;
-  return { state: s, defId, nodeId };
+  // `other` is the same project the other way: the placement removed, or still there.
+  return placed ? { state: s, defId, nodeId, other: unplaced } : { state: unplaced, defId, nodeId, other: s };
 }
 
 describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 60_000 }, () => {
@@ -113,7 +116,8 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     await page.getByTestId('turn-into-slot-dialog').waitFor();
     return page.getByRole('dialog', { name: 'Turn into slot' });
   };
-  const sent = () => page.evaluate(() => (window as unknown as { __applied: Array<{ operations: EditOperation[] }> }).__applied.flatMap((r) => r.operations));
+  const sent = () => page.evaluate<EditOperation[]>('window.__applied.flatMap((r) => r.operations)');
+  const landed = () => page.waitForFunction('window.__applied.length > 0');
 
   it('keeps the items of a component placed nowhere yet as the slot’s default content, without removing them', async () => {
     const dialog = await open(actions(false));
@@ -130,7 +134,7 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     const confirm = dialog.getByRole('button', { name: 'Turn into slot', exact: true });
     expect(await confirm.isEnabled()).toBe(true);
     await confirm.click();
-    await page.waitForFunction(() => (window as unknown as { __applied: unknown[] }).__applied.length > 0);
+    await landed();
     expect(await sent()).toMatchObject([{ type: 'component.containerToSlot', slot: 'actionsRow', label: 'Actions row', keep: 'fallback' }]);
   });
 
@@ -138,7 +142,7 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     const dialog = await open(actions(false));
     await dialog.getByRole('radio', { name: 'Leave the slot empty' }).check();
     await dialog.getByRole('button', { name: 'Turn into slot and remove content' }).click();
-    await page.waitForFunction(() => (window as unknown as { __applied: unknown[] }).__applied.length > 0);
+    await landed();
     expect(await sent()).toMatchObject([{ type: 'component.containerToSlot', keep: 'none' }]);
   });
 
@@ -149,7 +153,28 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     expect(await keep.isEnabled()).toBe(true);
     await keep.check();
     await dialog.getByRole('button', { name: 'Turn into slot', exact: true }).click();
-    await page.waitForFunction(() => (window as unknown as { __applied: unknown[] }).__applied.length > 0);
+    await landed();
     expect(await sent()).toMatchObject([{ type: 'component.containerToSlot', keep: 'fallback' }]);
+  });
+
+  it('keeps the way it offered when a placement is added under it, rather than switching to another', async () => {
+    const project = actions(false);
+    const dialog = await open(project);
+    await page.evaluate(`window.__setProject(${JSON.stringify(project.other).replace(/</g, '\\u003c')})`);
+    const move = dialog.getByRole('radio', { name: 'Move it into each placement' });
+    await expect.poll(() => move.isEnabled()).toBe(true);
+    expect(await move.isChecked()).toBe(false);
+    expect(await dialog.getByRole('radio', { name: 'Keep it as the slot’s default content' }).isChecked()).toBe(true);
+  });
+
+  it('chooses nothing when the way it offered closes under it, and says which ways are open', async () => {
+    const project = actions(true);
+    const dialog = await open(project);
+    expect(await dialog.getByRole('radio', { name: 'Move it into each placement' }).isChecked()).toBe(true);
+    await page.evaluate(`window.__setProject(${JSON.stringify(project.other).replace(/</g, '\\u003c')})`);
+    await expect.poll(() => dialog.getByRole('radio', { name: 'Move it into each placement' }).isDisabled()).toBe(true);
+    for (const name of ['Keep it as the slot’s default content', 'Leave the slot empty']) expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
+    expect(await dialog.getByRole('button', { name: 'Turn into slot', exact: true }).isDisabled()).toBe(true);
+    expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(/Choose Keep it as the slot’s default content or Leave the slot empty to continue\.$/);
   });
 });

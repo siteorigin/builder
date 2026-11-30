@@ -11,7 +11,7 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { EditOperationSchema, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { containerToSlotProblem } from '@engine/container-to-slot';
@@ -360,12 +360,27 @@ describe('Turn into slot refuses (#659)', () => {
       { type: 'node.setBinding', owner, nodeId: heading, field: 'when', binding: { $state: 'open' } }
     ]).state;
     expect(refused(stateful, toSlot(t.defId, t.side, 'placements'))).toMatch(/reads or changes the UI state of “Split”.*Choose an empty slot/);
+    // Nor can it stay as the slot's default content, where the site no longer finds what the state shows (#2311).
+    expect(refused(stateful, toSlot(t.defId, t.side, 'fallback'))).toMatch(/reads or changes the UI state of “Split”, which stops working as one with the rest of the design inside a slot’s default content\. Choose an empty slot/);
     // An empty slot is still possible.
     expect(run(stateful, [toSlot(t.defId, t.side, 'none')]).results[0]).toMatchObject({ filled: 0 });
     const shelf = run(t.s, [{ type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }]);
     const shelfId = shelf.results[0].definitionId as string;
     const nested = run(shelf.state, [{ type: 'node.insert', owner: { kind: 'component', id: shelfId }, parentId: 'root', definitionId: t.defId }]).state;
     expect(refused(nested, toSlot(t.defId, t.side, 'placements'))).toMatch(/^“Shelf” places “Split” in its design/);
+  });
+
+  it('keeping buttons that change UI state as the slot’s default content, where the site would no longer make tabs of them (#2311)', () => {
+    const t = split();
+    const owner: OwnerRef = { kind: 'component', id: t.defId };
+    const made = run(t.s, [
+      { type: 'component.setState', definitionId: t.defId, state: 'plan', schema: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' } },
+      { type: 'node.insert', owner, parentId: t.side, primitive: 'button', text: 'Monthly' }
+    ]);
+    const button = made.results[1].nodeId as string;
+    const tabs = run(made.state, [{ type: 'node.setStateAction', owner, nodeId: button, action: { state: 'plan', op: 'set', value: 'monthly' } }]).state;
+    expect(refused(tabs, toSlot(t.defId, t.side, 'fallback'))).toMatch(/reads or changes the UI state of “Split”/);
+    expect(errors(run(tabs, [toSlot(t.defId, t.side, 'none')]).state)).toEqual([]);
   });
 
   it('a container that shows only while a slot is empty, here or in a component placed in the design', () => {
@@ -457,7 +472,7 @@ describe('Turn into slot refuses (#659)', () => {
       { type: 'component.setPropSchema', definitionId: t.defId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'articles', fields: { title: { type: 'string', label: 'Title' } } } },
       { type: 'node.setBinding', owner, nodeId: paragraph, field: 'when', binding: { $prop: 'news' } }
     ]).state;
-    expect(refused(fed, toSlot(t.defId, t.side, 'placements'))).toBe('“Side column” shows “News”, which the site fills in wherever “Split” is placed, so a fixed copy of it can’t stand in each placement. Choose an empty slot instead.');
+    expect(refused(fed, toSlot(t.defId, t.side, 'placements'))).toBe('“Side column” shows “News”, which the site fills in wherever “Split” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.');
     expect(run(fed, [toSlot(t.defId, t.side, 'none')]).results[0]).toMatchObject({ filled: 0 });
   });
 
@@ -575,3 +590,10 @@ async function renderHome(s: ProjectState): Promise<string> {
   const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/+page.svelte.js'))).default as Component<Record<string, unknown>>;
   return render(Page, { props: {} }).body.replace(/<!--[\s\S]*?-->/g, '');
 }
+
+describe('the operation (#2311)', () => {
+  it('takes each way of keeping what the container held, as the project reads it', () => {
+    for (const keep of ['placements', 'fallback', 'none'] as const) expect(EditOperationSchema.safeParse(toSlot('def', 'n', keep)).success).toBe(true);
+    expect(EditOperationSchema.safeParse({ ...toSlot('def', 'n', 'none'), keep: 'copy' }).success).toBe(false);
+  });
+});

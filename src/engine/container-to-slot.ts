@@ -124,7 +124,7 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
       const ref = slot.field === 'when' || slot.field === 'unless' ? conditionRef(slot.value) : slot.value;
       const schema = isBinding(ref) && '$prop' in ref ? own(def.properties, ref.$prop) : undefined;
       if (schema?.type === 'list' && (schema.feed || schema.pageTeaser))
-        return `${name} shows “${schema.label}”, which the site fills in wherever “${def.name}” is placed, so a fixed copy of it can’t stand in each placement. Choose an empty slot instead.`;
+        return `${name} shows “${schema.label}”, which the site fills in wherever “${def.name}” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.`;
     }
   // Group states follow the nearest interaction group around an element. A group around the container stays in the
   // design, which never reaches a placement's content: what follows it would no longer show.
@@ -144,16 +144,28 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
       (n.kind === 'instance' &&
         Object.entries(n.overrides ?? {}).some(([pid, o]) => hasGroupStyles(o) && partInInteractionGroup(inner, pid, group !== null, lookups) && !partInInteractionGroup(inner, pid, group !== null && inside.has(group), lookups)));
     if (lost)
-      return `“${displayName(state, n, def)}” has styles for while its card is hovered or has focus, from an interaction group around ${name}, which its content in each placement would no longer follow. Choose an empty slot, or reset those styles first.`;
+      return `“${displayName(state, n, def)}” has styles for while its card is hovered or has focus, from an interaction group around ${name}, which its content in each placement would no longer follow. Keep it as the slot’s default content, or reset those styles first.`;
   }
   for (const { owner, node: p, label } of placements) {
     if (owner.kind === 'component')
-      return `“${label}” places “${def.name}” in its design, where one copy of the content would show for every placement of “${label}”. Choose an empty slot, or move that placement first.`;
+      return `“${label}” places “${def.name}” in its design, where one copy of the content would show for every placement of “${label}”. Keep it as the slot’s default content, or move that placement first.`;
     const bound = Object.values(p.props).some((v) => isBinding(v)) || Object.values(p.variants ?? {}).some((v) => isBindingRef(v));
-    if (bound) return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Choose an empty slot instead.`;
+    if (bound) return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Keep it as the slot’s default content instead.`;
   }
   const code = dependentsOf(state, def.id)[0];
-  if (code) return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Choose an empty slot instead.`;
+  if (code) return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Keep it as the slot’s default content instead.`;
+  return null;
+}
+
+/**
+ * Why a container's content can't stay as its new slot's default content, or null when it can: content that reads or
+ * changes the component's UI state. The site works out its dialogs, tabs, choices and disclosures from the buttons
+ * and what they show in the design, never through a slot, so those would lose their roles and keys there (#2311).
+ */
+function fallbackProblem(state: ProjectState, def: RenderedDesign, node: ElementNode): string | null {
+  const nodes = heldIds(def.tree, node).flatMap((id) => (own(def.tree.nodes, id) ? [def.tree.nodes[id]] : []));
+  if (usesState(nodes))
+    return `“${displayName(state, node, def)}” holds content that reads or changes the UI state of “${def.name}”, which stops working as one with the rest of the design inside a slot’s default content. Choose an empty slot, or remove those conditions and button actions first.`;
   return null;
 }
 
@@ -226,6 +238,8 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
   }
   const outlet: SlotNode = { id: newId('n'), kind: 'slot', slot: op.slot };
   if (op.keep === 'fallback') {
+    const problem = children.length ? fallbackProblem(state, design, node) : null;
+    if (problem) fail(problem);
     // What it held stays in the design, with its parts and variant rules, as what the slot shows while it is empty.
     if (children.length) outlet.children = children;
   } else {

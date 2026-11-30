@@ -179,7 +179,7 @@ describe('where a dialog or drawer can be', () => {
     place(s, def);
     expect(overlayErrors(s)).toEqual([]);
     const preflight = (keep: 'fallback' | 'none') => turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, 'holder', 'Holder', keep)!);
-    expect(preflight('fallback')).toMatch(/in what a slot shows while it is empty/);
+    expect(preflight('fallback')).toMatch(/reads or changes the UI state of “Booking”/);
     expect(preflight('none')).toBeNull();
   });
 

@@ -67,13 +67,25 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
     none: tried?.none ?? null
   };
   // A way chosen that can't be taken now is let go rather than kept: the author picks again, told which way is open, and
-  // it stays let go if the way opens again, so a removal is never confirmed without a fresh choice.
-  const invalidated = !!choice && !!refusals[choice];
+  // it stays let go if the way opens again, so a removal is never confirmed without a fresh choice. So is a way chosen
+  // for items the container no longer holds: what it holds next is asked about afresh.
+  const invalidated = !!choice && (!asking || !!refusals[choice]);
+  // Once a way is let go, nothing is chosen for the author again: a change under the dialog never picks another way.
+  const [letGo, setLetGo] = useState(false);
   useEffect(() => {
-    if (invalidated && !busy) setChoice(null);
+    if (invalidated && !busy) {
+      setChoice(null);
+      setLetGo(true);
+    }
   }, [invalidated, busy]);
-  // Unchosen, the first way that keeps what it holds; removing it is never the way unless the author picks it.
-  const keep: SlotKeep | null = !asking ? 'none' : invalidated ? null : (choice ?? (!refusals.placements ? 'placements' : !refusals.fallback ? 'fallback' : null));
+  // Unchosen, the first way that keeps what it holds, as the dialog first offered it: a change under the dialog (a
+  // placement added or removed) never swaps it for another, it only lets it go. Removing it is never the way unless
+  // the author picks it.
+  const firstWay: SlotKeep | null = !refusals.placements ? 'placements' : !refusals.fallback ? 'fallback' : null;
+  const firstOffered = useRef<SlotKeep | null>(null);
+  if (asking && !firstOffered.current && !letGo) firstOffered.current = firstWay;
+  const unchosen = letGo || !firstOffered.current || refusals[firstOffered.current] ? null : firstOffered.current;
+  const keep: SlotKeep | null = !asking ? 'none' : invalidated ? null : (choice ?? unchosen);
   // While the change is saving, the dialog stays as it was confirmed: the project it lands in has the slot already.
   const confirmed = useRef({ scope, asking, refusals, keep, choice, component: def?.name });
   if (!busy) confirmed.current = { scope, asking, refusals, keep, choice, component: def?.name };
@@ -238,7 +250,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
             </fieldset>
           )}
           {/* Said on its card when it is that way's own refusal. */}
-          {why && !Object.values(shown.refusals).includes(why) && (
+          {why && !(shown.asking && Object.values(shown.refusals).includes(why)) && (
             <p className="field-error" role="alert">
               {why}
             </p>
