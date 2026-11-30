@@ -161,6 +161,16 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     expect((await sent()).at(-1)?.label).toBe('Edit project task');
   });
 
+  it('links a task to any page or entry and to the added site settings, with nothing open', async () => {
+    await open(withTasks([{ type: 'task.add', taskId: A, title: 'Check the launch post' }, { type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation, { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation]));
+    await page.evaluate(`window.store.setState({ pageId: null, selection: null })`);
+    await page.locator(`[data-task="${A}"]`).getByRole('button', { name: /link/i }).first().click();
+    const items = await page.getByRole('menuitem').allInnerTexts();
+    expect(items).toEqual(expect.arrayContaining(['Launch', 'Published by', 'Languages', 'Privacy & cookies']));
+    await page.getByRole('menuitem', { name: 'Launch' }).click();
+    await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, target: { kind: 'entry', entryId: 'en_launch1' } }]);
+  });
+
   it('keeps what is being typed, and the field it is typed in, when the project becomes read-only meanwhile', async () => {
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'Finish the privacy page' }]));
     const field = page.getByLabel('New task', { exact: true });

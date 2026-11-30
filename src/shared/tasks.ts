@@ -31,6 +31,9 @@ export const TASK_SITE_FIELDS: Record<TaskSiteField, string> = {
   baseUrl: 'Public URL',
   favicon: 'Favicon',
   socialImage: 'Social sharing image',
+  identity: 'Published by',
+  language: 'Languages',
+  privacyConsent: 'Privacy & cookies',
   search: 'Site search',
   crawlerPolicy: 'Crawlers',
   redirects: 'Redirects'

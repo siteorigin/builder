@@ -1564,7 +1564,7 @@ export interface ProjectBriefDoc {
 }
 
 /** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
-export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'search' | 'crawlerPolicy' | 'redirects';
+export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
 
 /**
  * Where a project task leads in the editor (#1927): a page, a section placed on a page (a node of the page's own

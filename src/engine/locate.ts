@@ -13,6 +13,7 @@ import { webMcpOn } from '@shared/webmcp';
 import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
+import { asksConsent } from '@shared/integrations';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
@@ -198,6 +199,10 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
       return details('Images', 'Social sharing image', imageNamed(state, site.socialImage));
     case 'identity':
       return details('Publisher', 'Published by', isEntityKind(identity.kind) ? ENTITY_KIND_LABELS[identity.kind] : 'Organization (default)');
+    case 'language':
+      return details('Language and direction', 'Language', site.language);
+    case 'privacyConsent':
+      return { path: ['Integrations', 'Ask visitors for consent'], value: asksConsent(site) };
     case 'publisherUrl':
       return details('Publisher', 'Home page', identity.url ?? null);
     case 'logo':
@@ -241,7 +246,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   canonical: ['Search & sharing', 'Canonical URL'],
   structuredData: ['Structured data', 'Page type']
 };
-export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification'];
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
 export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 
