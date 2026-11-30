@@ -9,7 +9,7 @@
  */
 import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType, RssContent } from '@shared/types';
 import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
@@ -226,6 +226,19 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                 <button type="button" className="btn btn-sm cs-add" onClick={() => set({ rss: undefined })}>
                   Leave it to the kind
                 </button>
+              )}
+              {/* Readers who read posts in their feed reader get the whole article; others a summary that leads to the page. */}
+              {draftInFeed(draft) && draft.hasBody && (
+                <ChoiceField<RssContent>
+                  label="Feed items carry"
+                  hint={draft.rssContent === 'full' ? 'Each item holds the whole article, its links and pictures at their full addresses, so it can be read in a feed reader.' : 'Each item holds the entry’s summary, and readers open its page to read on.'}
+                  value={draft.rssContent}
+                  onChange={(rssContent) => set({ rssContent })}
+                  options={[
+                    { value: 'summary', label: 'A summary' },
+                    { value: 'full', label: 'The full article' }
+                  ]}
+                />
               )}
             </>
           )}

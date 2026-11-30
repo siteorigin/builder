@@ -34,7 +34,7 @@ import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
-import { RSS_PATH, hasFeedEntries, xmlText } from '@generator/rss';
+import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
@@ -1164,9 +1164,9 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState): P
 }
 
 /**
- * The staged RSS feed's enclosures (#2207) with each library recording's size as the website ships it, after
+ * The staged RSS feeds' enclosures (#2207), the site's and each collection's, with each library recording's size as the website ships it, after
  * cleanWebsiteMedia: a recording cleaned of what recorded it is smaller than the library says, and a podcast app reads
- * the size the feed gives. Only the feed SiteOrigin Builder wrote, as it wrote it (its generated-manifest.json hash), is
+ * the size the feed gives. Only a feed SiteOrigin Builder wrote, as it wrote it (its generated-manifest.json hash), is
  * changed, and the manifest then lists it as the copy has it, so the copy reopens without conflicts.
  */
 export async function shipFeedSizes(dir: string, state: ProjectState): Promise<void> {
@@ -1179,9 +1179,8 @@ export async function shipFeedSizes(dir: string, state: ProjectState): Promise<v
     return;
   }
   const files = manifest.files ?? {};
-  const path = join(dir, RSS_PATH);
-  const staged = await readExportFile(path).catch(() => null);
-  if (!staged || !Object.hasOwn(files, RSS_PATH) || sha(staged) !== files[RSS_PATH]) return;
+  const feeds = Object.keys(files).filter(isRssPath).sort();
+  if (!feeds.length) return;
   // Each library recording's enclosure address, as the feed writes it, and the size of its staged file.
   const sizes = new Map<string, number>();
   for (const a of Object.values(state.assets.assets)) {
@@ -1189,11 +1188,19 @@ export async function shipFeedSizes(dir: string, state: ProjectState): Promise<v
     const st = at ? await fs.lstat(join(dir, a.file)).catch(() => null) : null;
     if (at && st?.isFile()) sizes.set(xmlText(base + encodeURI(at)), st.size);
   }
-  const before = staged.toString('utf8');
-  const after = before.replace(/(<enclosure url=")([^"]*)(" length=")(\d+)(")/g, (whole, open: string, url: string, mid: string, _length: string, close: string) => (sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole));
-  if (after === before) return;
-  await rewriteBuilt(path, Buffer.from(after));
-  files[RSS_PATH] = sha(after);
+  let changed = false;
+  for (const feed of feeds) {
+    const path = join(dir, feed);
+    const staged = await readExportFile(path).catch(() => null);
+    if (!staged || sha(staged) !== files[feed]) continue;
+    const before = staged.toString('utf8');
+    const after = before.replace(/(<enclosure url=")([^"]*)(" length=")(\d+)(")/g, (whole, open: string, url: string, mid: string, _length: string, close: string) => (sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole));
+    if (after === before) continue;
+    await rewriteBuilt(path, Buffer.from(after));
+    files[feed] = sha(after);
+    changed = true;
+  }
+  if (!changed) return;
   await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }));
 }
 

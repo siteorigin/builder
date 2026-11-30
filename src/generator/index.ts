@@ -156,7 +156,7 @@ import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, searchPageRoutes, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
-import { RSS_PATH, feedLink, generateRssFeed } from './rss';
+import { RSS_PATH, collectionFeedLink, collectionFeedPath, feedCollectionIds, feedLink, generateCollectionRssFeed, generateRssFeed } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
 
 export interface GenerateOptions {
@@ -5692,6 +5692,8 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const graph = graphScript(state, { kind: 'entry', collectionId, entryId });
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   if (hasMarkdownMirror(state, { kind: 'entry', collectionId, entryId })) head.push(MARKDOWN_ALTERNATE);
+  const ownFeed = collectionFeedTag(state, collectionId);
+  if (ownFeed) head.push(ownFeed);
   const crumbs = breadcrumbContext(state, tree, (s) => documentTrail(s, { kind: 'entry', collectionId, entryId }));
   const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
@@ -5703,6 +5705,15 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     `<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
     (article ? `\n${ARTICLE_STYLE}` : '')
   );
+}
+
+/**
+ * The link a collection's pages (its entries' and its archives') name its own feed with in their `<head>`, beside the
+ * site's in the shared layout, or '' when it has none.
+ */
+export function collectionFeedTag(state: ProjectState, collectionId: string): string {
+  const feed = collectionFeedLink(state, collectionId);
+  return feed ? `\t<link rel="alternate" type="application/rss+xml" title={${js(feed.title)}} href={${js(feed.url)}} />` : '';
 }
 
 /**
@@ -6988,6 +6999,11 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // The RSS feed of the published posts, once the site has a public URL to give their full addresses (see ./rss).
   const rss = file('rss.xml', (s) => generateRssFeed(s) ?? '');
   if (rss) files.set(RSS_PATH, rss);
+  // And each collection in it has a feed of its own, beside it (see ./rss).
+  for (const id of feedCollectionIds(state)) {
+    const own = file(`rss/${id}.xml`, (s) => generateCollectionRssFeed(s, id) ?? '');
+    if (own) files.set(collectionFeedPath(id), own);
+  }
   // What the site tells AI agents: llms.txt, and the Markdown of its pages and entries when the author asks for it.
   addDiscoveryFiles(state, files, file);
   run?.finish();

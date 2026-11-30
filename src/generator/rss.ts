@@ -15,6 +15,15 @@
  * enclosure, so podcast apps can subscribe to the feed and play each episode: a library recording at its address on
  * the website with its size and type, or an https:// address with the type its file name says.
  *
+ * Each item names its entry's groupings (categories, tags and the collection's own) as `<category>` elements and its
+ * featured image as Media RSS content, and a collection that asks for the full article (`rssContent: 'full'`) gives
+ * each item its text as HTML too (`<content:encoded>`, see ./article-html), with full addresses for its links and
+ * pictures, while its page shows that text.
+ *
+ * Besides the site's feed, each collection in it has a feed of its own at `/rss/<collection ID>.xml`, so a reader
+ * can follow a site's changelog without its essays; its pages (entries and archives) name it in their `<head>`. Its
+ * address follows the collection's ID, not its address, so renaming its route never breaks a subscription.
+ *
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
@@ -26,14 +35,16 @@ import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { audioAssetPath, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
+import { collectionIndexRoutes } from '@shared/archives';
+import { entryTermLabels, featuredPicture } from '@shared/entry-fields';
 import { derived } from './cache';
 import { entrySummary } from './entry-summary';
+import { articleHtml } from './article-html';
+import { showsEntryText } from './checks';
 import { publishedState } from './index';
+import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
 
-/** The feed's file name, at the root of the website. */
-export const RSS_FILE = 'rss.xml';
-/** Where the generator writes it in the project. */
-export const RSS_PATH = `static/${RSS_FILE}`;
+export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
 
 /** One post as the feed lists it. */
 export interface FeedItem {
@@ -48,6 +59,21 @@ export interface FeedItem {
   description?: string;
   /** The recording the entry plays, for podcast apps: its full address, size in bytes (0 when not known) and type. */
   enclosure?: FeedEnclosure;
+  /** The labels of its terms in each of its collection's groupings, in order, each once. */
+  categories: string[];
+  /** Its featured image: its full address, type and size when known. */
+  image?: FeedImage;
+  /** Its text as HTML with full addresses, when its collection's feed carries the full article. */
+  content?: string;
+  /** The collection it is from. */
+  collectionId: string;
+}
+
+export interface FeedImage {
+  url: string;
+  type: string;
+  width?: number;
+  height?: number;
 }
 
 export interface FeedEnclosure {
@@ -101,20 +127,34 @@ export function rssDate(day: string): string {
  * out once per state, so a file that reads it depends only on what the feed says.
  */
 export function siteFeed(state: ProjectState): Feed | null {
-  return derived(state, 'rss-feed', buildFeed);
+  return derived(state, 'rss-feed', (s) => buildFeed(s));
+}
+
+/** One collection's own feed: its entries the site's feed lists, or null when it lists none (see siteFeed). */
+export function collectionFeed(state: ProjectState, collectionId: string): Feed | null {
+  return derived(state, `rss-feed:${collectionId}`, (s) => buildFeed(s, collectionId));
 }
 
 const feedTitle = (state: ProjectState, base: string) => oneLine(state.site.name) || new URL(base).host;
 
-function buildFeed(state: ProjectState): Feed | null {
+/** What a collection's own feed is called: the site's feed's title and the collection's name. */
+function collectionFeedTitle(state: ProjectState, base: string, collectionId: string): string {
+  const site = feedTitle(state, base);
+  const name = oneLine(state.collections[collectionId]?.settings.name) || collectionId;
+  return `${site} – ${name}`;
+}
+
+/** The site's feed, or with `only` one collection's own: the same items, under a channel of its own. */
+function buildFeed(state: ProjectState, only?: string): Feed | null {
   const base = publicUrl(state.site);
   if (!base) return null;
   const project = oneLine(state.manifest?.projectId);
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is the one listed.
   const live = publishedState(state);
   const days: string[] = [];
-  const items = feedEntries(live).map(({ collection, entry, route }) => {
-    const item: FeedItem = { title: oneLine(entry.title) || entry.slug, link: base + routeUrl(route), guid: project ? `${project}:${entry.id}` : entry.id };
+  const listed = feedEntries(live).filter(({ collection }) => only === undefined || collection.settings.id === only);
+  const items = listed.map(({ collection, entry, route }) => {
+    const item: FeedItem = { title: oneLine(entry.title) || entry.slug, link: base + routeUrl(route), guid: project ? `${project}:${entry.id}` : entry.id, categories: entryCategories(collection, entry), collectionId: collection.settings.id };
     if (isArticleDate(entry.publishedAt)) item.published = entry.publishedAt;
     for (const day of [entry.publishedAt, entry.updatedAt]) if (isArticleDate(day)) days.push(day);
     const author = oneLine(entry.author);
@@ -123,6 +163,13 @@ function buildFeed(state: ProjectState): Feed | null {
     if (description) item.description = description;
     const enclosure = entryEnclosure(live, collection, entry, base);
     if (enclosure) item.enclosure = enclosure;
+    const image = entryImage(live, entry, base);
+    if (image) item.image = image;
+    // Only the text the entry's page shows: a layout that leaves it off the website keeps it out of the feed too.
+    if (collection.settings.rssContent === 'full' && showsEntryText(live, collection, entry)) {
+      const content = articleHtml(live, entry.body, base, item.link);
+      if (content) item.content = content;
+    }
     return item;
   });
   if (!items.length) return null;
@@ -131,18 +178,32 @@ function buildFeed(state: ProjectState): Feed | null {
     if (a.published !== b.published) return !a.published ? 1 : !b.published ? -1 : a.published < b.published ? 1 : -1;
     return a.guid < b.guid ? -1 : a.guid > b.guid ? 1 : 0;
   });
-  const title = feedTitle(state, base);
   const language = siteLanguage(state.site);
   const built = days.sort().at(-1);
+  const channel = only === undefined ? siteChannel(state, base) : collectionChannel(live, base, only);
   return {
-    url: `${base}/${RSS_FILE}`,
-    title,
-    link: `${base}/`,
-    description: oneLine(state.site.description) || title,
+    ...channel,
     ...(isLanguageCode(language) ? { language } : {}),
     ...(built ? { built } : {}),
     items
   };
+}
+
+function siteChannel(state: ProjectState, base: string): Pick<Feed, 'url' | 'title' | 'link' | 'description'> {
+  const title = feedTitle(state, base);
+  return { url: `${base}/${RSS_FILE}`, title, link: `${base}/`, description: oneLine(state.site.description) || title };
+}
+
+/**
+ * A collection's own feed's channel: its address, its title, the collection's index (or the site's home, for a
+ * collection without one) and the index's description, else the site's.
+ */
+function collectionChannel(live: ProjectState, base: string, collectionId: string): Pick<Feed, 'url' | 'title' | 'link' | 'description'> {
+  const title = collectionFeedTitle(live, base, collectionId);
+  const indexes = collectionIndexRoutes(live);
+  const link = Object.hasOwn(indexes, collectionId) ? base + routeUrl(indexes[collectionId]) : `${base}/`;
+  const description = oneLine(live.collections[collectionId]?.settings.description) || oneLine(live.site.description) || title;
+  return { url: `${base}/${collectionFeedFile(collectionId)}`, title, link, description };
 }
 
 /**
@@ -157,9 +218,33 @@ export function feedLink(state: ProjectState): { url: string; title: string } | 
   });
 }
 
+/**
+ * What the pages of a collection with a feed of its own say of it (its address and title), or null when it has none.
+ * Worked out without building the feed, as feedLink is.
+ */
+export function collectionFeedLink(state: ProjectState, collectionId: string): { url: string; title: string } | null {
+  return derived(state, `rss-link:${collectionId}`, (s) => {
+    const base = publicUrl(s.site);
+    return base && feedCollectionIds(s).includes(collectionId) ? { url: `${base}/${collectionFeedFile(collectionId)}`, title: collectionFeedTitle(s, base, collectionId) } : null;
+  });
+}
+
+/** The collections with a feed of their own, in the order the site lists collections: each one the site's feed lists an entry of. */
+export function feedCollectionIds(state: ProjectState): string[] {
+  return derived(state, 'rss-collections', (s) => [...new Set(feedEntries(publishedState(s)).map(({ collection }) => collection.settings.id))]);
+}
+
 /** The feed's file, or null when the website has no feed. */
 export function generateRssFeed(state: ProjectState): string | null {
-  const feed = siteFeed(state);
+  return feedXml(siteFeed(state));
+}
+
+/** A collection's own feed's file, or null when it has none. */
+export function generateCollectionRssFeed(state: ProjectState, collectionId: string): string | null {
+  return feedXml(collectionFeed(state, collectionId));
+}
+
+function feedXml(feed: Feed | null): string | null {
   if (!feed) return null;
   const el = (name: string, value: string, indent = '\t\t') => `${indent}<${name}>${xmlText(value)}</${name}>`;
   const channel = [
@@ -178,12 +263,46 @@ export function generateRssFeed(state: ProjectState): string | null {
       ...(item.published ? [el('pubDate', rssDate(item.published), '\t\t\t')] : []),
       // RSS's own author element must be an email address; a byline is written as Dublin Core's creator.
       ...(item.author ? [el('dc:creator', item.author, '\t\t\t')] : []),
+      ...item.categories.map((label) => el('category', label, '\t\t\t')),
       ...(item.description ? [el('description', htmlText(item.description), '\t\t\t')] : []),
-      ...(item.enclosure ? [`\t\t\t<enclosure url="${xmlText(item.enclosure.url)}" length="${item.enclosure.length}" type="${xmlText(item.enclosure.type)}"/>`] : [])
+      // The article's HTML as text, every character escaped, so nothing it holds ("]]>" included) ends the element.
+      ...(item.content ? [el('content:encoded', item.content, '\t\t\t')] : []),
+      ...(item.enclosure ? [`\t\t\t<enclosure url="${xmlText(item.enclosure.url)}" length="${item.enclosure.length}" type="${xmlText(item.enclosure.type)}"/>`] : []),
+      ...(item.image ? [mediaContent(item.image)] : [])
     ];
     return `\t\t<item>\n${lines.join('\n')}\n\t\t</item>`;
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">\n\t<channel>\n${[...channel, ...items].join('\n')}\n\t</channel>\n</rss>\n`;
+  // The namespaces the items use, and only those, so a feed without them reads as it always has.
+  const namespaces = [
+    ' xmlns:atom="http://www.w3.org/2005/Atom"',
+    ...(feed.items.some((i) => i.content) ? [' xmlns:content="http://purl.org/rss/1.0/modules/content/"'] : []),
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/"',
+    ...(feed.items.some((i) => i.image) ? [' xmlns:media="http://search.yahoo.com/mrss/"'] : [])
+  ].join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"${namespaces}>\n\t<channel>\n${[...channel, ...items].join('\n')}\n\t</channel>\n</rss>\n`;
+}
+
+/** A featured image as Media RSS content: an image, at its full address, with its type and size when known. */
+function mediaContent(image: FeedImage): string {
+  const size = (image.width ? ` width="${image.width}"` : '') + (image.height ? ` height="${image.height}"` : '');
+  return `\t\t\t<media:content url="${xmlText(image.url)}" medium="image" type="${xmlText(image.type)}"${size}/>`;
+}
+
+/** The labels of an entry's terms in each of its collection's groupings, in their order, each label once. */
+function entryCategories(collection: Collection, entry: EntryDoc): string[] {
+  const taxonomies = collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? Object.keys(collection.settings.taxonomies) : [];
+  return [...new Set(taxonomies.flatMap((t) => entryTermLabels(collection, entry, t).map(oneLine)).filter(Boolean))];
+}
+
+/** An entry's featured image, while the library has it as a picture: its original file at its full address. */
+function entryImage(live: ProjectState, entry: EntryDoc, base: string): FeedImage | null {
+  const { assetId } = featuredPicture(live, entry);
+  const a = assetId && Object.hasOwn(live.assets.assets, assetId) ? live.assets.assets[assetId] : undefined;
+  if (a?.kind !== 'image' || typeof a.file !== 'string' || !a.file.startsWith('static/') || typeof a.mime !== 'string') return null;
+  const dim = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined);
+  const width = dim(a.width);
+  const height = dim(a.height);
+  return { url: base + encodeURI(a.file.slice('static'.length)), type: a.mime, ...(width ? { width } : {}), ...(height ? { height } : {}) };
 }
 
 /**

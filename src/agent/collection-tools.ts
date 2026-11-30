@@ -883,6 +883,7 @@ export const DEFINE_COLLECTION_ARGS = z
       .describe('Its pages on the website: one per entry (detail) and an index (archive, which needs detail). Default both; neither makes it data that other pages show.'),
     route: z.string().min(1).max(200).optional().describe('The address its pages start with ("/team/"). Only with pages.'),
     rss: z.boolean().nullable().optional().describe('Whether its published entries are listed in the website\'s RSS feed. Default: editorial yes, structured no (so staff or listings never join a blog\'s feed); null goes back to that default.'),
+    rssContent: z.enum(['summary', 'full']).nullable().optional().describe('What each entry\'s RSS item carries: "summary" (the default) or "full", the whole article as HTML besides the summary, for readers who read posts in their feed reader. null goes back to the default.'),
     fields: z.array(FIELD_ROW).max(30).optional().describe('Custom fields each entry fills in. update: a field named here is added, or relabelled (an enum also gains the options given); every field it has stays, with its values.'),
     taxonomies: z
       .array(z.object({ id: z.string().min(1).max(60).describe('Stable lowercase ID ("departments").'), label: z.string().min(1).max(60) }).strict())
@@ -974,7 +975,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const issues: FieldIssue[] = [];
   const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
   if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse, structuredData: args.structuredData, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -1088,6 +1089,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             name: now.name,
             kind: collectionKind(now),
             inRss: hasDetailPages(now) && inSiteFeed(now),
+            ...(hasDetailPages(now) && inSiteFeed(now) ? { rssContent: now.rssContent ?? 'summary' } : {}),
             fields: Object.keys(now.fields ?? {}),
             taxonomies: Object.keys(now.taxonomies ?? {}),
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),

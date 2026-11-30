@@ -348,6 +348,11 @@ const COLLECTION_SETTINGS = {
     .nullable()
     .optional()
     .describe('Whether its published entries are listed in the website\'s RSS feed (rss.xml). Default: as its kind says, editorial yes and structured no. null goes back to that default.'),
+  rssContent: z
+    .enum(['summary', 'full'])
+    .nullable()
+    .optional()
+    .describe('What each entry\'s item in the RSS feeds carries: "summary" (its one-line summary, the default) or "full" (the whole article as HTML in <content:encoded>, with full addresses for its links and pictures, besides the summary). null goes back to the default.'),
   termArchives: z.boolean().optional().describe('Whether each category and tag with a published entry gets an archive page under the collection\'s address, at category/<term ID>/ or tag/<term ID>/. Default true.'),
   archiveTemplate: z
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])

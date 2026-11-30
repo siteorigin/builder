@@ -1840,6 +1840,10 @@ export interface CollectionTerm {
  * A collection's settings: `siteorigin/collections/<id>/collection.json`. Its entries are files of their own beside
  * it, under `entries/`, so editing one post rewrites one file.
  */
+/** What a collection's entries' items in the RSS feeds carry (CollectionDoc.rssContent). */
+export type RssContent = 'summary' | 'full';
+export const RSS_CONTENTS: readonly RssContent[] = ['summary', 'full'];
+
 export interface CollectionDoc {
   schemaVersion: number;
   /** Stable lowercase slug such as "posts" or "case-studies"; also the collection's folder name. */
@@ -1892,6 +1896,11 @@ export interface CollectionDoc {
    * says, so a blog's posts are and a structured collection's records (staff, listings) are not.
    */
   rss?: boolean;
+  /**
+   * What each of its entries' items in the RSS feeds carries: `summary`, its one-line summary alone, or `full`, the
+   * article itself as HTML (`<content:encoded>`, with full addresses for its links and pictures) as well. Absent: summary.
+   */
+  rssContent?: RssContent;
   /**
    * The layout every entry's page is shown with: a tree of sections and elements, edited like a page's, whose nodes
    * and placed sections read the entry they are shown for through `{ $entry: field }` bindings. Editing it changes
