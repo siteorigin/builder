@@ -177,4 +177,25 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     expect(await dialog.getByRole('button', { name: 'Turn into slot', exact: true }).isDisabled()).toBe(true);
     expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(/Choose Keep it as the slot’s default content or Leave the slot empty to continue\.$/);
   });
+
+  it('lets a removal go when other items take the place of the ones it was chosen for, in one change', async () => {
+    const project = actions(true);
+    const owner: OwnerRef = { kind: 'component', id: project.defId };
+    const row = project.state.components[project.defId].tree!.nodes[project.nodeId] as { children: string[] };
+    const replaced = applyOperations(project.state, [
+      ...row.children.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId })),
+      { type: 'node.insert', owner, parentId: project.nodeId, primitive: 'paragraph', text: 'Call us' },
+      { type: 'node.insert', owner, parentId: project.nodeId, primitive: 'paragraph', text: 'Open daily' }
+    ]).state;
+    const dialog = await open(project);
+    await dialog.getByRole('radio', { name: 'Leave the slot empty' }).check();
+    expect(await dialog.getByRole('button', { name: 'Turn into slot and remove content' }).isEnabled()).toBe(true);
+    await page.evaluate(`window.__setProject(${JSON.stringify(replaced).replace(/</g, '\\u003c')})`);
+    await expect.poll(() => dialog.getByRole('radio', { name: 'Leave the slot empty' }).isChecked()).toBe(false);
+    for (const name of ['Move it into each placement', 'Keep it as the slot’s default content']) expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
+    const confirm = dialog.getByRole('button', { name: 'Turn into slot', exact: true });
+    expect(await confirm.isDisabled()).toBe(true);
+    expect(await dialog.locator('#turn-into-slot-next').innerText()).toBe('Choose Move it into each placement, Keep it as the slot’s default content, or Leave the slot empty to continue.');
+    expect(await confirm.getAttribute('aria-describedby')).toBe('turn-into-slot-next');
+  });
 });

@@ -44,6 +44,8 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   const [name] = useState(() => (st && def && node ? displayName(st, node, def) : 'This container'));
   const [label, setLabel] = useState(() => (def ? defaultSlotLabel(def, target.nodeId) : 'Content'));
   const [choice, setChoice] = useState<SlotKeep | null>(null);
+  // The items a way was chosen for: a choice never carries over to other items put in their place.
+  const [choiceFor, setChoiceFor] = useState<string | null>(null);
   // Said when a confirmation met a project that had changed since the dialog showed it, so nothing was sent.
   const [notice, setNotice] = useState<string | null>(null);
   const scope = useMemo(() => (st && def ? turnIntoSlotScope(st, def, target.nodeId) : { children: 0, placements: 0, code: [] }), [st, def, target.nodeId]);
@@ -69,7 +71,8 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   // A way chosen that can't be taken now is let go rather than kept: the author picks again, told which way is open, and
   // it stays let go if the way opens again, so a removal is never confirmed without a fresh choice. So is a way chosen
   // for items the container no longer holds: what it holds next is asked about afresh.
-  const invalidated = !!choice && (!asking || !!refusals[choice]);
+  const held = node?.kind === 'element' ? node.children.join(' ') : '';
+  const invalidated = !!choice && (!asking || !!refusals[choice] || choiceFor !== held);
   // Once a way is let go, nothing is chosen for the author again: a change under the dialog never picks another way.
   const [letGo, setLetGo] = useState(false);
   useEffect(() => {
@@ -111,10 +114,11 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   // are open, each checked the same way, so the dialog never points the author at a way that would be refused too.
   const stuck = shown.asking && !shown.keep;
   const open = WAYS.filter((w) => !shown.refusals[w.keep]);
-  const nextStep = !stuck ? null : open.length ? `Choose ${open.map((w) => w.text).join(' or ')} to continue.` : 'None of these can be taken now: cancel, and change the design first.';
+  const nextStep = !stuck ? null : open.length ? `Choose ${open.length > 2 ? `${open.slice(0, -1).map((w) => w.text).join(', ')}, or ${open[open.length - 1].text}` : open.map((w) => w.text).join(' or ')} to continue.` : 'None of these can be taken now: cancel, and change the design first.';
   // The note that says the next step: on the way chosen that was let go, else the first that can't be taken.
   const nextAt = !stuck ? undefined : shown.choice && shown.refusals[shown.choice] ? shown.choice : WAYS.find((w) => shown.refusals[w.keep])?.keep;
-  const nextNote = nextAt ? `turn-into-slot-${nextAt}-note` : undefined;
+  // With no way refused (a choice let go when the items changed), the next step is said under the ways instead.
+  const nextNote = nextAt ? `turn-into-slot-${nextAt}-note` : nextStep ? 'turn-into-slot-next' : undefined;
   const turn = async () => {
     if (!keep || busy || labelError || problem || hold || wait || gone || why) return;
     setNotice(null);
@@ -141,6 +145,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   };
   const choose = (value: SlotKeep) => {
     setChoice(value);
+    setChoiceFor(held);
     setRefused(null);
     setNotice(null);
   };
@@ -248,6 +253,11 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
               {option('fallback', WAYS[1].text, `${shown.scope.children === 1 ? 'This item stays' : `These ${itemsWord(shown.scope.children)} stay`} in the component, and ${shown.scope.children === 1 ? 'shows' : 'show'} wherever a placement leaves the slot empty.`, shown.refusals.fallback)}
               {option('none', WAYS[2].text, `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed from the design, and every placement starts with the slot empty.`, shown.refusals.none)}
             </fieldset>
+          )}
+          {nextStep && !nextAt && (
+            <p id="turn-into-slot-next" className="field-hint">
+              {nextStep}
+            </p>
           )}
           {/* Said on its card when it is that way's own refusal. */}
           {why && !(shown.asking && Object.values(shown.refusals).includes(why)) && (
