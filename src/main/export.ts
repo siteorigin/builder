@@ -1168,12 +1168,13 @@ async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
 const INLINE_HOST = /\.(html?|css|[cm]?js|json|svg|xml|webmanifest)$/i;
 /**
  * A raster data: URL, with its colon and slash also accepted as HTML character references. It ends at the first
- * character a URL cannot hold, so base64 broken over lines reads as a damaged image and stops the export.
+ * character a URL cannot hold; what follows it is captured too when it is more of the payload after a line break,
+ * which a browser joins up, so base64 broken over lines stops the export rather than being half rewritten.
  */
-const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
+const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
 /** A video or recording data: URL of a kind cleanMedia reads, matched as INLINE_IMAGE is. */
-const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
+const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
 /** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
 async function rewriteBuilt(path: string, bytes: Buffer) {
@@ -1261,16 +1262,16 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
     if (!/data(?::|&#0*58;|&#x0*3a;|&colon;)(?:image|video|audio)/i.test(text)) continue;
     let bad = false;
     const cleaned = text
-      .replace(INLINE_IMAGE, (match, type: string, params: string, payload: string) => {
-        const r = cleanPhoto(inlineBytes(params, payload));
+      .replace(INLINE_IMAGE, (match, type: string, params: string, payload: string, more?: string) => {
+        const r = more ? null : cleanPhoto(inlineBytes(params, payload));
         if (!r) {
           bad = true;
           return match;
         }
         return r.changed ? `data:image/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
       })
-      .replace(INLINE_MEDIA, (match, kind: string, type: string, params: string, payload: string) => {
-        const r = cleanMedia(inlineBytes(params, payload));
+      .replace(INLINE_MEDIA, (match, kind: string, type: string, params: string, payload: string, more?: string) => {
+        const r = more ? null : cleanMedia(inlineBytes(params, payload));
         if (!r) {
           bad = true;
           return match;

@@ -111,6 +111,11 @@ describe('website videos and recordings', () => {
     const inlined = Buffer.from(/base64,([^"]+)/.exec(html)![1], 'base64');
     expect(inlined.toString('latin1')).not.toMatch(SECRETS);
     expect(inlined.length).toBe(phoneClip({ audio: true }).file.length);
+    // Base64 broken over lines is never half rewritten: the export stops on it.
+    const b64 = phoneClip({ audio: true }).file.toString('base64');
+    put(dir, 'broken.webm', cleanMedia(recordedWebm())!.data);
+    put(dir, 'lines.html', `<audio src="data:audio/mp4;base64,${b64.slice(0, 400)}\n${b64.slice(400)}"></audio>`);
+    expect(await cleanBuiltSite(dir)).toEqual(['lines.html']);
   });
 
   it('names the library videos and recordings an editable project keeps with their location, and words the notes', async () => {
