@@ -16,7 +16,7 @@ import { propJsonSchema, propsJsonSchema, type JsonSchema } from './propschema';
 import type { ToolDefinition } from './types';
 import type { ToolHost, ToolOutcome } from './tools';
 import { answered, applyFailure, toolError } from './result';
-import { repeatedPartList } from '@shared/item-styles';
+import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import { isCarouselTrack } from '@generator/card-links';
@@ -166,6 +166,18 @@ function resolve(state: ProjectState, target: SelectionTarget): Resolved | null 
     return def ? { tree, node, def, properties: def.properties } : null;
   }
   return { tree, node, properties: nodeFields(node) };
+}
+
+/**
+ * Whether the selected element is a placement showing a list of its own items (team members, services, projects) or
+ * one already shown from a collection (#2536): a request widened from one may move those items into a collection.
+ */
+export function selectionHasList(state: ProjectState, target: SelectionTarget | null | undefined): boolean {
+  const r = target ? resolve(state, target) : null;
+  if (!r?.def || r.node.kind !== 'instance') return false;
+  const node = r.node;
+  const def = r.def;
+  return Object.entries(def.properties).some(([prop, schema]) => schema.type === 'list' && !schema.feed && (Object.hasOwn(node.listSources ?? {}, prop) || placementItems(def, node, prop).length > 0));
 }
 
 /**
