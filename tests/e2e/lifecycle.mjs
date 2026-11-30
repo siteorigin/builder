@@ -225,10 +225,6 @@ await trustPrompt.getByRole('button', { name: 'Trust and open' }).click();
 await eventually(async () => assert.equal(await openDir(), realpathSync(dirC), 'the repaired project opens from Welcome'));
 await menu('Close Project');
 await win.waitForSelector('.welcome');
-// Already trusted (a recent project): the damage is explained the same way, and the card opens it once repaired.
-const manifestA = join(dirA, 'siteorigin.project.json');
-const goodA = readFileSync(manifestA, 'utf8');
-writeFileSync(manifestA, goodA.slice(0, 40));
 const openRecent = (dir) =>
   eventually(async () => {
     const clicked = await win.evaluate((d) => {
@@ -238,9 +234,24 @@ const openRecent = (dir) =>
     }, realpathSync(dir));
     assert.equal(clicked, true, 'the recent project can be chosen');
   });
+// A listed project can be taken off the list from the dialog, which leaves its folder as it was.
+const listed = (dir) => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.title.endsWith(`\n${d}`)).length, realpathSync(dir));
+writeFileSync(manifestB, goodManifest.slice(0, 40));
+await openRecent(dirB);
+await damaged.waitFor();
+assert.equal(await listed(dirB), 1, 'the damaged project is listed');
+await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
+await damaged.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await listed(dirB), 0, 'Welcome no longer lists it'));
+await eventually(async () => assert.equal(await win.evaluate(() => !!document.activeElement?.classList.contains('recent-card')), true, 'focus moves on to another card'));
+assert.equal(readFileSync(manifestB, 'utf8'), goodManifest.slice(0, 40), 'its folder is untouched');
+// Already trusted (a recent project): the damage is explained the same way, and the card opens it once repaired.
+const manifestA = join(dirA, 'siteorigin.project.json');
+const goodA = readFileSync(manifestA, 'utf8');
+writeFileSync(manifestA, goodA.slice(0, 40));
 await openRecent(dirA);
 await damaged.waitFor();
-// A listed project can be taken off the list, and its file shown; showing it leaves the dialog up.
+// Its file can be shown, which leaves the dialog up.
 await damaged.getByRole('button', { name: 'Remove from Recent projects' }).waitFor();
 const before = await desktopCursor(app);
 await damaged.getByRole('button', { name: 'Show in folder' }).click();
@@ -251,15 +262,11 @@ await eventually(async () =>
     'the damaged file is revealed'
   )
 );
-const listedA = () => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((b) => b.title.endsWith(`\n${d}`)).length, realpathSync(dirA));
-assert.equal(await listedA(), 1, 'the damaged project is listed');
-await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
-await damaged.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await listedA(), 0, 'Welcome no longer lists it'));
+await saidDamaged(dirA);
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement !== document.body), true, 'focus moves on from the removed card'));
 writeFileSync(manifestA, goodA);
-await openProject(dirA);
+await openRecent(dirA);
+await win.waitForSelector('.editor');
 assert.equal(await openDir(), realpathSync(dirA), 'the repaired project opens from Welcome');
 
 step('the toolbar mark, pressed from the keyboard or clicked, saves the focused field and lands on Welcome (#517)');
