@@ -542,4 +542,3 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   });
   return root.blocks.join('\n\n');
 }
-
