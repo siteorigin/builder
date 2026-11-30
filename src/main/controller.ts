@@ -62,6 +62,7 @@ import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBin
 import { HostingError, type HostingProviders } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
+import { createCloudflarePagesAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
 import {
   HOSTING_CANCELLED,
@@ -7770,8 +7771,8 @@ export class Controller {
   // Publishing straight to a hosting provider (#2492)
   // -------------------------------------------------------------------------
 
-  /** The providers' adapters (main/hosting/provider.ts), as each provider's lands; tests give fakes. */
-  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter() };
+  /** The providers' adapters (main/hosting/provider.ts), one for each provider the app can publish to; tests give fakes. */
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflarePagesAdapter() };
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
