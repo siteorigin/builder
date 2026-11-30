@@ -716,6 +716,37 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     expect(net.requests.filter((r) => r.path.endsWith('/cancel'))).toEqual([]);
   });
 
+  it('ends at a failed state of any kind, without waiting for the deadline', async () => {
+    const net = fakeVercel();
+    const { files } = filesOf({ 'index.html': 'hello' });
+    net.has.add(files[0]!.sha1);
+    net.intercept = (r) => (r.method === 'GET' && r.path === '/v13/deployments/dpl_1' ? { status: 200, json: { id: 'dpl_1', readyState: 'BUILD_ERROR', errorMessage: 'Output folder missing' } } : undefined);
+    expect(await rejection(adapterFor(net, { deployMs: 60_000 }).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('Output folder missing') });
+  });
+
+  it('takes the address from the project only from its production target, never a domain it merely has', async () => {
+    const net = fakeVercel();
+    const { files } = filesOf({ 'index.html': 'hello' });
+    net.has.add(files[0]!.sha1);
+    net.intercept = (r) => {
+      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_1') return { status: 200, json: { id: 'dpl_1', name: 'bookshop', readyState: 'READY', aliasAssigned: true, alias: [] } };
+      if (r.method === 'GET' && r.path === '/v9/projects/bookshop') return { status: 200, json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: 'dpl_1', alias: [] } }, alias: [{ domain: 'old.example', target: 'PRODUCTION' }] } };
+      return undefined;
+    };
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown' });
+  });
+
+  it('says a publish called off while its vercel.json is checked was called off', async () => {
+    const net = fakeVercel();
+    const ac = new AbortController();
+    const { files } = filesOf({ 'index.html': 'hello', 'vercel.json': '{ broken' }, (path) => {
+      if (path === 'vercel.json') ac.abort();
+      return undefined;
+    });
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { signal: ac.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(net.requests).toEqual([]);
+  });
+
   it('stops every upload under way at the first refusal, and settles without waiting for them to time out', async () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'a.html': 'a', 'b.html': 'b' });

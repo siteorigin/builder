@@ -498,6 +498,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (got.id !== request.siteId || (str(got.accountId) && got.accountId !== request.accountId)) throw new HostingError('not-found', MESSAGES.projectGone);
         project = { id: got.id as string, name: got.name as string };
       } catch (e) {
+        // Nothing was sent that could go live: called off is called off, whatever else stopped it.
+        if (caller.aborted) throw new HostingError('cancelled', CALLED_OFF);
         throw failure(e, token);
       }
 
@@ -629,11 +631,11 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     let current = first;
     try {
       for (;;) {
-        if (current.readyState === 'ERROR') throw new Final('failed', `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
+        if (failedState(current.readyState)) throw new Final('failed', `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
         if (current.readyState === 'CANCELED') throw new Final('failed', 'Vercel called the deployment off before it went live. Try publishing again.');
         if (current.readyState === 'READY') {
           if (current.aliasAssigned) {
-            const url = await liveUrl(token, scope, projectName, current);
+            const url = await liveUrl(token, scope, projectName, current, AbortSignal.timeout(cleanupMs));
             // Live, but where its visitors reach it Vercel did not say: only its own address, which may be protected.
             if (!url) throw new Final('outcome-unknown', 'Vercel published the new version, but did not say at which domain. Check the project at Vercel.');
             return { deployId, url };
@@ -656,15 +658,15 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   /**
    * Where a deployment Vercel confirmed live is served: one of its own production domains, or the project's while the
    * project's production target is this deployment. Asked with a signal of its own, since it is live whatever the
-   * caller says now; null when neither says.
+   * caller says now, within `budget`; null when neither says. Never a domain the project merely has, which may redirect.
    */
-  async function liveUrl(token: string, scope: string, projectName: string, d: Deployment): Promise<string | null> {
+  async function liveUrl(token: string, scope: string, projectName: string, d: Deployment, budget: AbortSignal): Promise<string | null> {
     const own = productionUrl(d.alias, d.name ?? projectName);
     if (own) return own;
     try {
-      const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(projectName)}`, scope), { timeoutMs: cleanupMs, attempts: 2 });
+      const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(projectName)}`, scope), { signal: budget, timeoutMs: cleanupMs, attempts: 1 });
       const production = isRecord(got) && isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
-      return production?.id === d.id ? (siteOf(got, '')?.url ?? null) : null;
+      return production?.id === d.id ? productionUrl(production.alias, projectName) : null;
     } catch {
       return null;
     }
@@ -677,17 +679,19 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
    */
   async function settle(token: string, scope: string, projectName: string, deployId: string, e: unknown, caller: AbortSignal): Promise<DeployOutcome> {
     let calledOff = false;
+    // One budget for calling it off and looking it up after: the caller is not kept waiting long.
+    const budget = AbortSignal.timeout(cleanupMs * 2);
     try {
-      const d = deploymentOf(await call(token, withScope(`/v12/deployments/${encodeURIComponent(deployId)}/cancel`, scope), { method: 'PATCH', timeoutMs: cleanupMs, attempts: 1 }));
+      const d = deploymentOf(await call(token, withScope(`/v12/deployments/${encodeURIComponent(deployId)}/cancel`, scope), { method: 'PATCH', signal: budget, timeoutMs: cleanupMs, attempts: 1 }));
       calledOff = !!d && d.id === deployId && d.readyState === 'CANCELED';
     } catch (err) {
       // Vercel refuses to call off a deployment that is finished: one that went live meanwhile is returned.
       if (err instanceof VercelHttpError && err.status === 400) {
         try {
-          const d = deploymentOf(await call(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), { timeoutMs: cleanupMs, attempts: 1 }));
-          const url = d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned ? await liveUrl(token, scope, projectName, d) : null;
+          const d = deploymentOf(await call(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), { signal: budget, timeoutMs: cleanupMs, attempts: 1 }));
+          const url = d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned ? await liveUrl(token, scope, projectName, d, budget) : null;
           if (url) return { deployId, url };
-          calledOff = !!d && d.id === deployId && (d.readyState === 'CANCELED' || d.readyState === 'ERROR');
+          calledOff = !!d && d.id === deployId && (d.readyState === 'CANCELED' || failedState(d.readyState));
         } catch {
           // Best effort: a lookup that fails decides nothing.
         }
@@ -708,6 +712,8 @@ type Run = CallOptions & { signal: AbortSignal; deadline: AbortSignal };
 class Final extends HostingError {}
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
+/** A state Vercel ends a deployment in when it failed: `ERROR`, or one of its kinds (`..._ERROR`). */
+const failedState = (state: string) => state === 'ERROR' || state.endsWith('_ERROR');
 /** The settings of a vercel.json that build the deployment or choose what it serves, in place of the website's files. */
 const BUILD_SETTINGS = ['outputDirectory', 'buildCommand', 'installCommand', 'devCommand', 'ignoreCommand', 'framework', 'builds', 'functions', 'crons'];
 
