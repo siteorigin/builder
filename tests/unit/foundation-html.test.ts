@@ -876,9 +876,9 @@ describe('shell.header', () => {
         .replace(/<li class="so-header__item">/g, '<li>')
         .replace(/<li class="so-header__item /g, '<li class="');
     const toggle = (id: string, label: string) =>
-      `<button type="button" class="so-header__sub-toggle" aria-expanded="false" aria-controls="so-sub:${id}"><span class="so-visually-hidden">${label} submenu</span></button>`;
+      `<button type="button" class="so-header__sub-toggle" aria-controls="so-sub:${id}" aria-hidden="true" tabindex="-1"><span class="so-visually-hidden">${label} submenu</span></button>`;
 
-    it('nests links marked to show under the link above in a hidden list its button controls', () => {
+    it('nests links marked to show under the link above in a list its button controls, none hidden until the script starts (#2256)', () => {
       const links = [
         { id: 'l1', label: 'Home', link: link('/') },
         { id: 'l2', label: 'About', link: link('/about/') },
@@ -890,7 +890,7 @@ describe('shell.header', () => {
         '<ul class="so-header__list">' +
           '<li class="so-header__item--current"><a href="/" aria-current="page">Home</a></li>' +
           `<li class="so-header__group"><a href="/about/">About</a>${toggle('1', 'About')}` +
-          '<ul id="so-sub:1" class="so-header__sub" hidden="" inert=""><li><a href="https://example.com/team">Team</a></li><li><a href="/contact/">Contact</a></li></ul></li>' +
+          '<ul id="so-sub:1" class="so-header__sub"><li><a href="https://example.com/team">Team</a></li><li><a href="/contact/">Contact</a></li></ul></li>' +
           '<li><a href="https://example.com/shop">Shop</a></li>' +
           '</ul>'
       );
@@ -900,7 +900,7 @@ describe('shell.header', () => {
       const flat = nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/') }, { id: 'l2', label: 'Contact', link: link('/contact/'), sub: false }] }));
       expect(flat).toBe('<ul class="so-header__list"><li><a href="/about/">About</a></li><li><a href="/contact/">Contact</a></li></ul>');
       const leading = nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/'), sub: true }, { id: 'l2', label: 'Contact', link: link('/contact/'), sub: true }] }));
-      expect(leading).toBe(`<ul class="so-header__list"><li class="so-header__group"><a href="/about/">About</a>${toggle('0', 'About')}<ul id="so-sub:0" class="so-header__sub" hidden="" inert=""><li><a href="/contact/">Contact</a></li></ul></li></ul>`);
+      expect(leading).toBe(`<ul class="so-header__list"><li class="so-header__group"><a href="/about/">About</a>${toggle('0', 'About')}<ul id="so-sub:0" class="so-header__sub"><li><a href="/contact/">Contact</a></li></ul></li></ul>`);
       // Items stored before submenus existed have no mark: they are top-level links.
       expect(nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/') }] }))).toBe('<ul class="so-header__list"><li><a href="/about/">About</a></li></ul>');
     });
@@ -919,7 +919,7 @@ describe('shell.header', () => {
       expect(nav(out)).toBe(
         '<ul class="so-header__list">' +
           `<li class="so-header__group so-header__group--current"><a>Services</a>${toggle('0', 'Services')}` +
-          '<ul id="so-sub:0" class="so-header__sub" hidden="" inert=""><li><a>Design</a></li><li><a href="/" aria-current="page">Home</a></li></ul></li>' +
+          '<ul id="so-sub:0" class="so-header__sub"><li><a>Design</a></li><li><a href="/" aria-current="page">Home</a></li></ul></li>' +
           '<li><a>Soon</a></li>' +
           '</ul>'
       );
