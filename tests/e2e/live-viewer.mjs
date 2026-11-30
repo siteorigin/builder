@@ -244,7 +244,8 @@ try {
   const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
-  assert.equal(await hostNote.locator('.notes-jump').getAttribute('title'), 'Go to About', 'pinned to the page the viewer was on');
+  // With the width the viewer wrote it at (#2188).
+  assert.match(await hostNote.locator('.notes-jump').getAttribute('title'), /^Go to About at .+ px$/, 'pinned to the page the viewer was on');
   await win.screenshot({ path: join(SHOTS, 'live-viewer-note.png') });
   await win.keyboard.press('Escape');
 

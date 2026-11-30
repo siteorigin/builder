@@ -13,6 +13,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import type { GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectChanged, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
+import { GUEST_NOTES_SCHEMA, isGuestNotes, type GuestNotes } from '../../src/shared/live/notes';
+import { notePlaceLabel } from '../../src/renderer/src/lib/noteHandoff';
 import { joinGuest, previewOrigin, randomAddress, redeemTicket, startRelay, wait, type JoinedGuest, type Relay } from './relay-harness';
 import { collected } from './collect-garbage';
 
@@ -654,6 +656,44 @@ describe('pinned notes (#770)', () => {
     expect(await c.listNotes(c.snapshot()!.workspaceKey)).toMatchObject({ notes: [{ id: note.id, text: SENTINEL, resolved: true }] });
     // A note for an opening that is no longer the open one changes nothing.
     expect(await c.deleteNote(opening, note.id)).toMatchObject({ ok: false });
+  });
+
+  it('names each note’s place for guests as the project names it now, and keeps the width and element a guest pinned it at (#2188)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    const { guest } = await hosting(c, sent, dir, 'viewer');
+    const opening = c.snapshot()!.workspaceKey;
+    const home = c.session!.state.site.homePageId;
+    const owner = { kind: 'page' as const, id: home };
+    const inserted = await c.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] as never });
+    if (!inserted.ok) throw new Error(inserted.error?.message);
+    const nodeId = inserted.results![0].nodeId as string;
+    const target = { owner, instancePath: [], nodeId };
+    expect(await rpc(guest, 'notes.add', [{ text: 'Too tight on a phone', previewPath: '/', target, viewportWidth: 390 }])).toMatchObject({ ok: true, result: { kept: true } });
+    expect(await c.addNote(opening, { text: 'Whole page', pageId: home, viewportWidth: 1280 })).toMatchObject({ ok: true });
+    const kept = (await c.listNotes(opening))!.notes;
+    const pinned = kept.find((n) => n.text === 'Too tight on a phone')!;
+    expect(pinned).toMatchObject({ pageId: home, target, viewportWidth: 390 });
+    const whole = kept.find((n) => n.text === 'Whole page')!;
+    // The editor's own list carries no names: it names places from the project it has.
+    expect(await c.listNotes(opening)).not.toHaveProperty('places');
+
+    const read = (await rpc(guest, 'notes.list')) as { ok: true; result: GuestNotes };
+    expect(GUEST_NOTES_SCHEMA.safeParse(read.result).error?.issues ?? []).toEqual([]);
+    expect(isGuestNotes(read.result)).toBe(true);
+    const title = c.session!.state.pages[home].title;
+    expect(read.result.places[whole.id]).toBe(title);
+    expect(read.result.places[pinned.id]).toMatch(new RegExp(` on ${title}$`));
+    expect(read.result.places[pinned.id]).toBe(notePlaceLabel(c.session!.state, pinned));
+
+    // Renamed, the page is named anew on the next read; an element removed since says so.
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Welcome' }, { type: 'node.remove', owner, nodeId }] as never })).ok).toBe(true);
+    const again = (await rpc(guest, 'notes.list')) as { ok: true; result: GuestNotes };
+    expect(again.result.places[whole.id]).toBe('Welcome');
+    expect(again.result.places[pinned.id]).toBe('Welcome (element since removed)');
+
+    // A width no view has is no note's.
+    for (const viewportWidth of [0, 199, 8193, 390.5]) expect(await rpc(guest, 'notes.add', [{ text: 'Odd width', previewPath: '/', viewportWidth }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
   });
 
   it('lets a collaborator resolve and delete notes, and the host’s own too', async () => {

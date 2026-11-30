@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DISPLAY_NAME_MAX, MAX_ID_LENGTH } from './limits';
+import { DISPLAY_NAME_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from './limits';
 import { normalizeDisplayName } from './names';
 import { ELEMENT_REF_SCHEMA, PREVIEW_PATH_SCHEMA } from './messages';
 
@@ -41,6 +41,8 @@ export function normalizeNoteText(raw: unknown): string | null {
 const noteText = z.string().refine((s) => normalizeNoteText(s) === s, { message: `Must be 1 to ${NOTE_TEXT_MAX} characters, trimmed, with no control characters.` });
 const authorName = z.string().refine((s) => normalizeDisplayName(s, DISPLAY_NAME_MAX) === s, { message: `Must be 1 to ${DISPLAY_NAME_MAX} characters.` });
 const pageId = z.string().min(1).max(MAX_ID_LENGTH);
+/** The width, in CSS pixels, of the view a note was written in (#2188), as a live session's presence counts widths. */
+const viewportWidth = z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH);
 
 /** One note, as the host keeps it and every participant is shown it. */
 export const NOTE_SCHEMA = z
@@ -61,6 +63,11 @@ export const NOTE_SCHEMA = z
     entryId: pageId.optional(),
     /** The element it is pinned to, on its page or that page's header or footer; null for the page itself, and always null on a collection's page. */
     target: ELEMENT_REF_SCHEMA.nullable(),
+    /**
+     * The width of the view it was written in (#2188), so whoever opens it sees the layout it is about. Absent for a
+     * note nobody wrote at a width of their own (one the AI pinned).
+     */
+    viewportWidth: viewportWidth.optional(),
     resolved: z.boolean()
   })
   .strict()
@@ -80,6 +87,42 @@ export interface LiveNotes {
 
 export const NOTES_SCHEMA = z.object({ notes: z.array(NOTE_SCHEMA).max(MAX_NOTES), guestNotes: z.boolean() }).strict();
 
+/** The most a place's name says in a guest's list of notes (GuestNotes), in characters, ellipsis included. */
+export const NOTE_PLACE_MAX = 128;
+
+/**
+ * The notes as a live session's guests read them (`notes.list`): with where each is, in words, by its ID (#2188), as
+ * the host's project names it now. A guest in the browser has none of the project to name a page or element from, so
+ * the host names them; read again after every change, a renamed page or element is named anew.
+ */
+export interface GuestNotes extends LiveNotes {
+  places: Record<string, string>;
+}
+
+export const GUEST_NOTES_SCHEMA = z
+  .object({
+    notes: z.array(NOTE_SCHEMA).max(MAX_NOTES),
+    guestNotes: z.boolean(),
+    places: z.record(z.string().regex(NOTE_ID_RE), z.string().min(1).max(NOTE_PLACE_MAX))
+  })
+  .strict();
+
+/** Whether `value` is the notes as a guest is given them. */
+export function isGuestNotes(value: unknown): value is GuestNotes {
+  return GUEST_NOTES_SCHEMA.safeParse(value).success;
+}
+
+/** A place's name cut to fit NOTE_PLACE_MAX, whole characters only, with an ellipsis where it was cut. */
+export function fitNotePlace(label: string): string {
+  if (label.length <= NOTE_PLACE_MAX) return label;
+  let out = '';
+  for (const c of label) {
+    if (out.length + c.length > NOTE_PLACE_MAX - 1) break;
+    out += c;
+  }
+  return `${out}…`;
+}
+
 /**
  * A note being left: its text (normalized by whoever keeps it), and where, as exactly one of a page or an address. A
  * guest in the browser knows only the address its preview shows (`previewPath`), which the host finds the page for; an
@@ -91,7 +134,9 @@ export const NOTE_DRAFT_SCHEMA = z
     text: z.string().max(NOTE_TEXT_MAX * 4),
     pageId: pageId.optional(),
     previewPath: PREVIEW_PATH_SCHEMA.optional(),
-    target: ELEMENT_REF_SCHEMA.nullable().optional()
+    target: ELEMENT_REF_SCHEMA.nullable().optional(),
+    /** The width of the view it is written in (#2188). */
+    viewportWidth: viewportWidth.optional()
   })
   .strict()
   .refine((d) => (d.pageId === undefined) !== (d.previewPath === undefined), { message: 'Name the page the note is on, or its address.' });
