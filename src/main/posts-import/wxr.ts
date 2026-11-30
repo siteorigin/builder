@@ -458,15 +458,16 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
 
 /** The post's ID on its site, when the export gives a real one. */
 /**
- * The words before a post's “more” marker (`<!--more-->`, or the block editor's `<!-- wp:more -->` around it), which
- * WordPress showed as the post's teaser when it had no excerpt of its own: empty without one.
+ * The words before a post's “more” marker (`<!--more-->`, which the block editor's More block holds too), as WordPress
+ * finds it: the teaser it showed for a post with no excerpt of its own. Empty without one.
  */
 function teaser(content: string): string {
-  const marker = /<!--(?:more|\s*wp:more)\b/.exec(content);
-  if (!marker) return '';
-  const lead = content.slice(0, Math.min(marker.index, 200 * FIELD_CHARS));
+  const marker = /<!--more(.*?)?-->/.exec(content);
+  if (!marker || marker.index > 200 * FIELD_CHARS) return '';
+  // A shortcode the marker sits inside is closed, so its opening tag is read as one and leaves no brackets behind.
+  const closers = [...new Set([...content.slice(marker.index).matchAll(/\[\/[a-z][a-z0-9_-]{0,40}\]/gi)].slice(0, 100).map((m) => m[0].toLowerCase()))].join('');
   try {
-    return htmlToPlain(lead, { autop: !lead.includes('<!-- wp:'), shortcodes: true });
+    return htmlToPlain(`${content.slice(0, marker.index)}${closers}`, { autop: true, shortcodes: true });
   } catch {
     // Too long or too deep to read: the post goes without, as one with no marker does.
     return '';

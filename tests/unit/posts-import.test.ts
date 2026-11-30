@@ -2170,9 +2170,12 @@ describe('last review: what a draft setting, an address or a name can hide', () 
         // No marker, or nothing but markup before it: no excerpt.
         item(4, { title: 'Plain', ...day }, '<p>Just text.</p>'),
         item(5, { title: 'Picture', ...day }, '<p><img src="https://old.example/a.jpg"></p><!--more-->Rest.'),
-        // The More block alone marks the teaser too; a comment that only mentions more does not.
-        item(6, { title: 'Block alone', ...day }, '<!-- wp:paragraph --><p>Lead.</p><!-- /wp:paragraph --><!-- wp:more /--><!-- wp:paragraph --><p>Rest.</p><!-- /wp:paragraph -->'),
-        item(7, { title: 'Aside', ...day }, '<p>Text.</p><!-- more below --><!--moreover--><p>Rest.</p>')
+        // A shortcode around the marker leaves no brackets in the teaser.
+        item(6, { title: 'Boxed', ...day }, '[box]Lead.<!--more-->Rest.[/box]'),
+        // WordPress's own marker only, as WordPress finds it: not a comment that mentions more, a More block's name in an
+        // example or a marker never closed.
+        item(7, { title: 'Aside', ...day }, '<p>Text.</p><!-- more below --><pre><code>Example <!-- wp:more /--> code.</code></pre><!--more'),
+        item(8, { title: 'Example', ...day }, '<p>Intro.</p><pre><code>Example <!-- wp:more /--> code.</code></pre><p>Still lead.</p><!--more-->Rest.')
       ]),
       {}
     );
@@ -2182,8 +2185,9 @@ describe('last review: what a draft setting, an address or a name can hide', () 
       ['Written', 'The written excerpt.'],
       ['Plain', undefined],
       ['Picture', undefined],
-      ['Block alone', 'Lead.'],
-      ['Aside', undefined]
+      ['Boxed', 'Lead.'],
+      ['Aside', undefined],
+      ['Example', 'Intro. Example code. Still lead.']
     ]);
     // The marker takes nothing out of the post’s own text.
     expect(text(source.posts[0].body).join(' ')).toContain('The full menu.');
