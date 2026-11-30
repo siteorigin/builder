@@ -197,6 +197,19 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
     });
   });
 
+  it.each(['pressed', 'short'] as const)('prints the name as tall as its words, over the address of the content (%s)', async (name) => {
+    await serve(name, false, async (page) => {
+      await page.emulateMedia({ media: 'print' });
+      await page.setViewportSize({ width: 320, height: 640 });
+      const frame = (await page.locator('.so-embed__frame').boundingBox())!;
+      const title = (await page.getByText(CASES[name].props.title).boundingBox())!;
+      // As tall as the name itself, whether the placement gives the frame a 16:9 shape or a fixed height.
+      expect(frame.height - title.height).toBeLessThan(2);
+      expect(title.y).toBeGreaterThanOrEqual(frame.y);
+      expect(await page.locator('.so-embed__open').evaluate((a) => getComputedStyle(a, '::after').content)).toContain(BOOKING);
+    });
+  });
+
   it.each(['pressed', 'atOnce'] as const)('names the embedded content in its frame, over the link to it (%s)', async (name) => {
     await serve(name, false, async (page, hosts) => {
       const frame = page.locator('.so-embed__frame');

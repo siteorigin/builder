@@ -174,6 +174,40 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
   });
 
+  it('prints an unpressed button as the content’s name and address, and a shown frame at its own size', async () => {
+    const cases = [
+      { props: { kind: 'map', ...PLACE, title: 'Our studio' }, root: 'map', link: '.so-map__directions', href: mapDirectionsUrl(readMap(PLACE)!) },
+      { props: { kind: 'embed', url: BOOKING, title: 'Our studio' }, root: 'embed', link: '.so-embed__open', href: BOOKING },
+      { props: { kind: 'embed', url: BOOKING, title: 'Our studio', size: 'fixed', height: 650 }, root: 'embed', link: '.so-embed__open', href: BOOKING }
+    ];
+    for (const { props, root, link, href } of cases) {
+      const { page, site, hosts } = await open(props);
+      try {
+        const frame = site.locator(`.so-${root}__frame`);
+        const height = async () => (await frame.boundingBox())!.height;
+        const onScreen = await height();
+        expect(onScreen).toBeGreaterThan(200);
+        await page.emulateMedia({ media: 'print' });
+        expect(await height()).toBeLessThan(60);
+        expect(await site.locator(`.so-${root}__title`).isVisible()).toBe(true);
+        for (const part of ['icon', 'label', 'note']) expect(await site.locator(`.so-${root}__${part}`).isVisible()).toBe(false);
+        expect(await site.locator(link).evaluate((a) => getComputedStyle(a, '::after').content)).toContain(href);
+        if (root === 'map') expect(await site.getByText(PLACE.address).isVisible()).toBe(true);
+        expect(hosts).toEqual([]);
+        // Content the visitor chose to show prints in its frame.
+        await page.emulateMedia({ media: 'screen' });
+        expect(await height()).toBe(onScreen);
+        await site.getByRole('button').click();
+        await expect.poll(() => frames(site)).toBe(1);
+        await expect.poll(() => hosts.length).toBe(1);
+        await page.emulateMedia({ media: 'print' });
+        expect(await height()).toBe(onScreen);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('frames embedded content sandboxed on a press, or at once when the placement says so', async () => {
     const pressed = await open({ kind: 'embed', url: BOOKING, title: 'Book a consultation' });
     try {
