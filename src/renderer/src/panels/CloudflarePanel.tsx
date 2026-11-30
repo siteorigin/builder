@@ -54,6 +54,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   // second token can be sent meanwhile and its projects are read with the token the main process now keeps.
   const [accepted, setAccepted] = useState(false);
   const connected = connection.connected || accepted;
+  const connectedNow = useRef(connected);
+  connectedNow.current = connected;
   const workspace = () => getState().snapshot?.workspaceKey;
 
   useEffect(
@@ -71,11 +73,14 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   /** Read the account's Pages projects, in place of any read still on its way. */
   const list = useCallback(async () => {
     const n = ++lists.current;
-    setBusy('list');
+    // A token being connected stays the panel's business until it is answered.
+    setBusy((b) => (b === null || b === 'list' ? 'list' : b));
     setProblem('');
     try {
       const r = await api.project.hostingListSites('cloudflare');
       if (n !== lists.current) return;
+      // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
+      if (!r.ok && r.code === 'not-connected') setAccepted(false);
       if (!r.ok) {
         setProblem(said(r, 'The Pages projects could not be read.'));
         return;
@@ -122,6 +127,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     const n = ++acts.current;
     setBusy('connect');
     setProblem('');
+    let read = false;
     try {
       const r = await api.project.hostingConnect('cloudflare', token);
       // Kept by the main process: the dialog reads the connection again whatever became of this panel meanwhile.
@@ -131,12 +137,16 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       else {
         setAccounts(r.accounts);
         setAccepted(true);
+        // Already counted as connected (by a token connected meanwhile): its projects are read again with this one, in
+        // place of any read made with the other.
+        read = connectedNow.current;
       }
     } catch {
       if (n === acts.current) setProblem('Cloudflare could not be connected.');
     } finally {
       if (n === acts.current) setBusy((b) => (b === 'connect' ? null : b));
     }
+    if (read) void list();
   };
 
   // A read still on its way is no reason to keep the token: Disconnect drops it.
@@ -155,6 +165,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       if (!r.ok) setProblem(said(r, 'Cloudflare could not be disconnected.'));
       else {
         setAccepted(false);
+        setMade('');
         setAccounts(null);
         setSites(null);
         setAccountId('');
@@ -260,7 +271,16 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
           {accounts && accounts.length > 1 && (
             <div className="field host-panel-account">
               <label htmlFor={`${id}-account`}>Account</label>
-              <select id={`${id}-account`} className="input" value={account} disabled={anyBusy} onChange={(e) => setAccountId(e.target.value)}>
+              <select
+                id={`${id}-account`}
+                className="input"
+                value={account}
+                disabled={anyBusy}
+                onChange={(e) => {
+                  setAccountId(e.target.value);
+                  setMade('');
+                }}
+              >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}

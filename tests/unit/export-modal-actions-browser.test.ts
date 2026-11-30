@@ -305,6 +305,7 @@ const HOSTING_BRIDGE = `
         if (held) return held;
         if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
         if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
+        window.__cf.token = token;
         return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
       }
     : key === 'hostingDisconnect' ? async (provider) => {
@@ -315,7 +316,9 @@ const HOSTING_BRIDGE = `
     : key === 'hostingListSites' ? async (provider) => {
         window.__calls.push(['list', provider]);
         const held = await window.__cf.wait('list');
-        return held ?? window.__cf.listAnswer ?? { ok: true, accounts: window.__cf.accounts, sites: window.__cf.sites };
+        // A token a test maps to accounts of its own lists only those (window.__cf.tokens[token]).
+        const only = window.__cf.tokens?.[window.__cf.token];
+        return held ?? window.__cf.listAnswer ?? { ok: true, accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
       }
     : key === 'hostingCreateSite' ? async (provider, accountId, name, kind) => {
         window.__calls.push(['create', provider, accountId, name, kind]);
@@ -341,7 +344,9 @@ const HOSTING_BRIDGE = `
     ],
     hold: {},
     release: {},
-    wait: (name) => (window.__cf.hold[name] ? new Promise((r) => (window.__cf.release[name] = r)) : Promise.resolve(undefined))
+    // Every call held, in order, on window.__cf.held[name]; window.__cf.release[name] answers the latest.
+    held: {},
+    wait: (name) => (window.__cf.hold[name] ? new Promise((r) => ((window.__cf.release[name] = r), (window.__cf.held[name] = [...(window.__cf.held[name] ?? []), r]))) : Promise.resolve(undefined))
   };
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
@@ -1941,6 +1946,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
       await page.evaluate('window.__cf.release.list()');
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+    });
+
+    it('reads the projects again with the token connected last, after one connected while another host was shown', async () => {
+      await open({ setup: "window.__binding = null; window.__cf.tokens = { 'cf-token-aaaaaaaaaaaaaaaa': ['acc-a'], 'cf-token-bbbbbbbbbbbbbbbb': ['acc-b'] };" });
+      await showCloudflare();
+      await page.evaluate('window.__cf.hold.connect = true');
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-aaaaaaaaaaaaaaaa');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await released('connect');
+      // Another host shown and Cloudflare again: a new panel, whose token form sends a second token.
+      await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
+      await showCloudflare();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-bbbbbbbbbbbbbbbb');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => page.evaluate('window.__cf.held.connect?.length')).toBe(2);
+      // The first is accepted: the dialog reads the connection, and the panel its projects, with the first token.
+      await page.evaluate('window.__cf.held.connect[0]()');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'list').length).toBe(1);
+      // The second is accepted after: its own accounts are read, in place of the first's.
+      await page.evaluate('window.__cf.held.connect[1]()');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'list').length).toBe(2);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Agency');
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      expect(await host().getByTestId('cloudflare-projects').innerText()).not.toContain('studio-site.pages.dev');
     });
 
     it('says what Cloudflare said when the projects cannot be read', async () => {
