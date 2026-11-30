@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Mail, Reply, Send, TriangleAlert } from 'lucide-react';
 import { Disclosure, DisclosureMark, Segmented, Spinner } from '../components/ui';
-import { formDestinationNote, formName, formSendNote, shortDestination, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
+import { publicUrl } from '@shared/public-url';
+import { formDestinationNote, formName, formSendNote, publishedDestination, shortDestination, testDestination, type FormSend, type PracticeResult, type PreviewForm, type SiteAddress } from '../lib/form-practice';
+import { useStore } from '../store';
 
 /**
  * The last send at a glance, in the panel's two words: a practice send, or a real test. They never look alike: a
@@ -47,7 +49,8 @@ export function FormPractice({
   onLiveTest,
   folded,
   onFold,
-  maxHeight
+  maxHeight,
+  previewOrigin
 }: {
   forms: PreviewForm[];
   practice: PracticeResult;
@@ -62,8 +65,13 @@ export function FormPractice({
   onFold: (folded: boolean) => void;
   /** The most height the panel can take and leave the page clear; past it the panel scrolls. */
   maxHeight: number;
+  /** The preview server's origin, whose port changes every run: an address there is one of the site's own. */
+  previewOrigin: string | null;
 }) {
   const live = forms.filter((f) => f.live);
+  /** The published site's address, which a form posting to one of the site's own endpoints sends under once published. */
+  const base = useStore((s) => (s.snapshot ? (publicUrl(s.snapshot.state.site) ?? '') : ''));
+  const site: SiteAddress = { origin: previewOrigin, base };
   /** The form a real test is being confirmed for; '' while the author has yet to choose one of several. */
   const [confirming, setConfirming] = useState<string | null>(null);
   /** The forms list stays as the author left it across a confirmation, which takes its place for a moment. */
@@ -173,7 +181,7 @@ export function FormPractice({
               <OutcomeGlyph tone={outcome.tone} />
               {outcome.lead}
             </p>
-            <p className="form-practice-result">{formSendNote(last, sentFrom, sentFrom && forms.length > 1 ? choiceName(sentFrom) : undefined)}</p>
+            <p className="form-practice-result">{formSendNote(last, sentFrom, sentFrom && forms.length > 1 ? choiceName(sentFrom) : undefined, site)}</p>
           </>
         )}
       </div>
@@ -184,10 +192,10 @@ export function FormPractice({
             <p className="form-practice-where">
               {only.service === 'endpoint' ? (
                 <>
-                  When published, this form sends to <strong className="form-practice-dest">{shortDestination(only.destination)}</strong>.
+                  When published, this form sends to <strong className="form-practice-dest">{publishedDestination(only.destination, site)}</strong>.
                 </>
               ) : (
-                formDestinationNote(only)
+                formDestinationNote(only, site)
               )}
             </p>
           ) : (
@@ -196,7 +204,7 @@ export function FormPractice({
                 {forms.map((f) => (
                   <li key={f.id}>
                     {occurrence(f) && `Form ${occurrence(f)}: `}
-                    {formDestinationNote(f)}
+                    {formDestinationNote(f, site)}
                   </li>
                 ))}
               </ul>
@@ -234,7 +242,7 @@ export function FormPractice({
                 <strong>Send one real test message?</strong>{' '}
                 {target ? (
                   <>
-                    The answers now in {choiceName(target).replace(/^The form/, 'the form')} go to <strong className="form-practice-dest">{shortDestination(target.destination)}</strong>, as a visitor’s message would.
+                    The answers now in {choiceName(target).replace(/^The form/, 'the form')} go to <strong className="form-practice-dest">{testDestination(target.destination, site)}</strong>, as a visitor’s message would.
                   </>
                 ) : (
                   'Choose the form to send from. Its answers go to that form’s service, as a visitor’s message would.'

@@ -3794,6 +3794,7 @@ export function Canvas() {
             folded={practiceFolded}
             onFold={setPracticeFolded}
             maxHeight={practiceMax}
+            previewOrigin={origin}
           />
         )}
         {runStatus && !askedInView && !(runStatus === 'awaiting-input' && reviewing) && (
