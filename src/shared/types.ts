@@ -540,6 +540,12 @@ interface NodeBase {
    * component's rules match but the theme's own hooks still read (a dark section's colours, print rules).
    */
   detachedFrom?: DetachedFrom;
+  /**
+   * Only on a node of a page or the shared header or footer: protected by its author. Neither the editor nor the
+   * assistant may change, move or delete it, or anything inside it, until it is unlocked (node.setLocked), the one change
+   * it takes (engine/locks.ts). A copy of it is not locked. Editor only: the website renders it as any other node.
+   */
+  locked?: true;
 }
 export interface DetachedFrom {
   component: string;

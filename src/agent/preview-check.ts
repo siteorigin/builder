@@ -101,6 +101,7 @@ const LOOK: Record<OperationType, Look> = {
   'node.copy': 'owner',
   'node.paste': 'owner',
   'node.rename': 'none',
+  'node.setLocked': 'none',
   'node.setStyle': 'owner',
   'node.resetStyles': 'owner',
   'node.setContent': 'owner',

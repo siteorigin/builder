@@ -96,6 +96,7 @@ import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags'
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
+import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -245,8 +246,13 @@ function own<T>(rec: Record<string, T>, key: string): T | undefined {
 export function applyOperation(state: ProjectState, op: EditOperation, ctx: ApplyContext = {}): OpResult {
   const before = menuBefore(state);
   const shown = headerTopLevelMarks(state);
+  // A locked node takes no change but its unlock (#2404), whoever asks: read against the state the operation finds.
+  refuseLocked(state, op);
+  // Nor as a consequence of what it does elsewhere (a menu following the pages, a list losing a deleted page's card).
+  const locked = lockedViews(state, op);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
+  if (locked) refuseLockedDrift(state, locked);
   // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it
   // takes: the edit's own check counted them before the order was kept (#1931). Each language's own header has its own.
   for (const menu of shellMenus(state, 'header')) {
@@ -320,6 +326,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const n = getNode(editableTree(state, op.owner), op.nodeId);
       if (op.name.trim()) n.name = op.name.trim();
       else delete n.name;
+      return {};
+    }
+    case 'node.setLocked': {
+      if (!lockableOwner(op.owner)) fail('Only sections and elements of a page or the shared header or footer can be locked.');
+      const n = getNode(getTree(state, op.owner), op.nodeId);
+      if (op.locked) n.locked = true;
+      else delete n.locked;
       return {};
     }
     case 'node.setStyle':
@@ -1411,6 +1424,8 @@ function openMenu(state: ProjectState, part: 'header' | 'footer', language?: str
   const room = shellMenuRoom(state, part, language);
   // The top level and the submenus have room of their own (#1931): each caller checks the level its link goes at.
   if (!menu || !room || !(room.top || room.sub)) return null;
+  // A menu its author locked (#2404) takes no link, as a full one takes none: the page is made without it.
+  if (lockedAt(state.site.shell[part], menu.node.id)) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
   return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links, room };
 }
@@ -1839,6 +1854,9 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
     // Copies never reuse an anchor: HTML IDs must stay unique. A language's own header or footer keeps them, as no page
     // shows it beside the one it was copied from (shellLocalize).
     if (from === to && !keepAnchors) delete n.anchor;
+    // A copy is the author's to change: it is never locked. A language's own header or footer keeps the lock, as it
+    // takes the original's place on that language's pages (#2404).
+    if (!keepAnchors) delete n.locked;
     if (n.kind === 'element' || n.kind === 'repeat') n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'slot' && Array.isArray(n.children)) n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'instance') {
