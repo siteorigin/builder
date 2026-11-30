@@ -114,7 +114,9 @@ function fakeHost() {
       },
       async createSite(token, { accountId, name }) {
         if (token !== TOKEN) throw new HostingError('auth-rejected', 'Netlify refused the token.');
-        const site = { id: `site-${sites.length + 1}`, name, accountId, url: `https://${name}.netlify.app/` };
+        // Without a name, one the host chooses.
+        const named = name ?? `quiet-river-${sites.length + 1}`;
+        const site = { id: `site-${sites.length + 1}`, name: named, accountId, url: `https://${named}.netlify.app/` };
         sites.push(site);
         return site;
       },
@@ -180,6 +182,13 @@ async function bound(opts: { node?: boolean } = {}) {
 }
 
 describe('connecting to a hosting provider', () => {
+  it('has Vercel’s and Netlify’s own adapters, and none for a provider whose adapter has not landed', () => {
+    const c = new Controller(() => null);
+    expect(Object.keys(c.hostingProviders).sort()).toEqual(['netlify', 'vercel']);
+    expect(c.hostingProviders.netlify?.id).toBe('netlify');
+    expect(c.hostingProviders.vercel?.id).toBe('vercel');
+  });
+
   it('keeps a token only once the provider accepts it, never says it back, and lists every account and its sites', async () => {
     const { c, dir, host, sent } = await site();
     expect(await c.hostingStatus()).toEqual({
@@ -209,8 +218,12 @@ describe('connecting to a hosting provider', () => {
     const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
     expect(made).toEqual({ ok: true, site: { id: 'site-1', name: 'bookshop', accountId: 'team_books', url: 'https://bookshop.netlify.app/' } });
     expect(await c.hostingCreateSite('netlify', 'team_books', 'two\nlines')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingCreateSite('netlify', 'team_books', 42)).toMatchObject({ ok: false, code: 'invalid' });
+    // No name, or only spaces: the host names the site itself.
+    expect(await c.hostingCreateSite('netlify', 'team_books', undefined)).toMatchObject({ ok: true, site: { id: 'site-2', name: 'quiet-river-2' } });
+    expect(await c.hostingCreateSite('netlify', 'team_books', '  ')).toMatchObject({ ok: true, site: { id: 'site-3', name: 'quiet-river-3' } });
     const listed = await c.hostingListSites('netlify');
-    expect(listed).toMatchObject({ ok: true, accounts: [{ id: 'team_books' }, { id: 'team_empty' }], sites: [{ id: 'site-1', name: 'bookshop' }] });
+    expect(listed).toMatchObject({ ok: true, accounts: [{ id: 'team_books' }, { id: 'team_empty' }], sites: [{ id: 'site-1', name: 'bookshop' }, { id: 'site-2' }, { id: 'site-3' }] });
 
     // The token is in the user's own file alone: never the project, never what the window was sent.
     expect(holds(dir, TOKEN)).toEqual([]);

@@ -50,8 +50,8 @@ export interface HostingProviderAdapter {
   verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[] }>;
   /** The accounts `token` reaches, every one of them even without sites, and their sites. */
   listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[] }>;
-  /** Make a site named `name` in account `accountId`. */
-  createSite(token: string, opts: { accountId: string; name: string }, signal?: AbortSignal): Promise<HostingSite>;
+  /** Make a site named `name` in account `accountId`; without a name, one the provider chooses (or `invalid` when it needs one). */
+  createSite(token: string, opts: { accountId: string; name?: string }, signal?: AbortSignal): Promise<HostingSite>;
   /** Deploy the files to the site, and wait until the provider confirms the deployment went live. */
   deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome>;
 }
