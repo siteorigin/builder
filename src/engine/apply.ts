@@ -37,7 +37,8 @@ import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
-import { editProblem, editSourceOf, settleEdit, turnedSize } from '@shared/image-edit';
+import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
+import { moveImageFocus } from './focus-remap';
 import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
@@ -1013,6 +1014,14 @@ function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<string, ne
     const shown = settled.crop ?? turnedSize(source, settled.rotate);
     if (op.width !== shown.width || op.height !== shown.height) fail(`The edited picture of ${name} is not the size its crop and turn make.`);
     edit = { ...settled, source: { ...source } };
+  }
+  // Each focal point set for the picture follows the part of it it was on (#2171).
+  const before = a.edit;
+  if (!sameEdit(before, edit)) {
+    moveImageFocus(state, op.assetId, (p) => {
+      const [x, y] = editedPoint(p.x / 100, p.y / 100, before, edit, source);
+      return { x: x * 100, y: y * 100 };
+    });
   }
   a.file = op.file;
   a.mime = op.mime;
