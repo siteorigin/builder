@@ -17,7 +17,7 @@ import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
+import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { CollectionKind, ProjectState } from '@shared/types';
@@ -484,6 +484,12 @@ export function PostsPanel() {
     noteContentChoice();
     return ++navigation.current;
   };
+  /** Chooses, and returns whether another choice has been made since, here, in Chat or in the command menu. */
+  const choosing = () => {
+    const seq = nextChoice();
+    const choice = contentChoiceCount();
+    return () => seq !== navigation.current || choice !== contentChoiceCount();
+  };
   const creating = useRef(false);
   const findInput = useRef<HTMLInputElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
@@ -658,13 +664,13 @@ export function PostsPanel() {
   /** Show another collection's entries, once the entry being written is saved; the writer lets go of it. */
   const choose = async (id: string) => {
     // Choosing the one shown is a choice too: a switch still saving the open entry gives way to it.
-    const seq = nextChoice();
+    const overtaken = choosing();
     if (id === collection?.settings.id) return;
     const workspaceKey = getState().snapshot?.workspaceKey;
     if (post && post.collectionId !== id) {
       if (!(await openSaved())) return;
       // Something else chosen meanwhile, or another project opened: that choice stands.
-      if (seq !== navigation.current || getState().snapshot?.workspaceKey !== workspaceKey) return;
+      if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
       // Let go of the entry and show the collection in one change, so nothing names the old one in between.
       setState({ post: null, postView: 'write', postReveal: null, contentCollection: id });
     } else setState({ contentCollection: id });
@@ -682,11 +688,11 @@ export function PostsPanel() {
   /** Open a post, once the one being written is saved; never over text that could not be (the writer says why). */
   const open = async (entryId: string) => {
     if (!collection) return;
-    const seq = nextChoice();
+    const overtaken = choosing();
     if (post?.entryId === entryId && post.collectionId === collection.settings.id) return setState({ postView: 'write' });
     const workspaceKey = getState().snapshot?.workspaceKey;
     if (!(await openSaved())) return;
-    if (seq !== navigation.current || getState().snapshot?.workspaceKey !== workspaceKey) return;
+    if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
     setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
   };
 

@@ -418,7 +418,7 @@ function entryFields(state: ProjectState): ContentField[] {
           rich,
           richLinks: rich,
           direct: false,
-          where: e.title.trim() || 'Untitled entry',
+          where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
           section: c.settings.name,
           label: ENTRY_LABELS[field],
           entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
@@ -444,7 +444,7 @@ function entryFields(state: ProjectState): ContentField[] {
           richLinks: rich,
           ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
           direct: false,
-          where: e.title.trim() || 'Untitled entry',
+          where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
           section: c.settings.name,
           label: schema.label || name,
           entry: { collectionId: c.settings.id, entryId: e.id, field: 'value', valueName: name, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }

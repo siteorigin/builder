@@ -1984,6 +1984,36 @@ export async function openCollectionList(collectionId: string, still: () => bool
 }
 
 /**
+ * A collection's list, or one of its entries in the writer, as the command menu goes to them (#2297): everything the
+ * entry open now holds is saved first, and it stays when something could not be. Whatever the author goes to while
+ * that save runs (another entry or page, a dialog, another project) takes its place.
+ */
+export async function openFromMenu(collectionId: string, entryId?: string) {
+  // A new or duplicated entry on its way holds what is typed ahead for it.
+  if (getState().postOpening) return toast('A new entry is still opening. Try again once it has.', 'info');
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const start = getState();
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  const from = view(start);
+  // Another page chosen, not one that stands in for a page removed meanwhile.
+  const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
+  // The menu itself may still be on screen, closing; any other dialog (the writer's own picture dialog) is in the way.
+  const still = () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
+  // Everything held, then the text once more: what was typed while a field saved is not covered by the first.
+  const saved = (entryId !== undefined && start.post?.entryId === entryId) || ((await saveOpenPost()) && (await flushOpenPost()));
+  if (!still()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  if (!entryId) return openCollectionList(collectionId, still);
+  // One started while that save ran takes its place.
+  if (getState().postOpening) return;
+  const ref = { collectionId, entryId };
+  const state = getState().snapshot?.state;
+  if (!state || !postAt(state, ref)) return toast('That entry is no longer in the site.', 'info');
+  setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null });
+}
+
+/**
  * An entry Chat opens in Content's writer: as the Content panel opens one, everything the entry open now holds is
  * saved first (its fields as well as its text, #675), and it stays when something could not be. Asked for again once
  * that save is done, the request may have moved on, or a dialog been opened meanwhile.

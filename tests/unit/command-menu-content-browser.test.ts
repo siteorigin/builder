@@ -1,0 +1,268 @@
+/**
+ * The command menu goes to collections and their entries (#2297) by words of a title or collection name in any order,
+ * and by slug or address, as it goes to pages. Each search is typed into the real menu, and Enter on its first result
+ * is read from the store.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import type { Collection, CollectionDoc, EntryDoc, ProjectState } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://command-menu-content.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  'const state = window.__project;',
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, post: s.post, postView: s.postView, leftTab: s.leftTab, contentCollection: s.contentCollection }; };',
+  "window.__reopen = (post = null) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, mode: 'edit', post, postView: 'write', leftTab: 'pages', contentCollection: null, toasts: [] }));",
+  'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
+  // A writer holding an entry whose fields can, or cannot, be saved.
+  'window.__writer = (saves, text = true) => { window.__unregister?.(); window.__unregister = setOpenWriter(async () => text, async () => saves); };',
+  // A writer whose save waits to be let go, with Preview chosen or not meanwhile.
+  'window.__slowWriter = () => { window.__unregister?.(); const wait = new Promise((r) => (window.__finish = () => r(true))); window.__unregister = setOpenWriter(async () => true, () => wait); };',
+  "window.__preview = () => useStore.setState({ mode: 'preview' });",
+  "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'cmdk' ? h(CommandMenu) : null; }",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
+].join('\n');
+
+/** The preload bridge: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'command-menu-content', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the menu did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
+}
+
+const entry = (id: string, slug: string, title: string, day: number, draft = false): EntryDoc => ({ schemaVersion: 1, id, slug, title, publishedAt: `2026-01-${String(day).padStart(2, '0')}`, draft, terms: {}, values: {}, body: [] });
+
+const collection = (settings: Partial<CollectionDoc> & { id: string; name: string }, entries: EntryDoc[]): Collection => ({
+  settings: { schemaVersion: 1, taxonomies: {}, fields: {}, template: { nodes: {}, rootIds: [] }, ...settings },
+  entries: Object.fromEntries(entries.map((e) => [e.id, e]))
+});
+
+/** An archive of ordinances, a data-only list of people, and enough page words to take every snippet row. */
+function withContent(state: ProjectState): ProjectState {
+  const home = state.pages[state.site.homePageId];
+  const nodes: ProjectState['pages'][string]['nodes'] = {};
+  for (let i = 0; i < 6; i++) nodes[`n_w${i}`] = { id: `n_w${i}`, kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: `Paragraph ${i} about cycling.` }] }] };
+  state.pages.pg_words = { ...structuredClone(home), id: 'pg_words', title: 'Words', route: '/words/', nodes, rootIds: Object.keys(nodes) };
+  state.site.pageOrder.push('pg_words');
+  state.collections = {
+    ordinances: collection({ id: 'ordinances', name: 'Council Ordinances', route: '/ordinances/' }, [
+      entry('en_cycling', 'ord-2026-42', 'Ordinance 2026-42: Protected Cycling Lanes', 28),
+      ...Array.from({ length: 12 }, (_, i) => entry(`en_noise${i}`, `noise-${i}`, `Noise bylaw ${i}`, i + 1, i === 0))
+    ]),
+    bulk: collection({ id: 'bulk', name: 'Bulk', route: '/bulk/' }, Array.from({ length: 130 }, (_, i) => entry(`en_bulk${i}`, `item-${i}`, `Item ${i}`, 1))),
+    kana: collection({ id: 'kana', name: 'Kana', route: '/kana/' }, [...Array.from({ length: 9 }, (_, i) => entry(`en_ka${i}`, ['ははは', 'ばはは', 'はばは', 'ははば', 'ぱはは', 'はぱは', 'ははぱ', 'ばばは', 'ばはば'][i], 'Kana', 2)), entry('en_papapa', 'ぱぱぱ', 'Kana', 1)]),
+    // A route it keeps from when it had pages claims nothing.
+    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1), { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' }])
+  };
+  return state;
+}
+
+type Seen = { modal: { kind: string } | null; post: { collectionId: string; entryId: string } | null; postView: string; leftTab: string; contentCollection: string | null };
+
+describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let page: Page;
+  const errors: string[] = [];
+  const project = JSON.stringify(withContent(createStarterState('blank', 'Test Studio', false))).replace(/</g, '\\u003c');
+  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    let built: { script: string; styles: string };
+    [built] = await Promise.all([bundle(), chromium.launch({ headless: true }).then((b) => (browser = b))]);
+    page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` });
+    });
+    await page.goto(`${SITE}/`);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const box = () => page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+  const options = () => page.locator('[role="option"]');
+  const first = () => page.locator('[role="option"][aria-selected="true"]');
+  const rows = () => page.getByRole('group', { name: 'Collections and entries' }).locator('[role="option"]');
+  const settle = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+
+  async function type(query: string, post: { collectionId: string; entryId: string } | null = null) {
+    await page.evaluate(`window.__reopen(${JSON.stringify(post)})`);
+    await box().fill(query);
+  }
+  async function enter(): Promise<Seen> {
+    await page.keyboard.press('Enter');
+    await settle();
+    return (await page.evaluate('window.__store()')) as Seen;
+  }
+  const cycling = { collectionId: 'ordinances', entryId: 'en_cycling' };
+
+  it.each(['ordinance 42', 'lanes ordinance', 'ord-2026-42', '/ordinances/ord-2026-42/', '/ordinances/ord-2026-42'])('"%s" opens the entry in the writer', async (query) => {
+    await type(query);
+    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+    // Its collection and address tell it apart.
+    expect(await first().textContent()).toContain('Council Ordinances (/ordinances/ord-2026-42/)');
+    const seen = await enter();
+    expect(seen.modal).toBeNull();
+    expect(seen.post).toEqual(cycling);
+    expect(seen.leftTab).toBe('posts');
+    expect(seen.postView).toBe('write');
+    expect(errors).toEqual([]);
+  });
+
+  it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])('"%s" opens the collection\'s list, letting go of the open entry', async (query) => {
+    await type(query, { collectionId: 'people', entryId: 'en_ada1' });
+    await expect.poll(() => first().textContent()).toContain('Council Ordinances');
+    expect(await first().textContent()).toContain('Collection');
+    const seen = await enter();
+    expect(seen.contentCollection).toBe('ordinances');
+    expect(seen.post).toBeNull();
+    expect(seen.leftTab).toBe('posts');
+    expect(errors).toEqual([]);
+  });
+
+  it('lists an entry that page words would crowd out', async () => {
+    await type('cycling');
+    await expect.poll(() => rows().count()).toBe(1);
+    expect(await rows().first().textContent()).toContain('Protected Cycling Lanes');
+  });
+
+  it('lists an entry found by its title once, with Find and replace still offered', async () => {
+    await type('lanes');
+    await expect.poll(() => rows().count()).toBe(1);
+    const all = await options().allTextContents();
+    expect(all.filter((text) => text.includes('Protected Cycling Lanes'))).toHaveLength(1);
+    expect(all.some((text) => text.includes('Search all site content'))).toBe(true);
+  });
+
+  it('takes a whole address as just that entry, and an address as written before ones that only fold to it', async () => {
+    await type('/ordinances/ord-2026-42');
+    await expect.poll(() => options().count()).toBe(1);
+    await type('/kana/ぱぱぱ/');
+    await expect.poll(() => options().count()).toBe(1);
+    expect((await enter()).post).toEqual({ collectionId: 'kana', entryId: 'en_papapa' });
+    await type('ぱぱぱ');
+    await expect.poll(() => first().textContent()).toContain('/kana/ぱぱぱ/');
+    expect(errors).toEqual([]);
+  });
+
+  it('names an entry whose title is not text by its slug', async () => {
+    await type('people');
+    await expect.poll(() => rows().allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('grace-hopper')]));
+    expect(errors).toEqual([]);
+  });
+
+  it('finds an entry without a page by its slug, and says it is a draft where it is one', async () => {
+    await type('ada-lovelace');
+    await expect.poll(() => first().textContent()).toContain('People › ada-lovelace');
+    expect(await first().textContent()).not.toContain('/people/');
+    expect(await first().textContent()).not.toContain('Draft');
+    expect((await enter()).post).toEqual({ collectionId: 'people', entryId: 'en_ada1' });
+    await type('noise bylaw 0');
+    await expect.poll(() => first().textContent()).toContain('Draft');
+  });
+
+  it('lists a few of a large collection, and the rest from Show more', async () => {
+    await type('council');
+    // Eight matches and the row that shows the other six.
+    await expect.poll(() => rows().count()).toBe(9);
+    await rows().last().click();
+    await expect.poll(() => rows().count()).toBe(14);
+    expect(errors).toEqual([]);
+  });
+
+  it('stops Show more before a large collection takes the row cap, and says what is left', async () => {
+    await type('bulk');
+    for (let i = 0; i < 4; i++) {
+      await rows().last().click();
+      await settle();
+    }
+    await expect.poll(() => rows().count()).toBe(104);
+    expect(await page.getByText('Showing 104 of 131 collections and entries.', { exact: false }).count()).toBeGreaterThan(0);
+    expect(await options().allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Ask AI: “bulk”')]));
+    expect(errors).toEqual([]);
+  });
+
+  it('lists none with nothing typed', async () => {
+    await type('');
+    await expect.poll(() => options().count()).toBeGreaterThan(0);
+    expect(await rows().count()).toBe(0);
+  });
+
+  it('keeps the open entry when it cannot be saved', async () => {
+    await page.evaluate('window.__writer(false)');
+    const ada = { collectionId: 'people', entryId: 'en_ada1' };
+    await type('ord-2026-42', ada);
+    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+    const stayed = { post: ada, leftTab: 'pages', contentCollection: null };
+    expect(await enter()).toMatchObject(stayed);
+    expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
+    await type('Council Ordinances', ada);
+    await expect.poll(() => first().textContent()).toContain('Council Ordinances');
+    expect(await enter()).toMatchObject(stayed);
+    expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
+    // Text typed while a field saved, and refused, keeps the entry too.
+    await page.evaluate('window.__writer(true, false)');
+    await type('ord-2026-42', ada);
+    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+    expect(await enter()).toMatchObject(stayed);
+    await page.evaluate('window.__writer(true)');
+    await type('ord-2026-42', ada);
+    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+    expect((await enter()).post).toEqual(cycling);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens after a slow save, unless the author has gone elsewhere meanwhile', async () => {
+    const ada = { collectionId: 'people', entryId: 'en_ada1' };
+    for (const elsewhere of [false, true]) {
+      await page.evaluate('window.__slowWriter()');
+      await type('ord-2026-42', ada);
+      await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+      expect((await enter()).post).toEqual(ada);
+      if (elsewhere) await page.evaluate('window.__preview()');
+      await page.evaluate('window.__finish()');
+      await settle();
+      expect(((await page.evaluate('window.__store()')) as Seen).post).toEqual(elsewhere ? ada : cycling);
+    }
+    expect(errors).toEqual([]);
+  });
+});

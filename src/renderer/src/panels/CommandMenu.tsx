@@ -3,13 +3,13 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -22,6 +22,7 @@ import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '../lib/find-content';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
+import { contentTargets, findContentTargets, strength } from '../lib/command-content';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
@@ -78,22 +79,27 @@ interface Trail {
   tail: string;
 }
 
-type Section = 'best' | 'site' | 'pages' | 'insert' | 'commands';
+type Section = 'best' | 'site' | 'pages' | 'content' | 'insert' | 'commands';
 // Pages come before what is on them when both answer a search equally well: going to a page is what the menu is used for most.
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'best', label: 'Best match' },
   { id: 'pages', label: 'Pages' },
+  { id: 'content', label: 'Collections and entries' },
   { id: 'site', label: 'On the site' },
   { id: 'insert', label: 'Insert' },
   { id: 'commands', label: 'Commands' }
 ];
-const sectionOf = (c: Cmd): Section => (c.onSite ? 'site' : c.group === 'Page' ? 'pages' : c.group === 'Insert' ? 'insert' : 'commands');
+const sectionOf = (c: Cmd): Section => (c.onSite ? 'site' : c.group === 'Page' ? 'pages' : c.group === 'Content' ? 'content' : c.group === 'Insert' ? 'insert' : 'commands');
 /** What Enter does on this row, named in the footer: the command's own action, or what every row of its kind does. */
 const enterVerb = (c: Cmd) =>
   c.action ?? (c.id === 'find:all' ? 'Open in Find and replace' : c.stay ? 'Show more' : c.onSite ? 'Show in editor' : c.id.startsWith('page:') ? 'Go to page' : c.id.startsWith('ins:') ? 'Insert' : c.label.replace(/…$/, ''));
 /** With nothing typed, the menu opens on a few of each kind, so it shows everything it can do in one view. */
 const REST_PAGES = 4;
 const REST_INSERTS = 2;
+/** Collections and entries listed before a Show more row, so a large archive leaves the rest of the results in reach. */
+const CONTENT_ROWS = 8;
+/** The most Show more opens up, which leaves the rest of the row cap to everything else the search finds. */
+const CONTENT_MAX = CONTENT_ROWS + 4 * 24;
 /** A page row whose title and address cannot share one line without cutting the title: the address moves under it. */
 const LONG_ROW = 58;
 /** Far more than a brochure site lists; past it the menu says so rather than ending silently. */
@@ -103,19 +109,6 @@ const HEADING_H = 30;
 
 /** What a row is called, without its verb or a closing ellipsis, as the search compares it (folded, as the sidebar lists compare). */
 const nameOf = (c: Cmd) => fold((c.verb ? c.label.slice(c.verb.length) : c.label).replace(/…$/, ''));
-
-/** How well a name answers the search: 0 it is the name, 1 the name starts with it, 1.5 its words start each of the
- *  name's words in order ("proj health" for Project health), 2 each word starts some word of the name, 3 it is only
- *  somewhere in it. */
-function strength(name: string, typed: string): number {
-  if (!typed) return 3;
-  if (name === typed) return 0;
-  if (name.startsWith(typed)) return 1;
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const parts = typed.split(/\s+/);
-  if (parts.length === words.length && parts.every((w, i) => words[i].startsWith(w))) return 1.5;
-  return parts.every((w) => words.some((x) => x.startsWith(w))) ? 2 : 3;
-}
 
 /** The label with the words of the search picked out, wherever case and accents hide them ("zurich" marks Zürich). */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -222,6 +215,7 @@ export function CommandMenu() {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [sectionLimit, setSectionLimit] = useState(6);
+  const [contentLimit, setContentLimit] = useState(CONTENT_ROWS);
   // With nothing typed: whether the full page list and the full insert list have been opened up.
   const [allPages, setAllPages] = useState(false);
   const [allInserts, setAllInserts] = useState(false);
@@ -336,6 +330,33 @@ export function CommandMenu() {
     const pages = snap ? pageChoices(snap.state) : [];
     return new Map(pages.filter((p) => pages.some((o) => o.id !== p.id && o.title === p.title)).map((p) => [p.id, p.address]));
   }, [snap]);
+  // The collections and entries the search names (#2297), listed only once something is typed. None for a guest:
+  // Content is the host's.
+  const searching = !!q.trim();
+  const targets = useMemo(() => (snap && !role && searching ? contentTargets(snap.state) : []), [snap, role, searching]);
+  const matches = useMemo(() => findContentTargets(targets, q), [targets, q]);
+  const contentRows = useMemo<Cmd[]>(() => {
+    // A fold that would hide one match shows it instead.
+    const shown = matches.slice(0, matches.length <= contentLimit + 1 ? matches.length : contentLimit);
+    const rows = shown.map(({ target: t, rank }): Cmd => ({
+      id: t.entryId ? `entry:${t.collectionId}:${t.entryId}` : `collection:${t.collectionId}`,
+      verb: 'Open ',
+      label: `Open ${t.name}`,
+      detail: t.address,
+      // An entry says its collection and address on a line of their own, with its slug when it has no page.
+      place: t.entryId ? { head: t.collectionName, address: t.address, tail: [t.address ? undefined : t.slug, t.draft ? 'Draft' : undefined].filter(Boolean).map((part) => ` › ${part}`).join('') } : undefined,
+      kind: t.entryId ? undefined : 'Collection',
+      action: t.entryId ? 'Open entry' : 'Open collection list',
+      rank,
+      group: 'Content',
+      icon: t.entryId ? <Newspaper /> : <Library />,
+      run: () => void openFromMenu(t.collectionId, t.entryId)
+    }));
+    const more = Math.min(matches.length, CONTENT_MAX) - shown.length;
+    const next = more <= 25 ? more : 24;
+    if (more > 0) rows.push({ id: 'entry:more', label: `Show ${next} more ${next === 1 ? 'match' : 'matches'}`, rank: 3.5, stay: true, group: 'Content', icon: <ChevronDown />, run: () => setContentLimit((n) => n + 24) });
+    return rows;
+  }, [matches, contentLimit]);
   // The search the content and section results below were worked out for (the benchmark's `cmdk.results`).
   const foundFor = q;
   const found = useMemo<Cmd[]>(() => {
@@ -395,7 +416,10 @@ export function CommandMenu() {
     const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
     // What a guest is not shown here is still found in Find and replace, which the last row opens.
     const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields.filter((f) => !reachesField(f))).length > 0;
-    const hits = all.filter((m) => (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
+    // An entry found by name, listed or behind Show more, does not take a second row for its title. Taken from every
+    // match, not the rows shown, so opening more never changes the rows above the highlight.
+    const named = new Set(matches.map((m) => m.target.entryId));
+    const hits = all.filter((m) => !(m.field.entry?.field === 'title' && named.has(m.field.entry.entryId)) && (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
     const words = hits.slice(0, 5).map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
       const lead = m.before.length > 30 ? `…${m.before.slice(-28).replace(/^\S*\s+/, '')}` : m.before;
@@ -416,9 +440,9 @@ export function CommandMenu() {
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. The row
     // says whether Find and replace has more than these previews, or the same matches with room to change them.
     const fewer = all.length > words.length || t.length < 2 || elsewhere;
-    const searchAll: Cmd[] = words.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
+    const searchAll: Cmd[] = all.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
     return [...placed, ...showMore, ...words, ...searchAll];
-  }, [snap, q, sections, fields, clashing, sectionLimit, role]);
+  }, [snap, q, sections, fields, clashing, sectionLimit, role, matches]);
   const typed = q.trim().toLowerCase();
   // The search as names and addresses are compared with it: case and accents never stop a match ("zurich" finds Zürich).
   const folds = fold(q.trim());
@@ -460,7 +484,7 @@ export function CommandMenu() {
     const last = c.id.startsWith('page:') ? (c.detail ?? '').split('/').filter(Boolean).pop()?.replace(/-/g, ' ') : undefined;
     return last ? strength(fold(last), folds) : 3;
   };
-  const searched = exactDetailFirst(cmds.filter((c) => matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`)), q);
+  const searched = [...exactDetailFirst(cmds.filter((c) => matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`)), q), ...contentRows];
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
   // up the rest in place, so the commands are in view too. The opened rows take the "Show more" row's place, so the
   // highlight lands on the first of them.
@@ -474,13 +498,13 @@ export function CommandMenu() {
         // Opening a component in Component Studio is found by its name: one row per component would bury the commands.
         ...searched.filter((c) => c.group !== 'Page' && c.group !== 'Insert' && !c.id.startsWith('studio:'))
       ];
-  // An address typed exactly (its closing slash optional) finds just that page. Otherwise a command named exactly, that can run now, comes first.
+  // An address typed exactly (its closing slash optional) finds just that page, collection or entry. Otherwise a command named exactly, that can run now, comes first.
   // Pages never leave Pages, so "Go to Portfolio" typed in full still lists both Portfolio pages there.
   // An address as typed, accents and all, goes before one that only folds to it (/が/ before /か/).
   const addressed = matched.filter((c) => !!typed && isAddress(c.detail, q));
   const literal = addressed.filter((c) => isAddress(c.detail, q, true));
   const exactPage = literal.length ? literal : addressed;
-  const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && fold(c.label.replace(/…$/, '')) === folds);
+  const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && c.group !== 'Content' && !unavailable(c) && fold(c.label.replace(/…$/, '')) === folds);
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
   // reaches it), which is worth offering beside any command.
@@ -506,7 +530,7 @@ export function CommandMenu() {
     // Within Pages: a page named for the search before one whose address only ends in it, same-title pages by their
     // address, and Add page… after the pages unless the search names it.
     const sorted =
-      typed && s.id !== 'site' && s.id !== 'best'
+      typed && s.id !== 'site' && s.id !== 'best' && s.id !== 'content'
         ? items
             .map((c, i) => ({ c, i, r: rankOf(c), t: titleRank(c), a: lastRank(c), x: !c.id.startsWith('page:') && rankOf(c) > 1.5 ? 1 : 0 }))
             .sort((a, b) => (s.id === 'pages' ? a.x - b.x : 0) || a.r - b.r || a.t - b.t || a.a - b.a || a.i - b.i)
@@ -548,6 +572,7 @@ export function CommandMenu() {
   const search = (value: string) => {
     setQ(value);
     setSectionLimit(6);
+    setContentLimit(CONTENT_ROWS);
     moveTo(0);
   };
   const moveTo = (i: number) => {
@@ -561,7 +586,7 @@ export function CommandMenu() {
     if (!list) return;
     if (cur <= 0) list.scrollTop = 0;
     else list.querySelector(`[data-index="${cur}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [cur, q, allPages, allInserts, sectionLimit]);
+  }, [cur, q, allPages, allInserts, sectionLimit, contentLimit]);
   // A list that changes height (the window resized) brings the highlighted row back into view.
   const curRef = useRef(cur);
   curRef.current = cur;
@@ -590,7 +615,10 @@ export function CommandMenu() {
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = filtered.filter((c) => c.id !== 'find:all' && !c.stay).length;
-  const capped = ranked.length > shownCount ? ` Showing the first ${shownCount}.` : '';
+  // Collections and entries past the most Show more opens up are said, as rows past the row cap are.
+  const listedContent = filtered.filter((c) => c.group === 'Content' && !c.stay).length;
+  const contentCapped = listedContent === CONTENT_MAX && matches.length > CONTENT_MAX ? `Showing ${CONTENT_MAX} of ${matches.length} collections and entries. Keep typing to narrow them.` : '';
+  const capped = `${ranked.length > shownCount ? ` Showing the first ${shownCount}.` : ''}${contentCapped ? ` ${contentCapped}` : ''}`;
   const status = tooShort ? note : noMatches ? `No matches. ${advice}` : typed ? `${hits} ${hits === 1 ? 'result' : 'results'}.${capped}${short ? ` ${note}` : ''}` : `${hits} ${hits === 1 ? 'item' : 'items'}.`;
   const [announced, setAnnounced] = useState('');
   useEffect(() => {
@@ -673,8 +701,8 @@ export function CommandMenu() {
                 const reason = unavailable(c);
                 const current = c.id === `page:${pageShown}`;
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
-                const stacked = !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
-                const address = c.detail && (
+                const stacked = !c.place && !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
+                const address = !c.place && c.detail && (
                   <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl" title={c.detail}>
                     <bdi><Marked text={c.detail} query={q} /></bdi>
                   </span>
@@ -735,6 +763,7 @@ export function CommandMenu() {
                   </div>
                 );
               })}
+              {g.id === 'content' && contentCapped && <div className="cmdk-more" role="presentation">{contentCapped}</div>}
             </div>
           ))}
           {ranked.length > shownCount && <div className="cmdk-more" role="presentation">Showing the first {shownCount}. Keep typing to narrow the list.</div>}
