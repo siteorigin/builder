@@ -144,7 +144,7 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
     case 'audio':
       return { ...AUDIO_SCHEMA, description: `${description}. A recording from the library (assetId) or an https:// address (url).` };
     case 'icon':
-      return { type: 'string', maxLength: 40, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail.` };
+      return { type: 'string', maxLength: 80, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail, or an SVG's iconValue from search_assets ("asset:<assetId>").` };
     case 'choices':
       return choicesSchema(
         `${description}, in the order shown. Add a choice as { label }. Keep a saved choice by sending its id, label and value as read: renaming it keeps its id and value, so earlier answers stay together. Leave a choice out to remove it.`

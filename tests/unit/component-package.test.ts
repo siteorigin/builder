@@ -753,6 +753,31 @@ describe('component packages: export and import (#371)', () => {
     await dest.close();
   });
 
+  it('carries an SVG shown as an icon (#2112), naming it by its new ID where it lands', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>');
+    const src = await blank('Source');
+    const markId = await addImage(src, 'Client mark.svg', svg);
+    const owner = home(src);
+    const section = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    const icon = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'icon' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    ok(await src.apply({ operations: [{ type: 'node.setContent', owner, nodeId: icon, field: 'icon', value: `asset:${markId}` }] }, { label: 'Icon' }));
+    const defId = ok(await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Mark band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const { path } = await exportTo(src, defId);
+
+    // The destination stores the mark under an ID of its own, and the icon names that one.
+    const dest = await blank('Dest');
+    ok(await importInto(dest, path));
+    const stored = Object.values(dest.state.assets.assets).find((a) => a.mime === 'image/svg+xml')!;
+    expect(stored.id).not.toBe(markId);
+    const landed = Object.values(dest.state.components).find((d) => d.name === 'Mark band')!;
+    // Made from a page, the design's icon is a property, and the mark is what it starts with.
+    expect(Object.values(landed.properties).filter((p) => p.type === 'icon').map((p) => p.default)).toEqual([`asset:${stored.id}`]);
+    expect(JSON.stringify(landed)).not.toContain(`asset:${markId}`);
+    expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
+    await src.close();
+    await dest.close();
+  });
+
   it('stores a clean SVG from a package, and refuses one with scripts before writing anything', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0a6e8a"/></svg>');
     const src = await blank('Source');

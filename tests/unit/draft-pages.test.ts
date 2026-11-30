@@ -7,7 +7,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { pageLinkUses } from '@engine/page-links';
 import { describeDraftLink, publicationPlan } from '@generator/checks';
-import { defFile, defKey, generateProject, generateRedirect, isDraftPage, pageFile, publishedState, redirectFile } from '@generator/index';
+import { RUNTIME_DIR, defFile, defKey, generateProject, generateRedirect, isDraftPage, pageFile, publishedState, redirectFile } from '@generator/index';
 import { draftLinksStop, draftSourceNotes, editedGeneratedFile, isGeneratedReadme, leaveOutDrafts, projectReadme, publishedChanged, pruneWebsiteAssets } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { withPublished } from '@shared/published';
@@ -413,6 +413,42 @@ describe('a staged copy without its drafts', () => {
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files['src/routes/+page.svelte']).toBe(sha(home));
     expect(await editedGeneratedFile(dir)).toBeNull();
     expect(draftSourceNotes(s)[0]).toBe('The draft About is kept in the project to edit in SiteOrigin Builder, and left out of its website build.');
+  });
+
+  it('leaves out an SVG only a component placed on drafts shows as an icon (#2112), and keeps one a published page shows', async () => {
+    let { s, draft } = withDraft();
+    s = structuredClone(s);
+    const id = projectDesign(s, {
+      componentId: 'project.winter-mark',
+      name: 'Winter mark',
+      properties: { mark: P.icon('Mark', 'star') },
+      parts: { root: { nodeId: 'root', label: 'Winter mark' } },
+      build: (b) => b.el('root', 'section', { name: 'Winter mark' }, [b.icon('mark', { $prop: 'mark' }, { name: 'Mark' })])
+    }).id;
+    s.assets.assets.a_wmark01 = { id: 'a_wmark01', name: 'Winter mark', file: 'static/assets/winter-mark-1a2b3c4d.svg', mime: 'image/svg+xml', bytes: 3, hash: 'h', kind: 'image', createdAt: '' };
+    (s.components[id].properties.mark as { default: unknown }).default = 'asset:a_wmark01';
+    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: draft }, parentId: null, index: 0, definitionId: id }]).state;
+    const stage = (state: ProjectState) => {
+      const dir = project(state);
+      mkdirSync(join(dir, 'static/assets'), { recursive: true });
+      writeFileSync(join(dir, 'static/assets/winter-mark-1a2b3c4d.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+      return dir;
+    };
+    // A published page that only mentions it in words ships nothing either.
+    const about = byTitle(s, 'About').id;
+    s = applyOperations(s, [{ type: 'page.update', pageId: about, title: 'About asset:a_wmark01 marks' }]).state;
+    const dir = stage(s);
+    await leaveOutDrafts(dir, s);
+    // The icon module lists every SVG a component may show; that alone ships none.
+    expect(readFileSync(join(dir, `${RUNTIME_DIR}/icons.js`), 'utf8')).toContain('winter-mark-1a2b3c4d.svg');
+    expect((await pruneWebsiteAssets(dir, s)).map((a) => a.id)).toEqual(['a_wmark01']);
+    expect(existsSync(join(dir, 'static/assets/winter-mark-1a2b3c4d.svg'))).toBe(false);
+    // Placed on a published page too, the component is part of the website, and so is its SVG.
+    const shared = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: id }]).state;
+    const again = stage(shared);
+    await leaveOutDrafts(again, shared);
+    expect(await pruneWebsiteAssets(again, shared)).toEqual([]);
+    expect(existsSync(join(again, 'static/assets/winter-mark-1a2b3c4d.svg'))).toBe(true);
   });
 
   it('leaves out a picture only a component placed on drafts shows', async () => {

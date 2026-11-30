@@ -18,6 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
@@ -63,6 +64,12 @@ import {
   withheldRoutes,
   withheldStaticFiles
 } from './export';
+
+/**
+ * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
+ * it in any), its closing quote escaped too where code sits inside a document's JSON.
+ */
+const namesSvgIcon = (text: string, id: string) => ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
@@ -187,7 +194,8 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
     const { edit, ...rest } = record;
     const a = edit ? rest : record;
     const shipped = await readShipped(a.file);
-    if (!text.includes(JSON.stringify(id)) && !(a.kind === 'font' && shipped)) continue;
+    // An SVG shown as an icon (#2112) is named as `asset:<id>`.
+    if (!text.includes(JSON.stringify(id)) && !namesSvgIcon(text, id) && !(a.kind === 'font' && shipped)) continue;
     assets[id] = shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
   return { ...state, assets: { ...state.assets, assets } };
