@@ -31,7 +31,7 @@ import type { InsertSpec } from './insert-search';
 import { elementWhere, insertAt, insertOps, insertRole, insertSelection, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
-import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type CodeTextTarget } from './model';
+import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from './model';
 import { NEW_STUDIO, type StudioView } from './studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
 import { sampleEntries, templateOwner } from './template-view';
@@ -1153,6 +1153,22 @@ export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is Co
   const s = getState();
   // A live session's copy editor types on the page only into a page's own text (#1318); the rest is in the Inspector.
   return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t);
+}
+
+/**
+ * The first of a code placement's marked texts, as the page reports them for the selection (see payload's
+ * selectedTextsOf), that can be typed over on the canvas now, shown as the kind of text its property is: what the
+ * editor's Edit text begins on when the selection is a code placement or one of its parts (#2263). Null when none is,
+ * and while a component is edited everywhere, where a double-click types over none either.
+ */
+export function chromeCodeText(texts: readonly (BridgeDesc & { bind: string; rich: boolean })[]): { desc: BridgeDesc; code: CodeTextTarget } | null {
+  const s = getState();
+  if (!s.snapshot || s.definitionMode) return null;
+  for (const { rich, ...desc } of texts) {
+    const code = codeTextTarget(s.snapshot.state, desc);
+    if (canInlineEditCode(code) && code.rich === rich) return { desc, code };
+  }
+  return null;
 }
 
 /**

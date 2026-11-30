@@ -386,6 +386,7 @@ let actions: {
   commitCodeText: (t: CodeTextTarget, text: string | RichText, snapshot?: ProjectSnapshot) => Promise<'restore' | void>;
   canInlineEditCode: (t: CodeTextTarget | null) => boolean;
   showsCodeText: (snapshot: ProjectSnapshot, t: CodeTextTarget, shown: string) => boolean;
+  chromeCodeText: (texts: Array<{ ctx: string; node: string; items: string; bind: string; rich: boolean }>) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
 };
 let setState: (p: Record<string, unknown>) => void;
 
@@ -496,5 +497,23 @@ describe('typing over a code component’s marked text', () => {
     const before = entries().length;
     expect(await actions.commitCodeText(t, 'Making', began)).toBe('restore');
     expect(entries().length).toBe(before);
+  });
+
+  it('begins Edit text from the chip and menu on the first marked text the project lets be typed over (#2263)', async () => {
+    const { selectedTextsOf } = await load('../../src/renderer/src/lib/payload');
+    const at = (bind: string, rich = false) => ({ ctx: `page:${owner.id}`, node, items: '', bind, rich });
+    // As the page reports them for the selected section: malformed entries dropped.
+    const texts = selectedTextsOf([at('heading'), { ctx: 'page:other', node: 'y', items: '', bind: 'heading', rich: false }, { ctx: 'page:other', node: 'y', items: '', bind: 'heading' }, { ...at('body'), rich: 'yes' }, at('body', true), 'junk']);
+    expect(texts).toEqual([at('heading'), { ctx: 'page:other', node: 'y', items: '', bind: 'heading', rich: false }, at('body', true)]);
+    expect(selectedTextsOf(undefined)).toEqual([]);
+
+    // The section's heading, first on the page, as a double-click on it would edit it.
+    expect(actions.chromeCodeText(texts)).toEqual({ desc: { ctx: `page:${owner.id}`, node, items: '', bind: 'heading' }, code: target('heading') });
+    // Text that names nothing the component declares, or that the page shows as another kind of text, is passed over.
+    expect(actions.chromeCodeText([at('nothing'), at('heading', true), at(`features.title#${ids[1]}`)])?.code).toEqual(target(`features.title#${ids[1]}`));
+    expect(actions.chromeCodeText([at('size'), at('body')])).toBeNull();
+    // Nor is one begun while a component is edited everywhere, where a double-click types over none either.
+    setState({ definitionMode: { definitionId: 'x' } });
+    expect(actions.chromeCodeText(texts)).toBeNull();
   });
 });

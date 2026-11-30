@@ -21,7 +21,7 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0;font:16px/1.4 san
   <section>
     <h2 id="h" data-so-text="heading">Our services</h2>
     <div id="body" class="so-rich" data-so-text="body"><p>What we do best.</p></div>
-    <ul><li><h3 id="t1" data-so-text="features.title#a">Planning</h3></li><li><h3 id="t2" data-so-text="features.title#b">Building</h3></li></ul>
+    <ul data-so-part="features"><li><h3 id="t1" data-so-text="features.title#a">Planning</h3></li><li><h3 id="t2" data-so-text="features.title#b">Building</h3></li></ul>
     <p id="dup1" data-so-text="tagline">Same words</p><p id="dup2" data-so-text="tagline">Same words</p>
     <div id="lead" data-so-text="lead">Lead words <a data-so-ctx="page:p" data-so-node="btn2">Go</a></div>
     <div id="outer" data-so-text="outer">Outer <span data-so-text="inner">inner</span></div>
@@ -158,5 +158,24 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     expect(await editable('t2')).toBeNull();
     // The page wrote nothing over the typing (the other item's words are the ones shown): the row shows them again.
     expect(await frame.evaluate(`document.getElementById('t2').textContent`)).toBe('Building');
+  });
+
+  it('reports, with the selection, the marked text an edit can begin on without a double-click (#2263)', async () => {
+    const texts = async () => (await lastOf('rects'))?.selectedTexts;
+    const at = (bind: string, rich = false) => ({ ...desc(bind), rich });
+    // The rows as the page first showed them, whatever an earlier test gave them.
+    await frame.evaluate(`['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`);
+    // The section: its own marked text in the page's order, each once, and none that holds other marked text or the
+    // editor's own elements, none that is not HTML, and none in content placed in its slot.
+    await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '' }, hovered: null });
+    await expect.poll(texts).toEqual([at('heading'), at('body', true), at('features.title#a'), at('features.title#b'), at('tagline'), at('inner')]);
+    // One of its parts: the marked text inside it.
+    await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '', part: 'features' }, hovered: null });
+    await expect.poll(texts).toEqual([at('features.title#a'), at('features.title#b')]);
+    // Content placed in its slot reports none.
+    await post('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null });
+    await expect.poll(async () => (await lastOf('rects'))?.selectedDesc).toEqual({ ctx: 'page:p', node: 'btn', items: '' });
+    expect(await texts()).toBeUndefined();
+    await post('track', { selected: null, hovered: null });
   });
 });

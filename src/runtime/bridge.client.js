@@ -229,6 +229,29 @@ function marksText(el, desc) {
   const owner = partOwner(el);
   return !!owner && sameDesc(descOf(owner), { ctx: desc.ctx, node: desc.node, items: desc.items });
 }
+/**
+ * The marked text the selection shows that an edit can begin on without a double-click (#2263): the editor's Edit
+ * text, from its chip and menu, the keyboard's way in. Each is named as a double-click names it (textBindAt), with
+ * whether it is rich text: the selected element itself when it is marked, else each marked element inside it, in the
+ * order the page shows them (a section's heading first), that belongs to the selection's own code placement (not to
+ * content placed in its slot) and that beginTextEdit would type into (HTML, holding no other of the editor's elements
+ * or marked text). At most 20; the editor takes the first its project lets be typed over.
+ */
+function selectedTexts(el) {
+  if (!el || mode !== 'edit') return [];
+  const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
+  if (!owner) return [];
+  const marked = [el, ...el.querySelectorAll(`[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
+  const out = [];
+  for (const t of marked) {
+    if (out.length >= 20) break;
+    const bind = t.getAttribute(TEXT_ATTR);
+    if (!bind || bind.length > 600 || !(t instanceof HTMLElement) || partOwner(t) !== owner) continue;
+    if (t.querySelector(`[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || !rectOf(t)) continue;
+    if (!out.some((o) => o.bind === bind)) out.push({ ...descOf(owner), bind, rich: t.classList.contains('so-rich') });
+  }
+  return out;
+}
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
 const partItemMaps = new WeakMap();
@@ -728,7 +751,9 @@ function sendRects() {
     const box = (m.desc ? findAll(m.desc).map(rectOf).find((r) => r && (r.width || r.height)) : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
-  const report = { selected: sel, selectedDesc: selected, hovered: hov, hoveredDesc: hovered, revealed: rev, spacing, slots, marks, empty: emptyArea(), headers, viewport: { width: innerWidth, height: innerHeight, scrollY }, ...(ghost && ghost.shown && ghostSpec ? { ghost: ghostSpec.key } : {}) };
+  // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
+  const texts = first >= 0 && selected.slot === undefined ? selectedTexts(selEls[first]) : [];
+  const report = { selected: sel, selectedDesc: selected, ...(texts.length ? { selectedTexts: texts } : {}), hovered: hov, hoveredDesc: hovered, revealed: rev, spacing, slots, marks, empty: emptyArea(), headers, viewport: { width: innerWidth, height: innerHeight, scrollY }, ...(ghost && ghost.shown && ghostSpec ? { ghost: ghostSpec.key } : {}) };
   const seen = JSON.stringify([navigationId, revision, report]);
   if (timeRects) measuringMs += performance.now() - t0;
   if (seen === rectsPosted) return;

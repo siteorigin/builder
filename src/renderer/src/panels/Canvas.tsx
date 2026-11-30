@@ -17,7 +17,7 @@ import { refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
-import { bindDescOf, chainOf, descOrNull, emptyAreaOf, measuredRects, pointedAt, rectList, sameRects, slotBoxes, spaceSizes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
+import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, measuredRects, pointedAt, rectList, sameRects, slotBoxes, spaceSizes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
 import { blocksFromDom, richDom } from '../lib/richtext';
 import { collectionIndexRoutes } from '@shared/archives';
 import { dropAt, dropReaches, moveIndex, shownOrder } from '../lib/reorder';
@@ -43,7 +43,7 @@ import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definiti
 import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
-import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
 import { handleShortcut } from '../Editor';
@@ -360,6 +360,10 @@ export function Canvas() {
   /** The selected element's padding, border and margin as the page last reported them, for its spacing handles. */
   const [spacing, setSpacing] = useState<FrameSpacing | null>(null);
   const spacingSeen = useRef('null');
+  /** The marked text the page last reported for the selection it measured (`desc`, as JSON), which Edit text from the
+   *  chip and menu begins on for a code placement or its part (#2263). Kept in a ref too, for an edit begun a moment later. */
+  const [selTexts, setSelTexts] = useState<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>({ desc: 'null', texts: [] });
+  const selTextsAt = useRef(selTexts);
   /** The selection just inserted, outlined with the arrival cue for a moment (see lib/arrival); `n` counts insertions. */
   const [arrival, setArrival] = useState<{ key: string; n: number } | null>(null);
   const arrivals = useRef(0);
@@ -911,12 +915,28 @@ export function Canvas() {
   function startTextEditFromChrome(ref: ElementRef) {
     setState({ selection: ref });
     setTimeout(() => {
+      if (pageBehind()) return;
       const desc = descFor(ref);
-      if (!desc || !canInlineEdit(ref) || pageBehind()) return;
+      if (desc && canInlineEdit(ref)) {
+        frameRef.current?.focus();
+        beginTextEdit(ref, desc);
+        return;
+      }
+      // A code placement, or its part: the first text its author marked in it, as a double-click would type over it.
+      const marked = chromeTextFor(ref, selTextsAt.current);
+      if (!marked) return;
       frameRef.current?.focus();
-      beginTextEdit(ref, desc);
+      beginTextEdit(ref, marked.desc, undefined, marked.code);
     }, 60);
   }
+  /** The marked text Edit text begins on for `ref` (see chromeCodeText), from the page's report `at` for the selection
+   *  it measured: none from a report measured for anything else. */
+  function chromeTextFor(ref: ElementRef | null, at = selTexts) {
+    if (!ref || !at.texts.length || JSON.stringify(descFor(ref) ?? null) !== at.desc) return null;
+    return chromeCodeText(at.texts);
+  }
+  /** Whether Edit text, from the chip or the menu, has text to begin on for `ref`. */
+  const canEditTextFromChrome = (ref: ElementRef) => (canInlineEdit(ref) && !!descFor(ref)) || !!chromeTextFor(ref);
   /** Run a move of the selection and tell screen readers where it went among its siblings, from and to. */
   async function announcedMove(move: () => Promise<unknown>) {
     const before = getState().snapshot?.state;
@@ -1322,6 +1342,12 @@ export function Canvas() {
           if (seen !== spacingSeen.current) {
             spacingSeen.current = seen;
             setSpacing(sp);
+          }
+          // Kept only when it changes, with the selection it was found in.
+          const texts = { desc: JSON.stringify(p.selectedDesc ?? null), texts: selectedTextsOf(p.selectedTexts) };
+          if (JSON.stringify(texts) !== JSON.stringify(selTextsAt.current)) {
+            selTextsAt.current = texts;
+            setSelTexts(texts);
           }
           break;
         }
@@ -2159,7 +2185,7 @@ export function Canvas() {
     };
     // Text that can be edited on the page can be reached without a double-click: the keyboard's way in. Focus goes
     // into the page with the text, where Tab reaches its formatting toolbar.
-    const editable = mode === 'edit' && canInlineEdit(ref) && !!descFor(ref);
+    const editable = mode === 'edit' && canEditTextFromChrome(ref);
     const editText = live(ref, () => startTextEditFromChrome(ref));
     // Copy takes content from a page; Paste goes after (or inside) what the menu names, here or in a component edited
     // everywhere. The shared header and footer take neither.
@@ -4140,7 +4166,7 @@ export function Canvas() {
                   onMove={(dir) => void announcedMove(() => moveLayers(dir))}
                   onStep={onStep}
                   stepBlocked={stepBlocked && stepBlocked.key === stepKey(getState()) ? stepBlocked : null}
-                  onEditText={canInlineEdit(selection) && descFor(selection) ? () => startTextEditFromChrome(selection) : null}
+                  onEditText={canEditTextFromChrome(selection) ? () => startTextEditFromChrome(selection) : null}
                   onReveal={
                     selShown
                       ? null
