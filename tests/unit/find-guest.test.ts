@@ -10,7 +10,7 @@ import { applyOperations } from '@engine/apply';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
-import { COPY_LINKS, HOST_ENTRIES, HOST_PAGE_SEARCH, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
+import { COPY_CLEARS, COPY_LINKS, HOST_ENTRIES, HOST_PAGE_SEARCH, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const NAME = 'Acme Kilns';
 
@@ -24,12 +24,13 @@ function withEntries(): ProjectState {
   ]).state;
 }
 
-/** What Replace sends when the author keeps every match it chose by default. */
-const defaultBatch = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
+/** What Replace plans when the author keeps every match it chose by default. */
+const defaultPlan = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
   const plan = planReplace(s, ms.filter((m) => !m.blocked), replacement);
   expect(plan.error).toBeUndefined();
-  return plan.operations;
+  return plan;
 };
+const defaultBatch = (s: ProjectState, ms: ContentMatch[], replacement: string) => defaultPlan(s, ms, replacement).operations;
 
 describe('a collaborator’s Find and replace (#2189)', () => {
   it('holds the site’s details and the collection entries, and replaces the rest in a batch the host accepts', () => {
@@ -38,6 +39,8 @@ describe('a collaborator’s Find and replace (#2189)', () => {
     // On the host's own project, every one of these is replaceable together.
     expect(found.some((m) => m.field.setting?.kind === 'site') && found.some((m) => m.field.entry)).toBe(true);
     expect(checkEditBatch('collaborator', { operations: defaultBatch(s, found, 'Birch') }).ok).toBe(false);
+    // Which the last check before Replace says, naming the edit.
+    expect(guestBatchProblem(s, defaultPlan(s, found, 'Birch'), 'collaborator', null)).toMatch(/cannot make "site.update" edits/);
 
     const ms = guestMatches(s, found, 'collaborator', null);
     for (const m of ms.filter((m) => m.field.setting?.kind === 'site' || m.field.setting?.kind === 'identity')) expect([m.blocked, m.hostOnly]).toEqual([HOST_SITE_DETAILS, true]);
@@ -51,7 +54,7 @@ describe('a collaborator’s Find and replace (#2189)', () => {
     const ops = defaultBatch(s, ms, 'Birch');
     expect(ops.length).toBeGreaterThan(0);
     expect(checkEditBatch('collaborator', { operations: ops })).toMatchObject({ ok: true });
-    expect(guestBatchProblem(s, ops, 'collaborator', null)).toBeNull();
+    expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'collaborator', null)).toBeNull();
   });
 
   it('leaves the host’s own matches as they were, and a viewer’s to the read-only hold', () => {
@@ -90,7 +93,7 @@ describe('a copy editor’s Find and replace (#2189)', () => {
 
     const ops = defaultBatch(s, ms, 'Birch');
     expect(ops.length).toBeGreaterThan(0);
-    expect(guestBatchProblem(s, ops, 'copy-editor', grant)).toBeNull();
+    expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'copy-editor', grant)).toBeNull();
     expect(checkEditBatch('copy-editor', { operations: ops })).toMatchObject({ ok: true });
     // And the host's own check, against the project the batch leaves.
     const after = applyOperations(s, ops).state;
@@ -98,10 +101,24 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     expect(JSON.stringify(after.pages[owner.id].nodes[rich])).toContain('Birch Kilns fires on Fridays.');
   });
 
+  it('holds a removal that would empty a page’s text, which the host refuses whole', () => {
+    let { s, owner, grant } = setup();
+    // A paragraph that is all match, beside one that keeps other words.
+    s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'paragraph', text: 'Acme' }]).state;
+    const ms = guestMatches(s, findContent(s, 'Acme'), 'copy-editor', grant);
+    const plan = defaultPlan(s, ms, '');
+    expect(guestBatchProblem(s, plan, 'copy-editor', grant)).toBe(COPY_CLEARS);
+    const after = applyOperations(s, plan.operations).state;
+    expect(copyEditorBatchProblem(s, after, plan.operations)).not.toBeNull();
+    // Rewording the same matches goes through.
+    expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'copy-editor', grant)).toBeNull();
+  });
+
   it('keeps which matches are its own while editing is paused', () => {
     const { s, grant } = setup();
     const found = findContent(s, 'Acme');
     const ids = (ms: ContentMatch[]) => ms.filter((m) => !m.blocked).map((m) => m.id);
+    expect(ids(guestMatches(s, found, 'copy-editor', grant)).length).toBeGreaterThan(0);
     expect(ids(guestMatches(s, found, 'copy-editor', { ...grant, paused: true }))).toEqual(ids(guestMatches(s, found, 'copy-editor', grant)));
   });
 });

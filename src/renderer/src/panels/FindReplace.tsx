@@ -74,7 +74,8 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const section = copyGrant(s.snapshot) ? 'copy-content' : target.section;
   const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(section);
   const { reveal, focus, table } = target;
-  if (table) {
+  // A copy editor's Inspector has no table editor: the table's element is selected, and that is all.
+  if (table && !copyGrant(s.snapshot)) {
     // A cell's value in the grid opens its row with the cell's field focused; a column's name is in the Columns list.
     const at = () => {
       const editor = panel()?.querySelector(`[data-table="${CSS.escape(table.prop)}"]`);
@@ -109,10 +110,12 @@ const GUEST_CANT_OPEN = 'Only the host can open this. Ask them to change it.';
 
 /**
  * Whether a live session's guest holding `role` can be shown where a field is changed: never in the post writer
- * (Content is the host's), a setting where its editor has that view, and an element on a page or the shared parts.
+ * (Content is the host's) or the site's details, a page's search settings where its editor has them, and an element
+ * on a page or the shared parts.
  */
 function guestOpens(state: ProjectState, field: ContentField, role: GuestRole): boolean {
-  if (field.entry) return false;
+  // The site's details show in Site styles, but saving them there is the host's: Open would lead to fields that fail.
+  if (field.entry || field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
   if (field.destination) return guestReaches(field.destination, role, state);
   return field.owner.kind !== 'site' && field.owner.kind !== 'entry' && guestReachesOwner(state, field.owner);
 }
@@ -537,7 +540,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   };
   const verb = removing ? 'Remove' : 'Replace';
   // A guest's batch the host would refuse by its edits alone is not sent: the host refuses all of it, not just one.
-  const guestRefusal = useMemo(() => (state && plan && !plan.error ? guestBatchProblem(state, plan.operations, role, grant) : null), [state, plan, role, grant]);
+  const guestRefusal = useMemo(() => (state && plan && !plan.error ? guestBatchProblem(state, plan, role, grant) : null), [state, plan, role, grant]);
   const canReplace = !!plan && settled && !plan.error && !guestRefusal && plan.operations.length > 0 && !busy && !readOnly && !aiBusy && finished?.phase !== 'undoing';
   const undoTarget = finished ? undoAction(finished.result)?.undoes : undefined;
   const canUndo = !!undoTarget && undoAvailable(undoTarget, snap ?? null);

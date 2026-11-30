@@ -159,6 +159,8 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     const post = groupOf(/Launching/).getByRole('button', { name: /^Open .* in the post writer$/ }).first();
     expect(await post.isDisabled()).toBe(true);
     expect(await post.getAttribute('title')).toBe('Only the host can open this. Ask them to change it.');
+    // Nor are the site's details, whose fields in Site styles would only fail to save.
+    expect(await groupOf(/Site details/).getByRole('button', { name: /^Open / }).first().isDisabled()).toBe(true);
     // A page's own words are the collaborator's, and open in its Inspector.
     expect(await page.locator('li.find-match', { hasText: 'fires on Fridays' }).getByRole('button', { name: /^Open / }).isEnabled()).toBe(true);
     expect(await page.getByRole('dialog').innerText()).toMatch(/\d+ for the host only/);

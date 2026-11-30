@@ -4,7 +4,7 @@ import type { ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { copyBatchProblem } from './copy-only';
-import type { ContentField, ContentMatch } from './find-content';
+import type { ContentChange, ContentField, ContentMatch } from './find-content';
 
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role
@@ -19,6 +19,7 @@ export const HOST_PAGE_SEARCH = 'Only the host can change a page’s search titl
 export const HOST_DESIGN = 'Only the host can change a component’s design or a collection’s layout.';
 export const COPY_LINKS = 'A copy editor changes the words of a link, not where it goes. Only the host can change this.';
 export const HOST_ONLY = 'Only the host can change this.';
+export const COPY_CLEARS = 'A copy editor rewords text but does not empty it or remove its links: that changes the layout, which is the host’s.';
 
 /**
  * The edit Find and replace would send for this field, with the field's value as it is: the same operation type,
@@ -84,11 +85,20 @@ export function guestMatches(state: ProjectState, matches: ContentMatch[], role:
   });
 }
 
-/** Why the host would refuse a guest's batch by its edits alone, or null: the editor's last check before Replace. */
-export function guestBatchProblem(state: ProjectState, operations: EditOperation[], role: GuestRole | null, grant: CopyOnlyGrant | null): string | null {
+/**
+ * Why the host would refuse a guest's batch, or null: the editor's last check before Replace, on the edits and the
+ * changes the plan shows. For a copy editor, a field the replacement empties or a link it removes as well (the host's
+ * check against the project the batch leaves, engine/copy-editor.ts, which the guest's copy of the project, without
+ * its designs' source, cannot run itself).
+ */
+export function guestBatchProblem(state: ProjectState, plan: { operations: EditOperation[]; changes: ContentChange[] }, role: GuestRole | null, grant: CopyOnlyGrant | null): string | null {
+  const { operations } = plan;
   if (!role || role === 'viewer' || !operations.length) return null;
   const checked = checkEditBatch(role, { operations });
   if (!checked.ok) return checked.error.message;
-  if (role === 'copy-editor') return grant ? (copyBatchProblem(state, grant, operations)?.message ?? null) : HOST_ONLY;
-  return null;
+  if (role !== 'copy-editor') return null;
+  if (!grant) return HOST_ONLY;
+  const refused = copyBatchProblem(state, grant, operations);
+  if (refused) return refused.message;
+  return plan.changes.some((c) => !c.knockOn && (!c.after.trim() || c.after === 'Not shown' || c.after === 'No link')) ? COPY_CLEARS : null;
 }
