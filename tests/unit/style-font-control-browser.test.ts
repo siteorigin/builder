@@ -177,7 +177,7 @@ describe.skipIf(!browserInstalled)("An element's Font control (#2328)", { timeou
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     // A control in the library that takes Escape itself leaves the dialog bubbling it, through React, to the draft.
     const search = dialog.getByRole('searchbox');
-    await search.evaluate((el) => el.addEventListener('keydown', (e) => e.preventDefault(), { once: true }));
+    await search.evaluate((el) => (el as unknown as { addEventListener(type: string, fn: (e: { preventDefault(): void }) => void, opts?: { once?: boolean }): void }).addEventListener('keydown', (e) => e.preventDefault(), { once: true }));
     await search.press('Escape');
     expect(await dialog.count()).toBe(1);
     expect(await fonts().count()).toBe(1);
