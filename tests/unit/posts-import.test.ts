@@ -3126,6 +3126,38 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined, 'The image', 'Plain', 'Named image', 'Plain']);
   });
 
+  it('reads Astro and Hugo frontmatter: heroImage, images, revision dates, canonical and noindex, and .html post links', async () => {
+    const md = (settings: string, body = 'Text') => `---\n${settings}\ndate: 2020-01-01\n---\n${body}`;
+    const dir = mdFolder({
+      'astro.md': md('title: Astro\nheroImage: ./hero.jpg\nheroImage_alt: Hero\nupdatedDate: 2021-02-03\ncanonicalUrl: https://Example.com/astro\nnoindex: true'),
+      'hugo.md': md('title: Hugo\nimages:\n  - hero.jpg\n  - other.jpg\nlastmod: 2021-05-06T10:00:00Z\ncanonical: not a url'),
+      'jekyll.md': md('title: Jekyll\nlast_modified_at: 2022-07-08 10:00:00'),
+      // A cover wins over a remote `images` entry, and `release.html.md` keeps its own name.
+      'both.md': md('title: Both\ncover: hero.jpg\nimages: [https://example.com/share.jpg]'),
+      'release.md': md('title: Release'),
+      'release.html.md': md('title: Release html'),
+      'links.md': md('title: Links', '[a](/2025/06/02/astro.html) [b](../hugo/index.html) [c](/blog/jekyll/) [d](/blog/release.html/)'),
+      'hero.jpg': 'jpg',
+      'other.jpg': 'jpg'
+    });
+    const source = await readMarkdownFolder(dir, {});
+    const by = (t: string) => source.posts.find((p) => p.title === t)!;
+    expect(by('Astro')).toMatchObject({ updatedAt: '2021-02-03', featuredAlt: 'Hero', seo: { canonical: 'https://example.com/astro', noindex: true } });
+    expect(by('Astro').featured).toBeTruthy();
+    expect(by('Hugo').featured).toBeTruthy();
+    expect(by('Both').featured).toBeTruthy();
+    expect(by('Hugo').updatedAt).toBe('2021-05-06');
+    expect(by('Hugo').seo).toBeUndefined();
+    expect(by('Hugo').notes.join(' ')).toContain('canonical address (not a url) was left out');
+    expect(by('Jekyll').updatedAt).toBe('2022-07-08');
+    const linked = JSON.stringify(by('Links').body);
+    expect(linked.match(/post:md:/g)?.length).toBe(4);
+    expect(linked).toContain('post:md:release.html.md');
+    const { after } = commit(site(), source);
+    const entries = Object.values(after.collections.posts.entries);
+    expect(entries.find((e) => e.title === 'Astro')).toMatchObject({ updatedAt: '2021-02-03' });
+  });
+
   it('shortens a featured picture’s description to what an entry holds, and says so', async () => {
     const source = await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: Long\ndate: 2020-01-01\nimage: a.jpg\nimage_alt: ${'word '.repeat(100)}\n---\nText`, 'a.jpg': 'jpg' }), {});
     const plan = planPostImport(site(), source, '2026-11-24');

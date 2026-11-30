@@ -62,6 +62,8 @@ export interface SourcePost {
   /** Why a post published at the source arrives as a draft (scheduled, private, password-protected...). */
   draftReason?: string;
   author?: string;
+  /** YYYY-MM-DD it was last revised, when the source says. */
+  updatedAt?: string;
   excerpt?: string;
   categories: SourceTerm[];
   tags: SourceTerm[];

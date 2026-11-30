@@ -56,6 +56,8 @@ export interface PlannedPost {
   draft: boolean;
   draftReason?: string;
   author?: string;
+  /** The day the source says it was last revised. */
+  updatedAt?: string;
   excerpt?: string;
   terms: Partial<Record<TaxonomyId, string[]>>;
   /** Pictures carry media keys; links to other imported posts already go to their entries. */
@@ -805,6 +807,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       draft,
       ...(draftReason ? { draftReason } : {}),
       ...(author ? { author } : {}),
+      ...(p.updatedAt && isArticleDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),
       terms,
       body,
@@ -1468,6 +1471,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       publishedAt: p.date,
       draft: p.draft,
       ...(p.author ? { author: p.author } : {}),
+      ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
       terms: p.terms,
@@ -1493,6 +1497,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ...(p.dateAssigned ? {} : { publishedAt: p.date }),
         ...(p.draft && !p.existing.draft ? { draft: true } : {}),
         author: p.author ?? null,
+        updatedAt: p.updatedAt ?? null,
         excerpt: p.excerpt ?? null,
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
