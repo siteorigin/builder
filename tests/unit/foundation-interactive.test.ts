@@ -365,11 +365,15 @@ describe('without scripts (#885)', () => {
     expect(screen).toContain(`${off} [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }`);
   });
 
-  it('leaves the site search out, as nothing could search', () => {
+  it('leaves the search form out, as nothing could search, and says so in its place (#2256)', () => {
     const search = catalogueComponent('foundation', 'site.search')!;
     const source = (search.kind === 'code' ? search.source : undefined) ?? '';
     expect(source).toContain('<form class="so-search__form"');
     const { css } = compile(source, { filename: 'SiteSearch.svelte', generate: 'server', runes: true });
-    expect(css?.code).toMatch(new RegExp(`:where\\(:root:not\\(\\.${SCRIPTS_CLASS}\\)\\) \\.so-search\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: none !important;`));
+    const noScripts = `:where\\(:root:not\\(\\.${SCRIPTS_CLASS}\\)\\)`;
+    expect(css?.code).toMatch(new RegExp(`${noScripts} \\.so-search__body\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: none !important;`));
+    expect(css?.code).toMatch(new RegExp(`${noScripts} \\.so-search__unavailable\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: block;`));
+    // The section itself stays, so its heading and the notice show.
+    expect(css?.code).not.toMatch(new RegExp(`${noScripts} \\.so-search\\.svelte-`));
   });
 });

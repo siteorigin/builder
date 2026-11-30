@@ -21,7 +21,6 @@ import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
-import { effectiveItem } from '@shared/page-teasers';
 import { usesThemeToggle } from './color-scheme';
 import { searchesSite } from './search';
 import { playsVideo } from './video';
@@ -98,27 +97,28 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
 };
 
 /**
- * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but its submenus and a sticky notice. Its
- * phone menu is the browser's own disclosure, and wherever its script never runs, an estimate from its words decides
- * when the row folds into that menu; a page served as plain HTML closes that menu as the header's script does with
- * HEADER_MENU_SCRIPT. But a submenu opens only from its script, and only its script lets a notice scroll away above the
- * pinned brand row, so a placement passes only while none of its links shows under another (headerMenu) and it shows
- * no notice while it sticks (headerNotice).
+ * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but a sticky notice. Its phone menu is the
+ * browser's own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds
+ * into that menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT.
+ * Its submenus need no script either: until it starts, each opens under the pointer or focus, or lies open in the phone
+ * menu (#2256). But only its script lets a notice scroll away above the pinned brand row, so a placement passes only
+ * while it shows no notice as it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['38bae4abc503364201308ec842a95781d85565dc845f3a5a852b77a7560fccff', 'da6586a09076be3c364f1911e1534b9430c1b14236c271c91e0ff2940e408429']
+  'foundation.shell.header': ['249063a58d63aeee9654a0ab5503d761280f59b3b7f58589562042b6d9eabdc1', 'e46d3cb411d79206b77b53874658831ea574d4c7a2facec938d4d385de7de494']
 };
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
  * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
- * choice does: the brand, which that script leaves alone, keeps it open); Escape closes it, back to its button from inside the
- * header (or from nowhere); a press or focus outside the header closes it. Cmd+K or Ctrl+K outside a field follows the
- * header's search link, as its script does, heard on the window after the page's own listeners. One classic script in
- * the page's head,
- * listening on the document, so it needs no markup of its own and does nothing on a page where no menu is open.
+ * choice does: the brand, which that script leaves alone, keeps it open), and a link in a submenu to a section of the
+ * same page lets go of focus, so the submenu focus held open folds away as it does after the script's own choice;
+ * Escape closes the menu, back to its button from inside the header (or from nowhere); a press or focus outside the
+ * header closes it. Cmd+K or Ctrl+K outside a field follows the header's search link, as its script does, heard on the
+ * window after the page's own listeners. One classic script in the page's head, listening on the document, so it
+ * needs no markup of its own and does nothing on a page where no menu is open.
  */
-export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);const a=t?.closest('.so-header__sub a[href*="#"]:not([target],[download])');if(a?.pathname===location.pathname)a.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
@@ -136,32 +136,6 @@ function digestOf(source: string): string {
 const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
 /** Whether a component is the checked header (HEADER_CODE), under whatever ID and name. */
 const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
-
-/**
- * Whether a placement of the checked header shows a submenu: what its `links` hold as the generator writes them (the
- * placement's own rows, or the property's default, each with what it takes from the page it links to), any row but the
- * first marked to show under the link above (the header shows a first row at the top whatever it says). A list it
- * cannot read as stored rows (bound, connected to a collection, worked out, damaged) is one it cannot vouch for.
- */
-function headerMenu(state: ProjectState, def: ComponentDefinition, node: InstanceNode): 'flat' | 'submenu' | 'unknown' {
-  const schema = Object.hasOwn(def.properties ?? {}, 'links') ? def.properties.links : undefined;
-  if (!schema || schema.type !== 'list' || schema.feed) return 'unknown';
-  const sources: unknown = node.listSources;
-  if (sources !== undefined && sources !== null && (typeof sources !== 'object' || Object.hasOwn(sources, 'links'))) return 'unknown';
-  const props: unknown = node.props;
-  const rows: unknown = props && typeof props === 'object' && Object.hasOwn(props, 'links') ? (props as Record<string, unknown>).links : schema.default;
-  if (!Array.isArray(rows)) return 'unknown';
-  const field = Object.hasOwn(schema.fields ?? {}, 'sub') ? schema.fields.sub : undefined;
-  if (field?.type !== 'boolean') return 'unknown';
-  for (const [i, stored] of rows.entries()) {
-    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return 'unknown';
-    const row = effectiveItem(state, schema, stored as Record<string, unknown>);
-    const raw: unknown = Object.hasOwn(row, 'sub') ? row.sub : undefined;
-    if (raw !== undefined && raw !== null && typeof raw !== 'boolean') return 'unknown';
-    if (i > 0 && (raw ?? field.default) === true) return 'submenu';
-  }
-  return 'flat';
-}
 
 /**
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
@@ -217,8 +191,6 @@ export type StaticHtmlBlocker =
   | 'code'
   /** A component's UI state: tabs, toggles, disclosures it opens, dialogs, a choice of prices. */
   | 'state'
-  /** The checked header with a link shown under another: its submenus open from its script. */
-  | 'submenu'
   /** The checked header, sticking, with a notice: only its script lets the notice scroll away (headerNotice). */
   | 'notice'
   /** A list visitors filter, or search, filter and sort (a collection's browse controls). */
@@ -383,8 +355,6 @@ class Checker {
           }
           // The checked header goes by what this placement shows, so it is never kept as the component's verdict.
           if (checkedHeader(def)) {
-            const menu = headerMenu(this.state, def, n);
-            if (menu !== 'flat') return { blocker: menu, name: placed };
             const notice = headerNotice(def, n);
             if (notice !== 'none') return { blocker: notice, name: placed };
             this.header = true;
@@ -486,8 +456,6 @@ export function staticHtmlReason(v: Blocked): string {
       return `${who} may need JavaScript.`;
     case 'state':
       return `${who} needs JavaScript to switch what it shows.`;
-    case 'submenu':
-      return `${who} needs JavaScript to open its submenus.`;
     case 'notice':
       return `${who} needs JavaScript to keep its notice from covering the page while it sticks.`;
     case 'filter':
