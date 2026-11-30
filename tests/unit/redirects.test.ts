@@ -15,7 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateExternalRedirect, generateProject, generateRedirect, liveRedirects, publishedState, redirectFile } from '@generator/index';
 import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
-import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { BASELINE_SECURITY_HEADERS, generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { resolveRedirects } from '@shared/redirects';
 import { archivePages } from '@shared/archives';
 import { validateRoute } from '@shared/routes';
@@ -305,7 +305,10 @@ describe('host redirect rules', () => {
     ]);
     expect(config.redirects.every((r: Record<string, unknown>) => !('permanent' in r))).toBe(true);
     // The caching rule of _headers comes with them, under the same sub-path.
-    expect(config.headers).toEqual([{ source: '/studio.v2/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] }]);
+    expect(config.headers).toEqual([
+      { source: '/studio.v2/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
+      { source: '/studio.v2/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+    ]);
     // _redirects is still written, as Cloudflare Pages reads it, with no character escaped twice.
     expect(generateHostRedirects(s)).toContain('/studio.v2/team/ /studio.v2/about/ 301\n');
     expect(generateHostRedirects(s)).not.toContain('%25');
@@ -318,7 +321,12 @@ describe('host redirect rules', () => {
     const s = run(site(), { type: 'site.update', redirectHost: 'vercel' });
     const files = generateProject(s);
     expect(files.has(HOST_REDIRECTS_FILE)).toBe(false);
-    expect(JSON.parse(files.get(VERCEL_CONFIG_FILE)!)).toEqual({ headers: [{ source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] }] });
+    expect(JSON.parse(files.get(VERCEL_CONFIG_FILE)!)).toEqual({
+      headers: [
+        { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
+        { source: '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+      ]
+    });
     expect(generateProject(run(s, { type: 'site.update', redirectHost: 'cloudflare' })).has(VERCEL_CONFIG_FILE)).toBe(false);
     // With redirects, vercel.json is written only for Vercel.
     const kept = run(site(), { type: 'redirect.add', from: '/team/', to: '/about/' });
@@ -356,7 +364,17 @@ describe('caching rules for the host (#1487)', () => {
       const s = run(site(), { type: 'site.update', redirectHost: host });
       const text = generateProject(s).get(HOST_HEADERS_FILE)!;
       expect(text, host).toBe(generateHostHeaders(s));
-      expect(text.split('\n').filter((l) => !l.startsWith('#'))).toEqual(['/_app/immutable/*', `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`, '']);
+      expect(text.split('\n').filter((l) => !l.startsWith('#'))).toEqual([
+        '/_app/immutable/*',
+        `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
+        '',
+        '/*',
+        '  X-Content-Type-Options: nosniff',
+        '  Referrer-Policy: strict-origin-when-cross-origin',
+        '  X-Frame-Options: SAMEORIGIN',
+        '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
+        ''
+      ]);
     }
     // Only the built files: the media library keeps a file of the author's own at the name they gave it.
     expect(generateHostHeaders(site())).not.toContain('/assets/');
@@ -366,6 +384,7 @@ describe('caching rules for the host (#1487)', () => {
   it('cover the built files under the site’s sub-path', () => {
     const s = run(site(), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
     expect(generateHostHeaders(s)).toContain('\n/studio.v2/_app/immutable/*\n  Cache-Control: ');
+    expect(generateHostHeaders(s)).toContain('\n/studio.v2/*\n  X-Content-Type-Options: nosniff');
     const vercel = JSON.parse(generateVercelConfig(run(s, { type: 'site.update', redirectHost: 'vercel' }))!);
     expect(vercel.headers[0].source).toBe('/studio.v2/_app/immutable/(.*)');
     expect(vercel.redirects).toBeUndefined();

@@ -48,6 +48,14 @@ export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 /** SvelteKit's folder of built files named by their contents (its default `appDir`, `_app`). */
 const IMMUTABLE_DIR = '/_app/immutable/';
 
+/** Browser hardening every route of the site gets: none of it changes how a page renders or what it may embed. */
+export const BASELINE_SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
+  ['X-Content-Type-Options', 'nosniff'],
+  ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+  ['X-Frame-Options', 'SAMEORIGIN'],
+  ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()']
+];
+
 /** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
 export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
   return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' ? site.redirectHost : 'cloudflare';
@@ -97,7 +105,11 @@ export function generateHostHeaders(state: ProjectState): string {
     '# Files the build names by their contents, which browsers and the host may keep for a year without asking again.',
     '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder.',
     `${siteMount(state.site)}${IMMUTABLE_DIR}*`,
-    `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`
+    `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
+    '',
+    '# Baseline browser security and privacy headers for every route of the site.',
+    `${siteMount(state.site)}/*`,
+    ...BASELINE_SECURITY_HEADERS.map(([key, value]) => `  ${key}: ${value}`)
   ].join('\n') + '\n';
 }
 
@@ -124,7 +136,9 @@ export function generateVercelConfig(state: ProjectState): string | null {
   if (redirectHost(state.site) !== 'vercel' || runsOnNode(state.site)) return null;
   const pairs = redirectPairs(state);
   const mount = siteMount(state.site);
-  const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] }];
+  const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
+    { source: `${mount}/(.*)`, headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+  ];
   if (!pairs.length) return JSON.stringify({ headers }, null, '\t') + '\n';
   // Vercel matches the address as given, so each old address has a rule with its trailing slash and one without.
   const redirects = pairs.flatMap(([from, to]) => {
