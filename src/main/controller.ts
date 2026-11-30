@@ -196,7 +196,7 @@ export const BAD_SOURCE_EXPORT_OPTIONS = 'The export options could not be read, 
 /** The editable export's options as the renderer sent them, or null when they are malformed (no option means the complete project). */
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {
   if (value === undefined || value === null) return {};
-  if (typeof value !== 'object' || Array.isArray(value)) return null;
+  if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return null;
   const { publishedOnly, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length || (publishedOnly !== undefined && typeof publishedOnly !== 'boolean')) return null;
   return publishedOnly ? { publishedOnly: true } : {};
