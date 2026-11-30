@@ -18,6 +18,7 @@ import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
 import { headingLevelOps, headingTarget, levelField, pageOutline } from '../../src/renderer/src/lib/outline';
 import { removeRendered, serverHtml } from './generated-site';
+import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 
 const { managed } = FOUNDATION_AUTHOR;
 afterAll(removeRendered);
@@ -969,5 +970,19 @@ describe('collection layouts (#2305)', () => {
     addTo(layout, header, heading('n_deep', 'h4', 'Role'));
     s.collections.team.entries.en_ruiz.draft = true;
     expect(headingWarnings(s)).toEqual([]);
+  });
+});
+
+describe('a collection layout’s heading warning in Project health (#2305)', () => {
+  it('leads to the heading, in the layout', () => {
+    const s = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: false }, fields: {} },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: {} }
+    ]).state;
+    const layout = s.collections.team.settings.template!;
+    const title = Object.values(layout.nodes).find((n) => n.name === 'Title')!.id;
+    (layout.nodes[title] as TextNode).tag = 'h2';
+    const [d] = headingWarnings(s);
+    expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'element', owner: { kind: 'template', id: 'team' }, nodeId: title });
   });
 });

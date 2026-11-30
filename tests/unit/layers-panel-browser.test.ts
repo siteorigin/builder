@@ -316,4 +316,20 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await expect.poll(() => storeRead<boolean>('s.templateMode === null && s.pageId === window.home')).toBe(true);
     await expect.poll(() => subject().innerText()).toBe('Home');
   });
+
+  it('shows a collection layout’s headings, not the page’s underneath, and selects them in the layout (#2305)', async () => {
+    const layout = state.collections.posts.settings.template!;
+    const title = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.tag === 'h1')!.id;
+    const headings = page.getByRole('tab', { name: 'Headings' });
+    const rows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
+    await store(`{ templateMode: { collectionId: 'posts', entryId: null } }`);
+    await headings.click();
+    await expect.poll(rows).toEqual(['Heading 1, Entry’s title']);
+    await page.locator('.outline-view .outline-row').first().click();
+    expect(await storeRead('s.selection')).toEqual({ owner: { kind: 'template', id: 'posts' }, instancePath: [], nodeId: title });
+    // The index layout's own: the website gives its pages their Heading 1 above it.
+    await store(`{ templateMode: { collectionId: 'posts', entryId: null, archive: true } }`);
+    await expect.poll(() => page.locator('.outline-view .outline-given').count()).toBe(1);
+    expect(await headings.getAttribute('aria-selected')).toBe('true');
+  });
 });

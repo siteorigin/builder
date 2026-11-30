@@ -808,8 +808,10 @@ export function LayersPanel() {
     if (hit !== rows[at]) (hit.focus(), hit.click());
   };
 
-  // A page's headings can be shown instead of its layers; a component being edited everywhere has no page outline.
-  const outline = view === 'outline' && !defOwner && !layout;
+  // A page's or a collection layout's headings can be shown instead of its layers; a component being edited everywhere
+  // has no page outline.
+  const outline = view === 'outline' && !defOwner;
+  const outlineOf = layout && (layout.owner.kind === 'template' || layout.owner.kind === 'archive') ? { kind: layout.owner.kind, id: layout.owner.id } : null;
   return (
     <>
       {/* What the panel shows, which changes with what the canvas opens: a page, or a layout or component named with
@@ -828,7 +830,7 @@ export function LayersPanel() {
           </button>
         </h3>
       </div>
-      {!defOwner && !layout && (
+      {!defOwner && (
         <div className="layers-views">
           <Segmented
             tabs
@@ -838,12 +840,12 @@ export function LayersPanel() {
             onChange={(v) => setState({ layersView: v })}
             options={[
               { value: 'layers', label: 'Layers', controls: 'layers-view-tree' },
-              { value: 'outline', label: 'Headings', title: 'The headings this page shows, in the order screen readers list them', controls: 'layers-view-outline' }
+              { value: 'outline', label: 'Headings', title: `The headings ${layout ? 'this layout' : 'this page'} shows, in the order screen readers list them`, controls: 'layers-view-outline' }
             ]}
           />
         </div>
       )}
-      {outline && visible ? <OutlinePanel pageId={pageId} id="layers-view-outline" /> : <div id="layers-view-outline" role="tabpanel" aria-labelledby="layers-view-outline-tab" hidden />}
+      {outline && visible ? <OutlinePanel pageId={pageId} layout={outlineOf} id="layers-view-outline" /> : <div id="layers-view-outline" role="tabpanel" aria-labelledby="layers-view-outline-tab" hidden />}
       {/* Layers selected together: how many, their commands (Shift+F10 on one of them has the same menu), and the
           pointer's way back to one layer (Esc from the keyboard). */}
       {picked && !outline && (
