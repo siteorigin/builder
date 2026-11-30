@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@generator/index';
-import { darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
+import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, toast, undoAction } from '../store';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
@@ -260,7 +260,7 @@ function Mark({ t, value, tokens }: { t: TokenDef; value: string; tokens: TokenD
   );
 }
 
-interface RowProps {
+export interface RowProps {
   t: TokenDef;
   fresh: boolean;
   uses: number;
@@ -275,9 +275,13 @@ interface RowProps {
   onEditText: (id: string) => void;
 }
 
-function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
+export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
   // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
   const inUse = used > 0 || written.length > 0;
+  // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
+  useEffect(() => {
+    if (!inUse) setRemoving(false);
+  }, [inUse]);
   const uid = useId();
   const bodyId = `${uid}-body`;
   const [removing, setRemoving] = useState(false);
@@ -579,7 +583,10 @@ export function CustomTokens({ state, whereUsed, say = () => {}, onEditText }: {
   const counts = useMemo(() => tokenUsageCounts(state), [state]);
   const propUses = useMemo(() => tokenPropUsageCounts(state), [state]);
   // Only the project's own styles can be removed, so only theirs are looked for.
-  const written = useMemo(() => Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id)])), [state]);
+  const written = useMemo(() => {
+    const texts = cssVarTexts(state);
+    return Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)]));
+  }, [state]);
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
   // A style just added is brought into view and marked for a moment, since it lands among its kind, not at the end.

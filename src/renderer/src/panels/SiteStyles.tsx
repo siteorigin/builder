@@ -1315,7 +1315,10 @@ export function SiteStyles() {
   /** What this project sets directly to a style, grouped by where it is. */
   const usesOf = (id: string) => {
     const u = uses.get(id);
-    const linked = tokens.filter((x) => refOf(x.value) === id || refOf((x.value as TextStyleValue | undefined)?.family) === id).map((x) => x.label);
+    // The styles that follow it as the theme has them, and any saved link the theme no longer declares a style for.
+    const linkedIds = new Map(tokens.filter((x) => refOf(x.value) === id || refOf((x.value as TextStyleValue | undefined)?.family) === id).map((x) => [x.id, x.label]));
+    for (const [k, label] of u?.styles ?? []) if (!linkedIds.has(k)) linkedIds.set(k, label);
+    const linked = [...linkedIds.values()];
     const lines: Array<[string, string[]]> = [
       ['Pages', [...(u?.pages.values() ?? [])]],
       ['Shared', [...(u?.shared.values() ?? [])]],
