@@ -135,7 +135,19 @@ function usePreviews() {
  * project already has fills in any of its files the project lacks. With `onAdded`, the family is handed back to be
  * used where the dialog was opened from. The dialog belongs to the project it was opened in: it closes if another opens.
  */
-export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () => void; onAdded?: (font: AddedLibraryFont) => void; /** What choosing a family does, for the Add button ("Use for Heading font"). */ purpose?: string }) {
+export function FontLibraryDialog({
+  onClose,
+  onAdded,
+  purpose,
+  exclude
+}: {
+  onClose: () => void;
+  onAdded?: (font: AddedLibraryFont) => void;
+  /** What choosing a family does, for the Add button ("Use for Heading font"). */
+  purpose?: string;
+  /** A family left out, by its name or the family a theme font of that name declares (one being removed). */
+  exclude?: string;
+}) {
   const state = useStore((s) => s.snapshot?.state);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const [openedIn] = useState(opening);
@@ -178,8 +190,15 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
   const rows = useMemo(() => {
     const q = searchText(query);
     const all = source === 'bundled' ? bundledRows : listing.status === 'ready' ? listing.families.map(fontsourceRow) : [];
-    return all.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q));
-  }, [source, query, category, listing]);
+    // The family left out, under its own name or a theme font's that declares it ("Inter" for "Inter Variable").
+    const out = exclude?.toLowerCase();
+    const theme = out && state ? installedFonts(state) : [];
+    const excluded = (name: string) => {
+      const n = name.toLowerCase();
+      return n === out || theme.some((f) => f.family.toLowerCase() === out && [f.name, f.family].some((x) => x.toLowerCase() === n));
+    };
+    return all.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q) && !(out && excluded(r.name)));
+  }, [source, query, category, listing, exclude, state]);
   const shown = rows.slice(0, shownCount);
   const current = adding ?? shown.find((r) => sameRef(r.ref, selected)) ?? shown[0];
   useEffect(() => {

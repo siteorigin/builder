@@ -13,6 +13,7 @@ import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
 import { DraftInput, InfoTip } from '../components/ui';
 import { ColorTextInput } from '../components/ColorTextInput';
+import { FontSelect } from './FontSelect';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { carriedStyleToken } from '../lib/component-contract';
 import { allSizesReach, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
@@ -823,6 +824,9 @@ function Control({
   // Choosing "Custom value…" opens an editor first; nothing is written until a value is entered, and the
   // stored value (a site style, a preset) stays in place until then.
   const scope = useStore((s) => s.styleScope);
+  // A font is chosen from the project's, the theme's, the library's and system fonts (#2328).
+  const project = useStore((s) => (def.kind === 'font' ? s.snapshot?.state : undefined));
+  const workspace = useStore((s) => (def.kind === 'font' ? s.snapshot?.workspaceKey : undefined));
   // Where "Custom value…" was chosen: another size or state, or a value saved meanwhile, ends the draft at once, so
   // the custom field never opens (or takes focus) somewhere it was not chosen.
   const [draftingAt, setDraftingAt] = useState<string | null>(null);
@@ -1036,7 +1040,7 @@ function Control({
             </optgroup>
           )}
           {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
-          {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : 'Custom value…'}</option>}
+          {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : project ? 'Another font…' : 'Custom value…'}</option>}
         </select>
       </span>
       {strength && (
@@ -1063,10 +1067,28 @@ function Control({
         <div
           className="style-custom"
           onKeyDown={(e) => {
-            if (e.key !== 'Escape' || literal) return;
-            cancelDraft();
+            // Keys pressed in a dialog opened from here (the font library) reach this through React, not the page.
+            if (e.key !== 'Escape' || literal || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return;
+            // Taken here, so the editor never also reads it (as leaving the selection, from a button in the draft).
+            e.preventDefault();
+            e.stopPropagation();
+            // Held down, it discards the draft once.
+            if (!e.repeat) cancelDraft();
           }}
         >
+          {project && (
+            <FontSelect
+              // A new choice starts unchosen, so the font showing through can be chosen here too.
+              key={`${workspace ?? ''}:${scope}:${styleState ?? ''}`}
+              state={project}
+              stack={literal ? String(value) : ''}
+              label={`${label}: choose a font`}
+              importable="this element"
+              autoFocus={!literal}
+              describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
+              onChoose={onSet}
+            />
+          )}
           {def.kind === 'color' && (
             <ColorPick
               key={`${scope}:${styleState ?? ''}`}
@@ -1085,9 +1107,9 @@ function Control({
             className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? ' is-set' : ''}`}
             value={literal ? String(value) : ''}
             placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
-            autoFocus={!literal}
+            autoFocus={!literal && !project}
             onSet={onSet}
-            ariaLabel={`${label} value`}
+            ariaLabel={project ? `${label} stack` : `${label} value`}
             describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
           />
           {literal && def.kind === 'color' && opacityWords(String(value)) && <p className="style-custom-hint">{opacityWords(String(value))}</p>}
@@ -1100,7 +1122,8 @@ function Control({
                     {styleState ? ` ${STATE_WORDS[styleState]}` : ''}.
                   </span>
                 )}{' '}
-                {def.kind === 'color' ? 'Pick or type a color' : 'Type a value'}, then press Enter or leave the field. Esc discards it.
+                {def.kind === 'color' ? 'Pick or type a color' : project ? 'Choose a font, or type a font stack and press Enter or leave the field' : 'Type a value'}
+                {project ? '. Esc discards it.' : ', then press Enter or leave the field. Esc discards it.'}
               </span>{' '}
               {/* For the pointer, pressed without taking focus from the field, so it never commits what was typed. The
                   keyboard has Esc, and Tab leaves the field, which applies it, as every field here does. */}
