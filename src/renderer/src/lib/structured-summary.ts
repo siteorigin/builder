@@ -285,6 +285,7 @@ function entitySection(node: GraphNode, text: Text, type: string): Section {
       g.rows.push(...p.rest().rows);
     } else g.row('Location', text(place));
     g.say('Organized by', 'organizer');
+    offerRows(g, text);
   }
   const { heading, what } = ENTITIES[type];
   return { heading, statement: name ? `The page is about ${what} “${name}”.` : `The page is about ${what}, with no name.`, ...g.rest() };

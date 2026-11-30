@@ -104,7 +104,8 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
     // A course with no price stated is still offered where it is enrolled in.
     Course: () => ({ ...opt('courseCode', facts.courseCode), ...(facts.price && facts.currency ? offer() : facts.offerUrl ? { offers: { '@type': 'Offer', url: facts.offerUrl } } : {}), ...publisher('provider') }),
     Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), ...publisher('provider') }),
-    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) }, ...publisher('organizer') }),
+    // Tickets are optional: a price with its currency, else only where to book.
+    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) }, ...publisher('organizer'), ...(facts.price && facts.currency ? offer() : facts.offerUrl ? { offers: { '@type': 'Offer', ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), url: facts.offerUrl } } : {}) }),
     Person: () => ({ ...opt('jobTitle', facts.jobTitle) }),
     LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) }),
     // A portfolio work or case study states no facts of its own.
@@ -228,7 +229,13 @@ const typedPage: GraphContributor = ({ state, meta, ids }) => {
         startDate: facts.startDate!,
         ...opt('endDate', facts.endDate),
         location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) },
-        organizer: publisher
+        organizer: publisher,
+        // Tickets are optional: a price with its currency, else only where to book.
+        ...(facts.price && facts.currency
+          ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
+          : facts.offerUrl
+            ? { offers: { '@type': 'Offer', ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), url: facts.offerUrl } }
+            : {})
       }
     ]
   };

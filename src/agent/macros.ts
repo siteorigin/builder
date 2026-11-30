@@ -87,7 +87,7 @@ const SLUG_CHARS = 1500;
 
 /** What the page is for search engines (Service, Product, Event), with the facts its author gave. */
 export const STRUCTURED_DATA_DESCRIPTION =
-  'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl) or Event (startDate, endDate, venue, address); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" clears a fact.';
+  'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl) or Event (startDate, endDate, venue, address, and optional ticket offer price, currency, availability, offerUrl); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" clears a fact.';
 
 export const UPSERT_ARGS = z.object({
   slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),

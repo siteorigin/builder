@@ -39,7 +39,7 @@ export const STRUCTURED_FACTS: Record<PageStructuredData['type'], readonly Struc
   ContactPage: [],
   Service: ['serviceType', 'areaServed'],
   Product: ['price', 'currency', 'availability', 'offerUrl'],
-  Event: ['startDate', 'endDate', 'venue', 'address']
+  Event: ['startDate', 'endDate', 'venue', 'address', 'price', 'currency', 'availability', 'offerUrl']
 };
 export const STRUCTURED_FACT_NAMES: readonly StructuredFact[] = Object.values(STRUCTURED_FACTS).flat();
 
@@ -295,6 +295,8 @@ export function inspectPageStructuredData(raw: unknown): StructuredInspection {
   if (type === 'Event') {
     need('startDate', !!facts.startDate);
     need('venue', !!facts.venue || !!facts.address);
+    // Tickets are optional, but a price is no offer without its currency: said beside the price, leaving the offer out.
+    if (facts.price && !facts.currency) issues.push({ field: 'price', message: 'Choose the currency this price is in, or the price is left out.', blocking: false });
     if (facts.startDate && facts.endDate && endsBeforeStart(facts.startDate, facts.endDate)) issues.push({ field: 'endDate', message: 'It ends before it starts: correct the start or the end.', blocking: true });
   }
   // In the order the Inspector shows the fields, so a hint reads top to bottom.

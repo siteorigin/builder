@@ -1084,7 +1084,7 @@ export type PageStructuredData =
   | { type: 'ContactPage' }
   | { type: 'Service'; serviceType?: string; areaServed?: string }
   | { type: 'Product'; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string }
-  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string };
+  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string };
 
 /** A page's structured type: a plain web page, or one a PageStructuredData record makes it. */
 export type PageStructuredType = 'WebPage' | PageStructuredData['type'];
