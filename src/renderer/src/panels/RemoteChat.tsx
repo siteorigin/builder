@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
 import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
-import type { ChatChange, ChatMode, FieldLocation } from '@shared/api';
+import { choiceDescription, type ChatChange, type ChatMode, type FieldLocation } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { isLocatedDestination } from '@engine/locate';
@@ -19,6 +19,7 @@ import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices } from '../components/ChatImages';
+import { QuestionChoice } from '../components/QuestionChoice';
 import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
@@ -603,10 +604,15 @@ export function RemoteChat() {
                 {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
                   const widens = !!asking.question.widen && i === 0;
                   return (
-                    <button key={`${i}:${c}`} className={`choice${widens ? ' widens' : ''}`} aria-describedby={widens ? 'remote-question-scope' : undefined} disabled={answerPending === answerKey} onClick={() => (answer(c), focusComposer())}>
-                      {widens && <Globe aria-hidden="true" />}
-                      <span>{c}</span>
-                    </button>
+                    <QuestionChoice
+                      key={`${i}:${c}`}
+                      label={c}
+                      description={asking.question.widen ? null : choiceDescription(asking.question, i)}
+                      widens={widens}
+                      scopeId="remote-question-scope"
+                      disabled={answerPending === answerKey}
+                      onChoose={() => (answer(c), focusComposer())}
+                    />
                   );
                 })}
               </div>

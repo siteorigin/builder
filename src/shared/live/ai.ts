@@ -1,5 +1,5 @@
-import type { ChatChange, ChatImageRef, ChatMessage, ChatMode, FieldLocation, LocatedDestination, RunStatus } from '../api';
-import { grantsWider, turnQuestions } from '../api';
+import type { ChatChange, ChatImageRef, ChatMessage, ChatMode, ChatQuestion, FieldLocation, LocatedDestination, RunStatus } from '../api';
+import { choiceDescription, grantsWider, turnQuestions } from '../api';
 import type { ElementRef } from '../types';
 
 /**
@@ -59,6 +59,8 @@ export interface LiveAiQuestion {
   id: string;
   text: string;
   choices: string[];
+  /** One line under each choice, aligned with `choices` (null where a choice has none); absent when none has one. */
+  choiceDescriptions?: (string | null)[];
   /** It asks to change more than the request was sent about: its first choice lets this request change the whole site. */
   widen?: true;
   /**
@@ -259,6 +261,15 @@ function liveAiLocation(l: FieldLocation, words: (text: unknown, max: number) =>
   }
 }
 
+/** A waiting question's lines under its choices, scrubbed like the rest of its text, when one has a line (#2537). */
+function questionDescriptions(q: ChatQuestion, s: (text: unknown, max: number) => string): { choiceDescriptions?: (string | null)[] } {
+  const lines = q.choices.slice(0, CHOICES_MAX).map((_, i) => {
+    const d = choiceDescription(q, i);
+    return d ? s(d, SHORT_MAX) || null : null;
+  });
+  return lines.some((d) => d) ? { choiceDescriptions: lines } : {};
+}
+
 /**
  * A run's turn as its collaborator is shown it, from the host's own messages: the request it sent, the reply, the steps
  * and checks in plain words, a question still waiting, and how it ended. `scrub` takes the host's paths out of text.
@@ -283,7 +294,7 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
     reply: s(message.text, LIVE_AI_REPLY_MAX),
     status: r ? r.status : status,
     activities: (message.activities ?? []).slice(-ACTIVITIES_MAX).map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
-    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}), ...questionImages(waiting.images, s, scrubAll) } : null,
+    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...questionDescriptions(waiting, s), ...(waiting.widen ? { widen: true as const } : {}), ...questionImages(waiting.images, s, scrubAll) } : null,
     // A summary that only repeats the reply is not sent twice.
     result: r
       ? {
@@ -370,12 +381,14 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
     const q = t.question;
     if (!isRecord(q) || !isText(q.id, 128) || !q.id || !isText(q.text, SUMMARY_MAX + 1) || !Array.isArray(q.choices) || q.choices.length > CHOICES_MAX || !q.choices.every((c) => isText(c, SHORT_MAX + 1))) return null;
     if (q.widen !== undefined && q.widen !== true) return null;
+    const lines = q.choiceDescriptions;
+    if (lines !== undefined && (!Array.isArray(lines) || lines.length !== q.choices.length || !lines.every((d) => d === null || (isText(d, SHORT_MAX + 1) && !!d)) || !lines.some((d) => d))) return null;
     let images: LiveAiImageChoice[] | undefined;
     if (q.images !== undefined) {
       if (!Array.isArray(q.images) || !q.images.length || q.images.length > IMAGES_MAX || !q.images.every((i) => isRecord(i) && isId(i.assetId) && isText(i.name, SHORT_MAX + 1))) return null;
       images = (q.images as LiveAiImageChoice[]).map((i) => ({ assetId: i.assetId, name: i.name }));
     }
-    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])], ...(q.widen ? { widen: true as const } : {}), ...(images ? { images } : {}) };
+    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])], ...(lines ? { choiceDescriptions: [...(lines as (string | null)[])] } : {}), ...(q.widen ? { widen: true as const } : {}), ...(images ? { images } : {}) };
   }
   let result: LiveAiResult | null = null;
   if (t.result !== null) {

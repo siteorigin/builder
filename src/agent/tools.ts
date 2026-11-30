@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
+import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
@@ -203,7 +203,16 @@ export const TOOL_ARGS = {
   audit_performance: AUDIT_PERFORMANCE_ARGS,
   request_clarification: z.object({
     question: z.string().min(1).max(300),
-    choices: z.array(z.string().max(80)).max(4).optional(),
+    choices: z
+      .array(
+        z.union([
+          z.string().max(CHOICE_LABEL_MAX),
+          z.object({ label: z.string().min(1).max(CHOICE_LABEL_MAX), description: z.string().min(1).max(CHOICE_DESCRIPTION_MAX) })
+        ])
+      )
+      .max(4)
+      .optional()
+      .describe('Each a short label, or { label, description } when the choice needs a line on what it entails (a trade-off, what it creates). The answer is the label.'),
     assetIds: z
       .array(z.string())
       .max(4)
@@ -382,7 +391,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   audit_performance:
     "How fast each published page loads, as the last website export measured a first visit (it measures nothing itself): bytes of HTML, scripts, styles, fonts and images against budgets, whether the largest picture on the first screen is preloaded, pictures whose file, or whose sizes a code component of the project writes, is wider or narrower than their space, and the host's caching of hashed files. Findings carry measured numbers, the file and its assetId. route (page ID or route) gives one page's files and findings. Only the user can export: when nothing is measured, or the site changed since, ask them to. More: offset=nextOffset.",
   request_clarification:
-    'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
+    'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. A choice with trade-offs worth knowing (a collection with a shared template, or separate pages) can be { label, description }: a short label and one line on what it entails, instead of explaining every option in the question. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
   locate_field:
     'Find where the author changes one thing in the editor: a placed component\'s content field, a site setting or color in Site styles, a page\'s own setting (its title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Returns its current value and the exact labels the editor shows on the way to it, and gives the author a button that opens it.',
   open_page:
@@ -468,7 +477,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   audit_seo: 'SEO and AI-readiness findings, worst first, and each page’s links in and out. pageId (ID or route) or pillar narrows it. More: offset=nextOffset, linkOffset=nextLinkOffset.',
   audit_performance: 'What the last website export measured of each page’s first visit: bytes by kind against budgets, hero preload, picture sizing, caching. route narrows it to one page. Only the user can export. More: offset=nextOffset.',
   request_clarification:
-    'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
+    'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices, each a label or { label, description } when it needs a line on its trade-off; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
   open_in_editor: openBrief(true),
@@ -1643,7 +1652,8 @@ export interface ToolHost {
    */
   makeDownload?(file: { name: string; format: DownloadFormat; content: string; bytes: number }): { ok: true; file: ChatGeneratedFile } | { ok: false; message: string };
   /** `images`: library images offered as choices, already checked to be in the project. */
-  ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
+  /** `descriptions`: one line under each choice, aligned with `choices` (null where a choice has none). */
+  ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], descriptions?: (string | null)[]): Promise<string>;
   /**
    * Ask the author the app's own question (#1964, #1974), worded by a tool and never by the model, and wait for the
    * answer: the choice they picked, or what they typed. `detail` (what an endpoint save or test would write or send) is
@@ -2713,7 +2723,20 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const missing = ids.filter((id) => libraryImage(state, id) === null);
       if (missing.length) return toolError('INVALID_ARGUMENT', `No library image has the assetId ${missing.map((id) => `"${id}"`).join(', ')}. Use the assetIds search_assets returns.`);
       const images = ids.map((id) => imageRef(libraryImage(state, id)!));
-      const answer = await host.ask(a.question, a.choices ?? [], a.widenScope, images.length ? images : undefined);
+      // A choice is answered by its label alone, so two labels that read the same could never be told apart.
+      const offered = (a.choices ?? []).map((c) => (typeof c === 'string' ? { label: c.trim(), description: '' } : { label: c.label.trim(), description: c.description.trim() }));
+      if (offered.some((c) => !c.label)) return toolError('INVALID_ARGUMENT', 'A choice has no label: give each choice a few words the user can pick.');
+      const seen = new Set<string>();
+      const twice = offered.find((c) => (seen.has(c.label.toLowerCase()) ? true : (seen.add(c.label.toLowerCase()), false)));
+      if (twice) return toolError('INVALID_ARGUMENT', `Two choices are both "${twice.label}": give each choice its own label, since the answer is the label.`);
+      const described = offered.some((c) => c.description);
+      const answer = await host.ask(
+        a.question,
+        offered.map((c) => c.label),
+        a.widenScope,
+        images.length ? images : undefined,
+        described ? offered.map((c) => c.description || null) : undefined
+      );
       // The project as it is once answered: an edit or image the author saved while it waited moved it on (#1281, #1968).
       return { ok: true, content: { revision: host.revision(), ...answered(answer, host) } };
     }

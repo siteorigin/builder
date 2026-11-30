@@ -228,6 +228,9 @@
   .question-card .choice:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
   .question-card .choice:active { background-image: linear-gradient(var(--active), var(--active)); }
   .question-card .choice > span { min-width: 0; }
+  /* A choice that says what it entails (#2537): its label, the answer it sends, over one muted line in the body weight. */
+  .question-card .choice-text { display: flex; flex-direction: column; gap: 2px; }
+  .question-card .choice-description { font-weight: 400; font-size: 12px; line-height: 16px; color: var(--text-2); }
   /* The answer that widens the request carries the site-wide globe of the note above it, in its amber. */
   .question-card .choice svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
   /* Where Developer mode is turned on, under a turn that said the request needs it (#1329). */

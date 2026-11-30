@@ -1,4 +1,4 @@
-import { turnQuestions, type ChatMessage } from '@shared/api';
+import { replayedChoices, turnQuestions, type ChatMessage } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
@@ -103,7 +103,7 @@ export function replayedWords(messages: readonly ChatMessage[]): string[] {
     if (m.role === 'user') return [said];
     // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
     const asked = turnQuestions(m).flatMap((q) =>
-      typeof q?.text === 'string' ? [q.text, ...(Array.isArray(q.choices) ? q.choices.filter((c) => typeof c === 'string') : []), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : ''] : []
+      typeof q?.text === 'string' ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : ''] : []
     );
     return [...asked, said];
   })];
