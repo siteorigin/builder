@@ -85,13 +85,15 @@ describe('a file as an old address', () => {
     const s = site();
     const pageId = pageAt(s, '/about/').id;
     const add = (from: string) => refusal(s, { type: 'redirect.add', from, pageId });
-    for (const from of ['/_app/immutable/start.js', '/api/send.php', '/sitemap.xml', '/Robots.txt', '/rss.xml', '/404.html', '/index.html', '/services/index.html', '/about/index.html.md', '/vercel.json', '/favicon.ico', '/s/__route.js', '/s/report.html__data.json'])
+    for (const from of ['/_app/immutable/start.js', '/api/send.php', '/sitemap.xml', '/Robots.txt', '/rss.xml', '/404.html', '/index.html', '/services/index.html', '/about/index.html.md', '/vercel.json', '/favicon.ico', '/s/__route.js', '/s/__data.json', '/s/report.html__data.json', '/s/report.html__route.js'])
       expect(add(from), from).toMatch(/kept for the website’s own files/);
     for (const from of ['/a*.pdf', '/:splat.html', '/menu(1).pdf', '/a$.pdf', '/[slug].html']) expect(add(from), from).toMatch(/use only letters, numbers/);
     expect(add('/.well-known/a.txt')).toMatch(/starts with a dot/);
     expect(add('/a/../b.pdf')).toMatch(/starts with a dot/);
     expect(add(`/${'é'.repeat(80)}.pdf`)).toMatch(/too long/);
     expect(add('/a/b/c/d/e/f/g/h.pdf')).toMatch(/at most 7 levels/);
+    // Only the endings SvelteKit reads itself: a name that merely ends alike is an old file like any other.
+    expect(run(s, { type: 'redirect.add', from: '/s/report__route.js', pageId }).site.redirects).toHaveLength(1);
     // Anything else with a dot is a route, refused as before.
     expect(add('/version-2.0')).toMatch(/can’t be part of an address/);
     // Only the old address is a file's: nothing is sent to one.
@@ -167,6 +169,7 @@ describe('a file as an old address', () => {
     const generated = generateProject(state).get('src/lib/siteorigin/runtime/handle.server.js') as string;
     expect(generated).toContain("import { building, dev } from '$app/env';");
     expect(generated).toContain('/studio/shop.php');
+    expect(generateProject(state).get('src/hooks.server.js')).toContain("export { siteoriginHandle as handle } from './lib/siteorigin/runtime/handle.server.js';");
     const hosted = published(state, { deployTarget: undefined });
     expect(hook(hosted, { building: true })('/studio/shop.php')).toEqual([204, null]);
     // A route's old address has its own page and module, never an answer from the hook.
@@ -209,6 +212,13 @@ describe('a file as an old address', () => {
       mkdirSync(join(dir, 'static/s'), { recursive: true });
       writeFileSync(join(dir, 'static/s/Old Preview.html'), 'copy');
       expect(withheldStaticFiles(dir, s)).toEqual([{ file: 'static/s/Old Preview.html', route: '/s/Old Preview.html', draft: 'Preview' }]);
+      // A folder of that name with a page in it answers there too; a file only spelled alike does not.
+      rmSync(join(dir, 'static/s/Old Preview.html'));
+      writeFileSync(join(dir, 'static/s/Old Preview.htmlindex.html'), 'unrelated');
+      expect(withheldStaticFiles(dir, s)).toEqual([]);
+      mkdirSync(join(dir, 'static/s/Old Preview.html'));
+      writeFileSync(join(dir, 'static/s/Old Preview.html/index.html'), 'copy');
+      expect(withheldStaticFiles(dir, s)).toEqual([{ file: 'static/s/Old Preview.html/index.html', route: '/s/Old Preview.html', draft: 'Preview' }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

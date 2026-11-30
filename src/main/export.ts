@@ -1694,8 +1694,9 @@ export function withheldStaticFiles(dir: string, state: ProjectState): Array<{ f
   if (live === state) return [];
   const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
   for (const { route, draft } of withheldRoutes(state, live)) {
-    for (const file of [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`]) if (existsSync(join(dir, file))) out.push({ file, route, draft });
-    if (isFileAddress(route) && isPlainFile(join(dir, `static${route}`))) out.push({ file: `static${route}`, route, draft });
+    // A file's address has no slash after it: the file itself, or the page of a folder of that name.
+    const files = isFileAddress(route) ? [`static${route}`, `static${route}/index.html`] : [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`];
+    for (const file of files) if (isPlainFile(join(dir, file))) out.push({ file, route, draft });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
     if (isPlainFile(join(dir, copy))) out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
