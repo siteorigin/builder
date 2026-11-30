@@ -3,6 +3,7 @@ import type { ProjectState, SiteDoc } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, LLMS_TXT_FILE, MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
 import { webMcpOn } from '@shared/webmcp';
+import { siteNoindex } from '@shared/seo';
 import { blocksAiReaders, crawlerRules } from '@shared/crawler-policy';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { generateLlmsTxt } from '@generator/llms';
@@ -41,7 +42,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const [showFile, setShowFile] = useState(false);
   const shown = useCallback((dirty: boolean, draft: string) => setTyped(dirty ? draft : null), []);
   // The documents it lists are worked out once per project state; typing changes only its opening.
-  const preview = useMemo(() => (settings.llmsTxt ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null), [state, typed, settings.llmsTxt]);
+  const preview = useMemo(() => (settings.llmsTxt && !siteNoindex(site) ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null), [state, typed, settings.llmsTxt, site]);
   const own = typeof site.llmsSummary === 'string' ? site.llmsSummary : '';
   const described = typeof site.description === 'string' && site.description.trim() !== '';
   // One line for what the index opens with now; how to change that is behind the field's info button.
@@ -49,6 +50,11 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const aiBlocked = blocksAiReaders(crawlerRules(site));
   return (
     <>
+      {siteNoindex(site) && (
+        <div className="field-hint" data-testid="agents-site-hidden">
+          Site visibility hides the whole site from search engines, so llms.txt, llms-full.txt and the Markdown copies aren’t written. These settings are kept for when it’s turned off.
+        </div>
+      )}
       {aiBlocked && (
         <div className="field-hint" data-testid="agents-ai-blocked">
           Crawlers asks AI search and AI assistant crawlers to stay away from this site, so the page index is off unless you turn it on.
@@ -63,11 +69,13 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
           infoLabel="Page index for AI tools"
           info={settings.llmsTxt ? 'Lists the pages and posts search engines may list, each with its description.' : 'Lists the pages and posts search engines may list. Turn it on to write its summary and see the file.'}
         />
-        {preview !== null && (
+        {settings.llmsTxt && (
           <div className="agents-sub">
             <Field label="Index summary" hint={summaryHint}>
               <DraftInput multiline rows={2} limit={TEXT_LIMITS.siteDescription} keep="site:llmsSummary" value={own} placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'} onDirty={shown} onCommit={(v) => onChange({ llmsSummary: v })} />
             </Field>
+            {/* No file while Site visibility hides the site: the summary stays editable for when it is written. */}
+            {preview !== null && (
             <div className="agents-file">
               <div className="agents-file-head">
                 <button type="button" className="disclosure-trigger agents-file-toggle" aria-expanded={showFile} aria-controls="site-llms-preview" onClick={() => setShowFile(!showFile)}>
@@ -87,6 +95,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
       </div>

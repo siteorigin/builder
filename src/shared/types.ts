@@ -1319,6 +1319,13 @@ export interface SiteDoc {
    */
   search?: SiteSearchSettings;
   /**
+   * Whether the whole site asks search engines not to list it (Site visibility, src/shared/seo.ts `siteNoindex`), as a
+   * staging site or an intranet does: every page, entry and archive says noindex, the host is sent `X-Robots-Tag:
+   * noindex` for every file, and the sitemap and the files for AI agents are left out. robots.txt stays open, so crawlers
+   * read the noindex. Each page's and entry's own setting is kept as it is. Stored only while on.
+   */
+  noindex?: boolean;
+  /**
    * Which crawlers the website's robots.txt asks to stay away, and whether its pages ask AI services not to train on
    * them (src/shared/crawler-policy.ts). Absent: every crawler is let in, as the website always did.
    */

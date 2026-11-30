@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { flushSync } from 'react-dom';
 import { Check, EyeOff, Globe, Minus, Search, SearchCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import type { SeoSubject } from '@shared/seo';
+import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { SERP_LAYOUT, type SerpDevice } from '@shared/serp';
 import { setSerpView, useStore } from '../store';
@@ -213,7 +213,7 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
   const { address } = doc;
   // Said over the results page itself, which stays in sight while the settings scroll: a hidden page or a draft only
   // shows how it would look.
-  const unlisted = doc.meta.draft ? `A draft isn’t in search results. This is how it would show once it’s published.` : doc.meta.noindex ? `Hidden from search engines. This is how it would show if they listed it.` : null;
+  const unlisted = doc.meta.draft ? `A draft isn’t in search results. This is how it would show once it’s published.` : doc.meta.noindex ? `Hidden from search engines. This is how it would show if they listed it.` : siteNoindex(state.site) ? `Site visibility hides the whole site from search engines. This is how it would show if they listed it.` : null;
   const { device, dark } = useStore((s) => s.serpView);
   const darkId = useId();
   const r = doc.serp[device];

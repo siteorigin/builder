@@ -45,7 +45,7 @@ function expectValidDestination(s: ProjectState, f: SeoFinding) {
       expect(Object.hasOwn(treeFor(s, d.owner)?.nodes ?? {}, d.nodeId), f.code).toBe(true);
       break;
     case 'site':
-      expect(['baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'crawlerPolicy']).toContain(d.field);
+      expect(['baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'crawlerPolicy', 'noindex']).toContain(d.field);
       break;
     default:
       throw new Error(`Unexpected destination ${d.kind}`);
@@ -413,7 +413,7 @@ describe('baseline rules', () => {
     const { state, services } = auditSite();
     let s = run(
       state,
-      { type: 'site.update', socialImage: null, favicon: null, identity: { sameAs: null }, llmsTxt: false, crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } },
+      { type: 'site.update', socialImage: null, favicon: null, identity: { sameAs: null }, llmsTxt: false, noindex: true, crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } },
       { type: 'page.update', pageId: state.site.homePageId, noindex: true },
       { type: 'page.update', pageId: services, seoTitle: 'Short', description: '' },
       { type: 'page.create', pageId: 'pg_lost', title: 'Lost', route: '/lost/' },
@@ -429,13 +429,14 @@ describe('baseline rules', () => {
     const ranks = found.map((f) => order.indexOf(f.pillar) * 3 + ['error', 'warning', 'info'].indexOf(f.severity));
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     expect(new Set(found.map((f) => f.code))).toEqual(
-      new Set(['SEO_HOME_NOINDEX', 'SEO_ENTITY_SAME_AS_MISSING', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'SEO_TITLE_LENGTH', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_PAGE_UNLINKED', 'SEO_LINK_TEXT_GENERIC', 'SEO_SOCIAL_IMAGE_MISSING', 'SEO_FAVICON_MISSING'])
+      new Set(['SEO_SITE_NOINDEX', 'SEO_HOME_NOINDEX', 'SEO_ENTITY_SAME_AS_MISSING', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'SEO_TITLE_LENGTH', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_PAGE_UNLINKED', 'SEO_LINK_TEXT_GENERIC', 'SEO_SOCIAL_IMAGE_MISSING', 'SEO_FAVICON_MISSING'])
     );
     for (const f of found) expect(f.explanation.length, f.code).toBeGreaterThan(20);
     expect(JSON.stringify(runSeoAudit(structuredClone(s)))).toBe(JSON.stringify(found));
     // Findings that say where they are fixed do.
     for (const f of found) if (!['SEO_PAGE_UNLINKED'].includes(f.code)) expect(f.destination, f.code).toBeTruthy();
     expect(found.find((f) => f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED')?.destination).toEqual({ kind: 'site', field: 'crawlerPolicy' });
+    expect(found.find((f) => f.code === 'SEO_SITE_NOINDEX')?.destination).toEqual({ kind: 'site', field: 'noindex' });
   });
 });
 

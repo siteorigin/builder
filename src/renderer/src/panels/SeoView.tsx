@@ -6,7 +6,7 @@ import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, N
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { ProjectState } from '@shared/types';
-import type { SeoSubject } from '@shared/seo';
+import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
 import { archiveOwnDescription, seoDocument, seoDocuments, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoViewSubject } from '../lib/seo-view';
 import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOverviewLevel, type SeoOverviewProblem, type SeoOverviewRow, type SeoOverviewText } from '../lib/seo-overview';
@@ -218,10 +218,12 @@ function Status({ tone, children, className = '' }: { tone: 'warn' | 'note' | 'o
 }
 
 /** Whether search engines may list a document, in words. */
-function listing(r: SeoOverviewRow): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
+function listing(r: SeoOverviewRow, siteHidden: boolean): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
   // Short, under a column already named "Search engines"; the row's first cell says what it means for search results.
   if (r.noindex) return { tone: r.home ? 'warn' : 'quiet', label: 'Hidden' };
   if (r.draft) return { tone: 'quiet', label: 'Draft' };
+  // The whole site is hidden from search engines (Site visibility), whatever the document says itself.
+  if (siteHidden) return { tone: 'quiet', label: 'Site hidden' };
   if (!r.listed) return { tone: 'quiet', label: 'Off the website' };
   // Allowed, not known to be: whether a search engine has listed it is beyond the editor.
   return { tone: 'ok', label: 'Can be listed' };
@@ -297,7 +299,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </thead>
           <tbody>
             {rows.map((r) => {
-              const listed = listing(r);
+              const listed = listing(r, siteNoindex(state.site));
               const imageMissing = r.image === 'none' || r.image === 'gone';
               const summary = rowSummary(r);
               const where = r.collection ? `${r.collection} · ${r.address}` : r.address;
@@ -331,7 +333,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </tbody>
         </table>
       ) : (
-        <p className="seo-ov-empty">{!all.length ? 'The site has no pages yet.' : problemsOnly && excluded ? 'No pages or posts need a fix. Those kept out of search are left out of this list.' : 'Nothing to fix: every page and post reads well in search results and when shared.'}</p>
+        <p className="seo-ov-empty">{!all.length ? 'The site has no pages yet.' : problemsOnly && excluded ? 'No pages or posts need a fix. Those kept out of search are left out of this list.' : siteNoindex(state.site) ? 'No pages or posts need a fix. Site visibility hides the whole site from search engines until it is turned off.' : 'Nothing to fix: every page and post reads well in search results and when shared.'}</p>
       )}
     </div>
   );
@@ -434,11 +436,11 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
   // all-clear never stands over a Service or Product the page can't describe yet.
   const findings = [...(row ? docFindings(row) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
-  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : null;
+  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : row?.listed && !doc.draft && siteNoindex(seen.site) ? 'Site visibility hides the whole site from search engines. What follows is how it would show once they may list it.' : null;
   // Site-wide, so not one of the document's own findings: without a public URL no result or shared link can give its
   // address. Said once here, with the way to fix it, rather than under every preview.
   const noAddress = !doc.draft && !publicUrl(seen.site);
-  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress;
+  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   const previewsRef = useRef<HTMLDivElement>(null);
   /** Bring a field into view and put the cursor in it, as a finding's link does. */
@@ -581,7 +583,8 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const findings = row ? docFindings(row) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a tag archive asked to be left out) isn't "clear", it is left out.
-  const clear = !!row && row.listed && !findings.length && !noAddress;
+  // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
+  const clear = !!row && row.listed && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   /** Bring the description into view and put the cursor in it, as a finding's link does. */
   const goToDescription = () => {
@@ -712,7 +715,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                 />
               ) : (
                 <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its term archives off in its settings to leave it out of the website.">
-                  <p className="seo-archive-value">Can be listed</p>
+                  <p className="seo-archive-value">{siteNoindex(state.site) ? 'Asked not to list it: Site visibility hides the whole site' : 'Can be listed'}</p>
                 </Field>
               )}
             </section>

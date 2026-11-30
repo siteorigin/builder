@@ -103,6 +103,7 @@ export const SITE_SEO_ARGS = z
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
     favicon: image('Browser tab icon assetId.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines (staging, an intranet): every page asks not to be listed; no sitemap, llms.txt or Markdown copies. Pages keep their own setting. Never keeps visitors out.'),
     llmsTxt: z.boolean().optional().describe('llms.txt index. Default on; off while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional(),
     markdownMirrors: z.boolean().optional(),
@@ -130,10 +131,10 @@ export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. st
  * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
  */
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */

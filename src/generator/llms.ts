@@ -12,7 +12,7 @@
  * as the site's own pages resolve theirs, so the files still lead to each other wherever the website is put (in a
  * folder of a host, or opened from disk).
  */
-import type { ArchiveSubject, EffectiveSeo, SeoSubject } from '@shared/seo';
+import { siteNoindex, type ArchiveSubject, type EffectiveSeo, type SeoSubject } from '@shared/seo';
 import { archivePages, archiveWords, hasArchiveLayout } from '@shared/archives';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, markdownMirrorRoute, oneLine } from '@shared/llms';
@@ -99,7 +99,8 @@ function listedRoutes(state: ProjectState): Array<{ subject: ListedSubject; rout
 
 /** Whether a document has a Markdown copy beside its page: the site writes them, and agents are told of it. */
 export function hasMarkdownMirror(state: ProjectState, subject: ListedSubject): boolean {
-  return state.site.markdownMirrors === true && listedRoute(state, subject) !== null;
+  // A site hidden from search engines as a whole writes no Markdown copies (addDiscoveryFiles), so none is pointed to.
+  return state.site.markdownMirrors === true && !siteNoindex(state.site) && listedRoute(state, subject) !== null;
 }
 
 /**
@@ -288,6 +289,8 @@ function archiveMarkdown(state: ProjectState, ctx: MarkdownContext, subject: Arc
  * reuses a file whose inputs are unchanged). `state` is the plain state of the run.
  */
 export function addDiscoveryFiles(state: ProjectState, files: Map<string, string>, file: (key: string, make: (state: ProjectState) => string) => string): void {
+  // A site hidden from search engines as a whole tells AI agents of none of its documents, so it has none of these files.
+  if (siteNoindex(state.site)) return;
   const settings = agentDiscovery(state.site);
   // The index reads which documents are listed (worked out once per state) and their titles and descriptions alone.
   if (settings.llmsTxt) files.set('static/llms.txt', file('llms.txt', (s) => generateLlmsTxt(s)));
