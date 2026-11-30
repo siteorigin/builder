@@ -126,7 +126,7 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
-import { endpointAnswers, type EndpointFile } from '@shared/endpoints';
+import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -5635,7 +5635,7 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof file !== 'string' || typeof text !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Nothing to save.' };
-    return saveEndpoint(at.s.dir, file, text, hash, this.writeFence(at.s));
+    return this.landEndpoint(at.s, [file], (fence) => saveEndpoint(at.s.dir, file, text, hash, fence));
   }
 
   /** Make a new endpoint under /api/, with a starter handler. */
@@ -5643,7 +5643,34 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    return createEndpoint(at.s.dir, route, language, this.writeFence(at.s));
+    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence));
+  }
+
+  /**
+   * Run an endpoint write (`write`, given the fence to write through) so the preview runs what it wrote before this
+   * resolves (#2234): its files land with the preview's hot updates held and are then handed to it, as a save's are,
+   * so Vite and SvelteKit's route list take them at once (a route added in a folder made just now is otherwise missed
+   * by the watcher, and a test request answers 404). A preview of a private copy brings the copy up to date instead.
+   */
+  private async landEndpoint(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<EndpointWrite>): Promise<EndpointWrite> {
+    const fence = this.writeFence(s);
+    const r = await write((change) =>
+      fence(async () => {
+        const release = this.stage ? null : await s.previewHold?.().catch(() => null);
+        try {
+          await change();
+        } finally {
+          release?.(files);
+        }
+      })
+    );
+    if (!r.ok || this.session !== s) return r;
+    if (this.stage) {
+      this.syncStage(s);
+      await this.stageSync.catch(() => undefined);
+    } else this.notifyPreview(s.revision);
+    await this.previewPublished(s.revision, 10_000);
+    return r;
   }
 
   /**
