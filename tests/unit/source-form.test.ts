@@ -81,6 +81,17 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' }, 'team')).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe('The variables are a JSON object: { "first": 50 }.');
     expect(sourceDraft({ ...form, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/where each reply gives the next one/);
+    // A GraphQL source pages by cursor only, its variable named with or without its $ (#2168); a REST way of paging
+    // left in the form from another kind is no setting of a GraphQL source.
+    const gql = { ...form, adapter: 'graphql' as const, url: 'https://api.example/gql', graphql: 'query($after: String) { posts(after: $after) { nodes { id } } }', itemsPath: 'data.posts.nodes' };
+    const cursor = sourceDraft({ ...gql, paging: 'cursor', pageParam: '$after', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team');
+    expect(cursor).toMatchObject({ config: { pagination: { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' } } });
+    if (typeof cursor !== 'string') {
+      const saved = applyOperations(state, [{ ...cursor, type: 'source.upsert' } as EditOperation]).state;
+      expect(sourceDraft(sourceForm(saved, saved.collections.team.settings, saved.sources!.team), 'team')).toEqual(cursor);
+    }
+    expect(sourceDraft({ ...gql, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/which variable takes the cursor/);
+    expect(sourceDraft({ ...gql, paging: 'page', pageParam: 'p', pageSize: '20' }, 'team')).not.toHaveProperty('config.pagination');
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
     expect(converted).toMatchObject({ converter: CONVERTER_TEMPLATE });

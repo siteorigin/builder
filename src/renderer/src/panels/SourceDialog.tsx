@@ -816,6 +816,18 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               {area('graphql', 'Query', 'query { people { id name } }', 6, 'The GraphQL query that asks for the records.')}
               {area('variables', 'Variables (JSON)', '{ "first": 100 }', 3)}
               {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
+              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
+                <select id={`${uid}-paging`} className="select" value={form.paging === 'cursor' ? 'cursor' : 'none'} onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}>
+                  <option value="none">All at once</option>
+                  <option value="cursor">In pages, by cursor</option>
+                </select>
+              </Field>
+              {form.paging === 'cursor' && (
+                <div className="sd-row">
+                  {text('pageParam', 'Cursor variable', 'after', 'The query’s variable each next cursor is sent in, such as $after.')}
+                  {text('cursorPath', 'Where a reply gives the next cursor', 'data.posts.pageInfo.endCursor', 'Reading stops when the hasNextPage beside it is false, or the cursor ends.')}
+                </div>
+              )}
             </>
           )}
           {form.adapter === 'contentful' && (

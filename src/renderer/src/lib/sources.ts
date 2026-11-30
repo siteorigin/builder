@@ -198,6 +198,11 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
         }
       }
       set('itemsPath', f.itemsPath);
+      if (f.paging === 'cursor') {
+        const param = f.pageParam.trim().replace(/^\$/, '');
+        if (!param || !f.cursorPath.trim()) return 'Say which variable takes the cursor, and where each reply gives the next one.';
+        config.pagination = { type: 'cursor', param, cursorPath: f.cursorPath.trim() } satisfies SourcePagination;
+      }
       break;
     }
     case 'contentful':

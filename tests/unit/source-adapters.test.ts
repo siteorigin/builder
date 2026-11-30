@@ -231,6 +231,75 @@ describe('a GraphQL source', () => {
     expect(plain.ok && plain.records).toEqual([{ externalId: 'a', title: 'Ana' }]);
     expect(await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ paged: posts { nodes { id title } pageInfo { hasNextPage } } }', itemsPath: 'data.posts.nodes' } })).toMatchObject({ ok: false, code: 'too-large' });
   });
+
+  describe('paged by cursor (#2168)', () => {
+    const query = 'query Posts($first: Int, $after: String) { posts(first: $first, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } }';
+    const paged = { type: 'cursor' as const, param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
+    /** A Relay connection of `pages`, each page's end cursor `c<n>`, and `edit` to change a reply before it is sent. */
+    const relay = (pages: string[][], edit: (reply: Record<string, any>, n: number, after: unknown) => unknown = (x) => x) =>
+      server((req, res) => {
+        const { variables } = JSON.parse(req.body) as { variables: Record<string, unknown> };
+        const n = variables.after === undefined || variables.after === null ? 0 : Number(String(variables.after).slice(1));
+        const reply = { data: { posts: { nodes: (pages[n] ?? []).map((id) => ({ id, title: id.toUpperCase() })), pageInfo: { hasNextPage: n < pages.length - 1, endCursor: `c${n + 1}` } } } };
+        send(res, edit(reply, n, variables.after));
+      });
+    const sent = (api: { seen: { body: string }[] }) => api.seen.map((r) => (JSON.parse(r.body) as { variables: Record<string, unknown> }).variables);
+
+    it('reads every page, sending each end cursor in its variable, until hasNextPage is false', async () => {
+      const api = await relay([['p1', 'p2'], ['p3'], ['p4']]);
+      const reply = await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, variables: { first: 2, after: null }, itemsPath: 'data.posts.nodes', pagination: paged } });
+      expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['p1', 'p2', 'p3', 'p4']);
+      // The last page still names its end cursor (c3); its hasNextPage ends the read.
+      expect(sent(api)).toEqual([
+        { first: 2, after: null },
+        { first: 2, after: 'c1' },
+        { first: 2, after: 'c2' }
+      ]);
+    });
+
+    it('ends when the cursor does, for a server that gives no hasNextPage', async () => {
+      const api = await relay([['p1'], ['p2']], (reply, n) => ({ data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { endCursor: n === 0 ? 'c1' : null } } } }));
+      const reply = await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } });
+      expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
+      expect(api.seen).toHaveLength(2);
+    });
+
+    it('never takes part of a read for all of it: no cursor for a next page, a circle, an error on a later page, another connection with more', async () => {
+      const config = { graphql: query, itemsPath: 'data.posts.nodes', pagination: paged };
+      const noCursor = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.endCursor = null), reply));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: noCursor.origin } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the GraphQL reply says it has a next page but gives no cursor at data.posts.pageInfo.endCursor' });
+      const circle = await relay([['p1'], ['p2'], ['p3']], (reply) => ((reply.data.posts.pageInfo.endCursor = 'c1'), reply));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: circle.origin } })).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
+      // A cursor the settings start from that the server gives back is a circle too.
+      const back = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.endCursor = 'c0'), reply));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: back.origin, variables: { after: 'c0' } } })).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
+      const broken = await relay([['p1'], ['p2']], (reply, n) => (n === 1 ? { data: null, errors: [{ message: 'Rate limited' }] } : reply));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: broken.origin } })).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Rate limited' });
+      // A connection around the paged one that has more is still a part left unread.
+      const nested = await relay([['p1']], (reply) => ({ data: { feed: { pageInfo: { hasNextPage: true }, posts: reply.data.posts } } }));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: nested.origin, itemsPath: 'data.feed.posts.nodes', pagination: { ...paged, cursorPath: 'data.feed.posts.pageInfo.endCursor' } } })).toMatchObject({ ok: false, code: 'too-large' });
+      // A cursor of a connection the records are not in would read the same records over again.
+      const other = await relay([['p1'], ['p2']], (reply) => ({ data: { ...reply.data, tags: { pageInfo: { hasNextPage: true, endCursor: 't1' } } } }));
+      expect(await run({ adapter: 'graphql', config: { ...config, url: other.origin, pagination: { ...paged, cursorPath: 'data.tags.pageInfo.endCursor' } } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the cursor at data.tags.pageInfo.endCursor pages a connection the records at data.posts.nodes are not in' });
+    });
+
+    it('stops at the most records a sync reads', async () => {
+      const big = Array.from({ length: 1000 }, (_, i) => `p${i}`);
+      const api = await relay(Array.from({ length: 6 }, () => big));
+      expect(await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } })).toMatchObject({ ok: false, code: 'too-large' });
+    });
+
+    it('is taken only by cursor, in a variable its query declares', () => {
+      const doc = (config: Record<string, unknown>) => ({ schemaVersion: 1, id: 's', name: 'S', adapter: 'graphql', collectionId: 'posts', config: { url: 'https://api.example/graphql', graphql: query, ...config } });
+      expect(sourceDocProblem(doc({ pagination: paged }))).toBeNull();
+      expect(sourceDocProblem(doc({ pagination: { type: 'none' } }))).toBeNull();
+      expect(sourceDocProblem(doc({ pagination: { type: 'page', param: 'page', size: 10 } }))).toMatch(/not none or cursor/);
+      expect(sourceDocProblem(doc({ pagination: { ...paged, param: '$after' } }))).toMatch(/not a GraphQL name/);
+      expect(sourceDocProblem(doc({ pagination: { ...paged, param: 'cursor' } }))).toMatch(/never declares the cursor variable \$cursor/);
+      // A comment or a string declares nothing.
+      expect(sourceDocProblem(doc({ graphql: '# $cursor: String\nquery { posts(where: "$cursor: x") { nodes { id } } }', pagination: { ...paged, param: 'cursor' } }))).toMatch(/never declares/);
+    });
+  });
 });
 
 /** A Contentful Delivery API reply: two team members, each photo an asset the reply includes. */
