@@ -6,7 +6,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, type RichIndexes, type RichPages } from '@shared/richtext';
+import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -393,9 +393,31 @@ function pastedDom(html: string, preview: string | null): RichDomNode[] | null {
  * the text can store. Styles, classes, fonts and everything else keep only their words. A link copied from the site's
  * preview (at `preview`) goes to its page. `droppedLinks` counts the links whose destination can't be stored.
  */
-export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes?: RichIndexes): { blocks: RichText; droppedLinks: number } {
+export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}): { blocks: RichText; droppedLinks: number } {
   const nodes = pastedDom(html, preview);
-  return nodes ? blocksFromDom(nodes, pages, undefined, indexes) : { blocks: [], droppedLinks: 0 };
+  if (!nodes) return { blocks: [], droppedLinks: 0 };
+  const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes);
+  // A collection's index the project doesn't have, linked by its ID: its words stay, without it.
+  let droppedLinks = read.droppedLinks;
+  const blocks = read.blocks.map((b) =>
+    mapRuns(b, (run) =>
+      run.map((sp) => {
+        if (sp.link?.type !== 'collection' || Object.hasOwn(indexes, sp.link.target)) return sp;
+        droppedLinks++;
+        const { link: _link, ...words } = sp;
+        return words;
+      })
+    )
+  );
+  return { blocks: cleanBlocks(blocks), droppedLinks };
+}
+
+/** Outside an article a table has no form of its own: each row is a line of its own, its cells' words apart. */
+function tableAsLines(n: RichDomNode): RichDomNode {
+  if (typeof n === 'string') return n;
+  const tag = n.tag.toLowerCase();
+  if (tag === 'td' || tag === 'th') return { tag: 'span', children: [...n.children.map(tableAsLines), ' '] };
+  return { ...n, tag: tag === 'tr' ? 'div' : n.tag, children: n.children.map(tableAsLines) };
 }
 
 /**

@@ -495,15 +495,17 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const paste = (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const el = field.current;
     const now = current();
-    if (copyOnly || !el || !now) return;
+    const html = e.clipboardData.getData('text/html');
+    if (copyOnly || !el || !now || !html) return;
     const snapshot = getState();
     const live = snapshot.snapshot?.state;
     const preview = snapshot.runtime.state === 'ready' ? snapshot.runtime.url : null;
-    const read = pastedRichText(e.clipboardData.getData('text/html'), pages, preview, live ? collectionIndexRoutes(live) : undefined);
+    const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {});
     // Where the field shows no subheadings or quotes, they are paragraphs.
     const blocks = paragraphs ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b)) : read.blocks;
-    const edit = pasteEdit(now, blocks, pages);
-    if (!edit) return;
+    const made = pasteEdit(now, blocks, pages);
+    if (!made) return;
+    const { edit } = made;
     e.preventDefault();
     el.setSelectionRange(edit.from, edit.to);
     // As typing: one step of the field's own Undo, saved as the field saves what is typed.
@@ -512,8 +514,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     el.setSelectionRange(edit.start, edit.end);
-    setNote(read.droppedLinks ? 'A pasted link goes somewhere a link here can’t: its words were pasted without it.' : '');
-    setAt({ ...now, text: el.value, start: edit.start, end: edit.end });
+    setNote(read.droppedLinks + made.droppedLinks ? 'A pasted link goes somewhere a link here can’t: its words were pasted without it.' : '');
+    const after = current();
+    if (after) setAt(after);
   };
 
   // One Tab stop: the arrow keys, Home and End move between the buttons.

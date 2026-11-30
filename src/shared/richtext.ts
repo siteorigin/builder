@@ -932,8 +932,7 @@ function codeToMarkdown(text: string, cell: boolean): string {
 /** A link's destination as the text form writes it: in angle brackets when it holds a bracket or a space. */
 export const targetToMarkdown = (target: string) => (/[()\s]/.test(target) ? `<${target}>` : target);
 
-/** A run of words as the text form writes them: marks as stars, links as `[words](address)`, the rest escaped. */
-export function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): string {
+function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): string {
   const marked = (s: RichSpan | undefined) => !!s && !s.link && !!(s.strong || s.em);
   return spans
     .map((s, i) => {

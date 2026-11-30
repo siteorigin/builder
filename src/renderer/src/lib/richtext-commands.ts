@@ -5,7 +5,7 @@
  */
 import type { LinkRel, LinkValue } from '@shared/types';
 import { canonicalRels, linkTitle } from '@shared/link-rel';
-import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, parseRichText, richTextToMarkdown, sameRichText, spansToMarkdown, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
+import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, parseRichText, richTextToMarkdown, sameRichText, spanRuns, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
 import type { RichText } from '@shared/types';
 
 /** One replacement of `text.slice(from, to)` by `insert`, and the selection to show after it. */
@@ -504,45 +504,90 @@ export function removeLink(at: TextAt, pages: RichPages): TextEdit | null {
   return lineEdit(l, from, to, insert, pages, at.plainAs);
 }
 
+/** Where a paste lands, and where the caret goes after it: characters no text holds, read as words. */
+const PASTE_AT = '\uE000';
+const PASTE_END = '\uE001';
+const hasWords = (run: RichSpan[]) => run.some((sp) => /\S/.test(sp.text.replaceAll(PASTE_AT, '').replaceAll(PASTE_END, '')));
+
 /**
- * Pasted rich text (#2158) put in place of the selection, as one edit. One paragraph goes in among the words where it
- * lands, as typing them would, its marks and links written as the text form writes them. Anything more (several
- * blocks, a subheading, a quote, a list) is lines of its own: the line the selection starts in ends before it, and
- * the words after the selection go on, as the same kind of block, on a line after it. The caret ends after the paste.
+ * Pasted rich text (#2158) put in place of the selection, as one edit of the field's text. It is placed among the
+ * blocks the text holds, never among its characters, so it can't cut through a marker, a mark's stars or a link: one
+ * paragraph goes in among the words where it lands, taking on their bold, italic and link (its own link gives way to
+ * the one it lands in, counted in `droppedLinks`); anything more (several blocks, a subheading, a quote, a list)
+ * splits the block it lands in, the words on either side staying blocks of that kind. The text is then written out as
+ * the field writes it. Null when the selection is not among words (in a marker, or a link's address), or nothing was
+ * pasted: the browser's own paste is left to it.
  */
-export function pasteEdit(at: TextAt, blocks: RichText, pages: RichPages): TextEdit | null {
-  if (!blocks.length) return null;
+export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edit: TextEdit; droppedLinks: number } | null {
   const { text, plainAs } = at;
+  if (!pasted.length || text.includes(PASTE_AT) || text.includes(PASTE_END)) return null;
   const start = Math.min(at.start, at.end);
   const end = Math.max(at.start, at.end);
-  const ls = lines(text, plainAs);
-  const first = lineAt(ls, start);
-  const last = lineAt(ls, end);
-  const done = (from: number, to: number, insert: string): TextEdit => ({ from, to, insert, start: from + insert.length, end: from + insert.length });
-  const only = blocks[0];
-  if (blocks.length === 1 && only.type === 'p') {
-    // Inside a link (its words or its address), a link of its own would break it: the words go in without theirs.
-    const inLink = (l: Line, x: number) => linkTokens(l.text, (t, n, r) => linkFromTarget(t, pages, n, r)).some((t) => x - l.from > t.start && x - l.from < t.end);
-    const spans = inLink(first, start) || inLink(last, end) ? only.spans.map(({ link: _link, ...rest }) => rest) : only.spans;
-    let insert = spansToMarkdown(spans, pages);
-    // Marked words that touch marked words beside them are kept apart, as the field writes them.
-    if (text.slice(0, start).endsWith('*') && insert.startsWith('*')) insert = `\\|${insert}`;
-    if (insert.endsWith('*') && text.slice(end).startsWith('*')) insert = `${insert}\\|`;
-    // Words at the start of a paragraph that read as a marker ("### News") stay words.
-    if (start === first.from + first.marker.length && !first.kind) insert = escapeLineStart(insert);
-    return done(start, end, insert);
+  const read = (t: string) => parseRichText(t, { markdown: true, link: (to, n, r) => linkFromTarget(to, pages, n, r), plainAs });
+  const marked = read(text.slice(0, start) + PASTE_AT + text.slice(end));
+  // Among words: once in the text of a run, and the text reads as it would with the selection simply deleted.
+  if (JSON.stringify(marked).split(PASTE_AT).length !== 2) return null;
+  const bi = marked.findIndex((bl) => spanRuns(bl).some((run) => run.some((sp) => sp.text.includes(PASTE_AT))));
+  const block = marked[bi];
+  if (!block || !(isListBlock(block) || 'spans' in block)) return null;
+  const runs = spanRuns(block);
+  const ri = runs.findIndex((run) => run.some((sp) => sp.text.includes(PASTE_AT)));
+  const run = runs[ri];
+  // Unless it fills an empty item or line, the text reads as it would with the selection simply deleted.
+  const unmarked = cleanBlocks(marked.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_AT, '') })))));
+  if (hasWords(run) && !sameRichText(unmarked, read(text.slice(0, start) + text.slice(end)))) return null;
+  const si = run.findIndex((sp) => sp.text.includes(PASTE_AT));
+  const into = run[si];
+  const cut = into.text.indexOf(PASTE_AT);
+  const left = [...run.slice(0, si), { ...into, text: into.text.slice(0, cut) }];
+  const right = [{ ...into, text: into.text.slice(cut + 1) }, ...run.slice(si + 1)];
+  /** The block with its run `ri` (a list's item, or a text block's words) replaced by `next`; null when that leaves no words. */
+  const withRun = (next: RichSpan[], keep: 'before' | 'after' | 'all'): RichBlock | null => {
+    if (isListBlock(block)) {
+      const items = keep === 'before' ? [...block.items.slice(0, ri), ...(hasWords(next) ? [next] : [])] : keep === 'after' ? [...(hasWords(next) ? [next] : []), ...block.items.slice(ri + 1)] : block.items.map((it, k) => (k === ri ? next : it));
+      return items.length ? { ...block, items } : null;
+    }
+    return hasWords(next) ? { ...block, spans: next } as RichBlock : null;
+  };
+  let droppedLinks = 0;
+  let pieces: Array<RichBlock | null>;
+  const only = pasted[0];
+  if (pasted.length === 1 && only.type === 'p') {
+    // Among the words where it lands, with their marks and link.
+    const words = only.spans.map((sp): RichSpan => {
+      const out: RichSpan = { ...sp };
+      if (into.strong) out.strong = true;
+      if (into.em) out.em = true;
+      if (into.link) {
+        if (sp.link) droppedLinks++;
+        out.link = into.link;
+      }
+      return out;
+    });
+    right[0] = { ...right[0], text: PASTE_END + right[0].text };
+    pieces = [withRun([...left, ...words, ...right], 'all')];
+  } else {
+    // The caret after the last of what was pasted.
+    const last = pasted.length - 1;
+    const ended = pasted.map((bl, k) => (k === last ? mapRuns(bl, (r) => [...r]) : bl));
+    const tail = spanRuns(ended[last]).at(-1);
+    if (!tail?.length) return null;
+    tail.push({ text: PASTE_END });
+    pieces = [withRun(left, 'before'), ...ended, withRun(right, 'after')];
   }
-  let insert = richTextToMarkdown(blocks, pages, plainAs);
-  // Nothing but a marker before the selection on its line (an empty item): the paste takes the whole line.
-  const from = text.slice(first.from + first.marker.length, start).trim() ? start : first.from;
-  if (from > first.from) insert = `\n${insert}`;
-  const caret = from + insert.length;
-  // The words after the selection on its line go on as their own block, of the kind the line was; words that would
-  // read as a marker there stay words.
-  const body = last.from + last.marker.length;
-  const tail = text.slice(Math.max(end, body), last.to).trimStart();
-  if (tail) insert += `\n${last.marker ? last.marker + tail : escapeLineStart(tail)}`;
-  return { from, to: last.to, insert, start: caret, end: caret };
+  const blocks = cleanBlocks([...marked.slice(0, bi), ...pieces.filter((bl): bl is RichBlock => !!bl), ...marked.slice(bi + 1)]);
+  const written = richTextToMarkdown(blocks, pages, plainAs);
+  const next = richTextToMarkdown(cleanBlocks(blocks.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_END, '') }))))), pages, plainAs);
+  const ended = written.indexOf(PASTE_END);
+  if (ended < 0) return null;
+  // Where the caret's mark kept words at the start of a line from being escaped, the escape comes before it.
+  const caret = Math.min(next.length, ended + next.length - (written.length - PASTE_END.length));
+  // One edit of the part that changed: the text around it, as the field writes it, stays as it was.
+  let from = 0;
+  while (from < caret && from < text.length && text[from] === next[from]) from++;
+  let same = 0;
+  while (same < text.length - from && same < next.length - caret && text[text.length - 1 - same] === next[next.length - 1 - same]) same++;
+  return { edit: { from, to: text.length - same, insert: next.slice(from, next.length - same), start: caret, end: caret }, droppedLinks };
 }
 
 /** The text with an edit applied. */

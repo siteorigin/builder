@@ -113,13 +113,17 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
 
   const field = (name: string) => page.getByRole('textbox', { name, exact: true });
   const commits = () => page.evaluate<Array<[string, string]>>('window.commits');
-  /** Select everything in the field named `name` and paste a copy of `html` (and `plain`) there; whether the field took it itself. */
-  const paste = async (name: string, html: string, plain: string) => {
+  /**
+   * Select `from` to `to` in the field named `name` (everything when left out) and paste a copy of `html` (and `plain`)
+   * there; whether the field took it itself.
+   */
+  const paste = async (name: string, html: string, plain: string, from?: number, to = from) => {
     await field(name).click();
     await page.keyboard.press('ControlOrMeta+A');
     return page.evaluate<boolean>(`(() => {
-      const { name, html, plain } = ${JSON.stringify({ name, html, plain })};
+      const { name, html, plain, from, to } = ${JSON.stringify({ name, html, plain, from, to })};
       const el = document.querySelector('textarea[aria-label="' + name + '"]');
+      if (from !== undefined) el.setSelectionRange(from, to);
       const data = new DataTransfer();
       if (html) data.setData('text/html', html);
       data.setData('text/plain', plain);
@@ -137,6 +141,12 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
     expect(await page.evaluate<number>("document.querySelector('textarea').selectionStart")).toBe(form.length);
     await page.getByRole('textbox', { name: 'Heading' }).click();
     await expect.poll(commits).toEqual([['Text', form]]);
+  });
+
+  it('splits the paragraph the caret is in around pasted blocks, the caret after them, and reads a table’s rows as lines', async () => {
+    expect(await paste('Text', '<ul><li>One</li></ul><table><tr><td>First</td><td>Last</td></tr><tr><td>Mia</td><td>Lee</td></tr></table>', 'One', 4)).toBe(true);
+    expect(await field('Text').inputValue()).toBe('Old\n\n- One\n\nFirst Last\n\nMia Lee\n\nwords.');
+    expect(await page.evaluate<number>("document.querySelector('textarea').selectionStart")).toBe('Old\n\n- One\n\nFirst Last\n\nMia Lee'.length);
   });
 
   it('is one step of the field’s own Undo', async () => {
