@@ -9,7 +9,7 @@ import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { verificationCodes } from '@shared/site-verification';
-import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
+import { blocksAiReaders, crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
@@ -389,14 +389,16 @@ function notFoundRecoverySummary(state: ProjectState): { search?: { on: true; se
 }
 
 /**
- * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on, the full text and
+ * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on unless Crawlers keeps AI
+ * search and AI assistants out, the full text and
  * Markdown copies off, the summary taken from the description), so a site that left them alone stays small.
  */
 function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: Record<string, unknown> } {
   const { llmsTxt, llmsFull, markdownMirrors } = agentDiscovery(site);
   const summary = oneLine(site.llmsSummary);
   const webmcp = webMcpOn(site);
-  if (llmsTxt && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
+  // The index's default follows Crawlers: off while it keeps AI search and AI assistants out.
+  if (llmsTxt === !blocksAiReaders(crawlerRules(site)) && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
   return { agentDiscovery: { llmsTxt, llmsFull, markdownMirrors, ...(summary ? { summary } : {}), ...(webmcp ? { webmcp } : {}) } };
 }
 

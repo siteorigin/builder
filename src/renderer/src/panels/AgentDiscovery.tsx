@@ -51,7 +51,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
     <>
       {aiBlocked && (
         <div className="field-hint" data-testid="agents-ai-blocked">
-          Crawlers keeps AI search and AI assistants out of this site, so they can’t read these files. The page index is off unless you turn it on.
+          Crawlers asks AI search and AI assistant crawlers to stay away from this site, so the page index is off unless you turn it on.
         </div>
       )}
       <div className={`agents-feature${settings.llmsTxt ? ' on' : ''}`}>

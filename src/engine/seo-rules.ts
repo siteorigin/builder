@@ -559,7 +559,11 @@ function unexpectedlyBlocked(rules: CrawlerRules, token: string): 'named' | 'pat
   return rules.paths.some(isWholeSitePattern) ? 'path' : null;
 }
 
-/** Search engines, and AI search engines, robots.txt keeps out of the whole site without its preset saying so. */
+/**
+ * Search engines, and AI search engines, robots.txt keeps out of the whole site without its preset saying so. AI search
+ * kept out by name along with every AI assistant is the author opting out of AI tools, as Traditional search engines
+ * only does, and is not reported.
+ */
 const crawlerPolicy: SeoAuditRule = {
   id: 'crawler-policy',
   check({ state }) {
@@ -582,7 +586,8 @@ const crawlerPolicy: SeoAuditRule = {
       );
     };
     report('search', 'technical', 'SEO_SEARCH_CRAWLERS_BLOCKED', 'search engines', 'A search engine kept out of every page can’t crawl the website: its results show the pages without their titles and descriptions, if at all. Let it in, or close only the paths you mean to.');
-    report('ai-search', 'agentic', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'AI search engines', 'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.');
+    if (!blocksAiReaders(rules) || rules.paths.some(isWholeSitePattern))
+      report('ai-search', 'agentic', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'AI search engines', 'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.');
     return found;
   }
 };

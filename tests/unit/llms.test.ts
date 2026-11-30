@@ -689,15 +689,23 @@ describe('settings, audit and reserved addresses', () => {
     for (const on of [run(only, { type: 'site.update', llmsTxt: true }), run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true })]) {
       expect(on.site.llmsTxt).toBe(true);
       expect(llmsTxt(on)).toContain('# ');
-      expect(Object.hasOwn(run(on, { type: 'site.update', llmsTxt: false }).site, 'llmsTxt')).toBe(false);
+      expect(projectSummary(on, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: true } });
     }
+    expect(projectSummary(only, 1).site).not.toHaveProperty('agentDiscovery');
+    // Turned off, it stays off when Crawlers lets AI readers back in.
+    const off = run(only, { type: 'site.update', llmsTxt: false });
+    expect(off.site.llmsTxt).toBe(false);
+    expect(agentDiscovery(run(off, { type: 'site.update', crawlerPolicy: { preset: 'allow-all' } }).site).llmsTxt).toBe(false);
     // Custom keeping every AI search and assistant crawler out reads the same; keeping out only one still has AI readers.
     const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
     const custom = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) } });
     expect(agentDiscovery(custom.site).llmsTxt).toBe(false);
+    // Nor is keeping every AI search engine out reported, as it is when only some are.
+    expect(runSeoAudit(custom).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     const one = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } });
     expect(agentDiscovery(one.site).llmsTxt).toBe(true);
     expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual(['SEO_LLMS_TXT_OFF']);
+    expect(runSeoAudit(one).map((f) => f.code)).toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     // Search engines only with one AI assistant let back in has an AI reader again.
     const letIn = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'search-engines-only', overrides: { 'Claude-User': 'allow' } } });
     expect(agentDiscovery(letIn.site).llmsTxt).toBe(true);

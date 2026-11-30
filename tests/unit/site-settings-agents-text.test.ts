@@ -17,6 +17,8 @@ let siteSearchScope: (site: SiteDoc) => string;
 let SiteSearchFields: FunctionComponent<SearchProps>;
 type VisitorProps = { state: Pick<ProjectState, 'site' | 'pages'>; onCommit: () => unknown };
 let agentsScope: (site: SiteDoc) => string;
+type AgentsProps = { state: ProjectState; onChange: (patch: Record<string, unknown>) => unknown };
+let AgentDiscoveryFields: FunctionComponent<AgentsProps>;
 let changedVisitorText: (site: SiteDoc) => number;
 let visitorTextScope: (site: SiteDoc) => string | undefined;
 let languageName: (code: string) => string;
@@ -25,7 +27,7 @@ let VisitorTextFields: FunctionComponent<VisitorProps>;
 
 beforeAll(async () => {
   ({ siteSearchScope, SiteSearchFields } = (await import(/* @vite-ignore */ SEARCH_PATH)) as { siteSearchScope: typeof siteSearchScope; SiteSearchFields: typeof SiteSearchFields });
-  ({ agentsScope } = (await import(/* @vite-ignore */ AGENTS_PATH)) as { agentsScope: typeof agentsScope });
+  ({ agentsScope, AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as { agentsScope: typeof agentsScope; AgentDiscoveryFields: typeof AgentDiscoveryFields });
   ({ changedVisitorText, visitorTextScope, languageName, missingFills, VisitorTextFields } = (await import(/* @vite-ignore */ VISITOR_PATH)) as {
     changedVisitorText: typeof changedVisitorText;
     visitorTextScope: typeof visitorTextScope;
@@ -69,6 +71,17 @@ describe('AI agents', () => {
     expect(agentsScope(site({ llmsTxt: false }))).toBe('All off');
     expect(agentsScope(site({ llmsTxt: false, llmsFull: true, markdownMirrors: true, webmcp: true }))).toBe('3 on');
     expect(agentsScope(site({ llmsFull: true, markdownMirrors: true, webmcp: true }))).toBe('4 on');
+    // Traditional search engines only leaves the page index off (#2249).
+    expect(agentsScope(site({ crawlerPolicy: { preset: 'search-engines-only' } }))).toBe('All off');
+    expect(agentsScope(site({ crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true }))).toBe('1 on');
+  });
+
+  it('says when Crawlers keeps AI search and AI assistants out, with the page index off (#2249)', () => {
+    const shown = (extra: Partial<SiteDoc>) => renderToStaticMarkup(createElement(AgentDiscoveryFields, { state: { site: site(extra) } as ProjectState, onChange: () => {} }));
+    expect(shown({ llmsTxt: false })).not.toContain('agents-ai-blocked');
+    const blocked = shown({ crawlerPolicy: { preset: 'search-engines-only' } });
+    expect(blocked).toContain('data-testid="agents-ai-blocked"');
+    expect(blocked).toMatch(/id="site-llms-txt"[^>]*aria-checked="false"|aria-checked="false"[^>]*id="site-llms-txt"/);
   });
 });
 

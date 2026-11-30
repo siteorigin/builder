@@ -4052,11 +4052,13 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (next.value) s.crawlerPolicy = next.value;
     else delete s.crawlerPolicy;
   }
-  // The llms.txt index (shared/llms.ts) is stored only while it differs from its default, which follows the policy set
-  // just above: on, or off while Crawlers keeps AI search and AI assistants out, so turning it on against that is kept.
+  // The llms.txt index (shared/llms.ts) follows the policy set just above while unset: on, or off while Crawlers keeps AI
+  // search and AI assistants out. Turned off, it stays off whatever the policy becomes; turned on, it is kept only
+  // against a policy whose default is off.
   if (op.llmsTxt !== undefined) {
-    if (op.llmsTxt === !blocksAiReaders(crawlerRules(s))) delete s.llmsTxt;
-    else s.llmsTxt = op.llmsTxt;
+    if (!op.llmsTxt) s.llmsTxt = false;
+    else if (blocksAiReaders(crawlerRules(s))) s.llmsTxt = true;
+    else delete s.llmsTxt;
   }
   if (op.identity !== undefined) {
     const next = patchIdentity(s.identity, op.identity, (id) => own(state.assets.assets, id)?.kind === 'image');
