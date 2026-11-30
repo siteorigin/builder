@@ -67,7 +67,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await context.route(`${TRACKER}/**`, async (route) => {
       const url = route.request().url();
       requests.push(url);
-      if (url.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: url.endsWith('/brand.css') ? 'h1, main, footer { color: rgb(255, 0, 0) }' : '' });
+      if (url.endsWith('/slow.css')) await new Promise((done) => setTimeout(done, 300));
+      if (url.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: url.endsWith('/brand.css') ? 'h1, main, footer { color: rgb(255, 0, 0) }' : url.endsWith('/swap.css') ? 'main { color: rgb(255, 0, 0); text-transform: uppercase }' : url.endsWith('/slow.css') ? ':root { --brand: ready }' : '' });
       if (url.endsWith('.woff2')) return route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: '' });
       // A deferred initialiser arrives at once; everything else is slow, so a script after it that needs it would run
       // first if it were not waited for.
@@ -196,6 +197,20 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await expect.poll(styles).toEqual(['rgb(0, 128, 0)', 'rgb(0, 0, 255)', 'rgb(255, 0, 0)']);
     await expect.poll(() => [...new Set(requests)].sort()).toEqual([`${TRACKER}/brand.css`, `${TRACKER}/f.woff2`, `${TRACKER}/swap.css`]);
     await expect.poll(() => tab.evaluate<number>(`document.querySelectorAll('link[rel="stylesheet"]').length`)).toBe(2);
+    // The swapped one applied, still under the site's own.
+    await expect.poll(() => tab.evaluate<string>(`getComputedStyle(document.querySelector('main')).textTransform`)).toBe('uppercase');
+    expect(await styles()).toEqual(['rgb(0, 128, 0)', 'rgb(0, 0, 255)', 'rgb(255, 0, 0)']);
+  });
+
+  it('runs a script only once the stylesheets above it have loaded, and keeps a held style’s rules', async () => {
+    const read = `window.order.push(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || 'too early');`;
+    const styled = applyOperations(state, [
+      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="stylesheet" href="${TRACKER}/slow.css">\n<link rel="stylesheet" href="${TRACKER}/off.css" disabled>\n<link rel="stylesheet" href="${TRACKER}/print.css" media="print">\n<script>${read}</script>\n<style onload="this.onload=null">footer { color: rgb(0, 128, 0) }</style>` }
+    ]).state;
+    await open({ head: publishedHead(styled) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toEqual(['ready']);
+    await expect.poll(() => tab.evaluate<string>(`getComputedStyle(document.querySelector('footer')).color`)).toBe('rgb(0, 128, 0)');
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {

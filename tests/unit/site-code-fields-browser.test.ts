@@ -181,7 +181,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ privacyConsent: false });
     await mount('integrations', site({ privacyConsent: true, headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">' }));
     expect(await page.getByText('Waits until a visitor accepts: your head code’s scripts and outside resources.').count()).toBe(1);
-    await mount('integrations', site({ privacyConsent: true }));
+    await mount('integrations', site({ privacyConsent: true, headCode: '<link rel="stylesheet" href="/own.css">' }));
     expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
   });
 

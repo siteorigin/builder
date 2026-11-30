@@ -122,7 +122,7 @@ export function consentScript(key: string, policy: string): string {
 		const el = d.createElement(source.localName);
 		listen?.(el);
 		for (const a of source.attributes) el.setAttribute(a.name, a.value);
-		if (source.localName === 'script') el.textContent = source.textContent;
+		if (source.localName === 'script' || source.localName === 'style') el.textContent = source.textContent;
 		return el;
 	};
 	// A script's type as the browser reads it: an empty or missing one is JavaScript, a language attribute stands in for a
@@ -145,6 +145,11 @@ export function consentScript(key: string, policy: string): string {
 		started = true;
 		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
 		let ordered = [];
+		// The stylesheets still loading that a script after them would wait for in the page, so it does here too, though
+		// never for good: some the browser skips say nothing at all.
+		const SHEET_WAIT = 10000;
+		let sheets = [];
+		const stylesPage = (el) => el.localName === 'link' && el.relList.contains('stylesheet') && !el.relList.contains('alternate') && !!el.getAttribute('href') && !el.hasAttribute('disabled') && !el.title && (!el.media || matchMedia(el.media).matches);
 		// Adds an external script to the browser's ordered list, keeping the promise of its having run.
 		const inOrder = (source) => {
 			let el;
@@ -158,7 +163,9 @@ export function consentScript(key: string, policy: string): string {
 			await Promise.all(ordered);
 			ordered = [];
 			if (choice !== 'accept') return;
-			const el = copy(source);
+			let loaded;
+			const el = copy(source, stylesPage(source) ? (e) => (loaded = new Promise((done) => (e.addEventListener('load', done, { once: true }), e.addEventListener('error', done, { once: true }), setTimeout(done, SHEET_WAIT)))) : undefined);
+			if (loaded) sheets.push(loaded);
 			if (source.localName === 'script' && !source.hasAttribute('async')) el.async = false;
 			// What kept its place goes back to it, so the styles after it still win.
 			const at = source.getAttribute(${scriptString(CONSENT_SLOT_ATTR)});
@@ -172,6 +179,10 @@ export function consentScript(key: string, policy: string): string {
 				await after(source);
 				continue;
 			}
+			// Stylesheets load side by side; a script waits for those above it.
+			await Promise.all(sheets);
+			sheets = [];
+			if (choice !== 'accept') return;
 			const type = typeOf(source);
 			const external = source.hasAttribute('src');
 			// Deferred scripts and modules not marked async come after the rest; a blocking external script joins the ordered
@@ -182,6 +193,7 @@ export function consentScript(key: string, policy: string): string {
 			else if (runs && external && !source.hasAttribute('async')) inOrder(source);
 			else await after(source);
 		}
+		await Promise.all(sheets);
 		for (const source of later) {
 			if (choice !== 'accept') return;
 			if (source.hasAttribute('src')) inOrder(source);

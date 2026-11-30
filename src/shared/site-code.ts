@@ -175,23 +175,27 @@ const STYLESHEET_SWAP = /^(?:this\.onload=null;)?this\.(?:rel=(['"])stylesheet\1
 /** Link relations that reach out to another server, or fetch code, before anything on the page asks for it. */
 const REACHES = new Set(['preconnect', 'dns-prefetch', 'prefetch', 'prerender', 'modulepreload']);
 
-/** The stand-in for the website's own address, to tell an address on the website from one on another server. */
-const OWN_ORIGIN = 'https://so-self.invalid';
+/** The stand-in for the website's own host, to tell an address on the website from one on another server. */
+const OWN_HOST = 'so-self.invalid';
 
 /**
  * Whether an address in head markup asks another server for something, resolved as a browser resolves it (white space,
  * backslashes and "//host" among them). A full address counts even when it is the Public URL's own: the website can
- * be served from elsewhere. One spelt with a named character reference before its query (https&colon;//…) is the
- * browser's to read, so it counts too.
+ * be served from elsewhere. It is read as on an HTTPS page and on an HTTP one ("https:host/…" names another server
+ * only on the second). One spelt with a named character reference before its query (https&colon;//…), or one that
+ * cannot be read here (a numeric reference the browser reads as another character), is the browser's to read, so it
+ * counts too.
  */
 function elsewhere(href: string): boolean {
   const address = decodedAttr(href);
   if (/&[a-z][a-z0-9]*;/i.test(address.split(/[?#]/)[0])) return true;
   try {
-    const url = new URL(address, `${OWN_ORIGIN}/`);
-    return /^https?:$/.test(url.protocol) && url.origin !== OWN_ORIGIN;
+    return ['https:', 'http:'].some((page) => {
+      const url = new URL(address, `${page}//${OWN_HOST}/`);
+      return /^https?:$/.test(url.protocol) && url.host !== OWN_HOST;
+    });
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -235,7 +239,8 @@ const comparedAttr = ({ attrs }: HeadElement, name: string) => decodedAttr(attrs
 function mayStyle(el: HeadElement): boolean {
   if (el.name !== 'link') return el.name === 'style';
   const rel = comparedAttr(el, 'rel');
-  return rel.includes('&') || rel.split(/[\t\n\f\r ]+/).includes('stylesheet') || comparedAttr(el, 'as') === 'style';
+  // A handler can make any link a stylesheet (this.rel='stylesheet').
+  return el.attrs.has('onload') || rel.includes('&') || rel.split(/[\t\n\f\r ]+/).includes('stylesheet') || comparedAttr(el, 'as') === 'style';
 }
 
 /** The name of the <meta> that keeps a held stylesheet's place, and the attribute on the held element that names it. */

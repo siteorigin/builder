@@ -255,7 +255,7 @@ describe('asking visitors for consent', () => {
   const slot = (n: number) => `<meta name="so-consent-slot" content="${n}">`;
   const GTM = '<script>(function(w,d){w.dataLayer=w.dataLayer||[];})(window,document);</script>';
 
-  it('holds back the head code’s scripts and early connections, and loads the rest at once', () => {
+  it('holds back the head code’s scripts, early connections and outside stylesheets, and loads the rest at once', () => {
     const code = [
       VERIFY,
       LD,
@@ -323,13 +323,19 @@ describe('asking visitors for consent', () => {
       'href="ht&#9;tps://cdn.example.net/a.css"',
       'href="&#104;ttps://cdn.example.net/a.css"',
       'href="https&colon;//cdn.example.net/a.css"',
-      'href="&sol;&sol;cdn.example.net/a.css"'
+      'href="&sol;&sol;cdn.example.net/a.css"',
+      // Another server on a page served over HTTP, or over HTTPS, alone.
+      'href="https:cdn.example.net/a.css"',
+      'href="https:/cdn.example.net/a.css"',
+      'href="http:cdn.example.net/a.css"',
+      // A reference the browser reads as another character (an em dash) than its number says.
+      'href="https://cdn&#151;example.net/a.css"'
     ];
     for (const href of outside) {
       for (const rel of ['rel="stylesheet"', 'rel="alternate STYLESHEET"', 'rel="preload" as="style"', 'rel="preload" as="font" crossorigin']) {
         const link = `<link ${rel} ${href}>`;
         expect(headCodeByConsent(link).waits, link).toContain(href);
-        expect(headCodeByConsent(link).now, link).not.toContain('cdn.example.net');
+        expect(headCodeByConsent(link).now, link).toBe(rel.includes('font') ? '' : slot(0));
       }
     }
     // The site's own files, and addresses that ask no server for anything, load at once.
@@ -339,6 +345,8 @@ describe('asking visitors for consent', () => {
         expect(headCodeByConsent(link), link).toEqual({ now: link, waits: '' });
       }
     }
+    // What may style the page keeps its place: a <style> with a handler, and a preload its handler makes a stylesheet.
+    for (const held of ['<style onload="this.onload=null">a{}</style>', `<link rel="preload" as="fetch" href="/a.css" onload="this.rel='stylesheet'">`]) expect(headCodeByConsent(held).now, held).toBe(slot(0));
     // A link that fetches nothing early stays, wherever it points.
     const canonical = '<link rel="canonical" href="https://example.com/">';
     expect(headCodeByConsent(canonical)).toEqual({ now: canonical, waits: '' });
@@ -348,7 +356,9 @@ describe('asking visitors for consent', () => {
     const s = run(fresh(), { type: 'site.update', headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">', privacyConsent: true });
     expect(showsConsent(s.site)).toBe(true);
     const head = publishedHead(s);
+    expect(head.indexOf('<template')).toBeGreaterThan(0);
     expect(head.slice(0, head.indexOf('<template'))).not.toContain('fonts.googleapis.com');
+    expect(head.slice(head.indexOf('<template'), head.indexOf('</template>'))).toContain('fonts.googleapis.com');
     // Without the setting it loads where it stands, with no slot.
     expect(publishedHead(run(s, { type: 'site.update', privacyConsent: false }))).toBe('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">');
   });
