@@ -41,7 +41,7 @@ const MP3_BITRATES: Record<string, number[]> = {
 };
 const MP3_RATES: Record<number, number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
 
-interface Mp3Frame {
+export interface Mp3Frame {
   /** 3 for MPEG-1, 2 for MPEG-2, 0 for MPEG-2.5, as the header codes them. */
   version: number;
   bitrate: number;
@@ -52,7 +52,7 @@ interface Mp3Frame {
 }
 
 /** The MPEG Layer III frame whose header starts at `at`, or null when there is none. */
-function mp3Frame(buf: Buffer, at: number): Mp3Frame | null {
+export function mp3Frame(buf: Buffer, at: number): Mp3Frame | null {
   if (at + 4 > buf.length || buf[at] !== 0xff || (buf[at + 1] & 0xe0) !== 0xe0) return null;
   const version = (buf[at + 1] >> 3) & 3;
   const layer = (buf[at + 1] >> 1) & 3;
