@@ -238,10 +238,14 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
   });
 
-  it('has Netlify’s own adapter, which takes a full site and its variables once the app can build one', async () => {
+  it('has Netlify’s own adapter, which takes a full site and its variables when the app can build one', async () => {
     const c = new Controller(() => null);
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
+    // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    // No builder for a full site: static only, and no variables.
+    c.hostingServerBuilder = null;
     expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false } } });
     c.hostingServerBuilder = fixtureServerBuilder();
     expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
