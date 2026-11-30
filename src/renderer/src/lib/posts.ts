@@ -3,12 +3,13 @@
  * Plain functions over the project, tested without a renderer; the panel and the writer call them.
  */
 import { TEXT_LIMITS } from '@shared/text-limits';
-import type { Collection, EntryDoc, ProjectState } from '@shared/types';
+import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
-import { fold } from './fold';
+import { fold, folded } from './fold';
+import { richTextToPlain } from '@shared/richtext';
 import { entryLinkUses } from '@engine/page-links';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { deleteDestinations } from './content';
@@ -35,11 +36,17 @@ export const POST_STATUSES: Array<{ id: PostStatus; label: string }> = [
   { id: 'drafts', label: 'Drafts' }
 ];
 
-/** What the list narrows to besides its words: posts on the website or drafts, and posts filed under one category. */
+/** What the list narrows to besides its words: posts on the website or drafts, and posts filed under one term of a grouping. */
 export interface PostFilter {
   status?: PostStatus;
-  /** A term ID of the collection's categories; empty or absent for every post. */
-  category?: string;
+  /** A term of one of the collection's groupings (categories, tags or its own); absent for every post. */
+  grouping?: PostGrouping;
+}
+
+/** One term of one grouping, as the list's grouping filter chooses it. */
+export interface PostGrouping {
+  taxonomyId: string;
+  termId: string;
 }
 
 /** One post as the list shows it. */
@@ -49,14 +56,23 @@ export interface PostRow {
   date: string;
   draft: boolean;
   route: string;
-  /** While finding: the first of title, address, author and excerpt that has the words (the list shows that field). */
+  /** While finding: the first of the fields (PostField) that has the words (the list shows that field). */
   matched?: PostField;
-  /** While finding, the text of the field that matched, as written (the byline, the address or slug, the excerpt). */
+  /**
+   * While finding, the text that matched, as written (the byline, the address or slug, the excerpt, a term's name, a
+   * field's value). Long text (the post's own, a rich text field) is the part around the first match.
+   */
   matchedText?: string;
+  /** While finding by a grouping or a field: its name ("Tags", "Instructor"). */
+  matchedLabel?: string;
 }
 
-/** The fields the find looks in, in the order a match is reported. */
-export type PostField = 'title' | 'route' | 'author' | 'excerpt';
+/**
+ * The fields the find looks in, in the order a match is reported: the title, the address, the byline and the excerpt,
+ * then the post's own text, the terms it is filed under (their names or addresses) and its field values.
+ */
+export type PostField = 'title' | 'route' | 'author' | 'excerpt' | 'body' | 'terms' | 'values';
+const POST_FIELDS = ['title', 'route', 'author', 'excerpt'] as const;
 
 /** The longest title an entry takes (entry.create and entry.update). */
 export const MAX_POST_TITLE = 200;
@@ -138,16 +154,151 @@ export function postShown(state: ProjectState, workspace: 'write' | 'preview', p
   return { kind: 'post', ref: null, title: collection ? collection.settings.name : 'Content', draft: false };
 }
 
-/** Text as the find compares it, character by character as the list's marks do (lib/fold). */
-const words = (s: unknown) => (typeof s === 'string' ? fold(s) : '');
 
-/** Whether a post is one the filter keeps: of the chosen status, and filed under the chosen category. */
+/** Whether a post is filed under a term of a grouping. */
+export function filedUnder(e: EntryDoc, g: PostGrouping): boolean {
+  const ids: unknown = e.terms && typeof e.terms === 'object' && Object.hasOwn(e.terms, g.taxonomyId) ? e.terms[g.taxonomyId] : undefined;
+  return Array.isArray(ids) && ids.includes(g.termId);
+}
+
+/** Whether a post is one the filter keeps: of the chosen status, and filed under the chosen term. */
 function kept(e: EntryDoc, filter: PostFilter): boolean {
   const draft = e.draft !== false;
   if ((filter.status === 'published' && draft) || (filter.status === 'drafts' && !draft)) return false;
-  if (!filter.category) return true;
-  const ids: unknown = e.terms && typeof e.terms === 'object' && Object.hasOwn(e.terms, 'categories') ? e.terms.categories : undefined;
-  return Array.isArray(ids) && ids.includes(filter.category);
+  return !filter.grouping || filedUnder(e, filter.grouping);
+}
+
+/**
+ * Text as the find compares it. Short text (a title, a name, a value) is kept for the next keystroke, since a project's
+ * names and values are compared on every one; longer text is folded each time rather than held.
+ */
+const foldedWords = new Map<string, string>();
+const KEPT_WORDS = 20_000;
+function words(s: unknown): string {
+  if (typeof s !== 'string') return '';
+  if (s.length > 120) return fold(s);
+  let f = foldedWords.get(s);
+  if (f === undefined) {
+    if (foldedWords.size >= KEPT_WORDS) foldedWords.clear();
+    foldedWords.set(s, (f = fold(s)));
+  }
+  return f;
+}
+
+/**
+ * Long text as the find reads it: on one line, folded once for every keystroke after the first (rich text is kept as it
+ * was until it changes, and an entry's change gives it new blocks).
+ */
+interface Searchable {
+  text: string;
+  folded: string;
+  /** For each folded unit, the index of the character (as [...text] counts them) it came from. */
+  at: number[];
+}
+const searchable = (text: string): Searchable => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const f = folded(line);
+  return { text: line, folded: f.text, at: f.at };
+};
+const plainOf = new WeakMap<object, Searchable>();
+function richSearchable(blocks: RichText): Searchable {
+  let s = plainOf.get(blocks);
+  if (!s) {
+    let plain = '';
+    try {
+      plain = richTextToPlain(blocks);
+    } catch {
+      // Blocks not as they should be are found by none of their words, and never stop the rest being found.
+    }
+    plainOf.set(blocks, (s = searchable(plain)));
+  }
+  return s;
+}
+
+/** How much of long text around its first match the list is given: a little before it, and the rest of a line or two after. */
+const BEFORE = 40;
+const AFTER = 120;
+/** The part of long text around where `q` (folded) is first found in it, with … where it was cut. */
+function around(s: Searchable, q: string): string | undefined {
+  // Its spaces as the text's own are: one between words.
+  q = q.replace(/\s+/g, ' ');
+  const i = s.folded.indexOf(q);
+  if (i < 0) return undefined;
+  const at = s.at;
+  const chars = [...s.text];
+  const start = at[i];
+  const end = at[i + q.length - 1] + 1;
+  const from = Math.max(0, start - BEFORE);
+  const to = Math.min(chars.length, Math.max(end, start + AFTER));
+  return `${from > 0 ? '…' : ''}${chars.slice(from, to).join('')}${to < chars.length ? '…' : ''}`;
+}
+
+/** The words a field's value is found by: its text, an option's name, a link's address, a picture's description, the titles of the entries it names. */
+function valueWords(field: CollectionFieldSchema, v: unknown, collections: Record<string, Collection>): Array<string | Searchable> {
+  const str = (x: unknown) => (typeof x === 'string' && x.trim() ? [x] : []);
+  switch (field.type) {
+    case 'string':
+    case 'date':
+      return str(v);
+    case 'number':
+      return typeof v === 'number' && Number.isFinite(v) ? [String(v)] : [];
+    case 'enum': {
+      const option = Array.isArray(field.options) ? field.options.find((o) => o?.value === v) : undefined;
+      return [...str(option?.label), ...(option?.label === v ? [] : str(v))];
+    }
+    case 'richtext':
+      return Array.isArray(v) ? [richSearchable(v as RichText)] : str(v);
+    case 'link': {
+      const l = v && typeof v === 'object' ? (v as { type?: unknown; target?: unknown }) : undefined;
+      // What is written in it: an address, an email address, a number or an anchor; the rest name things by their IDs.
+      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel' || l.type === 'anchor') ? str(l.target) : [];
+    }
+    case 'image':
+      return v && typeof v === 'object' ? str((v as { alt?: unknown }).alt) : [];
+    case 'gallery':
+      return Array.isArray(v) ? v.flatMap((x) => (x && typeof x === 'object' ? [...str(x.caption), ...str(x.image?.alt)] : [])) : [];
+    case 'reference': {
+      // The entries it names, by their titles as they are now.
+      const target = typeof field.collection === 'string' && Object.hasOwn(collections, field.collection) ? collections[field.collection] : undefined;
+      const ids = Array.isArray(v) ? v : [v];
+      return target ? ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(target.entries, id) ? str(target.entries[id]?.title) : [])) : [];
+    }
+    default:
+      return [];
+  }
+}
+
+/** Where `q` (folded, not empty) is found in a post beyond its title, address, byline and excerpt: its text, its terms, then its field values. */
+function deepMatch(collection: Collection, e: EntryDoc, q: string, collections: Record<string, Collection>): { field: PostField; text: string; label?: string } | undefined {
+  if (Array.isArray(e.body)) {
+    const text = around(richSearchable(e.body), q);
+    if (text !== undefined) return { field: 'body', text };
+  }
+  const taxonomies = collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? collection.settings.taxonomies : {};
+  const terms = e.terms && typeof e.terms === 'object' ? e.terms : {};
+  for (const [tax, t] of Object.entries(taxonomies)) {
+    const ids: unknown = Object.hasOwn(terms, tax) ? terms[tax] : undefined;
+    if (!Array.isArray(ids) || !t?.terms || typeof t.terms !== 'object') continue;
+    const label = typeof t.label === 'string' && t.label ? t.label : tax;
+    for (const id of ids) {
+      if (typeof id !== 'string' || !Object.hasOwn(t.terms, id)) continue;
+      const name = typeof t.terms[id]?.label === 'string' && t.terms[id].label ? t.terms[id].label : id;
+      // Its name, or its address ("memory-models"), said beside its name when only that has the words.
+      if (words(name).includes(q)) return { field: 'terms', text: name, label };
+      if (words(id).includes(q)) return { field: 'terms', text: name === id ? id : `${name} (${id})`, label };
+    }
+  }
+  const fields = collection.settings.fields && typeof collection.settings.fields === 'object' ? collection.settings.fields : {};
+  const values = e.values && typeof e.values === 'object' ? e.values : {};
+  for (const [name, field] of Object.entries(fields)) {
+    if (!field || typeof field !== 'object' || !Object.hasOwn(values, name)) continue;
+    const label = typeof field.label === 'string' && field.label ? field.label : name;
+    for (const w of valueWords(field, values[name], collections)) {
+      const text = typeof w === 'string' ? (words(w).includes(q) ? w : undefined) : around(w, q);
+      if (text !== undefined) return { field: 'values', text, label };
+    }
+  }
+  return undefined;
 }
 
 /** How many of a collection's posts are published and how many are drafts, for the status filter. */
@@ -158,25 +309,28 @@ export function postCounts(collection: Collection): Record<PostStatus, number> {
 }
 
 /**
- * The collection's posts that match `query` (in the title, address, author or excerpt, ignoring case) and `filter`, in
- * `sort`'s order. Ties keep the collection's own order, so rows never trade places on their own.
+ * The collection's posts that match `query` (in the title, address, author, excerpt, text, terms or field values,
+ * ignoring case and accents) and `filter`, in `sort`'s order. Ties keep the collection's own order, so rows never trade
+ * places on their own. `collections` are the project's, for the titles of the entries a reference field names.
  */
-export function postRows(collection: Collection, query: string, sort: PostSort, filter: PostFilter = {}): PostRow[] {
+export function postRows(collection: Collection, query: string, sort: PostSort, filter: PostFilter = {}, collections: Record<string, Collection> = {}): PostRow[] {
   const q = words(query.trim());
   const ordered = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && kept(e, filter));
   const rank = new Map(ordered.map((e, i) => [e.id, i]));
   // The address as the writer shows it ("/blog/winter-hours/"), so a pasted address finds its post.
-  const fields = (e: EntryDoc): Record<PostField, unknown> => ({ title: e.title, route: entryRoute(collection, e) ?? e.slug, author: e.author, excerpt: e.excerpt });
-  const matchOf = (e: EntryDoc): PostField | undefined => {
+  const fields = (e: EntryDoc): Record<(typeof POST_FIELDS)[number], unknown> => ({ title: e.title, route: entryRoute(collection, e) ?? e.slug, author: e.author, excerpt: e.excerpt });
+  const matchOf = (e: EntryDoc): { field: PostField; text: string; label?: string } | undefined => {
     const f = fields(e);
-    return (['title', 'route', 'author', 'excerpt'] as const).find((k) => words(f[k]).includes(q));
+    const k = POST_FIELDS.find((k) => words(f[k]).includes(q));
+    const v = k && f[k];
+    if (k) return { field: k, text: typeof v === 'string' ? v : '' };
+    return deepMatch(collection, e, q, collections);
   };
-  const matched = new Map<string, { field: PostField; text: string }>();
+  const matched = new Map<string, { field: PostField; text: string; label?: string }>();
   if (q)
     for (const e of ordered) {
       const m = matchOf(e);
-      const v = m && fields(e)[m];
-      if (m) matched.set(e.id, { field: m, text: typeof v === 'string' ? v : '' });
+      if (m) matched.set(e.id, m);
     }
   const found = q ? ordered.filter((e) => matched.has(e.id)) : ordered;
   const byRank = (a: EntryDoc, b: EntryDoc) => rank.get(a.id)! - rank.get(b.id)!;
@@ -191,7 +345,9 @@ export function postRows(collection: Collection, query: string, sort: PostSort, 
     date: date(e),
     draft: e.draft !== false,
     route: entryRoute(collection, e) ?? '',
-    ...(matched.has(e.id) ? { matched: matched.get(e.id)!.field, matchedText: matched.get(e.id)!.text } : {})
+    ...(matched.has(e.id)
+      ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)
+      : {})
   }));
 }
 
