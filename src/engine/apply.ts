@@ -1817,7 +1817,11 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   for (const rid of src.rootIds) page.rootIds.push(copySubtree(src, page, rid, state, groups));
   state.pages[id] = page;
   keepSectionLinksOnCopy(state, src.id, page);
-  state.site.pageOrder.splice(state.site.pageOrder.indexOf(src.id) + 1, 0, id);
+  // After the original's whole section: a copy spliced between it and its first child would break the children out of it.
+  const order = state.site.pageOrder;
+  let at = order.indexOf(src.id) + 1;
+  while (src.route !== '/' && at < order.length && state.pages[order[at]]?.route.startsWith(src.route) && order[at] !== src.id) at++;
+  order.splice(at, 0, id);
   return { pageId: id, route: page.route };
 }
 

@@ -376,3 +376,18 @@ describe('what else reads a page’s place', () => {
     expect(pagesTouched([{ type: 'page.update', pageId: 'pg_lookbook', seoTitle: 'Lookbook' }], r.state)).toEqual(new Set(['pg_lookbook']));
   });
 });
+
+describe('duplicating a parent page (#2293)', () => {
+  it('places the copy after the original’s whole section', () => {
+    const s = lookbook();
+    const parent = byTitle(s, 'Lookbook');
+    const { state } = applyOperations(s, [{ type: 'page.duplicate', pageId: parent.id }]);
+    const copy = byTitle(state, 'Lookbook copy');
+    const order = state.site.pageOrder;
+    const i = order.indexOf(parent.id);
+    const kids = Object.values(state.pages).filter((p) => p.route.startsWith(parent.route) && p.id !== parent.id);
+    expect(kids.length).toBeGreaterThan(0);
+    expect(order.slice(i + 1, i + 1 + kids.length).sort()).toEqual(kids.map((k) => k.id).sort());
+    expect(order[i + 1 + kids.length]).toBe(copy.id);
+  });
+});
