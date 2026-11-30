@@ -4,7 +4,7 @@
  * gone and every file of the author's own (a Git repository, CNAME) kept, instead of a second copy nested inside it.
  * A folder SiteOrigin Builder did not export, or a file in it the author made or edited, is never overwritten.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -197,8 +197,9 @@ describe('exporting the website into its earlier export folder', () => {
     expect(inside.message).toMatch(/is inside the website folder “bookshop-site-2”/);
     expect(filesIn(site).some((f) => f.includes('bookshop-site'))).toBe(false);
 
-    // The export folder deleted and made again at the same path is not the one exported.
-    rmSync(site, { recursive: true });
+    // Another folder made at the export's path (the export moved away, so the disk cannot give the new one its
+    // number) is not the one exported.
+    renameSync(site, `${site}-moved`);
     mkdirSync(site);
     env.pick = async () => site;
     const remade = await c.exportStatic('folder');
