@@ -6066,7 +6066,7 @@ export const NOT_FOUND_COMPONENT = `${RUNTIME_DIR}/NotFound.svelte`;
 export const ERROR_PAGE_FILE = 'src/routes/+error.svelte';
 
 /** Where the not-found page's search box sends words, and where each of its recovery links goes, with its label. */
-interface NotFoundRecovery {
+export interface NotFoundRecovery {
   /** The site's search page, while the author asked for the box and the website has one. */
   search: string | null;
   links: Array<{ label: string; route: string }>;
@@ -6075,9 +6075,10 @@ interface NotFoundRecovery {
 /**
  * The not-found page's ways on (src/shared/not-found.ts) as the website has them: the search box only while a published
  * page runs a search from its address, and each recovery link only while its page is published or its collection has an
- * index, so the page never sends a visitor who is already lost to another missing address.
+ * index, so the page never sends a visitor who is already lost to another missing address. The editor's own picture of
+ * the page (Site styles, "How the page reads") reads it too.
  */
-function notFoundRecovery(state: ProjectState): NotFoundRecovery {
+export function notFoundRecovery(state: ProjectState): NotFoundRecovery {
   const search = notFoundSearch(state.site) ? searchPageRoute(state) : null;
   // The collections' indexes are worked out only for a link to one: listing them walks every archive.
   let indexes: Record<string, string> | undefined;

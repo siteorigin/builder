@@ -42,7 +42,7 @@ import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
 import { RedirectsFields } from './RedirectsManager';
-import { NotFoundRecoveryFields } from './NotFoundRecovery';
+import { NotFoundCardWays, NotFoundRecoveryFields } from './NotFoundRecovery';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
@@ -663,6 +663,7 @@ function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (l
           <div className="nf-heading">{phrase('heading')}</div>
           <p className="nf-message">{phrase('message')}</p>
           <span className="nf-link">{phrase('linkLabel')}</span>
+          <NotFoundCardWays state={state} language={language} />
         </div>
       </figure>
     </>
