@@ -182,10 +182,11 @@ async function bound(opts: { node?: boolean } = {}) {
 }
 
 describe('connecting to a hosting provider', () => {
-  it('has Netlify’s own adapter, and none for a provider whose adapter has not landed', () => {
+  it('has Vercel’s and Netlify’s own adapters, and none for a provider whose adapter has not landed', () => {
     const c = new Controller(() => null);
-    expect(Object.keys(c.hostingProviders)).toEqual(['netlify']);
+    expect(Object.keys(c.hostingProviders).sort()).toEqual(['netlify', 'vercel']);
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
+    expect(c.hostingProviders.vercel?.id).toBe('vercel');
   });
 
   it('keeps a token only once the provider accepts it, never says it back, and lists every account and its sites', async () => {
