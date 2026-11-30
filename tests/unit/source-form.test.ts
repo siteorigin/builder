@@ -98,8 +98,8 @@ describe('the Connect dialog’s settings', () => {
       expect(rest).not.toHaveProperty('config.pagination');
     }
     // Another kind of source starts its paging again: a REST query parameter is no GraphQL variable.
-    const restCursor = { ...form, url: 'https://api.example/team', paging: 'cursor' as const, pageParam: 'cursor', cursorPath: 'meta.next' };
-    expect(kindChange(restCursor, 'graphql')).toMatchObject({ adapter: 'graphql', paging: 'none', pageParam: '', cursorPath: '' });
+    const restCursor = { ...form, url: 'https://api.example/team', paging: 'cursor' as const, pageParam: 'cursor', pageSizeParam: 'n', pageSize: '20', pageStart: '0', cursorPath: 'meta.next', nextPath: 'links.next' };
+    expect(kindChange(restCursor, 'graphql')).toEqual({ adapter: 'graphql', paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' });
     expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');

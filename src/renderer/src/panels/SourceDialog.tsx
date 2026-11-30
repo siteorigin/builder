@@ -825,7 +825,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               {form.paging === 'cursor' && (
                 <div className="sd-row">
                   {text('pageParam', 'Cursor variable', 'after', 'The query’s variable each next cursor is sent in, such as $after.')}
-                  {text('cursorPath', 'Where a reply gives the next cursor', 'data.posts.pageInfo.endCursor', 'Reading stops when the hasNextPage beside it is false (hasPreviousPage for a startCursor), or, when the reply has neither, when the cursor ends.')}
+                  {text('cursorPath', 'Where a reply gives the next cursor', 'data.posts.pageInfo.endCursor', 'Read forwards (first and after). Reading stops when the hasNextPage beside it is false or, with no hasNextPage, when the cursor ends.')}
                 </div>
               )}
             </>
