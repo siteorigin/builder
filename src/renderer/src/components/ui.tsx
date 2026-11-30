@@ -1251,8 +1251,13 @@ interface DraftInputProps {
   lang?: string;
   /** The way the field's text runs: a right-to-left language's prose keeps its clause order as it is typed. */
   dir?: 'ltr' | 'rtl' | 'auto';
-  /** Prose (a text's words, a label, a title): typed in the content's language and running its way (ContentLanguageContext), unless `lang` and `dir` say otherwise. */
-  prose?: boolean;
+  /**
+   * Prose (a text's words, a label, a title): typed in the content's language and running its way
+   * (ContentLanguageContext), unless `lang` and `dir` say otherwise. 'auto' for text that may be prose or not (a text
+   * property, a table cell): the content's language, running the way its own text starts, so an address, a number or
+   * a reference stays left to right.
+   */
+  prose?: boolean | 'auto';
 }
 
 /** Text input that commits on blur/Enter and keeps a local draft while focused. `onCommit` returns false when
@@ -1319,7 +1324,7 @@ function DraftField({
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
-  const dir = ownDir ?? (prose ? content?.dir : undefined);
+  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
   // another place): too long to save, or refused by `check`.

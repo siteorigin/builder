@@ -80,7 +80,8 @@ function project() {
     { type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'UNESCO أعلنت.' },
     { type: 'node.insert', owner, parentId: null, index: 1, primitive: 'richtext' },
     { type: 'node.insert', owner, parentId: null, componentId: 'hero.split' },
-    { type: 'shell.localize', part: 'header', language: 'ar' }
+    { type: 'shell.localize', part: 'header', language: 'ar' },
+    { type: 'node.insert', owner, parentId: null, componentId: 'data.table' }
   ]);
   const hero = r.results[2].nodeId as string;
   const linked = applyOperations(r.state, [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'primaryLink', value: { type: 'url', target: 'https://example.com/ar/' } }]).state;
@@ -88,7 +89,7 @@ function project() {
   const ids = (i: number) => r.results[i].nodeId as string;
   const arHeader = (r.results[3] as { nodeIds: string[] }).nodeIds[0];
   const sharedHeader = state.site.shell.header.rootIds.find((id) => id !== arHeader)!;
-  return { state, home: state.site.homePageId, paragraph: ids(0), rich: ids(1), hero: ids(2), arHeader, sharedHeader };
+  return { state, home: state.site.homePageId, paragraph: ids(0), rich: ids(1), hero: ids(2), table: ids(4), arHeader, sharedHeader };
 }
 
 describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to-left page (#2215)', { timeout: 30_000 }, () => {
@@ -97,7 +98,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { state, home, paragraph, rich, hero, arHeader, sharedHeader } = project();
+  const { state, home, paragraph, rich, hero, table, arHeader, sharedHeader } = project();
   const at = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: 'pg_ar' }, instancePath: [], nodeId });
   const inHeader = (nodeId: string): ElementRef => ({ owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId });
 
@@ -161,6 +162,19 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     expect(await address.inputValue()).toBe('https://example.com/ar/');
     await panel.getByRole('button', { name: /^Advanced/ }).click();
     for (const field of [address, panel.locator('input[placeholder="e.g. pricing"]')]) expect(await marks(field)).toEqual({ lang: null, dir: null, runs: 'ltr' });
+  });
+
+  it('types a table’s column names as the page’s prose, and its cells the way their own text starts', async () => {
+    const panel = await show(at(table), 'pg_ar');
+    const names = panel.locator('[data-column] textarea');
+    expect(await names.count()).toBeGreaterThan(0);
+    expect(await marks(names.first())).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
+    await panel.locator('.table-grid-toggle button').first().click();
+    const cell = panel.locator('[data-cell-field] textarea').first();
+    expect(await cell.getAttribute('lang')).toBe('ar');
+    expect(await cell.getAttribute('dir')).toBe('auto');
+    await cell.fill('-120');
+    expect(await cell.evaluate((e) => (e as El).matches(':dir(ltr)'))).toBe(true);
   });
 
   it('types an Arabic page’s title right to left, and keeps its address left to right', async () => {

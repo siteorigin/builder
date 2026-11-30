@@ -128,5 +128,12 @@ describe('Visitor text', () => {
     expect(html).toMatch(/<textarea[^>]* lang="fa"[^>]* dir="rtl"[^>]*>منو<\/textarea>/);
     // Persian has no built-in wording: the field's own wording is Persian, what an empty one uses is English.
     expect(html).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
+    // Arabic has wording of its own: what an empty field uses is Arabic, right to left.
+    const arabic = renderToStaticMarkup(createElement(VisitorTextFields, { state: { site: site({ language: 'ar', visitorText: { ar: { menu: 'القائمة الرئيسية' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>, onCommit: () => true }));
+    expect(arabic).toContain('When empty: <span class="vt-fallback-text" lang="ar" dir="rtl">القائمة</span>');
+    // An English site turned right to left still shows its English fallback left to right.
+    const turned = renderToStaticMarkup(createElement(VisitorTextFields, { state: { site: site({ direction: 'rtl', visitorText: { en: { menu: 'Browse' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>, onCommit: () => true }));
+    expect(turned).toMatch(/<textarea[^>]* lang="en"[^>]* dir="rtl"[^>]*>Browse<\/textarea>/);
+    expect(turned).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
   });
 });

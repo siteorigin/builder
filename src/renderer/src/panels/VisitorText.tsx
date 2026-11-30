@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { directionIn, isLanguageCode, pageLanguage, siteLanguage, type TextDirection } from '@shared/languages';
-import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
+import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
 
 /** The author's wording for one language that this panel edits: all but the not-found page's (Site styles > Not-found page). */
@@ -157,7 +157,8 @@ export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectStat
   const all = state.site.visitorText && typeof state.site.visitorText === 'object' && !Array.isArray(state.site.visitorText) ? state.site.visitorText : {};
   const others = Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code));
   const fallback = visitorTextFor({ visitorText: others }, language);
-  const english = resolveVisitorText({ visitorText: others }, language).english;
+  // Built-in English, or English of the author's own: shown as English, left to right, whichever way the site runs.
+  const english: readonly string[] = code.split('-')[0] === 'en' ? VISITOR_TEXT_KEYS : resolveVisitorText({ visitorText: others }, language).english;
   const changedHere = Object.keys(own).length;
   const showChanged = onlyChanged && (changedHere > 0 || kept.size > 0);
   const needle = query.trim().toLowerCase();

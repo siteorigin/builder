@@ -320,7 +320,7 @@ export function TableEditor({
                                 <div key={c.id} className="table-wrap" data-cell-field={c.id}>
                                   <Field label={columnTitle(c, ci)}>
                                     <DraftInput
-                                      prose
+                                      prose="auto"
                                       id={key(`cell-${r.id}-${c.id}`)}
                                       wrap
                                       className="textarea table-text"
