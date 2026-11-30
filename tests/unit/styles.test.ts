@@ -1178,7 +1178,7 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
   });
 
   it('says nothing where the pair is not set, or for a style that is no pair', () => {
-    expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px' } }), 'paddingBlock')).toEqual({});
+    expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({});
     expect(pairSidesOverridden(own({ base: { gap: '8px', rowGap: '2px' } }), 'gap')).toEqual({});
   });
 });

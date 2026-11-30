@@ -3173,6 +3173,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           styles={changed}
           inherited={original}
           designSizesWin
+          stored={node.styles}
           tokens={tokens}
           allowed={styleSetFor(node)}
           gridChild={gridChild}
