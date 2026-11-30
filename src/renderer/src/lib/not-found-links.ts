@@ -1,7 +1,7 @@
 import type { NotFoundLink } from '@shared/types';
 import { notFoundLinks } from '@shared/not-found';
 import { api, getState, toast } from '../store';
-import { EARLIER_MS, appliesLanded, trackApply, within } from './pending';
+import { EARLIER_MS, appliesLanded, trackApply, within, type ApplyOutcome } from './pending';
 
 /** A row of the not-found page's links, known by where it goes. */
 export const keyOf = (link: NotFoundLink['link']) => `${link.type}:${link.target}`;
@@ -25,8 +25,10 @@ export async function changeNotFoundLinks(
   const opening = getState().snapshot?.workspaceKey;
   // Taken before this change is followed, so it never waits on itself.
   const earlier = appliesLanded();
-  let landed!: () => void;
-  trackApply(new Promise((r) => (landed = () => r({ ok: true }))));
+  let landed!: (o: ApplyOutcome) => void;
+  trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
+  // A refusal is reported by its own save; one never sent because the project could not be read again is this one's.
+  let outcome: ApplyOutcome = { ok: true };
   try {
     await within(earlier, EARLIER_MS);
     let snap = getState().snapshot;
@@ -41,10 +43,14 @@ export async function changeNotFoundLinks(
       if (!r) return false;
       if (r.ok) return true;
       snap = await api.project.snapshot().catch(() => null);
-      if (!snap && getState().snapshot?.workspaceKey === opening) toast('The links were not changed: the project could not be checked again. Try again.', 'error');
+      if (!snap && getState().snapshot?.workspaceKey === opening) {
+        const message = 'The links were not changed: the project could not be checked again. Try again.';
+        toast(message, 'error');
+        outcome = { ok: false, message };
+      }
     }
     return false;
   } finally {
-    landed();
+    landed(outcome);
   }
 }

@@ -1016,9 +1016,12 @@ export function setViewport(width: number) {
  *  project first (lib/pick-gate), so an Undo right after a drag takes back the whole drag. */
 export function trackHistory<T extends ApplyResult | null | undefined>(start: () => Promise<T>): Promise<T> {
   sendPicksAhead();
-  // Typed saves still waiting their turn go first, so an Undo takes back the last field left, never one before it.
-  const ahead = typedTurns.get(getState().snapshot?.workspaceKey ?? '');
-  const run = ahead ? ahead.then(start) : start();
+  // Typed saves still waiting their turn go first, so an Undo takes back the last field left, never one before it; an
+  // edit made after it waits behind it in turn. Never sent once that project has closed: an Undo or Redo names no project.
+  const opening = getState().snapshot?.workspaceKey ?? '';
+  const run = typedTurns.has(opening)
+    ? inTurn(opening, () => (getState().snapshot?.workspaceKey === opening ? start() : Promise.resolve({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'That project is no longer open.' } } as T)))
+    : start();
   trackApply(run.then((r) => ({ ok: !r || r.ok || r.error?.code === 'INVALID_ARGUMENT', message: r?.error?.message })));
   return run;
 }
@@ -1090,8 +1093,10 @@ function sendHistory(action: 'undo' | 'redo', before: ProjectSnapshot | null, co
   historyBusy = true;
   void run.then(
     (r) => {
-      if (r && !r.ok && r.error) toast(r.error.message, 'error');
-      else if (r?.ok && before)
+      // Sent after the author left the project it was for: nothing to say about it in the one open now.
+      if (r && !r.ok && r.error) {
+        if (getState().snapshot?.workspaceKey === before?.workspaceKey) toast(r.error.message, 'error');
+      } else if (r?.ok && before)
         void noticeElsewhere(action, r, before).then((said) => {
           if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey) toast(`Undid “${confirmed.label}”.`, 'info');
         });
@@ -1484,7 +1489,12 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       r = kept.result;
     }
     // Named by the opening of its project, so a change sent just as that project closes never lands in the next.
-    else r = await sendEdit(expectedRevision === undefined ? { operations } : { operations, expectedRevision }, { label, coalesceKey, opening: s.snapshot?.workspaceKey }, typed?.text);
+    else {
+      const send = () => sendEdit(expectedRevision === undefined ? { operations } : { operations, expectedRevision }, { label, coalesceKey, opening: s.snapshot?.workspaceKey }, typed?.text);
+      // Saves still waiting their turn (fields just left, an Undo) go ahead of an edit made after them (a switch flipped
+      // as a field is left). One planned on a revision goes at once, as it was planned: behind them it could only be stale.
+      r = expectedRevision === undefined && typedTurns.has(workspaceKey) ? await inTurn(workspaceKey, send) : await send();
+    }
     if (!r.ok && opts.replanStale && r.error?.code === 'STALE_REVISION') {
       landed({ ok: true });
       return { ...r, workspaceKey };

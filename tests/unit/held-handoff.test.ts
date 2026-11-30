@@ -1594,6 +1594,40 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     expect(undoSaw).toBe('Second field');
   });
 
+  it('sends an edit made after a waiting Undo behind it, and an Undo never once its project has closed', async () => {
+    const { session, about } = await setup([]);
+    let undoSaw: string | undefined;
+    let release = holdNextAnswer();
+    const first = typeAndCommit({ type: 'page.update', pageId: about, description: 'First field' }, 'Change description', 'First field');
+    const undo = store.trackHistory(async () => {
+      undoSaw = session.state.pages[about].seo.title;
+      return null;
+    });
+    // A switch flipped right after Undo: it reaches the project after the Undo, so the Undo never takes it back.
+    const later = store.applyOps([browserTitle(about, 'Flipped after')], 'Change browser title');
+    // Time enough for it to land, were it sent at once.
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await Promise.all([first, undo, later]);
+    expect(undoSaw).not.toBe('Flipped after');
+    expect(session.state.pages[about].seo.title).toBe('Flipped after');
+
+    // Undo pressed while a save waits, then the project left (Leave Anyway) before its turn came: it is never sent.
+    release = holdNextAnswer();
+    const opening = store.getState().snapshot!;
+    const again = typeAndCommit({ type: 'page.update', pageId: about, description: 'Second field' }, 'Change description', 'Second field');
+    let sent = false;
+    const stale = store.trackHistory(async () => {
+      sent = true;
+      return null;
+    });
+    store.setState({ snapshot: { ...opening, workspaceKey: 'another#1' } });
+    release();
+    await again;
+    expect(await stale).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(sent).toBe(false);
+  });
+
   it('checks a cell on the project’s own copy when the window has not heard of the row name saved just ahead of it', async () => {
     const { session, about } = await setup([]);
     const owner = { kind: 'page' as const, id: about };
