@@ -3,7 +3,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { sitePublisher } from '@shared/site-identity';
-import { contentTarget, findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentTarget, findContent, literalResult, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
 
 const PHONE = '+47 22 55 01 90';
 
@@ -109,11 +109,33 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(brand(after)).toBe('Studio 11');
   });
 
+  it('renames first a site named as the address that changes with it, so its header goes on following the name', () => {
+    const s = createStarterState('business', 'Studio 11', false);
+    const brand = (st: ProjectState) => (st.site.shell.header.nodes[st.site.shell.header.rootIds[0]] as InstanceNode).props.siteName;
+    const t = applyOperations(s, [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
+    const chosen = findContent(t, '1').filter((m) => m.field.owner.kind === 'site' && m.field.label !== 'Default description');
+    expect(chosen.map((m) => m.field.label)).toEqual(['Site name', 'Site name', 'Address', 'Address']);
+    const { plan, after } = replaced(t, chosen, '2');
+    expect(plan.operations.slice(0, 2)).toEqual([
+      { type: 'site.update', name: 'Studio 22' },
+      { type: 'site.update', identity: { address: 'Studio 22' } }
+    ]);
+    expect([after.site.name, after.site.identity?.address, brand(after)]).toEqual(['Studio 22', 'Studio 22', 'Studio 22']);
+    // Still the site's name, not words of the header's own: the next rename carries into it.
+    expect(brand(applyOperations(after, [{ type: 'site.update', name: 'Tide' }]).state)).toBe('Tide');
+  });
+
   it('removes an opening period replaced with nothing, reviewed as a change of the hours, and one written as another is kept once', () => {
     const s = business();
     const removed = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), '');
     expect(removed.after.site.identity?.openingHours).toEqual(['Sa 10:00-14:00']);
     expect(removed.plan.changes.filter((c) => c.field.setting?.kind === 'identity').map((c) => [c.before, c.after])).toEqual([['Mo-Fr 09:00-17:00 / Sa 10:00-14:00', 'Sa 10:00-14:00']]);
+    // The dialog's preview of a removal says what the list is left with, not that the field empties.
+    const first = publishedBy(findContent(s, 'Mo-Fr 09:00-17:00'));
+    expect(literalResult(first[0], first, '')).toBe('Sa 10:00-14:00');
+    const both = publishedBy(findContent(s, '0-1'));
+    expect(both.map((m) => m.part)).toEqual(['h0', 'h1']);
+    expect(literalResult(both[1], both, '0–1')).toBe('Mo-Fr 09:00–17:00 / Sa 10:00–14:00');
     const merged = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), 'Sa 10:00-14:00');
     expect(merged.after.site.identity?.openingHours).toEqual(['Sa 10:00-14:00']);
     // Spaced as Published by would not keep it, the number reads back as stored: nothing to change.

@@ -10,6 +10,7 @@ import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spa
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
+import { BUSINESS_DETAILS, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
@@ -600,6 +601,22 @@ function richOf(f: ContentField): RichText {
 /** The runs of a field that search reads. */
 /** A list of lines (the publisher's opening periods), each searched on its own, so no match runs from one into the next. */
 const hoursParts = (lines: unknown[]): Part[] => lines.flatMap((text, i): Part[] => (typeof text === 'string' && text.trim() ? [{ path: `h${i}`, kind: 'text', text }] : []));
+/**
+ * A plain text or address as the chosen matches would literally leave it; undefined for rich text. For a list of lines
+ * (opening periods), the whole list, each line's end marked and one left empty gone, as the edit stores it.
+ */
+export function literalResult(m: ContentMatch, chosen: ContentMatch[], replacement: string): string | undefined {
+  const v = m.field.value as { type?: string; target?: unknown } | string | unknown[];
+  const splice = (text: string, part: string) => {
+    let out = text;
+    for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start)) out = out.slice(0, x.start) + replacement + out.slice(x.end);
+    return out;
+  };
+  if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.map((line, i) => (typeof line === 'string' ? splice(line, `h${i}`) : line))) : undefined;
+  const text = m.part === 't' && typeof v === 'string' ? v : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string' ? (v.type === 'anchor' ? `#${v.target}` : v.target) : undefined;
+  return text === undefined ? undefined : splice(text, m.part);
+}
+
 /** A list of lines as the review shows it, each line's end marked. */
 const shownLines = (lines: unknown[]) => hoursParts(lines).map((p) => shownText(p.text)).join(' / ');
 
@@ -1166,11 +1183,14 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       unplanned(JSON.stringify(['site', 'identity', key]));
     }
   }
-  // The publisher's details change before the site's name: a header a rename gives the new name never reads as the
-  // old address or number, which the details' change would carry into it.
+  // The publisher's details change before the site's name, so a header a rename gives the new name is never read as
+  // an old address or number the details' change carries on. A site named as one of those details is renamed first
+  // instead, so its header is not carried on as that detail and taken for words of its own by the rename.
   const siteOps: EditOperation[] = [];
+  const named = site.name !== undefined && BUSINESS_DETAILS.some((d) => d !== 'openingHours' && Object.hasOwn(identity, d) && typeof state.site.identity?.[d] === 'string' && says(d, state.site.name, state.site.identity[d]!));
+  if (Object.keys(site).length && named) siteOps.push({ type: 'site.update', ...site });
   if (Object.keys(identity).length) siteOps.push({ type: 'site.update', identity });
-  if (Object.keys(site).length) siteOps.push({ type: 'site.update', ...site });
+  if (Object.keys(site).length && !named) siteOps.push({ type: 'site.update', ...site });
   operations.unshift(...siteOps);
   // A change of the publisher's details carries into the sections that show them, their links too (#1368): a link
   // kept alongside a chosen text is kept as that change leaves it, not as it was before.

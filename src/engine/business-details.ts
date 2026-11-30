@@ -65,7 +65,7 @@ const dials = (t: string) => {
 };
 
 /** Whether a text shows `value` as the detail: the same address or hours, however spaced or cased, or the number it dials. */
-function says(detail: BusinessDetail, text: string, value: string): boolean {
+export function says(detail: BusinessDetail, text: string, value: string): boolean {
   if (detail === 'telephone') return PHONE_TEXT.test(text.trim()) && !!dials(text) && dials(text) === dials(value);
   return !!squash(value) && squash(text) === squash(value);
 }
