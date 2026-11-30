@@ -1628,8 +1628,8 @@ const latestOwnSave = new Map<string, number>();
 
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
-/** Typed saves on their way, by opening and field, with the control each was typed in: one this window may already show
- *  the result of before its answer comes (see writeTyped). */
+/** Tentative typed saves on their way (sent as the author paused), by opening and field, with the control each was typed
+ *  in: one this window may already show the result of before its answer comes (see writeTyped). */
 const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
 
 /** A typed edit's fields as they were when typing began: what it is checked against before it is written. */
@@ -1704,8 +1704,9 @@ async function writeTyped(
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
       const asShown = typed.shown !== undefined && typeof now === 'string' && words(now) === words(typed.shown);
-      // Changed by a save of this field from the same control that has not been answered yet (one sent as the author
-      // paused, its project already here): checked again once it is, when it counts as the author's own.
+      // Changed by a save of this field sent as the author paused, from the same control, that has not been answered yet
+      // (its project already here): checked again once it is, when it counts as the author's own. Only those: any other
+      // edit is held at once, as it always has been, so a live session that ends meanwhile still finds it.
       const sending = [...(ownSending.get(field) ?? [])].filter((o) => !o.control || !typed.control || o.control === typed.control);
       if (!typed.review && check.kind === 'changed' && !ownOnly && !ownRowName && sending.length && waited++ < 3) {
         await Promise.all(sending.map((o) => o.sent));
@@ -1719,7 +1720,7 @@ async function writeTyped(
     let answered!: () => void;
     const mine = { sent: new Promise<void>((done) => (answered = done)), control: typed.control };
     const all = ownSending.get(field) ?? new Set();
-    ownSending.set(field, all.add(mine));
+    if (typed.tentative) ownSending.set(field, all.add(mine));
     const settled = () => {
       all.delete(mine);
       if (!all.size && ownSending.get(field) === all) ownSending.delete(field);
