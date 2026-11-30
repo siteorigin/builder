@@ -121,12 +121,13 @@ describe('reading a WordPress export', () => {
     ]);
     // A draft at the source needs no reason.
     expect(summer.draftReason).toBeUndefined();
-    // Pictures: the original of a resized upload, the featured picture, and one not beside the export.
+    // Pictures: the original of a resized upload, the featured picture, and one not beside the export, which keeps its
+    // address for the review to offer downloading (#2131); nothing is fetched while reading.
     expect(source.media).toEqual([
       { key: 'm1', ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: join(dir, 'uploads/2019/03/loaf.jpg') },
       { key: 'm2', ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg', path: join(dir, 'uploads/2019/03/snow.jpg') },
       { key: 'm3', ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png', path: join(dir, 'uploads/2019/04/tart.png') },
-      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder' }
+      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
     ]);
     expect(winter.featured).toBe('m2');
     expect(source.skipped).toEqual(['1 page (“About us”): pages come in only when posts are imported into Posts.', '1 post (“Old post”) in the trash or never started.']);
@@ -373,8 +374,10 @@ describe('planning an import', () => {
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.
-    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder' }]);
+    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
     const preview = postImportPreview('r1', plan);
+    // Offered for downloading, from the old site alone (#2131).
+    expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
     expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 3, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
     expect(preview.posts[0]).toMatchObject({ title: 'Winter workshop & tasting', route: '/blog/winter-workshop/', redirectFrom: '/2019/03/winter-workshop/', pictures: 2, categories: ['News', 'Workshops'], tags: ['Bread'] });
     expect(preview.posts[2].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');

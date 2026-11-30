@@ -193,6 +193,41 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByTestId('post-import-archives-lost').count()).toBe(0);
   });
 
+  it('issue 2131: offers the missing pictures to download, naming the hosts, and downloads only when asked', async () => {
+    const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder' }];
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], { missing, downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
+    p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder' }];
+    p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], downloaded: 0, failed: 0 };
+    await open(p);
+    const offer = page.getByTestId('post-import-download');
+    expect(await offer.getByRole('heading').textContent()).toContain('1 missing picture may still be on the old site');
+    expect(await offer.textContent()).toContain('connects to riverside.example over the internet (HTTPS)');
+    expect(await offer.textContent()).toContain('Nothing is downloaded unless you choose to.');
+    // Opening the review asked for nothing.
+    expect(await page.evaluate('window.__calls')).toEqual([]);
+    // Updating the posts already here offers their pictures too, from each host they name.
+    await page.getByTestId('post-import-update').check();
+    expect(await offer.textContent()).toContain('connects to riverside.example, cdn.example over the internet');
+    const after = preview([post('Autumn'), post('Winter', { existing: true })], {
+      id: 'r2',
+      pictures: 1,
+      missing: [],
+      downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }
+    });
+    after.update!.missing = [{ post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it could not be downloaded: cdn.example answered 404' }];
+    after.update!.downloads = { offered: 0, hosts: [], downloaded: 1, failed: 1 };
+    await page.evaluate((r) => void ((window as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
+    await page.getByTestId('post-import-download-apply').click();
+    await page.getByTestId('post-import-download-result').waitFor();
+    expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', [], 'update']]);
+    expect(await page.getByTestId('post-import-download-result').textContent()).toBe('1 picture was downloaded, and is added to Assets when you import. 1 picture could not be downloaded: it is listed with the pictures left out, with why.');
+    // The result has focus, the choice to update stands, and nothing more is offered.
+    expect(await page.evaluate('document.activeElement?.dataset.testid')).toBe('post-import-download-result');
+    expect(await page.getByTestId('post-import-update').isChecked()).toBe(true);
+    expect(await page.getByTestId('post-import-download-apply').count()).toBe(0);
+    expect(await page.getByTestId('post-import-downloaded').textContent()).toBe(' (1 downloaded from the old site)');
+  });
+
   it('stops only updating when only updating has a problem', async () => {
     const p = preview([post('Autumn'), post('Winter', { existing: true })]);
     p.update!.problems = ['The posts bring 201 new tags, which would give the collection 201: it can have at most 200.'];

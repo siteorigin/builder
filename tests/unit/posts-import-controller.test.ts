@@ -3,7 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +35,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
+const { AdapterError } = await import('../../src/main/sources/registry');
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
 const dirs: string[] = [];
@@ -357,5 +358,110 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     go();
     expect(await stale).toEqual({ ok: false });
     expect(await c.commitPostImport(next.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+  });
+});
+
+describe('downloading a WordPress export’s missing pictures from the old site (#2131)', { timeout: 60_000 }, () => {
+  const MISSING = 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg';
+  /** A fetcher answering `answer` for each address asked, recording each. */
+  const fetcher = (answer: (url: string, signal: AbortSignal) => Promise<{ mime: string; bytes: Uint8Array }>) => {
+    const asked: string[] = [];
+    const fetchImage: NonNullable<InstanceType<typeof Controller>['postMediaFetch']> = async (url, _max, signal, check) => {
+      asked.push(url);
+      const refused = check(url);
+      if (refused) throw new Error(refused);
+      const got = await answer(url, signal);
+      return { ...got, size: got.bytes.byteLength };
+    };
+    return { asked, fetchImage };
+  };
+  const picture = async () => ({ mime: 'image/jpeg', bytes: new Uint8Array(await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 200, b: 60 } } }).jpeg().toBuffer()) });
+  const kept = () => (existsSync(join(env.userData, 'post-reviews')) ? readdirSync(join(env.userData, 'post-reviews')).filter((n) => n.startsWith('media-')) : []);
+
+  it('asks the web for nothing until the author chooses to, then imports the pictures downloaded into Assets', async () => {
+    const c = await open();
+    const { asked, fetchImage } = fetcher(picture);
+    c.postMediaFetch = fetchImage;
+    const key = () => c.snapshot()!.workspaceKey;
+    const first = await review(c, join(await exportFolder(), 'export.xml'));
+    expect(first).toMatchObject({ pictures: 3, missing: [{ ref: MISSING, problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
+    // Reading the export again for its post types asks nothing either.
+    const again = await c.refreshPostImport(first.id, key(), ['post']);
+    if (!again.ok) throw new Error(again.message);
+    expect(asked).toEqual([]);
+
+    const r = await c.refreshPostImport(again.preview.id, key(), ['post'], 'skip');
+    if (!r.ok) throw new Error(r.message);
+    expect(asked).toEqual([MISSING]);
+    expect(r.preview).toMatchObject({ pictures: 4, missing: [], downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 } });
+    expect(kept()).toHaveLength(1);
+    // Read again after downloading, the picture is still the one downloaded: it is not asked for again.
+    const types = await c.refreshPostImport(r.preview.id, key(), ['post']);
+    if (!types.ok) throw new Error(types.message);
+    expect(types.preview).toMatchObject({ pictures: 4, downloads: { downloaded: 1 } });
+    expect(asked).toHaveLength(1);
+
+    const before = Object.keys(c.snapshot()!.state.assets.assets).length;
+    expect(await c.commitPostImport(types.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets).toHaveLength(before + 4);
+    expect(assets.find((a) => a.originalName === 'missing.jpg')).toBeTruthy();
+    const summer = posts(c).find((e) => e.title === 'Summer plans')!;
+    expect(JSON.stringify(summer)).toContain(assets.find((a) => a.originalName === 'missing.jpg')!.id);
+    // Imported, the downloads go.
+    await vi.waitFor(() => expect(kept()).toEqual([]));
+  });
+
+  it('lists each picture that could not be downloaded, with why, and never asks for it again', async () => {
+    const c = await open();
+    const { asked, fetchImage } = fetcher(async () => {
+      throw new AdapterError('image', 'a picture could not be loaded (404)');
+    });
+    c.postMediaFetch = fetchImage;
+    const key = () => c.snapshot()!.workspaceKey;
+    const first = await review(c, join(await exportFolder(), 'export.xml'));
+    const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
+    if (!r.ok) throw new Error(r.message);
+    expect(r.preview).toMatchObject({ pictures: 3, missing: [{ post: 'Summer plans', ref: MISSING, problem: 'it could not be downloaded: riverside.example answered 404' }], downloads: { offered: 0, downloaded: 0, failed: 1 } });
+    expect(r.preview.posts.find((p) => p.title === 'Summer plans')!.notes).toContain(`A picture it shows (${MISSING}) was left out: it could not be downloaded: riverside.example answered 404.`);
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'], 'skip')).toEqual({ ok: false, message: 'There are no pictures to download from the old site.' });
+    expect(asked).toEqual([MISSING]);
+    expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+  });
+
+  it('downloads only what the review offered, whatever the export names when it is read again', async () => {
+    const c = await open();
+    const { asked, fetchImage } = fetcher(picture);
+    c.postMediaFetch = fetchImage;
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = await exportFolder();
+    const first = await review(c, join(dir, 'export.xml'));
+    // The export now names another picture where the offered one was.
+    writeFileSync(join(dir, 'export.xml'), readFileSync(join(dir, 'export.xml'), 'utf8').replace('2019/05/missing.jpg', '2019/05/other.jpg'));
+    const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
+    if (!r.ok) throw new Error(r.message);
+    expect(asked).toEqual([]);
+    // The new one is offered, for the author to choose.
+    expect(r.preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
+  });
+
+  it('stops downloading when the review is canceled, and removes what it downloaded', async () => {
+    const c = await open();
+    const { asked, fetchImage } = fetcher(
+      (_url, signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        })
+    );
+    c.postMediaFetch = fetchImage;
+    const key = () => c.snapshot()!.workspaceKey;
+    const first = await review(c, join(await exportFolder(), 'export.xml'));
+    const downloading = c.refreshPostImport(first.id, key(), ['post'], 'skip');
+    await vi.waitFor(() => expect(asked).toEqual([MISSING]));
+    expect(kept()).toHaveLength(1);
+    c.cancelPostImport(first.id);
+    expect(await downloading).toEqual({ ok: false });
+    await vi.waitFor(() => expect(kept()).toEqual([]));
+    expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: false });
   });
 });
