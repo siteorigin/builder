@@ -237,6 +237,20 @@ describe('making the edited picture', () => {
     await expect(renderEdit(gif, 'image/gif', { rotate: 90 })).rejects.toThrow(/still JPEG, PNG, WebP or AVIF/);
   });
 
+  it('stores a wide-gamut crop with its color profile beside the credits, and export cleanup leaves both', async () => {
+    const dir = temp('project');
+    const jpeg = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 220, b: 20 } } }).withExif({ IFD0: { Artist: 'Ana Field' } }).withIccProfile('p3').jpeg({ quality: 100 }).toBuffer();
+    const { record } = await importAsset(dir, sourceFile('team.jpg', jpeg), []);
+    const stored = await storeImageEdit(dir, record, { rotate: 90, crop: { x: 0, y: 0, width: 32, height: 32 } });
+    const written = readFileSync(join(dir, stored.file));
+    const profile = (await sharp(written).metadata()).icc;
+    expect(profile).toBeDefined();
+    const published = cleanPhoto(written)!;
+    expect(published.device).toBe(false);
+    expect((await sharp(published.data).metadata()).icc?.equals(profile!)).toBe(true);
+    expect(published.credits.tiff?.toString('latin1')).toContain('Ana Field');
+  });
+
   it('stores it beside the source, named as the source is, with the source’s credits and no other metadata', async () => {
     const dir = temp('project');
     const jpeg = await sidewaysJpeg(32, { Artist: 'Ana Field', Copyright: 'Studio North' });

@@ -326,6 +326,8 @@ describe('an index with a design of its own', () => {
     expect(rows.map((r) => r.id)).toEqual(['en_reef', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
     expect(rows[3].loops[0]).toMatchObject({ id: 'en_dune', f0: { href: '/homes/dune-house/' }, f1: 'Dune House' });
     expect(rows[3]).not.toHaveProperty('route');
+    // Searched by what its own design shows: never the facts the ready-made cards would have shown (#2228).
+    expect(rows[3].text).toBe('Dune House\nNorth Coast');
     const index = files.get(`${RUNTIME_DIR}/${browseIndexFile('homes')}`)!;
     expect(index).toContain('"Cliff Cottage"');
     expect(index).not.toContain('Secret Shack');

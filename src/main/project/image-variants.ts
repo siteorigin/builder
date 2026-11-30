@@ -5,10 +5,10 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import sharp, { type Sharp } from 'sharp';
+import sharp, { type Metadata, type Sharp } from 'sharp';
 import { MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type IconSpec, type LibraryReply, type MediaStats, type VariantReply, type VariantRequest } from './media-client';
 import { imageInfo, imageProblem, isAnimatedPng } from './media';
-import { cleanPhoto, creditText, type CreditText } from './photo-metadata';
+import { cleanPhoto, copyColourProfile, creditText, pngWithProfile, type CreditText } from './photo-metadata';
 import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
 import { stampOf } from './stable-read';
 import { sanitizeSvg } from './svg';
@@ -97,6 +97,53 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
 }
 
 /**
+ * The colour profile the copies of a picture keep (copyColourProfile), or null for one whose copies are converted to
+ * sRGB: an sRGB or untagged picture, a CMYK or gray one, or a profile that cannot be carried. One the decoder would
+ * not read back is not carried: the pixels it describes would be shown as sRGB, in the wrong colours. Nor is one in or
+ * near linear light on a picture deeper than the copies' 8 bits, which would leave its shadows a few steps apart.
+ */
+async function keptProfile(meta: Metadata): Promise<Buffer | null> {
+  const profile = meta.icc && (meta.space === 'srgb' || meta.space === 'rgb16') ? copyColourProfile(meta.icc) : null;
+  if (!profile) return null;
+  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#202020' } }).png().toBuffer();
+  const tagged = pngWithProfile(dot, profile);
+  const read = tagged && (await sharp(tagged).metadata().catch(() => null))?.icc;
+  if (!tagged || !read?.equals(profile)) return null;
+  // A dark gray (32) stays dark under a curve made for 8 bits (43 for gamma 1.8, 26 for 2.2); linear light makes it 99.
+  if (meta.depth !== 'uchar' && (await sharp(tagged).raw().toBuffer())[0] > 64) return null;
+  return profile;
+}
+
+/** Whether a picture is one the decoder would not bring to sRGB itself (see toSrgb). */
+const needsConverting = (meta: Metadata) => meta.icc?.toString('latin1', 16, 20) === 'RGB ' && meta.depth === 'ushort' && meta.space === 'rgb16';
+
+/**
+ * `img`, of a picture whose profile is not kept, set to come out in sRGB. The decode of an 8-bit one sees to that
+ * itself, but a 16-bit RGB one with a profile of its own is worked on in Display P3 and would be written in those
+ * samples with nothing to say so: it is converted as it is written, at its full depth, so a profile in linear light
+ * keeps its shadows apart.
+ */
+function toSrgb(img: Sharp, meta: Metadata): Sharp {
+  return needsConverting(meta) ? img.withIccProfile('srgb', { attach: false }) : img;
+}
+
+/**
+ * `img`'s pixels, as its picture stores them rather than converted to sRGB, tagged with `profile` (keptProfile): what
+ * is encoded from the result carries both. An encoder copies a picture's own profile byte for byte, whatever it says
+ * of the device and person behind it, and takes no other for the same pixels, so they are taken out raw and made a
+ * lossless PNG given the cleaned one. (libvips never writes the original here: writing a 16-bit picture's, turned,
+ * into a PNG fails at random.) 8 bits a channel, as the copies are written. Returns an opener, for a pipeline of its
+ * own for each copy.
+ */
+async function inProfile(img: Sharp, profile: Buffer): Promise<() => Sharp> {
+  const { data: samples, info } = await img.keepIccProfile().raw().toBuffer({ resolveWithObject: true });
+  const png = await sharp(samples, { raw: { width: info.width, height: info.height, channels: info.channels }, limitInputPixels: MAX_VARIANT_PIXELS }).png({ compressionLevel: 0 }).toBuffer();
+  const data = pngWithProfile(png, profile);
+  if (!data) throw new Error('The picture could not be written with its color profile.');
+  return () => sharp(data, { limitInputPixels: MAX_VARIANT_PIXELS }).keepIccProfile();
+}
+
+/**
  * Deterministic responsive copies of a still JPEG, PNG, WebP or AVIF. `width` is the displayed width; the copies are
  * turned the way the picture's EXIF orientation says. A picture gets three sets of copies, one per format a page offers:
  *
@@ -105,10 +152,11 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
  * - AVIF the same way, kept only when the whole set is at least 10% smaller than the WebP one (keepsAvif; an AVIF's
  *   own set is always kept). AVIF is not always the smaller: flat graphics and small pictures often favour WebP.
  *
- * JPEG and PNG copies are written without metadata (an export gives them the original's credits); WebP and AVIF ones
- * carry the original's credits, which an export cannot add to them, and nothing else. A modern set that cannot be
- * made is left out whole, so a page never offers a set missing its widest copy. A moving picture (animated PNG or
- * WebP, an AVIF sequence) gets none: a resized copy would be a single frame, and its srcset would mix the moving
+ * Every copy of a wide-gamut picture keeps its colours and its cleaned profile (keptProfile); any other is written in
+ * sRGB. Beyond that profile, JPEG and PNG copies are written without metadata (an export gives them the original's
+ * credits); WebP and AVIF ones carry the original's credits, which an export cannot add to them, and nothing else. A
+ * modern set that cannot be made is left out whole, so a page never offers a set missing its widest copy. A moving
+ * picture (animated PNG or WebP, an AVIF sequence) gets none: a resized copy would be a single frame, and its srcset would mix the moving
  * original with stills. `targets` asks for exactly those copies (making again the ones a library image already
  * lists), each never wider than the picture, with no choosing between sets; one that fails is left out alone.
  */
@@ -123,25 +171,38 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
   const displayed = Math.min(width, meta.autoOrient?.width ?? meta.width ?? width);
   let credits: CreditText | undefined;
   // Each width is decoded, turned and resized once, and the copies at that width are encoded from those pixels (#979):
-  // the same bytes as a pipeline of its own for each copy. Only for an 8-bit RGB picture (its colour profile, if any, is
-  // applied by the decode) of at most a slot of the worker's pixel budget (the pixels of each width are held until its
-  // last copy), whose copies carry no credits (the encoder writes credits onto pixels with no metadata of their own with
+  // the same bytes as a pipeline of its own for each copy. Only for an RGB picture that keeps its profile, or an 8-bit
+  // one (whose profile, if any, the decode applies), of at most a slot of the worker's pixel budget (the pixels of each
+  // width are held until its last copy), whose copies carry no credits (the encoder writes credits onto pixels with no metadata of their own with
   // more EXIF fields than onto the picture's own); and never a PNG copy, which keeps the picture's resolution only when
   // made from the picture.
   credits = creditText(cleanPhoto(buf)?.credits ?? {});
-  const shared = meta.depth === 'uchar' && meta.space === 'srgb' && (meta.channels === 3 || meta.channels === 4) && (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS && !targets && !credits.artist && !credits.copyright && !credits.xmp;
-  const sized = new Map<number, Promise<{ data: Buffer; info: { width: number; height: number; channels: 1 | 2 | 3 | 4 } }>>();
+  const profile = await keptProfile(meta);
+  const shared = (profile !== null || (meta.depth === 'uchar' && meta.space === 'srgb')) && (meta.channels === 3 || meta.channels === 4) && (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS && !targets && !credits.artist && !credits.copyright && !credits.xmp;
+  // Never enlarged: a picture smaller than its header claimed keeps the size it has.
+  const sizedTo = (w: number) => {
+    const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
+    return profile ? img : toSrgb(img, meta);
+  };
+  /** What a copy `w` wide is encoded from, ready to be opened once for each. */
+  const pixels = async (w: number): Promise<() => Sharp> => {
+    if (profile) return inProfile(sizedTo(w), profile);
+    const { data, info } = await sizedTo(w).raw().toBuffer({ resolveWithObject: true });
+    return () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+  };
+  const sized = new Map<number, Promise<() => Sharp>>();
   const pixelsAt = (w: number) => {
     let p = sized.get(w);
-    // Never enlarged: a picture smaller than its header claimed keeps the size it has.
-    if (!p) sized.set(w, (p = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true })));
+    if (!p) sized.set(w, (p = pixels(w)));
     return p;
   };
   const encode = async (t: VariantTarget): Promise<Variant> => {
     let img = shared && t.mime !== 'image/png'
-      ? await pixelsAt(t.width).then(({ data, info }) => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }))
-      : // Never enlarged: a picture smaller than its header claimed keeps the size it has.
-        sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: t.width, withoutEnlargement: true });
+      ? (await pixelsAt(t.width))()
+      : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
+        profile
+        ? (await pixels(t.width))()
+        : sizedTo(t.width);
     if (t.mime === 'image/webp' || t.mime === 'image/avif') img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
     const made = () => tallied(tally, (n, ms) => ((n.encodes++), (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)), () => ENCODE[t.mime](img).toBuffer());
     const data = await (t.mime === 'image/avif' ? inAvifTurn(made) : made());
@@ -188,8 +249,8 @@ export interface WebCopy {
 
 /**
  * A copy of a photo a browser can show and a page can carry: turned the way its orientation says, no larger than
- * WEB_EDGE on its longest side (never enlarged), in sRGB and without metadata. A picture with see-through pixels
- * stays a PNG; any other becomes a JPEG at the quality of the responsive copies. Deterministic.
+ * WEB_EDGE on its longest side (never enlarged), without metadata, in sRGB or, for a wide-gamut photo, in its own
+ * colours with its cleaned profile (keptProfile). A picture with see-through pixels stays a PNG; any other becomes a JPEG at the quality of the responsive copies. Deterministic.
  */
 export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, tally?: Tally): Promise<WebCopy> {
   const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' });
@@ -199,9 +260,15 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   const shown = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
   // Exactly the size webCopySize gives (as an import review shows it), never enlarged.
   const size = webCopySize(shown.width, shown.height, maxEdge);
-  const img = open().autoOrient();
-  if (size.width !== shown.width || size.height !== shown.height) img.resize({ width: size.width, height: size.height, fit: 'fill' });
-  const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), () => (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true }));
+  const turnedAndSized = () => {
+    const img = open().autoOrient();
+    return size.width !== shown.width || size.height !== shown.height ? img.resize({ width: size.width, height: size.height, fit: 'fill' }) : img;
+  };
+  const profile = await keptProfile(meta);
+  const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), async () => {
+    const img = profile ? (await inProfile(turnedAndSized(), profile))() : toSrgb(turnedAndSized(), meta);
+    return (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
+  });
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
 }
 
@@ -226,8 +293,8 @@ export interface EditedPicture {
 
 /**
  * A library image cropped and turned (#1932): turned the way its orientation says, then clockwise by the edit's turn,
- * then cut to its crop (in the turned picture's pixels), and written in its own format in sRGB without metadata. A WebP
- * or AVIF carries its source's credits from here; a JPEG's or PNG's are added after, as a web-sized copy's are. Still
+ * then cut to its crop (in the turned picture's pixels), and written in its own format without metadata, in sRGB or,
+ * for a wide-gamut picture, in its own colours with its cleaned profile (keptProfile). A WebP or AVIF carries its source's credits from here; a JPEG's or PNG's are added after, as a web-sized copy's are. Still
  * pictures only: a moving one is refused, as is a crop outside the turned picture. Deterministic.
  */
 export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tally?: Tally): Promise<EditedPicture> {
@@ -242,6 +309,8 @@ export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tal
   let img = open().autoOrient();
   if (edit.rotate) img = img.rotate(edit.rotate);
   if (c) img = img.extract({ left: c.x, top: c.y, width: c.width, height: c.height });
+  const profile = await keptProfile(meta);
+  img = profile ? (await inProfile(img, profile))() : toSrgb(img, meta);
   if (mime === 'image/webp' || mime === 'image/avif') img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)), () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true }));
   return { data, width: info.width, height: info.height, source };
@@ -311,6 +380,13 @@ export async function renderSiteIcons(buf: Buffer, mime: string, icons: IconSpec
     if (edge > 0) density = Math.min(2400, Math.max(72, Math.ceil((72 * largest) / edge)));
   }
   const clear = { r: 0, g: 0, b: 0, alpha: 0 };
+  // A picture that needs converting (toSrgb) is converted before it is fitted and filled, so the background asked for
+  // is never taken for the picture's colours.
+  if (mime !== 'image/svg+xml') {
+    const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0 });
+    const meta = await open().metadata();
+    if (needsConverting(meta)) buf = await toSrgb(open().autoOrient(), meta).png().toBuffer();
+  }
   const square = (size: number, background?: string) => {
     const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0, ...(density ? { density } : {}) })
       .autoOrient()

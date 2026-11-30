@@ -31,7 +31,7 @@ const ENTRY = [
   'window.chosen = [];',
   'function Host() {',
   "  const [stack, setStack] = useState(\"system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif\");",
-  "  return h(FontSelect, { id: 'font', label: 'Display font', importable: 'Display font', state, stack, onChoose: (next) => { window.chosen.push(next); setStack(next); } });",
+  "  return h(FontSelect, { id: 'font', label: 'Display font', importable: 'Display font', exclude: window.__exclude, state, stack, onChoose: (next) => { window.chosen.push(next); setStack(next); } });",
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -125,14 +125,14 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const open = async () => {
+  const open = async (exclude?: string) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__exclude = ${JSON.stringify(exclude ?? null) ?? 'null'} ?? undefined;</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#font').waitFor();
@@ -194,6 +194,28 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
       { source: 'bundled', id: 'noto-sans-jp' },
       { source: 'fontsource', id: 'source-code-pro' }
     ]);
+  });
+
+  it('never offers the family being replaced, in the list or the library dialog, under its own name or a theme font’s (#2328)', async () => {
+    await open('Fira Code');
+    expect(await page.locator('#font optgroup[label^="Font library"] option').allTextContents()).not.toContainEqual(expect.stringContaining('Fira Code'));
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = () => page.getByRole('dialog', { name: 'Font library' });
+    await dialog().waitFor();
+    const rows = () => dialog().locator('[data-font-library]').allTextContents();
+    expect(await rows()).not.toContainEqual(expect.stringContaining('Fira Code'));
+    expect(await rows()).toContainEqual(expect.stringContaining('Source Code Pro'));
+    await dialog().getByRole('radio', { name: 'All of Fontsource' }).click();
+    await expect.poll(rows).toContainEqual(expect.stringContaining('Zeta Sans'));
+    expect(await rows()).not.toContainEqual(expect.stringContaining('Fira Code'));
+    await page.context().close();
+    // The theme's Inter is left out by the family it declares.
+    await open(inter.family);
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    await dialog().getByRole('radio', { name: 'All of Fontsource' }).click();
+    await expect.poll(rows).toContainEqual(expect.stringContaining('Zeta Sans'));
+    expect(await rows()).not.toContainEqual(expect.stringMatching(/^Inter\b/));
+    expect(await calls()).toEqual([]);
   });
 
   it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {

@@ -26,8 +26,29 @@ export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<Local
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]2b(?![a-z0-9])(?![^\\/]*[\\/])/i,
     profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-2B', tokens: 262_144 } }
+  },
+  // Qwen3.5-0.8B has the 2B's attention layers, so the same context costs the same cache.
+  {
+    match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]0\.8b(?![a-z0-9])(?![^\\/]*[\\/])/i,
+    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 } }
+  },
+  // Qwen3.5-4B keeps about 32 KiB a token in f16, so a quarter of its native context holds the cache near 2 GiB.
+  {
+    match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]4b(?![a-z0-9])(?![^\\/]*[\\/])/i,
+    profile: { contextWindow: 65_536, maxOutput: 16_384, capacity: { name: 'Qwen3.5-4B', tokens: 262_144 } }
   }
 ];
+
+/**
+ * Model families whose chat template opens the `<think>` block in the prompt, so a reply starts inside the reasoning
+ * and only its `</think>` shows where the answer begins. Qwen3-Coder and Qwen3's 2507 instruct models do not reason. Only
+ * the last part of a path counts, as for the profiles.
+ */
+const THINKS_IN_PROMPT = /(?<![a-z0-9])(?:qwen[-_]?3(?![0-9])(?![-_]?coder)(?![^\\/]*instruct[-_]?2507)|qwq|deepseek[-_]?r1(?![0-9]))(?![^\\/]*[\\/])/i;
+
+export function thinksInPrompt(id: string): boolean {
+  return THINKS_IN_PROMPT.test(id);
+}
 
 export function localModelProfile(id: string, profiles = LOCAL_MODEL_PROFILES): LocalModelProfile {
   return { ...DEFAULT_LOCAL_PROFILE, ...profiles.find((p) => p.match.test(id))?.profile };

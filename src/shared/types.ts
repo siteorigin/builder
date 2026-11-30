@@ -1897,8 +1897,9 @@ export interface CollectionDoc {
 }
 
 /**
- * What visitors can do on a collection's index: search its entries' titles and excerpts, filter them (`filters`) and
- * sort them (`sort`), by fields named as queries name them (`terms.<grouping>`, `field.<name>`, `title`, `publishedAt`).
+ * What visitors can do on a collection's index: search its entries' titles, excerpts, categories, the facts its
+ * ready-made cards show and the options its filters show, filter them (`filters`) and sort them (`sort`), by fields
+ * named as queries name them (`terms.<grouping>`, `field.<name>`, `title`, `publishedAt`).
  */
 export interface CollectionBrowse {
   search?: boolean;

@@ -33,7 +33,7 @@ import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
-import { blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type DraftLink, type FormNameClash } from '@generator/checks';
+import { blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, installedFonts, usedPackFonts } from '@catalogue/fonts';
 import { codeNeeds } from './definitions';
@@ -1063,41 +1063,76 @@ export function headingDiagnostics(state: ProjectState, keep: Keeper = freshKeep
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     if (page) append(out, keep.tree({ owner: { kind: 'page', id }, tree: page, label: page.title }, 'headings', () => pageHeadingDiagnostics(state, id, page)));
   }
+  // The collection entry and index layouts the website shows: every entry's or index page's outline starts from them.
+  for (const t of websiteTrees(publishedState(state))) {
+    if (t.owner.kind !== 'template' && t.owner.kind !== 'archive') continue;
+    const owner = t.owner;
+    append(out, keep.tree(t, 'headings', () => outlineDiagnostics(owner, t.label, layoutOutline(state, owner))));
+  }
   return out;
 }
 
 /** The heading outline of the page listed as `id`, as headingDiagnostics reports it. */
 function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc): Diagnostic[] {
-  const out: Diagnostic[] = [];
-  const owner = { kind: 'page', id };
   // The shared header and footer never count toward a page's review: they are left out of the walk.
-  const { outline, review } = pageHeadings(state, id, { shell: false });
-  if (review.missingTitle)
-    out.push({ severity: 'warning', code: 'HEADING_MISSING_H1', message: `${page.title}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`, owner });
-  if (review.extraTitles) {
-    const titles = review.titles.map((i) => outline[i]);
-    const names = listed([...new Set(titles.map((h) => headingQuote(h.text)))]);
-    const lead = titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
-    const second = titles[1] ?? titles[0];
+  const found = pageHeadings(state, id, { shell: false });
+  return [...outlineDiagnostics({ kind: 'page', id }, page.title, found), ...emptyHeadingDiagnostics(state, found.outline, page.title, page)];
+}
+
+/** How a heading is named in a warning: its words, or in a collection's layout, the entry's field it shows. */
+const headingName = (h: OutlineHeading) => (!h.text && h.field ? `the entry’s ${h.field.toLowerCase()}` : headingQuote(h.text));
+
+/** A page's or a collection layout's heading review, as warnings naming the heading to change and where it is. */
+function outlineDiagnostics(owner: OwnerRef, label: string, { outline, review }: { outline: OutlineHeading[]; review: HeadingReview }): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const page = owner.kind === 'page';
+  if (review.missingTitle) {
+    // A layout's warning leads to the heading that could be its title; a page's outline says which.
+    const first = page ? undefined : outline.find((h) => h.owner.kind !== 'shell');
     out.push({
       severity: 'warning',
-      code: 'HEADING_MULTIPLE_H1',
-      message: `${page.title}: ${lead}, so screen readers announce more than one page title. Keep the page’s title as Heading 1 and make the others Heading 2, unless they are meant to be titles.`,
+      code: 'HEADING_MISSING_H1',
+      message: page
+        ? `${label}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`
+        : `${label}: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.`,
       owner,
-      nodeId: second.nodeId
+      ...(first ? { nodeId: first.nodeId } : {})
     });
+  }
+  if (review.extraTitles) {
+    const titles = review.titles.map((i) => outline[i]);
+    const names = listed([...new Set(titles.map(headingName))]);
+    if (review.titled) {
+      // An index's pages have the collection's name as their Heading 1 already: every one in its layout is another.
+      out.push({
+        severity: 'warning',
+        code: 'HEADING_MULTIPLE_H1',
+        message: `${label}: the index’s own heading is its Heading 1, and ${names} ${titles.length === 1 && !titles[0].repeated ? 'is another' : 'are more'}, so screen readers announce more than one page title. ${titles.length === 1 ? 'Make it Heading 2, unless it is meant to be one' : 'Make them Heading 2, unless they are meant to be titles'}.`,
+        owner,
+        nodeId: titles[0].nodeId
+      });
+    } else {
+      const lead = titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
+      const second = titles[1] ?? titles[0];
+      out.push({
+        severity: 'warning',
+        code: 'HEADING_MULTIPLE_H1',
+        message: `${label}: ${lead}, so screen readers announce more than one page title. Keep the ${page ? 'page’s' : 'layout’s'} title as Heading 1 and make the others Heading 2, unless they are meant to be titles.`,
+        owner,
+        nodeId: second.nodeId
+      });
+    }
   }
   for (const skip of review.skips) {
     const h = outline[skip.index];
     out.push({
       severity: 'warning',
       code: 'HEADING_LEVEL_SKIP',
-      message: `${page.title}: ${headingQuote(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. ${h.rich && skip.suggest < 3 ? `Text holds only Heading 3 and 4 subheadings, so add a Heading ${skip.suggest} above it${h.level > 3 ? ', then make it Heading 3' : ''}.` : `Make it Heading ${skip.suggest}.`}`,
+      message: `${label}: ${headingName(h)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. ${h.rich && skip.suggest < 3 ? `Text holds only Heading 3 and 4 subheadings, so add a Heading ${skip.suggest} above it${h.level > 3 ? ', then make it Heading 3' : ''}.` : `Make it Heading ${skip.suggest}.`}`,
       owner,
       nodeId: h.nodeId
     });
   }
-  append(out, emptyHeadingDiagnostics(state, outline, page.title, page));
   return out;
 }
 

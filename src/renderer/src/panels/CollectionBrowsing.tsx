@@ -14,8 +14,8 @@ import { SwitchRow } from '../components/ui';
 const FILTER_KIND_HINT: Record<BrowseFilterKind, string> = { choice: 'Pick any', yesno: 'Yes or no', range: 'From and to' };
 
 /**
- * What visitors can do with a collection's entries, in their own browser: search their titles and excerpts, filter by
- * its groupings and its choice, yes/no and number fields, and sort by its title, date and text, number and date
+ * What visitors can do with a collection's entries, in their own browser: search their titles, excerpts and card facts,
+ * filter by its groupings and its choice, reference, yes/no and number fields, and sort by its title, date and text, number and date
  * fields. `note` says where they can (every page of its index, a list), and `legend` names it.
  */
 export function CollectionBrowsing(props: { collectionId: string; name: string; settings: CollectionDoc; note: string; legend?: string }) {
@@ -46,7 +46,7 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
       <SwitchRow
         checked={!!now.search}
         label="Search"
-        hint="Visitors search the entries’ titles, excerpts and categories, and the options they can filter by."
+        hint="Visitors search the entries’ titles, excerpts and categories, the facts the index’s ready-made cards show, and the options they can filter by."
         onChange={(on) => commit((was) => ({ ...was, search: on }), on ? `Let visitors search the ${name} index` : `Stop letting visitors search the ${name} index`)}
       />
       <fieldset className="pages-collection-checks">
@@ -69,7 +69,7 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
             ))}
           </ul>
         ) : (
-          <p className="pages-collection-note">Add a grouping, or a choice, yes/no or number field, to filter by.</p>
+          <p className="pages-collection-note">Add a grouping, or a choice, reference, yes/no or number field, to filter by.</p>
         )}
       </fieldset>
       <fieldset className="pages-collection-checks">

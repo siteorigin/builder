@@ -5,8 +5,8 @@ import { checkLocalBaseURL, localContextWindow, localKeyProblem, type LocalToolM
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
-import { envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
-import { localModelProfile, localWindow, type LocalModelProfile } from '@shared/local-models';
+import { afterThinking, envelopeInstructions, envelopeSchema, FINISH_ACTION, opensWithAnswer, parseEnvelope, partialStatus, stripThinking } from './constrained';
+import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
 
 /** A loaded model can take minutes to read a long prompt before its first token. */
@@ -365,10 +365,16 @@ class ToolCallAssembler {
   }
 }
 
-/** Keeps a leading `<think>` block out of the live chat text. */
+/**
+ * Keeps a leading `<think>` block out of the live chat text. A model whose chat template opens the block in the prompt
+ * (`implicit`) starts its reply inside it, so its text is held until `</think>`; a reply that never closes one comes
+ * whole with the done event instead.
+ */
 class ThinkFilter {
   private mode: 'start' | 'inside' | 'after' | 'text' = 'start';
   private held = '';
+
+  constructor(private implicit = false) {}
 
   push(delta: string): string {
     if (this.mode === 'text') return delta;
@@ -382,14 +388,14 @@ class ThinkFilter {
     if (this.mode === 'start') {
       const t = this.held.trimStart();
       if ('<think>'.startsWith(t)) return '';
-      if (!t.startsWith('<think>')) {
+      if (!t.startsWith('<think>') && !this.implicit) {
         this.mode = 'text';
         const out = this.held;
         this.held = '';
         return out;
       }
       this.mode = 'inside';
-      this.held = t.slice('<think>'.length);
+      this.held = t.startsWith('<think>') ? t.slice('<think>'.length) : t;
     }
     const end = this.held.indexOf('</think>');
     if (end < 0) {
@@ -780,7 +786,19 @@ export class LocalAdapter implements AgentModelAdapter {
     let shown = '';
     let statusOpen = constrained && showStatus;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const think = new ThinkFilter();
+    const implicit = thinksInPrompt(model);
+    const think = new ThinkFilter(implicit);
+    // The JSON answer, once reasoning before it has closed: the status shows only from there. A model that opens its
+    // reasoning in the prompt may begin it with a draft object, so its answer waits for the close. Each chunk is
+    // searched with only the tail before it, never the whole reply, which would copy the growing string every time.
+    let answer: string | null = null;
+    let tail = '';
+    // Until the reply shows a few characters, it may still open with an object or a fence. `head` is its opening,
+    // without leading blank space. A model that opens reasoning in the prompt answers directly only when the server
+    // sends that reasoning on its own (`reasoning_content`).
+    let opening = true;
+    let head = '';
+    let reasoned = false;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -832,18 +850,30 @@ export class LocalAdapter implements AgentModelAdapter {
           // A role-only chunk, a keep-alive or an empty fragment says nothing about progress.
           const progress = content || delta.reasoning_content || delta.reasoning || fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
           if (!finish && progress) arm(idleMs, 'idle');
+          if (delta.reasoning_content || delta.reasoning) reasoned = true;
           if (content) {
             raw += content;
             if (!constrained) {
               const visible = think.push(content);
               if (visible) yield { type: 'text', delta: visible };
-            } else if (statusOpen && raw.length < 2000) {
-              const status = partialStatus(raw);
-              if (status && status.text.length > shown.length) {
-                yield { type: 'text', delta: status.text.slice(shown.length) };
-                shown = status.text;
+            } else if (statusOpen) {
+              if (answer !== null) answer += content;
+              else if (opening && (head = (head + content).trimStart()) && (!implicit || reasoned) && opensWithAnswer(head)) answer = raw;
+              else {
+                const seen = tail + content;
+                const end = afterThinking(seen);
+                if (end >= 0) answer = seen.slice(end);
+                else tail = seen.slice(1 - '</think>'.length);
               }
-              if (status?.complete) statusOpen = false;
+              if (opening) opening = head.length < 3;
+              if (answer !== null && answer.length < 2000) {
+                const status = partialStatus(answer, 0);
+                if (status && status.text.length > shown.length) {
+                  yield { type: 'text', delta: status.text.slice(shown.length) };
+                  shown = status.text;
+                }
+                if (status?.complete) statusOpen = false;
+              }
             }
           }
           calls.push(fragments);
