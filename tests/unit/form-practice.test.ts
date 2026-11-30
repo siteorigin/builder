@@ -92,7 +92,12 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(publishedDestination(OWN.destination, { origin: PREVIEW, base: 'https://example.com/studio' })).toBe('this site’s /api/waitlist');
       expect(formDestinationNote(OWN, { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('On the published site, “Send us a message” sends to veldcompute.dev/api/waitlist.');
       expect(formDestinationNote(OWN, { origin: PREVIEW })).toBe('On the published site, “Send us a message” sends to this site’s /api/waitlist.');
-      // The same host on another port is another server, not the site.
+      expect(publishedDestination(`${PREVIEW}/api/waitlist?list=beta`, { origin: PREVIEW })).toBe('this site’s /api/waitlist?list=beta');
+      expect(publishedDestination(OWN.destination, { origin: PREVIEW, base: 'https://veldcompute.dev:8443' })).toBe('veldcompute.dev:8443/api/waitlist');
+      // Before the preview is ready there is no origin to recognise.
+      expect(publishedDestination(OWN.destination, { origin: null, base: 'https://veldcompute.dev' })).toBe('127.0.0.1:54658/api/waitlist');
+      // The same host on another scheme or port is another server, not the site.
+      expect(publishedDestination('https://127.0.0.1:54658/api/waitlist', { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('127.0.0.1:54658/api/waitlist');
       expect(publishedDestination('http://127.0.0.1:3000/api/waitlist', { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('127.0.0.1:3000/api/waitlist');
       // An address on another site keeps its own, public URL or not.
       expect(publishedDestination(FORM.destination, { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('formspree.io/f/abc123');
