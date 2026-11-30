@@ -9,8 +9,10 @@
  * and the address returned is one of those domains (a custom domain first, then `<project>.vercel.app`), never the
  * deployment's own address, which Deployment Protection may keep from visitors.
  *
- * Every file goes as it was built, `vercel.json` (the site's redirects and headers) and `404.html` among them, and the
- * project's settings are set for a folder of plain files: no framework, no install or build, served from its root.
+ * Every file goes as it was built, `404.html` among them, into a `site/` folder that the project's settings name as
+ * what is served, with no framework, install or build: so a built `api/` or `public/` folder, a `package.json` or a
+ * `middleware.js` is a file of the site, never one of Vercel's conventions. `vercel.json` (the site's redirects and
+ * headers) stays at the deployment's root, where Vercel reads it.
  * The token is sent only in the Authorization header of a request to Vercel's API, never kept, and no message this
  * adapter throws holds anything Vercel sent back but the few fields it reads, with the token taken out.
  *
@@ -27,8 +29,12 @@ export const VERCEL_API = 'https://api.vercel.com';
 /** Teams and projects are listed this many to a page (Vercel's most), and no more pages than this are read. */
 const PAGE = 100;
 const MAX_PAGES = 100;
-/** How many times a deployment is asked for while Vercel still says contents are missing. */
-const MAX_ROUNDS = 3;
+/** How many times a deployment is asked for: once, and once more after uploading what Vercel said it was missing. */
+const MAX_ROUNDS = 2;
+/** The folder of the deployment the website's files go in, and Vercel serves. */
+export const VERCEL_OUTPUT_DIR = 'site';
+/** The file Vercel reads its routing rules from, at the deployment's root. */
+const VERCEL_CONFIG = 'vercel.json';
 
 export type VercelFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -121,7 +127,7 @@ class Stopped extends Error {
 
 /** What happened to a request, for a deployment to know whether Vercel may have what it sent. */
 interface Track {
-  /** Sent at least once. */
+  /** Sent, and not since refused outright: Vercel may have acted on it. */
   sent: boolean;
 }
 
@@ -176,6 +182,7 @@ const MESSAGES = {
   rateLimited: 'Vercel is limiting requests just now. Wait a few minutes, then try again.',
   projectGone: 'Vercel no longer has this project, or the token cannot reach it. Choose the project again.',
   teamGone: 'This Vercel token cannot reach that team. Choose another team, or connect with a token that can.',
+  personalGone: 'Your Vercel account now keeps its projects in a team. Choose the project again from that team.',
   deployTooLong: 'Vercel took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
   unreadable: 'Vercel’s answer could not be read. Try again in a few minutes.'
 };
@@ -212,6 +219,8 @@ interface VercelUser {
 interface Deployment {
   id: string;
   name: string | null;
+  /** Its own host name, which Deployment Protection may keep from visitors. */
+  url: string | null;
   readyState: string;
   alias: unknown;
   aliasAssigned: boolean;
@@ -225,6 +234,7 @@ function deploymentOf(v: unknown): Deployment | null {
   return {
     id: v.id as string,
     name: str(v.name),
+    url: str(v.url),
     // A new deployment's answer may say `status` alone.
     readyState: str(v.readyState) ?? str(v.status) ?? 'QUEUED',
     alias: v.alias,
@@ -300,6 +310,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         parsed = null;
       }
       if (res.ok) return parsed;
+      // Refused outright: Vercel did nothing with it, whatever comes of trying again.
+      if (res.status < 500 && opts.track) opts.track.sent = false;
       const wait = res.status === 429 ? retryAfter(res.headers) : null;
       const err = new VercelHttpError(res.status, parsed, wait);
       const retryable = res.status === 429 ? attempt < opts.attempts || (opts.once429 && rateLimited++ === 0) : res.status >= 500 && attempt < opts.attempts;
@@ -365,7 +377,10 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   async function scopeOf(token: string, accountId: string, signal?: AbortSignal): Promise<string> {
     if (accountId.startsWith('team_')) return `teamId=${encodeURIComponent(accountId)}`;
     const user = await userOf(token, signal);
-    return user.id === accountId ? '' : `teamId=${encodeURIComponent(accountId)}`;
+    if (user.id !== accountId) return `teamId=${encodeURIComponent(accountId)}`;
+    // The user's own scope is gone once the account has a default team: a request with no team would go to that team.
+    if (user.defaultTeamId) throw new HostingError('not-found', MESSAGES.personalGone);
+    return '';
   }
   const withScope = (path: string, scope: string) => (scope ? `${path}${path.includes('?') ? '&' : '?'}${scope}` : path);
 
@@ -393,9 +408,19 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const { user, accounts: all } = await accounts(token, signal);
         const sites: HostingSite[] = [];
         const seen = new Set<string>();
+        const reached: HostingAccount[] = [];
         for (const account of all) {
           const scope = account.id === user.id && !user.defaultTeamId ? '' : `teamId=${encodeURIComponent(account.id)}`;
-          for (const v of await pages(token, withScope('/v10/projects', scope), 'projects', signal)) {
+          let listed: unknown[];
+          try {
+            listed = await pages(token, withScope('/v10/projects', scope), 'projects', signal);
+          } catch (e) {
+            // A team the token is not scoped to (or that asks for SSO) is left out; the others are still listed.
+            if (e instanceof VercelHttpError && (e.status === 403 || e.status === 404) && account.id !== user.id) continue;
+            throw e;
+          }
+          reached.push(account);
+          for (const v of listed) {
             const site = siteOf(v, account.id);
             if (site && !seen.has(site.id)) {
               seen.add(site.id);
@@ -403,7 +428,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
             }
           }
         }
-        return { accounts: all, sites };
+        return { accounts: reached, sites };
       } catch (e) {
         throw failure(e, token, MESSAGES.teamGone);
       }
@@ -422,6 +447,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         } catch (e) {
           if (e instanceof VercelHttpError && (e.status === 409 || errorOf(e.body).code === 'conflict')) throw new HostingError('invalid', `This Vercel team already has a project named ${typed}. Choose that project, or another name.`);
           if (e instanceof VercelHttpError && e.status === 400) throw new HostingError('invalid', `Vercel did not accept ${typed} as a project name. Choose another name.${said(errorOf(e.body).message, token)}`);
+          if (e instanceof VercelTransportError || (e instanceof VercelHttpError && e.status >= 500))
+            throw new HostingError('failed', `Vercel did not answer, so it may or may not have made the project. Look for ${typed} among your Vercel projects before making it again.`);
           throw e;
         }
         const site = siteOf(made, opts.accountId);
@@ -453,6 +480,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         scope = await scopeOf(token, request.accountId, signal);
         const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(request.siteId)}`, scope), base);
         if (!isRecord(got) || !str(got.id) || !str(got.name)) throw new HostingError('failed', MESSAGES.unreadable);
+        // The project the author chose, in the account they chose it in: never another one Vercel found by that name.
+        if (got.id !== request.siteId || (str(got.accountId) && got.accountId !== request.accountId)) throw new HostingError('not-found', MESSAGES.projectGone);
         project = { id: got.id as string, name: got.name as string };
       } catch (e) {
         throw failure(e, token);
@@ -466,9 +495,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         name: project.name,
         project: project.id,
         target: 'production',
-        files: files.map((f) => ({ file: f.path, sha: f.sha1, size: f.size })),
-        // A folder of plain files: nothing to install or build, served from its root even with a public/ folder in it.
-        projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: '.', rootDirectory: null }
+        files: files.map((f) => ({ file: deployedPath(f.path), sha: f.sha1, size: f.size })),
+        // A folder of plain files: nothing to install or build, and only the site/ folder served.
+        projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: VERCEL_OUTPUT_DIR, rootDirectory: null }
       };
       const total = files.length;
       const uploaded = new Set<string>();
@@ -560,12 +589,13 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (current.readyState === 'ERROR') throw new Final('failed', `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
         if (current.readyState === 'CANCELED') throw new Final('failed', 'Vercel called the deployment off before it went live. Try publishing again.');
         if (current.readyState === 'READY') {
-          if (current.aliasError) throw new Final('failed', `Vercel has the new version, but could not point the project’s domains at it, so it is not live.${said(current.aliasError, token)}`);
           if (current.aliasAssigned) {
-            const url = productionUrl(current.alias, current.name ?? projectName) ?? (await projectUrl(token, scope, projectName, base));
-            if (!url) throw new Final('failed', 'Vercel published the new version, but did not say where it is served. Check the project at Vercel.');
+            const url = productionUrl(current.alias, current.name ?? projectName) ?? (await projectUrl(token, scope, projectName, deployId, base)) ?? domainUrl(current.url);
+            if (!url) throw unknownOutcome();
             return { deployId, url };
           }
+          // Some of its domains may point at it, or none: which, Vercel does not say.
+          if (current.aliasError) throw new Final('outcome-unknown', `Vercel has the new version, but could not point every domain of the project at it.${said(current.aliasError, token)} Check the project at Vercel.`);
         } else if (!BUILDING.has(current.readyState)) throw new HostingError('failed', MESSAGES.unreadable);
         await sleep(pollMs, base.signal);
         const d = deploymentOf(await call(token, path, base));
@@ -578,11 +608,11 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     }
   }
 
-  /** The production address of the project, when the deployment did not list its domains. */
-  async function projectUrl(token: string, scope: string, projectName: string, base: Run): Promise<string | null> {
+  /** The production address of the project, when the deployment did not list its domains: only while it serves `deployId`. */
+  async function projectUrl(token: string, scope: string, projectName: string, deployId: string, base: Run): Promise<string | null> {
     const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(projectName)}`, scope), base);
-    const site = siteOf(got, '');
-    return site?.url ?? null;
+    const production = isRecord(got) && isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
+    return production?.id === deployId ? (siteOf(got, '')?.url ?? null) : null;
   }
 
   /**
@@ -600,7 +630,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       if (err instanceof VercelHttpError && err.status === 400) {
         try {
           const d = deploymentOf(await call(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), { timeoutMs: cleanupMs, attempts: 1 }));
-          const url = d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned && !d.aliasError ? productionUrl(d.alias, d.name ?? projectName) : null;
+          const url = d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned ? productionUrl(d.alias, d.name ?? projectName) : null;
           if (url) return { deployId, url };
           calledOff = !!d && d.id === deployId && (d.readyState === 'CANCELED' || d.readyState === 'ERROR');
         } catch {
@@ -623,6 +653,10 @@ type Run = CallOptions & { signal: AbortSignal; deadline: AbortSignal };
 class Final extends HostingError {}
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
+
+/** Where a file of the website goes in the deployment: under site/, but vercel.json at the root, for Vercel to read. */
+export const deployedPath = (path: string) => (path === VERCEL_CONFIG ? path : `${VERCEL_OUTPUT_DIR}/${path}`);
+
 const CALLED_OFF = 'Called off before Vercel published anything.';
 
 function unknownOutcome(): HostingError {
