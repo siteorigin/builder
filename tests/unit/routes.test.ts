@@ -65,6 +65,8 @@ describe('Latin letters that do not decompose (#2210)', () => {
       expect(addressSlug(`a${letter}b`), letter).toBe(`a${plain}b`);
       expect(normalizeRoute(`/a${letter}b/`), letter).toBe(`/a${plain}b/`);
     }
+    // Every one in a word, not only the first.
+    expect(addressSlug('œœ ßß')).toBe('oeoe-ssss');
     expect(addressSlug('Œuvres & Café')).toBe('oeuvres-and-cafe');
     expect(addressSlug('Gefäßchirurgie')).toBe('gefasschirurgie');
     for (const typed of ['/fr/œuvres/', encodeURI('/fr/œuvres/')]) expect(normalizeRoute(typed), typed).toBe('/fr/oeuvres/');
