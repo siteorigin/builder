@@ -4870,12 +4870,14 @@ export class Controller {
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
-    if (code.length && opts.ask) {
+    // Helper files of a developer's own (#2233) are brought in only by the editor, as a developer's code is checked.
+    if (run && pkg.files?.length) return { ok: false, message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.` };
+    if ((code.length || pkg.files?.length) && opts.ask) {
       // A run stopped while the package was read asks nothing.
       const before = held();
       if (run && before) return before;
       if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
-      const names = code.map((d) => `“${d.name}”`).join(', ');
+      const names = [...code.map((d) => `“${d.name}”`), ...(pkg.files ?? []).map((f) => f.path)].join(', ');
       const r = await dialog.showMessageBox(this.getWindow()!, {
         type: 'warning',
         buttons: ['Cancel', 'Import code'],
@@ -4884,7 +4886,7 @@ export class Controller {
         // Stopping the AI request that asked closes the question, as Cancel.
         ...(run ? { signal: run.signal } : {}),
         message: `“${name}” includes code`,
-        detail: `This package brings code components (${names}). Their code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
+        detail: `This package brings code (${names}). Its code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
       if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
       if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
@@ -4905,7 +4907,8 @@ export class Controller {
         } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
-        // The helper files it brought (#2233) stay only with an import that lands.
+        // The helper files it brought (#2233) stay with an import that lands, or may yet: a save that failed part way,
+        // or threw, which reopening the project can finish.
         let landed = false;
         try {
           const result = await (async (): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> => {
@@ -4924,12 +4927,14 @@ export class Controller {
           // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
           // that run still holds the project, asked again as the batch gets its turn.
           const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
+          landed = true;
           const r = await s.apply(
             // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
             { operations, expectedRevision: opts.revision ?? s.revision },
             { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
           );
           if (!r.ok) {
+            landed = r.error?.code === 'SAVE_FAILED';
             if (r.error?.code === 'STALE_REVISION') return stale;
             if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
             // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
@@ -4958,7 +4963,6 @@ export class Controller {
             ...(run ? { ops: operations, results: r.results ?? [] } : {})
           };
           })();
-          landed = result.ok;
           return result;
         } finally {
           if (!landed) await prepared.discard();

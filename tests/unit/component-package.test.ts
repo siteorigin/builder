@@ -1129,7 +1129,8 @@ describe('component packages: export and import (#371)', () => {
 
   it('brings helper files only as their package wrote them, never over or beside a file of the project’s own, changing nothing when refused (#2233)', async () => {
     const contrast = "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n";
-    const luminance = 'export const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff;\n';
+    // An import in a comment or a string is none.
+    const luminance = "// import './old-luminance.js';\nconst example = \"import { x } from './nowhere'\";\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff + example.length * 0;\n";
     const helpers = [
       { path: 'src/lib/contrast.ts', text: contrast },
       { path: 'src/lib/colour/luminance.ts', text: luminance }
@@ -1142,11 +1143,13 @@ describe('component packages: export and import (#371)', () => {
       ['src/lib/../hooks.server.ts', /carries a file a package can't bring/],
       ['src/routes/+page.ts', /carries a file a package can't bring \(src\/routes\/\+page\.ts is not under src\/lib\/\)/],
       ['src/lib/siteorigin/runtime/site.ts', /carries a file a package can't bring/],
-      ['src/lib/package.json', /would change how the project's other files load/]
+      ['src/lib/package.json', /would change how the project's other files load/],
+      ['src/lib/Node_Modules/colord/index.js', /is in a folder of installed packages/]
     ] as const)
       await expect(readComponentPackage(withFiles([{ path, text: 'export {};\n' }]))).rejects.toThrow(why);
     await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/Contrast.ts', text: contrast }]))).rejects.toThrow(/lists the file "src\/lib\/contrast\.ts" twice/);
     await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/contrast.ts/x.ts', text: 'export {};\n' }]))).rejects.toThrow(/both as a file and as a folder/);
+    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/cafe\u0301.ts', text: 'export {};\n' }, { path: 'src/lib/caf\u00e9.ts', text: 'export {};\n' }]))).rejects.toThrow(/twice/);
 
     const dest = await blank('Dest');
     const untouched = snapshot(dest);
@@ -1157,6 +1160,10 @@ describe('component packages: export and import (#371)', () => {
     await expect(importInto(dest, withFiles([...helpers, { path: 'src/lib/extra.ts', text: 'export {};\n' }]))).rejects.toThrow(/carries src\/lib\/extra\.ts, which none of its code imports/);
     await expect(importInto(dest, withFiles([helpers[0]]))).rejects.toThrow(/src\/lib\/contrast\.ts imports "\.\/colour\/luminance", which is not a file of the project's own/);
     await expect(importInto(dest, withFiles(helpers), { codeAllowed: false })).rejects.toThrow(/Developer mode/);
+    // Nor a file named like a credential, or a helper reaching a design or component of the app's by its name here.
+    const keyed = `<script>\n  import keys from '#lib/api-keys.json';\n</script>\n\n<h3>{keys.length}</h3>\n`;
+    await expect(importInto(dest, withFiles([{ path: 'src/lib/api-keys.json', text: '[]\n' }], keyed))).rejects.toThrow(/named like a credential or key/);
+    await expect(importInto(dest, withFiles([{ ...helpers[0], text: "export { default } from '#lib/siteorigin/generated/foundation-contact-form.svelte';\n" }]))).rejects.toThrow(/imports the code component or design "#lib\/siteorigin\/generated\/foundation-contact-form\.svelte"/);
     // A file of the project's own at its path with other code, or one the build would load instead, refuses it.
     mkdirSync(lib, { recursive: true });
     writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 1;\n');
@@ -1166,6 +1173,10 @@ describe('component packages: export and import (#371)', () => {
     writeFileSync(join(lib, 'contrast.js'), 'export const contrastRatio = () => 1;\n');
     await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/imports "#lib\/contrast", which would load src\/lib\/contrast\.js of this project instead/);
     rmSync(join(lib, 'contrast.js'));
+    // Nor does one it adds change what the project's own imports load: its contrast.ts before their contrast.tsx.
+    writeFileSync(join(lib, 'contrast.tsx'), 'export const contrastRatio = () => 1;\n');
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/brings src\/lib\/contrast\.ts, which would change what this project's own imports of src\/lib\/contrast\.tsx load/);
+    rmSync(join(lib, 'contrast.tsx'));
     // Nor is a folder reached through a link written into.
     const elsewhere = tmp('so-pkg-elsewhere-');
     symlinkSync(elsewhere, join(lib, 'colour'));
@@ -1175,10 +1186,17 @@ describe('component packages: export and import (#371)', () => {
     expect(snapshot(dest)).toBe(untouched);
     expect(ownFiles()).toEqual([]);
 
-    // An import that does not land takes away the helpers it wrote, and the folders it made for them.
+    // An AI run never brings them; an import that does not land takes away the helpers it wrote, and their folders.
     const refused = await importAsRun(dest, withFiles(helpers));
-    expect(refused.error?.message).toMatch(/Code in a component package may not use "#lib\/contrast"/);
+    expect(refused.error?.message).toMatch(/brings code files of the project’s own, which only the author can bring in/);
     expect(ownFiles()).toEqual([]);
+    const prepared = await preparePackageImport(dest.dir, dest.state, await readComponentPackage(withFiles(helpers)), { codeAllowed: true });
+    expect(ownFiles()).toEqual(['colour', 'contrast.ts']);
+    // One saved over since it was written is someone's work, and stays.
+    writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 2;\n');
+    await prepared.discard();
+    expect(ownFiles()).toEqual(['contrast.ts']);
+    rmSync(join(lib, 'contrast.ts'));
     // One that lands keeps them, and its Undo leaves them as files of the project's own.
     const landed = ok(await importInto(dest, withFiles(helpers)));
     expect(readFileSync(join(lib, 'colour', 'luminance.ts'), 'utf8')).toBe(luminance);

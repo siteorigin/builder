@@ -4411,6 +4411,9 @@ export class ProjectSession extends EventEmitter {
       const brought = importing ? this.importedComponents(next, ops, results) : null;
       const strictCode = opts.source === 'ai' || (importing && (opts.codeAllowed !== true || !!opts.runId));
       const helpers = new Set(importing ? (opts.componentImport?.pkg.files ?? []).map((f) => f.path) : []);
+      // Helper files are a developer's own code, which the assistant's policy never reads: only the editor brings them.
+      if (strictCode && helpers.size)
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'This component package brings code files of the project’s own, which only the author can bring in from the editor with Developer mode on.', recoverable: true } };
       let built: Map<string, string> | null = null;
       if (brought) {
         try {

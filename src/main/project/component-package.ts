@@ -5,6 +5,7 @@
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
+import { tokenizer, tokTypes, type Token } from 'acorn';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { isAppCodePath } from '@shared/code-workspace';
 import {
@@ -22,9 +23,10 @@ import {
   type PackageImageMime
 } from '@shared/component-package';
 import { importSpecifiers, importedCode, migratePackage, planComponentPackage, type ComponentImport } from '@engine/component-package';
-import { CUSTOM_DIR, defFile } from '@generator/index';
+import { RUNTIME_DIR, defFile } from '@generator/index';
 import { PACKAGE_SECTIONS, declaredPackages, moduleFiles, packageOf, withoutQuery } from '../codecheck';
 import { landPackageFiles, readCodeFile } from './code-files';
+import { isPrivateFileName } from './private-files';
 import { newId } from '@shared/ids';
 import { readRegularFile } from '../packs/files';
 import { readIfExists, safeJoin, sha } from './fsutil';
@@ -67,6 +69,36 @@ export async function buildComponentPackage(projectDir: string, state: ProjectSt
   return { text, notes, pkg };
 }
 
+/** Scripts read token by token (moduleSpecifiers); anything else (Svelte, CSS, JSON) by its import statements' shape. */
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?)$/i;
+
+/**
+ * The import specifiers a module of the project's own names: for a script, read token by token, so an import in a
+ * comment or a string is none, and a fixed template (`import(\`./units.ts\`)`) is one; for anything else, or a script
+ * the tokenizer can't read (TypeScript it doesn't know), as importSpecifiers finds them.
+ */
+function moduleSpecifiers(file: string, text: string): string[] {
+  if (!SCRIPT_FILE.test(file)) return importSpecifiers(text);
+  try {
+    const toks = [...tokenizer(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })] as Array<Token & { value: unknown }>;
+    const out: string[] = [];
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      const isImport = t.type === tokTypes._import;
+      const isFrom = t.type === tokTypes.name && t.value === 'from';
+      if (!isImport && !isFrom) continue;
+      let j = i + 1;
+      // import('x') and import(`x`), as well as import 'x' and from 'x'.
+      if (isImport && toks[j]?.type === tokTypes.parenL) j++;
+      if (toks[j]?.type === tokTypes.string) out.push(String(toks[j].value));
+      else if (isImport && toks[j]?.type === tokTypes.backQuote && toks[j + 1]?.type === tokTypes.template && toks[j + 2]?.type === tokTypes.backQuote) out.push(String(toks[j + 1].value));
+    }
+    return out;
+  } catch {
+    return importSpecifiers(text);
+  }
+}
+
 /**
  * Where a package's code reaches into the project's own files (#2233): the helper modules under src/lib/ that its code
  * components import, and those import in turn, each found as the site's build finds it (the first of the files an
@@ -85,7 +117,7 @@ async function helperGraph(
   const queue: Array<{ file: string; text: string; helper: boolean }> = defs.flatMap((d) => (d.kind === 'code' && typeof d.source === 'string' ? [{ file: d.sourcePath ?? defFile(d), text: d.source, helper: false }] : []));
   while (queue.length) {
     const { file, text, helper } = queue.shift()!;
-    for (const spec of importSpecifiers(text)) {
+    for (const spec of helper ? moduleSpecifiers(file, text) : importSpecifiers(text)) {
       const bare = withoutQuery(spec);
       const pkg = bare === 'svelte' || bare.startsWith('svelte/') ? null : packageOf(bare);
       if (pkg !== null) {
@@ -95,8 +127,9 @@ async function helperGraph(
       const at = /^#lib(?=$|\/)/.test(bare) ? posix.normalize(`src/lib${bare.slice(4)}`) : bare.startsWith('./') || bare.startsWith('../') ? posix.normalize(`${posix.dirname(file)}/${bare}`) : null;
       if (at === null) continue;
       if (isAppCodePath(at)) {
-        // A code component lands under a new name, which a helper naming it by its old one would never find.
-        if (helper && (at === CUSTOM_DIR || at.startsWith(`${CUSTOM_DIR}/`))) throw new Error(`${file} imports the code component "${spec}", which takes a new name wherever the package lands. Import the component from another code component instead.`);
+        // A helper may use the runtime every site has. A component or design lands under a new name, which a helper
+        // naming it by its old one would never find, and one placing a contact form would decide where it sends.
+        if (helper && !at.startsWith(`${RUNTIME_DIR}/`)) throw new Error(`${file} imports the code component or design "${spec}", which takes a new name wherever the package lands. Import it from a code component instead.`);
         continue;
       }
       let target: string | null = null;
@@ -262,6 +295,19 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
   }
   const unused = [...carried.keys()].find((path) => !graph.files.has(path));
   if (unused) refuse(`it carries ${unused}, which none of its code imports.`);
+  const secret = [...carried.keys()].find((path) => path.split('/').some(isPrivateFileName));
+  if (secret) refuse(`it carries ${secret}, which is named like a credential or key.`);
+  // A file it adds never changes what an import of the project's own loads: one of the files an import of its name
+  // without an extension may be, or a folder's index, already here.
+  for (const path of carried.keys()) {
+    const stem = path.replace(/\.[^./]+$/, '');
+    if (stem === path) continue;
+    for (const other of moduleFiles(stem)) {
+      if (other === path || carried.has(other)) continue;
+      const st = await fs.lstat(safeJoin(projectDir, other)).catch(() => null);
+      if (st && (st.isFile() || st.isSymbolicLink())) refuse(`it brings ${path}, which would change what this project's own imports of ${other} load. Rename or remove ${other}, then import again.`);
+    }
+  }
   const have = declaredPackages(await readIfExists(join(projectDir, 'package.json')).catch(() => null));
   for (const [name, file] of graph.packages)
     if (!have.has(name)) throw new PackageError(`${file} in this component package imports "${name}", which is not a package this project has. Add it under Packages in Project health, then import it.`);

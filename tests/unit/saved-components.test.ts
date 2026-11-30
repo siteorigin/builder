@@ -5,7 +5,7 @@
  * Developer mode, and inserting one always asks first, whatever its card says.
  */
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -371,6 +371,20 @@ describe('the library through the app (#372)', () => {
     expect(exported.ok).toBe(false);
     expect(exported.message).toMatch(/^“Shore window” was not exported: src\/lib\/shore\.ts imports the code component/);
     expect(readdirSync(join(file, '..'))).toEqual([]);
+
+    // A package the editor imports takes its helper files away again when it does not land, and keeps them when it does.
+    const tide = join(dir, 'src', 'lib', 'tide.ts');
+    const handMade = (source: string) => {
+      const def = { schemaVersion: 1, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
+      const path = join(tmp('so-lib-hand-'), 'tide.socomponent.json');
+      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: "export const tide = 'High';\n" }] }));
+      return path;
+    };
+    const broken = await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n  let x = ;\n</script>\n\n<h3>{tide}</h3>\n`));
+    expect(broken).toMatchObject({ ok: false, message: expect.stringMatching(/^“Tide” was not imported: The code for "Tide" has problems/) });
+    expect(existsSync(tide)).toBe(false);
+    ok(await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`)));
+    expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
     await a.close();
   });
 

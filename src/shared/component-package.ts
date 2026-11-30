@@ -97,6 +97,8 @@ export function packageFilePathProblem(path: string): string | null {
   if (!path.startsWith('src/lib/')) return `${path} is not under src/lib/`;
   const problem = codePathProblem(path);
   if (problem) return `${path}: ${problem}`;
+  // Nor a folder a disk that ignores case takes for installed packages, where the build would look for them.
+  if (path.split('/').some((part) => part.toLowerCase() === 'node_modules')) return `${path} is in a folder of installed packages`;
   // A package.json would change how every file beside it is resolved.
   if (/(^|\/)package\.json$/i.test(path)) return `${path} would change how the project's other files load`;
   return null;
@@ -262,10 +264,12 @@ export function decodeComponentPackage(text: string): ComponentPackage {
   unique(pkg.tokens.map((t) => t.id), 'site style');
   unique(pkg.images.map((i) => i.id), 'image');
   unique((pkg.fonts ?? []).map((f) => f.toLowerCase()), 'font');
-  unique((pkg.files ?? []).map((f) => f.path.toLowerCase()), 'file');
+  // Compared as a disk that ignores case and Unicode composition compares names.
+  const fold = (path: string) => path.normalize('NFC').toLowerCase();
+  unique((pkg.files ?? []).map((f) => fold(f.path)), 'file');
   if (!pkg.definitions.some((d) => d.id === pkg.rootId)) refuse('the component it is for is missing from it.');
   let codeBytes = 0;
-  const folded = new Set((pkg.files ?? []).map((f) => f.path.toLowerCase()));
+  const folded = new Set((pkg.files ?? []).map((f) => fold(f.path)));
   for (const f of pkg.files ?? []) {
     const problem = packageFilePathProblem(f.path);
     if (problem) refuse(`it carries a file a package can't bring (${problem}).`);
@@ -273,7 +277,7 @@ export function decodeComponentPackage(text: string): ComponentPackage {
     if (f.text.includes('\0') || bytes > MAX_CODE_FILE_BYTES) refuse(`it carries ${f.path}, which is not a code file a package can bring.`);
     codeBytes += bytes;
     // A file and a folder of the same name can't both land.
-    const parts = f.path.toLowerCase().split('/');
+    const parts = fold(f.path).split('/');
     for (let i = 3; i < parts.length; i++) if (folded.has(parts.slice(0, i).join('/'))) refuse(`it carries ${parts.slice(0, i).join('/')} both as a file and as a folder.`);
   }
   if (codeBytes > MAX_PACKAGE_FILES_BYTES) refuse(`its code files add up to more than ${MAX_PACKAGE_FILES_BYTES / 1024 / 1024} MB.`);

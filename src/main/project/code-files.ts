@@ -461,7 +461,8 @@ export interface LandedFiles {
  * Bring a component package's helper files into the project (#2233), each at its own path, never over anything there:
  * one already there holding the same text is the package's file already, and one holding other text refuses the lot
  * before anything is written. Every path is checked as the workspace checks a new file's, folders reached without
- * links and spelled as the disk spells them. A write that fails part way takes away what it made.
+ * links and spelled as the disk spells them. A write that fails part way takes away what it made, and so does
+ * `discard`, each file only while it is still the one written, holding what was written.
  */
 export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path: string; text: string }>, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<({ ok: true } & LandedFiles) | Refused> {
   const mine = () => false;
@@ -479,10 +480,12 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
     if (found.reason !== 'gone') return found;
     fresh.push({ path: f.path, data: Buffer.from(f.text, 'utf8') });
   }
-  const made: Array<{ abs: string; id: FileId }> = [];
+  const made: Array<{ abs: string; id: FileId; data: Buffer }> = [];
   const folders: string[] = [];
+  // A file saved over since (in place, by another editor) is someone's work now, and stays.
+  const unchanged = async (m: { abs: string; id: FileId; data: Buffer }) => (await stillThere(m.abs, m.id)) && (await fs.readFile(m.abs).then((b) => b.equals(m.data), () => false));
   const discard = async () => {
-    for (const m of made.splice(0).reverse()) if (await stillThere(m.abs, m.id)) await fs.rm(m.abs, { force: true }).catch(() => undefined);
+    for (const m of made.splice(0).reverse()) if (await unchanged(m)) await fs.rm(m.abs, { force: true }).catch(() => undefined);
     await unmake(folders.splice(0));
   };
   let outcome: Refused | null = refuse('closed', 'The project was closed before the component could be imported.');
@@ -494,7 +497,7 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
         const abs = join(folder.abs, f.path.slice(f.path.lastIndexOf('/') + 1));
         const id = await writeNew(abs, f.data);
         if (!id) return void (outcome = refuse('exists', `${f.path} was made in this project while the component was being imported. Import it again.`));
-        made.push({ abs, id });
+        made.push({ abs, id, data: f.data });
         await syncDir(folder.abs).catch(() => undefined);
       }
       outcome = null;
