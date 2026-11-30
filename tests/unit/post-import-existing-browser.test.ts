@@ -218,7 +218,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     });
     after.update!.missing = [{ post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it could not be downloaded: cdn.example answered 404' }];
     after.update!.downloads = { offered: 0, hosts: [], downloaded: 1, failed: 1 };
-    await page.evaluate((r) => void ((window as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
+    await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
     // While it downloads, importing waits, and the status says where it is asking.
     await page.evaluate('void (window.__reading = new Promise((r) => (window.__go = r)))');
     await page.getByTestId('post-import-download-apply').click();
@@ -246,7 +246,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
     const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
-    await page.evaluate((r) => void ((window as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }, update: undefined }));
+    await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }, update: undefined }));
     await page.getByTestId('post-import-download-apply').click();
     await page.getByTestId('post-import-download-result').waitFor();
     expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', [], 'skip']]);
