@@ -334,7 +334,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
       // A block of code is its text alone: no marks and no links.
       const spans = raw.spans.map(span);
       if (spans.some((s) => s.strong || s.em || s.code || s.link)) fail(`${label}: a block of code holds plain text only: no bold, italic or links.`);
-      return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }] };
+      // isRichBlock has already turned away a language no fence could name.
+      return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }], ...(raw.lang ? { lang: raw.lang } : {}) };
     }
     return { type: raw.type, spans: raw.spans.map(span) };
   };

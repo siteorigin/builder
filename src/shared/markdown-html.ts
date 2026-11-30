@@ -4,6 +4,7 @@
  * writer. Raw HTML in it is passed on for the HTML reader to clean.
  */
 import { decodeEntities } from './html-entities';
+import { codeLang } from './richtext';
 
 
 /**
@@ -247,9 +248,11 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       const body: string[] = [];
       i++;
       const closer = fenceCloser(fence[1]);
+      // The fence's language, its info string's first word, as the class highlighters read: the HTML reader keeps it.
+      const lang = codeLang(line.slice(fence[0].length).trim().split(/\s+/)[0]);
       while (i < lines.length && !closer.test(lines[i])) body.push(raw[i++]);
       i++;
-      out.push(`<pre>${escapeHtml(body.join('\n'))}</pre>`);
+      out.push(lang ? `<pre><code class="language-${lang}">${escapeHtml(body.join('\n'))}</code></pre>` : `<pre>${escapeHtml(body.join('\n'))}</pre>`);
       continue;
     }
     const heading = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/.exec(line);

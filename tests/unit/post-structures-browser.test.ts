@@ -35,6 +35,11 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
   window.state = state;
   const el = document.getElementById('body');
   document.execCommand('defaultParagraphSeparator', false, 'p');
+  // As PostWriter's beforeinput handler.
+  el.addEventListener('beforeinput', (e) => {
+    const run = postDom.codeTyping(el, e) ?? postDom.spaceShortcut(el, e);
+    if (run) return void (e.preventDefault(), run());
+  });
   const body = ${JSON.stringify(content.body ?? null)};
   if (body) postDom.renderArticle(el, body, state, null);
   // As PostWriter's key handler.
@@ -100,7 +105,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       { type: 'ol', depth: 1, items: [[{ text: 'Inner' }], []] },
       { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
       { type: 'ul', items: [[{ text: 'Two' }]] },
-      { type: 'pre', spans: [{ text: 'last' }] }
+      { type: 'pre', spans: [{ text: 'last' }], lang: 'bash' }
     ];
     await writer({ body });
     expect(await read()).toEqual(body);
@@ -108,7 +113,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(drawn).toContain('<pre>if (a) {\n\treturn  b;\n}\n\n// done</pre><hr><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><br></td><td>two<br>lines</td></tr></tbody></table>');
     expect(drawn).toContain('<ul><li>One<ol><li>Inner</li><li><br><ul class="so-rich--check"><li>Deep</li></ul></li></ol></li><li>Two</li></ul>');
     // Room to type after a block of code that ends the text.
-    expect(drawn.endsWith('<pre>last</pre><p><br></p>')).toBe(true);
+    expect(drawn.endsWith('<pre data-lang="bash">last</pre><p><br></p>')).toBe(true);
   });
 
   it('makes a block of code from ``` and Enter, keeps every line typed in it, and leaves it on an empty last line', async () => {
@@ -121,7 +126,8 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.type('After');
-    expect(await read()).toEqual([p('Before'), { type: 'pre', spans: [{ text: 'a();\n  b();' }] }, p('After')]);
+    // The fence's language stays with the block.
+    expect(await read()).toEqual([p('Before'), { type: 'pre', spans: [{ text: 'a();\n  b();' }], lang: 'js' }, p('After')]);
   });
 
   it('makes a horizontal rule from --- and Enter, and from the toolbar', async () => {
@@ -191,6 +197,76 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
     expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
     expect(await read()).toEqual([p('Run npm ci now')]);
+  });
+
+  it('starts code at a collapsed caret, and leaves it again at its end without unwrapping its words', async () => {
+    await writer({ html: '<p>Run </p>' }, 'Run');
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type('veld snapshot create');
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(false);
+    await page.keyboard.type(' now');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'veld snapshot create', code: true }, { text: ' now' }] }]);
+    // Code already there: the caret at its end leaves it, the code stays whole.
+    await writer({ html: '<p>Use <code>veld snapshot create</code></p>' }, 'create');
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type('!');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Use ' }, { text: 'veld snapshot create', code: true }, { text: '!' }] }]);
+  });
+
+  it('starts code at a collapsed caret that leaves nothing behind when no words are typed in it', async () => {
+    await writer({ html: '<p>Run</p>' }, 'Run');
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type(' it');
+    expect(await read()).toEqual([p('Run it')]);
+  });
+
+  it('makes words typed between backticks code', async () => {
+    await writer({ html: '<p><br></p>' });
+    await page.keyboard.type('Run `npm ci` now');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' now' }] }]);
+    // A fence being typed, an escaped backtick and backticks with nothing between stay as typed.
+    await writer({ html: '<p><br></p>' });
+    await page.keyboard.type('```js');
+    expect(await read()).toEqual([p('```js')]);
+    await writer({ html: '<p><br></p>' });
+    await page.keyboard.type('a \\`b` c');
+    expect(await read()).toEqual([p('a \\`b` c')]);
+    await writer({ html: '<p><br></p>' });
+    await page.keyboard.type('x `` y');
+    expect(await read()).toEqual([p('x `` y')]);
+  });
+
+  it('leaves code in its middle by splitting it, and makes chosen words in code words again, keeping the rest code', async () => {
+    await writer({ html: '<p><code>abcd</code></p>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 2)`);
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type(' ');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'ab', code: true }, { text: ' ' }, { text: 'cd', code: true }] }]);
+    // At its start, the words go before it.
+    await writer({ html: '<p>x <code>cmd</code></p>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 0)`);
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type('run');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'x run' }, { text: 'cmd', code: true }] }]);
+    // Words chosen inside code.
+    await writer({ html: '<p><code>npm run build</code></p>' });
+    await page.evaluate(`(() => { const t = document.querySelector('#body code').firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    // The spaces at code's edges are read as the words' own, as ever.
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'npm', code: true }, { text: ' run ' }, { text: 'build', code: true }] }]);
+    expect(await page.evaluate('getSelection().toString()')).toBe('run');
+  });
+
+  it('forgets code started at the caret once the caret moves', async () => {
+    await writer({ html: '<p>ab</p>' }, 'ab');
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(false);
+    await page.keyboard.type('x');
+    expect(await read()).toEqual([p('axb')]);
   });
 
   it('turns a paragraph into a block of code and back, its line breaks its lines', async () => {
