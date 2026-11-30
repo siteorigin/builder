@@ -60,7 +60,9 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
   let inList = false;
   let indented = false;
   // A highlight of each kind that found no closing: none after it will either.
-  const unclosed = { hugo: false, liquid: false };
+  const unclosed = { '<': false, '%': false, liquid: false };
+  // Whether the post uses Liquid: a highlight pair read as code counts, as do tags in its prose.
+  let liquidSeen = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const f = FENCE.exec(line);
@@ -85,11 +87,12 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
       out.push(line);
       continue;
     }
+    // A list goes on through its items' indented lines, and a line at the margin right after its words; one after a
+    // blank line that is no item ends it.
+    if (LIST_ITEM.test(line)) inList = true;
+    else if (blank && !/^[ \t]/.test(line)) inList = false;
     indented = false;
     blank = false;
-    // A list goes on through its items' indented lines; a line at the margin that is no item ends it.
-    if (LIST_ITEM.test(line)) inList = true;
-    else if (!/^[ \t]/.test(line)) inList = false;
     // A backtick fence's info never holds a backtick.
     if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
       flush();
@@ -97,25 +100,27 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
       out.push(line);
       continue;
     }
-    const hugo = unclosed.hugo ? null : HUGO_HIGHLIGHT.exec(line);
+    let hugo = HUGO_HIGHLIGHT.exec(line);
+    if (hugo && unclosed[hugo[2] as '<' | '%']) hugo = null;
     const liq = hugo || unclosed.liquid ? null : LIQUID_HIGHLIGHT.exec(line);
     const open = hugo ?? liq;
     if (open && (!hugo || (hugo[2] === '<') === (hugo[4] === '>'))) {
       const block = highlightBlock(lines, i, open, hugo ? HUGO_HIGHLIGHT_CLOSE[hugo[2] as '<' | '%'] : LIQUID_HIGHLIGHT_CLOSE, hugo ? hugo[3] : open[2]);
       if (block) {
+        if (!hugo) liquidSeen = true;
         flush();
         out.push(block.text);
         i = block.end;
         if (/\S/.test(block.rest)) lines[i--] = block.rest;
         continue;
       }
-      unclosed[hugo ? 'hugo' : 'liquid'] = true;
+      unclosed[hugo ? (hugo[2] as '<' | '%') : 'liquid'] = true;
     }
     prose.push(line);
   }
   flush();
   // A post that uses Liquid's tags outside its code is read by Liquid, so its `{{ name }}` is a value the site filled in.
-  const liquid = out.some((o) => typeof o !== 'string' && LIQUID_TAG.test(o.prose));
+  const liquid = liquidSeen || out.some((o) => typeof o !== 'string' && LIQUID_TAG.test(keepCode(o.prose, () => '')));
   read.text = out.map((o) => (typeof o === 'string' ? o : inlineTags(o.prose, read, liquid, ref))).join('\n');
   return read;
 }
@@ -353,7 +358,11 @@ function refTarget(tag: Tag, ref: (path: string) => string | null): string | nul
   const { plain, named } = tagArgs(tag.args);
   let path = (named.get('path') ?? plain[0] ?? '').trim();
   if (!path || /\s|[<>()]/.test(path)) return null;
-  if (tag.name === 'post_url') return /^[\w./-]+$/.test(path) ? (ref(`${path.split('/').pop()}.md`) ?? `${path.split('/').pop()}.md`) : null;
+  if (tag.name === 'post_url') {
+    if (!/^[\w./-]+$/.test(path)) return null;
+    const file = `${path.split('/').pop()}.md`;
+    return ref(file) ?? file;
+  }
   const hash = path.indexOf('#');
   const section = hash < 0 ? '' : path.slice(hash);
   path = hash < 0 ? path : path.slice(0, hash);
@@ -361,7 +370,8 @@ function refTarget(tag: Tag, ref: (path: string) => string | null): string | nul
   if (!path) return section || null;
   path = path.replace(/\/+$/, '');
   if (!/\.[A-Za-z0-9]{1,10}$/.test(path)) path = `${path}.md`;
-  return `${ref(path) ?? path}${section}`;
+  // Only a post's file is looked for among the posts; a page's address (`/help.html`) is the site's.
+  return `${(/\.(md|markdown)$/i.test(path) && ref(path)) || path}${section}`;
 }
 
 /** What tag `tag`, at `at` in `t`, becomes. */
@@ -401,6 +411,8 @@ function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid:
   return '';
 }
 
+const LINE_END = /[ \t]*(?:\n|$)/y;
+
 /**
  * A Hugo figure: on a line of its own, a figure with its caption (the title and caption together, as Hugo shows
  * them). A post's picture is a block of its own, so one inside a list, a quote, a table or a paragraph would break
@@ -414,7 +426,8 @@ function figure(tag: Tag, t: string, at: number, read: TemplateRead): string | n
   const caption = [named.get('title'), named.get('caption')].map((s) => s?.trim()).filter(Boolean).join(' — ');
   if (named.get('link')) read.figureLinks++;
   // On a line of its own, at the margin: an indented one may be a list item's.
-  const alone = (at === 0 || t[at - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(t.slice(tag.end, tag.end + 200));
+  LINE_END.lastIndex = tag.end;
+  const alone = (at === 0 || t[at - 1] === '\n') && LINE_END.test(t);
   if (alone) return `\n<figure><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}">${caption ? `<figcaption>${escapeText(caption)}</figcaption>` : ''}</figure>\n`;
   if (read.figuresLeftOut.length < MAX_NAMED) read.figuresLeftOut.push(src);
   return escapeText([alt.trim(), caption].filter(Boolean).join(' — '));
