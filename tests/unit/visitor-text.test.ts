@@ -729,11 +729,12 @@ describe('the visitor’s language selector, as the export prerenders it (issue 
     const ur = '<a href="/club/ur/sessions/" lang="ur" hreflang="ur" dir="rtl">اردو</a>';
     const current = (link: string) => link.replace(/^<a href="[^"]*"/, '<span class="so-language-selector__current" aria-current="page"').replace(/ hreflang="[^"]*"/, '').replace(/<\/a>$/, '</span>');
     const nav = (label: string, ...items: string[]) => `<nav class="so-language-selector" ${label} data-search-ignore=""><ul class="so-language-selector__list">${items.map((i) => `<li>${i}</li>`).join('')}</ul></nav>`;
-    // In page order, the same on every version. The landmark is named in the page's language; Urdu has no built-in
-    // wording, so its name is English, and says so.
-    expect(selector(page(routeId('/about/')))).toBe(nav('aria-label="Language"', current(en), ur, ar));
-    expect(selector(page(routeId('/ar/جلسات/')))).toBe(nav('aria-label="اللغة"', en, ur, current(ar)));
-    expect(selector(page(routeId('/ur/sessions/')))).toBe(nav('aria-label="Language" lang="en"', en, current(ur), ar));
+    // In page order, the same on every version: the Arabic page is listed in the Arabic Home's section, which comes
+    // first (#2294). The landmark is named in the page's language; Urdu has no built-in wording, so its name is
+    // English, and says so.
+    expect(selector(page(routeId('/about/')))).toBe(nav('aria-label="Language"', ar, current(en), ur));
+    expect(selector(page(routeId('/ar/جلسات/')))).toBe(nav('aria-label="اللغة"', current(ar), en, ur));
+    expect(selector(page(routeId('/ur/sessions/')))).toBe(nav('aria-label="Language" lang="en"', ar, en, current(ur)));
     // Home's own set of versions is listed on Home's versions, never on the sessions pages; a page in one language has none.
     expect(selector(page('/'))).toBe(nav('aria-label="Language"', current('<a href="/club/" lang="en" hreflang="en" dir="ltr">English</a>'), '<a href="/club/ar/" lang="ar" hreflang="ar" dir="rtl">العربية</a>'));
     expect(selector(page(routeId(byTitle(s, 'Contact').route)))).toBe('');
