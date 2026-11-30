@@ -1674,16 +1674,20 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
       await answer;
       return r;
     };
+    let chosen: Promise<unknown> = Promise.resolve();
+    let typed: Promise<unknown> = Promise.resolve();
     try {
-      const chosen = store.applyOps([identity({ kind: 'Person' })], 'Update site settings');
+      chosen = store.applyOps([identity({ kind: 'Person' })], 'Update site settings');
       await until(() => store.getState().snapshot!.revision > base!.revision, 'the kind to reach the window');
-      const typed = typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+      typed = typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
       await new Promise((r) => setTimeout(r, 20));
+      // The field waits for the choice's answer: neither held nor sent yet.
       expect(store.getState().heldEdits).toEqual([]);
-      release();
-      await Promise.all([chosen, typed]);
+      expect(applyCalls).toBe(1);
     } finally {
+      release();
       bridge.apply = was;
+      await Promise.all([chosen, typed]);
     }
     expect(store.getState().heldEdits).toEqual([]);
     expect(identityOf(session)).toMatchObject({ kind: 'Person', telephone: '+27 21 555 0134' });
@@ -1719,6 +1723,47 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
     await Promise.all([chosen, typeAndCommit(identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), 'Update site settings', 'Mo-Fr 09:00-17:00', base)]);
     expect(store.getState().heldEdits).toEqual([]);
     expect(identityOf(session)).toMatchObject({ kind: 'LocalBusiness', openingHours: ['Mo-Fr 09:00-17:00'] });
+  });
+
+  it('holds a field the author’s own save changed along with the publisher', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    expect(await store.applyOps([identity({ kind: 'Person', email: 'saved@example.com' })], 'Update site settings')).not.toBeNull();
+    await typeAndCommit(identity({ email: 'typed@example.com' }), 'Update site settings', 'typed@example.com', base);
+    expect(identityOf(session)).toMatchObject({ kind: 'Person', email: 'saved@example.com' });
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', text: 'typed@example.com' })]);
+  });
+
+  it('holds a field when the publisher changed somewhere else after the author’s own choice', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    expect(await store.applyOps([identity({ kind: 'Person' })], 'Update site settings')).not.toBeNull();
+    await session.apply({ operations: [identity({ kind: 'Organization' })] }, { label: 'Elsewhere', source: 'user' });
+    await typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+    expect(identityOf(session)).toEqual({ kind: 'Organization' });
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed' })]);
+  });
+
+  it('never counts a choice the project refused as the author’s own', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot!;
+    await session.apply({ operations: [identity({ kind: 'Person' })] }, { label: 'Elsewhere', source: 'user' });
+    // The author's choice, planned on the revision before, is refused: its answer names the other editor's revision.
+    expect(await store.applyOps([identity({ kind: 'Person' })], 'Update site settings', undefined, base.revision)).toBeNull();
+    await typeAndCommit(identity({ telephone: '+27 21 555 0134' }), 'Update site settings', '+27 21 555 0134', base);
+    expect(identityOf(session)?.telephone).toBeUndefined();
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed' })]);
+  });
+
+  it('never recreates an identity the author cleared while the field was typed', async () => {
+    const { session } = await setup([]);
+    await session.apply({ operations: [identity({ kind: 'Person', name: 'Owner' })] }, { label: 'Choose kind', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    expect(await store.applyOps([{ type: 'site.update', identity: null } as EditOperation], 'Update site settings')).not.toBeNull();
+    await typeAndCommit(identity({ email: 'owner@example.com' }), 'Update site settings', 'owner@example.com', base);
+    expect(identityOf(session)).toBeUndefined();
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', text: 'owner@example.com' })]);
   });
 
   it('still holds a field whose publisher was changed somewhere else', async () => {

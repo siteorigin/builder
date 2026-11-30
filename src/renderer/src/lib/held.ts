@@ -515,13 +515,15 @@ export function tableRowNameEdit(operations: EditOperation[], base: unknown[], c
 }
 
 /**
- * Whether a typed edit's fields changed only in which publisher the site has (readField's `publisher`): each identity
- * field it writes still holds what it held when typing began, and still belongs to the publisher there is now (hours,
- * prices and a map position only to a local business). A publisher the author chose themselves meanwhile (#2156) is
- * then no conflict.
+ * Whether a typed edit's fields changed only in which publisher the site has (readField's `publisher`, as it is in
+ * `state`): each identity field it writes still holds what it held when typing began, and still belongs to the
+ * publisher there is now (hours, prices and a map position only to a local business). An identity cleared meanwhile
+ * is never recreated by the field. A publisher the author chose themselves meanwhile (#2156) is then no conflict.
  */
-export function publisherOnlyChange(operations: EditOperation[], base: unknown[], current: unknown[]): boolean {
+export function publisherOnlyChange(state: ProjectState, operations: EditOperation[], base: unknown[], current: unknown[]): boolean {
   if (!operations.length || operations.some((op) => op.type !== 'site.update' || !op.identity)) return false;
+  const stored: unknown = state.site.identity;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false;
   const business = (op: EditOperation) => op.type === 'site.update' && !!op.identity && BUSINESS_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined);
   const publisher = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>).publisher : undefined);
   if (operations.some((op, i) => business(op) && publisher(current[i]) !== 'LocalBusiness')) return false;

@@ -1514,7 +1514,9 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       const gesture = typed ? null : sent.then((a) => {
         if (a.ok && workspaceKey) recordOwnRevision(workspaceKey, a.revision);
       }, () => undefined);
-      const gestures = gesture && workspaceKey ? (ownGestures.get(workspaceKey) ?? new Set<Promise<unknown>>()) : null;
+      // Only a choice of who publishes the site is waited for: no other save can explain a publisher changed meanwhile.
+      const publishing = operations.some((op) => op.type === 'site.update' && op.identity !== undefined);
+      const gestures = gesture && publishing && workspaceKey ? (ownGestures.get(workspaceKey) ?? new Set<Promise<unknown>>()) : null;
       if (gesture && gestures) {
         ownGestures.set(workspaceKey, gestures.add(gesture));
         void gesture.then(() => {
@@ -1653,7 +1655,7 @@ const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: objec
 const OWN_REVISIONS = 64;
 /** The revisions this window's own saves made lately, typed or not, by opening: a change the author made themselves. */
 const ownRevisions = new Map<string, number[]>();
-/** This window's own saves that are not typed (a choice in a list, say) still on their way, by opening (see writeTyped). */
+/** This window's own saves of the site's identity that are not typed (Published by, say) still on their way, by opening (see writeTyped). */
 const ownGestures = new Map<string, Set<Promise<unknown>>>();
 
 function recordOwnRevision(opening: string, revision: number): void {
@@ -1740,7 +1742,7 @@ async function writeTyped(
         savedRowName(rowNameSave.text, rowName, snap.state);
       // Changed only in who publishes the site, by the author's own choice (Published by, chosen just before typing
       // began, #2156): every save since the base is this window's own, and the fields typed still hold what they did.
-      const publisherOnly = check.kind === 'changed' && publisherOnlyChange(operations, before, current);
+      const publisherOnly = check.kind === 'changed' && publisherOnlyChange(snap.state, operations, before, current);
       const ownPublisher = publisherOnly && ownSince(base.workspaceKey, base.revision, snap.revision);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
