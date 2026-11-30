@@ -495,6 +495,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.replace': 'wider',
   'site.update': 'wider',
   'brief.update': 'wider',
+  'handover.update': 'wider',
   'task.add': 'wider',
   'task.update': 'wider',
   'task.setDone': 'wider',

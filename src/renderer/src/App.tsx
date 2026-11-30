@@ -26,6 +26,7 @@ import { followRemote, syncRemotePresence } from './lib/remote-session';
 import { followNotes } from './lib/notes-feed';
 import { JoinLiveDialog } from './components/JoinLive';
 import { isRemoteOpening } from './lib/remote-snapshot';
+import { handoverUnseen } from './lib/handover-seen';
 import { projectDisplayName, windowTitle } from '@shared/project-name';
 import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
@@ -435,6 +436,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   });
   // Checks let go as the project opened stay let go, whatever later brings back what ended them.
   if (Array.isArray(local.altReviews) && local.altReviews.length !== altReviews.length && !snap.readOnly && !isRemoteOpening(snap.workspaceKey)) saveLocal({ altReviews: altReviews.map(savedAltReview) });
+  // A note left for whoever the project was handed to (#2406), once on this computer, over whatever the project opens on.
+  if (!isRemoteOpening(snap.workspaceKey) && !getState().modal && handoverUnseen(snap.state.handover)) setState({ modal: { kind: 'handover', opening: snap.workspaceKey } });
   // The host's AI conversations are its own: a guest has none to restore (#766).
   if (isRemoteOpening(snap.workspaceKey)) opened++;
   else void restoreConversation(++opened, local.chatConversation);
@@ -446,7 +449,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
-  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' ? { modal: null } : {};
+  // So is the handover card: another opening's, not yet shown, still greets its owner when that project opens again.
+  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'handover' ? { modal: null } : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */

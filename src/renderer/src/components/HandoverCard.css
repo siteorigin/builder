@@ -1,0 +1,10 @@
+@layer components {
+  /* The welcome card of a handed-over project (#2406): the author's note as written, then three ways to begin. */
+  .handover-card { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+  .handover-lead { margin: 0; font-size: 12px; color: var(--text-2); }
+  .handover-note { max-height: 40vh; overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .handover-later { margin: 0; font-size: 12px; color: var(--text-2); }
+  .handover-actions { display: grid; gap: 8px; margin-top: 4px; }
+  .handover-actions .action-card { padding: 10px 12px; }
+  .handover-actions .action-card .grow > span { display: block; margin-top: 1px; font-size: 12px; color: var(--text-2); }
+}

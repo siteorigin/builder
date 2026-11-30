@@ -429,6 +429,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return shellUnlocalize(state, op);
     case 'brief.update':
       return briefUpdate(state, op);
+    case 'handover.update':
+      return handoverUpdate(state, op);
     case 'task.add':
     case 'task.update':
     case 'task.setDone':
@@ -3971,6 +3973,13 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
   const notes = op.notes ?? briefText(state.brief, 'notes');
   if (!briefFilled(description) && !briefFilled(notes)) delete state.brief;
   else state.brief = { schemaVersion: state.brief?.schemaVersion ?? SCHEMA_VERSION, description, notes };
+  return {};
+}
+
+/** The client handover note (#2406), kept as typed. A note of nothing but spaces is no document at all. */
+function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): OpResult {
+  if (!op.note.trim()) delete state.handover;
+  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note };
   return {};
 }
 

@@ -29,6 +29,7 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { ProjectBrief } from './panels/ProjectBrief';
+import { HandoverCard } from './components/HandoverCard';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
@@ -1055,6 +1056,7 @@ export function Editor() {
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}
       {modal?.kind === 'export' && <ExportModal />}
+      {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}

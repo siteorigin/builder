@@ -5,9 +5,10 @@ import { promises as fs, existsSync, readFileSync, statSync, type BigIntStats, t
 import type { FileHandle } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
-import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, ProjectTasksDoc, PublishedDoc, SiteDoc } from '@shared/types';
+import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectHandoverDoc, ProjectState, ProjectTasksDoc, PublishedDoc, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
@@ -4329,6 +4330,9 @@ export class ProjectSession extends EventEmitter {
         const refused = opts.briefWrite ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief) : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
+      // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The handover note can only be changed in the editor.', recoverable: true } };
       // The project's to-do list is the author's (#1927): the assistant changes it only as its task tool composed, when
       // the author asked (#1928).
       if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) {
@@ -5471,10 +5475,10 @@ export class ProjectSession extends EventEmitter {
     } catch {
       return [...out].sort();
     }
-    // The brief and the to-do list are the author's own notes: a file they name is not one the site uses.
+    // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses.
     // A cropped or turned picture's source is the library's (above), but the copies made of it before it was edited are
     // no one's (#2280): the asset document is read without its edit sources.
-    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE).map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
+    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE).map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
     const byAddress = (rel: string) => {
       const address = rel.slice('static'.length);
       const encoded = encodeURI(address);
@@ -6441,6 +6445,8 @@ export class ProjectSession extends EventEmitter {
     if (!this.docs.has(BRIEF_FILE) && !skip.has(BRIEF_FILE) && existsSync(join(this.dir, BRIEF_FILE))) return BRIEF_FILE;
     // Or a to-do list.
     if (!this.docs.has(TASKS_FILE) && !skip.has(TASKS_FILE) && existsSync(join(this.dir, TASKS_FILE))) return TASKS_FILE;
+    // Or a handover note.
+    if (!this.docs.has(HANDOVER_FILE) && !skip.has(HANDOVER_FILE) && existsSync(join(this.dir, HANDOVER_FILE))) return HANDOVER_FILE;
     if (!this.docs.has(PUBLISHED_FILE) && !skip.has(PUBLISHED_FILE) && existsSync(join(this.dir, PUBLISHED_FILE))) return PUBLISHED_FILE;
     for (const f of await fs.readdir(join(this.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
       const path = `${DOC_DIR}/pages/${f}`;
@@ -6900,6 +6906,7 @@ export class ProjectSession extends EventEmitter {
     if (path === `${DOC_DIR}/tokens.json` || path === `${DOC_DIR}/theme-lock.json`) return 'the site styles';
     if (path === `${DOC_DIR}/assets.json`) return 'the library';
     if (path === TASKS_FILE) return 'the to-do list';
+    if (path === HANDOVER_FILE) return 'the handover note';
     const source = sourcePathOf(path) ?? converterPathOf(path);
     if (source !== null) return this.state.sources?.[source]?.name ?? 'an external source';
     const component = Object.values(this.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);
@@ -8348,6 +8355,9 @@ function docsToState(docs: Map<string, string>, current: ProjectState): ProjectS
   // So is a to-do list: it is only a file while it holds a task.
   const tasks = parse<ProjectTasksDoc>(TASKS_FILE);
   if (tasks) next.tasks = tasks;
+  // And a handover note: it is only a file while it holds one.
+  const handover = parse<ProjectHandoverDoc>(HANDOVER_FILE);
+  if (handover) next.handover = handover;
   const published = parse<PublishedDoc>(PUBLISHED_FILE);
   if (published) next.published = published;
   for (const [p, c] of docs) {
