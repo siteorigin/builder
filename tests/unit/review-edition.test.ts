@@ -1045,3 +1045,87 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(readdirSync(out)).toEqual([]);
   });
 });
+
+describe('review rounds and deleting editions (#2138)', () => {
+  async function two() {
+    const b = await bookshop();
+    b.c.reviewShoot = fakeShooter().shoot;
+    const capture = async (extra: { round?: unknown; note?: unknown } = {}) => {
+      const r = await b.c.captureReviewEdition({ routes: ['/'], ...extra });
+      if (!r.ok) throw new Error(r.message);
+      return r;
+    };
+    const first = await capture({ round: '  Round 1:\n Initial   concept ', note: ' Look at the header.\r\n\r\n\r\n\r\nThen the footer. ' });
+    const second = await capture({ round: '   ', note: '' });
+    return { ...b, first, second, opening: b.c.snapshot()!.workspaceKey };
+  }
+  const listed = async (c: InstanceType<typeof Controller>) => (await c.reviewEditions()).map((m) => m.editionId).sort();
+
+  it('keeps the round and note tidied, in the digest, on the sheet and in the file name offered', async () => {
+    const { c, first, second } = await two();
+    expect(first.edition).toMatchObject({ round: 'Round 1: Initial concept', note: 'Look at the header.\n\nThen the footer.' });
+    expect(second.edition).not.toHaveProperty('round');
+    expect(second.edition).not.toHaveProperty('note');
+    expect((await c.reviewEditions()).find((m) => m.editionId === first.edition.editionId)).toEqual(first.edition);
+    // Other words are another edition of the same pictures.
+    expect(first.edition.contentDigest).not.toBe(second.edition.contentDigest);
+    const out = temp('out');
+    env.documents = out;
+    env.saveAs = join(out, 'client.html');
+    expect(await c.exportReviewSheet(first.edition.editionId)).toMatchObject({ ok: true });
+    expect(env.saveDialogs).toEqual([expect.objectContaining({ defaultPath: join(out, `bookshop-review-round-1-initial-concept-${first.edition.editionId}.html`) })]);
+    const html = readFileSync(env.saveAs, 'utf8');
+    expect(html).toContain('Round 1: Initial concept</p>');
+    expect(html).toContain('Look at the header.\n\nThen the footer.');
+  });
+
+  it('refuses an edition whose round or note was changed since it was captured', async () => {
+    const { c, first } = await two();
+    const file = join(first.path, 'manifest.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('Initial concept', 'Final sign-off'));
+    expect(await c.exportReviewSheet(first.edition.editionId, join(temp('out'), 'x.html'))).toMatchObject({ ok: false, message: expect.stringMatching(/changed or lost pictures/) });
+  });
+
+  it('refuses a round or note too long, or not text, before building anything', async () => {
+    const { c } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    for (const extra of [{ round: 'r'.repeat(81) }, { note: 'n'.repeat(601) }, { round: 2 }, { note: ['x'] }]) expect(await c.captureReviewEdition({ routes: ['/'], ...extra })).toMatchObject({ ok: false });
+    expect(env.builds).toBe(0);
+    expect(await c.reviewEditions()).toEqual([]);
+  });
+
+  it('deletes one edition and its pictures, and clears what an earlier delete could not remove', async () => {
+    const { c, dir, first, second, opening } = await two();
+    const left = join(dir, REVIEWS_DIR, `.2026-11-27T10-00-00Z-0badc0de.1234abcd.deleted`);
+    mkdirSync(left);
+    writeFileSync(join(left, 'x.png'), 'x');
+    const records = recordFiles(dir);
+    expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: 'Deleted the review edition.' });
+    expect(await listed(c)).toEqual([second.edition.editionId]);
+    expect(readdirSync(join(dir, REVIEWS_DIR))).toEqual([second.edition.editionId]);
+    expect(recordFiles(dir)).toEqual(records);
+    expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+  });
+
+  it('deletes nothing for another opening, a name that is no edition, or a link in an edition’s place', async () => {
+    const { c, dir, first, second, opening } = await two();
+    const both = [first.edition.editionId, second.edition.editionId].sort();
+    expect(await c.deleteReviewEdition(first.edition.editionId, `${opening}-earlier`)).toMatchObject({ ok: false });
+    expect(await c.deleteReviewEdition(first.edition.editionId, undefined)).toMatchObject({ ok: false });
+    for (const id of ['..', '../reviews', '', 42]) expect(await c.deleteReviewEdition(id, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    // A whole edition kept elsewhere, linked in under its own name: neither the link nor what it leads to goes.
+    const elsewhere = temp('elsewhere');
+    const linked = '2026-11-27T09-00-00Z-1badc0de';
+    cpSync(first.path, elsewhere, { recursive: true });
+    writeFileSync(join(elsewhere, 'manifest.json'), readFileSync(join(elsewhere, 'manifest.json'), 'utf8').split(first.edition.editionId).join(linked));
+    symlinkSync(elsewhere, join(dir, REVIEWS_DIR, linked));
+    const kept = filesIn(elsewhere);
+    expect(await c.deleteReviewEdition(linked, opening)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, REVIEWS_DIR, linked))).toBe(true);
+    expect(filesIn(elsewhere)).toEqual(kept);
+    expect(await listed(c)).toEqual(both);
+    await c.close();
+    expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toMatchObject({ ok: false });
+    expect(existsSync(join(first.path, 'manifest.json'))).toBe(true);
+  });
+});

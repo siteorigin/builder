@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 
+const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
@@ -28,13 +29,14 @@ const ENTRY = [
   `import ${renderer('styles/index.css')};`,
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
+  `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ExportModal), h(ConfirmHost))));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
@@ -79,6 +81,7 @@ const REVIEW_BRIDGE = `
     : key === 'captureReviewEdition' ? (...a) => held('capture', a).then((r) => { if (r.ok) window.__editions = [r.edition, ...window.__editions]; return r; })
     : key === 'exportReviewSheet' ? (...a) => held('save', a)
     : key === 'stopReviewCapture' ? async (...a) => void window.__calls.push(['stop', ...a])
+    : key === 'deleteReviewEdition' ? (...a) => held('delete', a).then((r) => { if (r.ok) window.__editions = window.__editions.filter((e) => e.editionId !== a[0]); return r; })
     : any('project.' + String(key)) });
   const listeners = new Map();
   const on = (channel, cb) => {
@@ -1004,7 +1007,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate(`window.__calls.length`)).toBe(2);
     await home.check();
     await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/'], id: expect.any(String) }]);
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/'], widths: DEFAULT_WIDTHS, id: expect.any(String) }]);
     await expect.poll(() => page.locator('.client-review-hint').innerText()).toContain('Building the website…');
     expect(await home.isDisabled()).toBe(true);
     await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'captured', file: 'images/001-390.png', height: 900, sha256: 'a' }] } })`);
@@ -1031,6 +1034,106 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
   });
 
+  it('chooses every published page or none, and captures the widths, round and note chosen (#2138)', async () => {
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: draftLinked });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
+    const boxes = page.locator('.client-review-pages input[type="checkbox"]');
+    const ticked = () => boxes.evaluateAll((all) => (all as HTMLInputElement[]).filter((b) => b.checked).length);
+    const total = await boxes.count();
+    const hint = page.locator('.client-review-hint');
+    const capture = page.locator('.client-review-actions button');
+    await page.getByRole('button', { name: 'Clear' }).click();
+    expect(await ticked()).toBe(0);
+    expect(await hint.innerText()).toBe('Choose at least one page.');
+    // Every published page and entry, and no draft the author did not tick.
+    await page.getByRole('button', { name: 'Select all published' }).click();
+    expect(await ticked()).toBe(total - 1);
+    const draft = page.locator('.client-review-pages li', { hasText: '/bridge-plan/' }).getByRole('checkbox');
+    expect(await draft.isChecked()).toBe(false);
+    // A ticked draft stays ticked.
+    await draft.check();
+    await page.getByRole('button', { name: 'Select all published' }).click();
+    expect(await ticked()).toBe(total);
+
+    const width = (name: RegExp) => page.getByRole('checkbox', { name });
+    const custom = page.getByRole('textbox', { name: 'Custom width' });
+    await width(/^Desktop/).uncheck();
+    await width(/^Phone/).uncheck();
+    expect(await hint.innerText()).toBe('Choose at least one width to capture.');
+    expect(await capture.getAttribute('aria-disabled')).toBe('true');
+    await width(/^Tablet · 834 px/).check();
+    expect(await capture.getAttribute('aria-disabled')).toBeNull();
+    for (const bad of ['319', '2561', '12.5', 'wide']) {
+      await custom.fill(bad);
+      expect(await hint.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
+      expect(await custom.getAttribute('aria-invalid')).toBe('true');
+    }
+    await custom.fill('834');
+    expect(await hint.innerText()).toBe('834 px is asked for twice.');
+    await custom.fill('1024');
+
+    const round = page.getByRole('textbox', { name: 'Round name (optional)' });
+    const note = page.getByRole('textbox', { name: 'Note for the reviewer (optional)' });
+    await round.fill('  Round 2: Pricing ');
+    await note.fill('Check the new prices.');
+    await capture.click();
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)?.[0]`)).toBe('capture');
+    const asked = await page.evaluate<Record<string, unknown>>(`window.__calls.at(-1)[1]`);
+    expect(asked).toMatchObject({ widths: [{ label: 'Custom', width: 1024 }, { label: 'Tablet', width: 834 }], round: 'Round 2: Pricing', note: 'Check the new prices.' });
+    expect(asked.routes).toHaveLength(total);
+    // A capture that fails keeps the words for the next try; one that succeeds starts the next round empty.
+    await page.evaluate(`window.__settle({ ok: false, message: 'The review build failed.' })`);
+    await expect.poll(() => capture.getAttribute('aria-disabled')).toBeNull();
+    expect(await round.inputValue()).toBe('  Round 2: Pricing ');
+    await capture.click();
+    await expect.poll(() => page.evaluate(`window.__calls.length`)).toBe(2);
+    await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), round: 'Round 2: Pricing', note: 'Check the new prices.' } })`);
+    const row = page.locator('.client-review-editions > ul > li.is-latest');
+    await row.waitFor();
+    expect(await row.locator('strong').innerText()).toBe('Round 2: Pricing');
+    expect(await row.locator('.client-review-note').innerText()).toBe('Check the new prices.');
+    expect(await round.inputValue()).toBe('');
+    expect(await note.inputValue()).toBe('');
+    expect(errors).toEqual([]);
+  });
+
+  it('deletes a captured edition only once the author confirms it (#2138)', async () => {
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    const rows = page.locator('.client-review-editions > ul > li');
+    await expect.poll(() => rows.count()).toBe(1);
+    const remove = rows.first().getByRole('button', { name: /^Delete: the edition of / });
+    const question = page.getByRole('dialog', { name: 'Delete review edition?' });
+    await remove.click();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => question.count()).toBe(0);
+    expect(await page.evaluate(`window.__calls`)).toEqual([]);
+    expect(await rows.count()).toBe(1);
+    await remove.click();
+    await question.getByRole('button', { name: 'Delete edition' }).click();
+    await expect.poll(() => page.evaluate(`window.__calls`)).toEqual([['delete', '2026-11-20T09-00-00Z-0badc0de', 'w1']]);
+    expect(await page.locator('.client-review-hint').innerText()).toContain('Deleting the review edition…');
+    expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(true);
+    await page.evaluate(`window.__settle({ ok: true, message: 'Deleted the review edition.' })`);
+    await expect.poll(() => rows.count()).toBe(0);
+    await expect.poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`)).toBe(true);
+    expect(await page.locator('.client-review-outcome').innerText()).toBe('Deleted the review edition.');
+    expect(errors).toEqual([]);
+  });
+
+  it('takes back the delete question when the project changes under it (#2138)', async () => {
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    await page.getByRole('button', { name: /^Delete: the edition of / }).click();
+    const question = page.getByRole('dialog', { name: 'Delete review edition?' });
+    await question.waitFor();
+    await page.evaluate(`window.__setOpening('w2')`);
+    await expect.poll(() => question.count()).toBe(0);
+    expect(await page.evaluate(`window.__calls`)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it('offers a draft to capture only when ticked, labelled a draft, while the website export still waits on links to it (#1848)', async () => {
     await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: draftLinked });
     await page.getByRole('button', { name: 'Client review pages' }).click();
@@ -1050,7 +1153,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await capture.getAttribute('aria-disabled')).toBeNull();
     expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-disabled')).toBe('true');
     await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/bridge-plan/'], id: expect.any(String), drafts: ['pg_plan'] }]);
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/bridge-plan/'], widths: DEFAULT_WIDTHS, id: expect.any(String), drafts: ['pg_plan'] }]);
     await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 4 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), routes: [{ route: '/', title: 'Home' }, { route: '/bridge-plan/', title: 'Internal bridge plan', draft: true }], captures: ['/', '/bridge-plan/'].flatMap((route, i) => [1440, 390].map((width) => ({ route, width, status: 'captured', file: 'images/00' + (i + 1) + '-' + width + '.png', height: 900, sha256: 'a' }))) } })`);
     await expect.poll(() => rows.count()).toBe(2);
     expect(await rows.first().innerText()).toContain('2 pages (1 draft) · 4 pictures');
@@ -1076,7 +1179,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await draft.getByRole('checkbox').check();
     expect(await capture.getAttribute('aria-disabled')).toBeNull();
     await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/blog/summer-closures/'], id: expect.any(String), draftEntries: ['en_next'] }]);
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/blog/summer-closures/'], widths: DEFAULT_WIDTHS, id: expect.any(String), draftEntries: ['en_next'] }]);
     expect(errors).toEqual([]);
   });
 

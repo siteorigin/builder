@@ -1130,7 +1130,7 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
   const capturer = (session: () => ProjectSession, opts: { result?: (signal: AbortSignal) => Promise<ReviewEditionResult> } = {}) => {
     const asked: Array<{ runId: string; routes: string[]; widths: ReviewWidth[]; homeTitle: string; runOpen: boolean; history: number }> = [];
     const review = {
-      reviewEditions: async () => [edition(['/'], [{ label: 'Desktop', width: 1440 }])],
+      reviewEditions: async () => [{ ...edition(['/'], [{ label: 'Desktop', width: 1440 }]), round: 'Round 2', note: 'Private words for the client.' }],
       captureReviewEdition: async (runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult> => {
         const s = session();
         asked.push({ runId, ...request, homeTitle: s.state.pages[s.state.site.homePageId].title, runOpen: !!s.activeRun, history: s.historyInfo().entries.length });
@@ -1205,7 +1205,9 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     const { result } = await run('Which client review editions do I have?');
     expect(offered(adapter)).toContain('list_review_editions');
     expect(offered(adapter)).not.toContain('capture_review_edition');
-    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, editions: [{ editionId: '2026-11-29T10-00-00Z-0a1b2c3d', pages: ['Home (/)'], widths: ['Desktop 1440px'], pictures: '1 of 1 taken' }] });
+    // The round is named; the note written to the reviewer is not put in front of the model.
+    expect(JSON.stringify(lastResult(adapter, 1))).not.toContain('Private words');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, editions: [{ editionId: '2026-11-29T10-00-00Z-0a1b2c3d', round: 'Round 2', pages: ['Home (/)'], widths: ['Desktop 1440px'], pictures: '1 of 1 taken' }] });
     expect(cap.asked).toEqual([]);
     expect(result).toMatchObject({ status: 'no-changes' });
     expect(result?.reviewEdition).toBeUndefined();

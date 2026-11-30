@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { REVIEW_SHEET_NOTE, reviewSheet } from '../../src/main/review-sheet';
+import { REVIEW_SHEET_NOTE, reviewSheet, reviewSheetName } from '../../src/main/review-sheet';
 import type { ReviewCopy, ReviewEditionManifest } from '../../src/shared/review-edition';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -75,6 +75,34 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
 }
 
 describe('the offline review sheet', () => {
+  it('puts the round and the note for reviewers near the top, as text, and the round in its title (#2138)', async () => {
+    const e = edition();
+    const html = await reviewSheetHtml({ ...e, manifest: { ...e.manifest, round: 'Round 2: <script>alert(1)</script>', note: 'Check <b>pricing</b>.\nThen the menu.' } });
+    const round = html.indexOf('<p class="round" dir="auto">Round 2: &lt;script&gt;alert(1)&lt;/script&gt;</p>');
+    const note = html.indexOf('<strong>Note for reviewers</strong><p dir="auto">Check &lt;b&gt;pricing&lt;/b&gt;.\nThen the menu.</p>');
+    expect(round).toBeGreaterThan(html.indexOf('<h1>'));
+    expect(note).toBeGreaterThan(round);
+    expect(html.indexOf('<nav')).toBeGreaterThan(note);
+    expect(html).toContain('– Round 2: &lt;script&gt;alert(1)&lt;/script&gt; – review 2026-11-27T10-00-00Z-0badc0de</title>');
+    expect(html).not.toContain('<script');
+    // With neither, nothing stands in their place.
+    const bare = await reviewSheetHtml(e);
+    expect(bare).not.toContain('class="round"');
+    expect(bare).not.toContain('Note for reviewers');
+  });
+
+  it('offers a file name with the round in it, cut to fit a file system (#2138)', () => {
+    const editionId = '2026-11-27T10-00-00Z-0badc0de';
+    expect(reviewSheetName('Tom & Jerry', { editionId })).toBe(`tom-and-jerry-review-${editionId}.html`);
+    expect(reviewSheetName('Tom & Jerry', { editionId, round: 'Final sign-off / v2' })).toBe(`tom-and-jerry-review-final-sign-off-v2-${editionId}.html`);
+    // Nothing of it can be in a file name.
+    expect(reviewSheetName('Tom & Jerry', { editionId, round: '!!! ../ ???' })).toBe(`tom-and-jerry-review-${editionId}.html`);
+    const long = reviewSheetName('の'.repeat(60), { editionId, round: 'ね'.repeat(80) });
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(255);
+    expect(long).toContain('ね');
+    expect(long.endsWith(`-${editionId}.html`)).toBe(true);
+  });
+
   it('names the site, the edition, its date, revision and digest, and says what pictures cannot do', async () => {
     const html = await reviewSheetHtml(edition());
     expect(html.startsWith('<!doctype html>\n<html lang="en">')).toBe(true);
