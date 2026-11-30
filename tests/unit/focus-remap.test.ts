@@ -155,7 +155,7 @@ function project(): ProjectState {
   return s;
 }
 
-const bg = (s: ProjectState, id = 'n_bg') => (home(s).nodes[id] as { styles: { base: { backgroundImage: unknown } } }).styles.base.backgroundImage;
+const bg = (s: ProjectState, id = 'n_bg') => (home(s).nodes[id] as unknown as { styles: { base: { backgroundImage: unknown } } }).styles.base.backgroundImage;
 const node = (s: ProjectState, id: string) => home(s).nodes[id] as GraphNode & { styles?: Record<string, Record<string, unknown>> } & Partial<InstanceNode>;
 
 describe('editedPoint', () => {
