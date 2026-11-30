@@ -12,6 +12,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOSTING_CANCELLED } from '@shared/hosting';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
@@ -223,7 +224,7 @@ describe('connecting to a hosting provider', () => {
   it('has Vercel’s own adapter, available to connect to', async () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
   });
 });
 
@@ -723,7 +724,7 @@ describe('publishing a full site (#2522)', () => {
     await building;
     expect(await publish(c, 'f2')).toMatchObject({ ok: false, code: 'busy' });
     expect(c.hostingCancel('f1')).toBe('requested');
-    expect(await run).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was canceled before anything was uploaded. The site at the host is unchanged.', warnings: [] });
+    expect(await run).toEqual({ ok: false, code: 'cancelled', message: HOSTING_CANCELLED, warnings: [] });
     expect(host.servers).toEqual([]);
     expect(stagingLeft()).toEqual([]);
 
