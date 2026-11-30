@@ -468,12 +468,15 @@ function pathCost(path: string): number {
  * off Custom's paths. Those Custom lets in by name share a group with the same rules, so none of them falls back on
  * another crawler's group (Applebot follows Googlebot's when it has none of its own). Those kept out of the whole site
  * share the last group. Under a sub-path every pattern starts with it. The sitemap's address ends it when the site has
- * a public URL. Without a policy it is the robots.txt the website always had: `User-agent: *` and `Allow: /`.
+ * a public URL. Without a policy it lets every crawler in: `User-agent: *` and `Allow: /`, or under a sub-path an Allow
+ * for each of the site's own addresses.
  */
 export function robotsTxt(rules: CrawlerRules, opts: { mount?: string; sitemap?: string } = {}): string {
   const mount = opts.mount ?? '';
   const closed = [...new Set(rules.paths.flatMap((p) => sitePattern(p, mount)))].map((p) => `Disallow: ${p}`);
-  const lines = ['User-agent: *', ...(closed.length ? closed : ['Allow: /'])];
+  // Under a sub-path the site lets crawlers into its own addresses alone, so its lines merged into the domain's
+  // robots.txt never open the domain's other addresses.
+  const lines = ['User-agent: *', ...(closed.length ? closed : wholeSite(mount).map((p) => `Allow: ${p}`))];
   const allowed = allowedCrawlers(rules);
   // A crawler let in by name is let into this site alone: merged into its domain's robots.txt, a group under a
   // sub-path never reopens the domain's other addresses to it. A path closing the whole site keeps it out all the same,

@@ -21,7 +21,7 @@ import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
 import { clipText } from '@shared/visitor-text';
-import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
+import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, rootOnlyFiles, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { docChanges } from '../../src/main/project/turn-review';
 import { ProjectSession } from '../../src/main/project/session';
@@ -823,6 +823,33 @@ describe('exporting the not-found page', () => {
     expect(notFoundHostNote('', 'cloudflare')).not.toMatch(/GitHub/);
     // Under a sub-path no host finds the page on its own: the note never says one does.
     for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(notFoundHostNote('/studio', host)).not.toMatch(/automatically/);
+  });
+
+  it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {
+    const all = ['_headers', '_redirects', 'vercel.json', 'robots.txt'];
+    const cloudflare = notFoundHostNote('/handbook', 'cloudflare', [], ['_headers', 'robots.txt']);
+    expect(cloudflare).toBe(
+      `${notFoundHostNote('/handbook', 'cloudflare')} Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there, move it up to that root (its paths already include /handbook/). Crawlers read robots.txt only at the root of the domain (/robots.txt): copy its lines into the domain’s own robots.txt.`
+    );
+    // _redirects is named only when the site keeps old addresses, so only when the build has it.
+    expect(notFoundHostNote('/handbook', 'netlify', [], ['_headers', '_redirects', 'robots.txt'])).toContain('Netlify reads _headers and _redirects only at the root of what it publishes: when the website goes into /handbook/ there, move them up to that root (their paths already include /handbook/).');
+    // Vercel reads vercel.json, never _headers or _redirects.
+    const vercel = notFoundHostNote('/handbook', 'vercel', [], all);
+    expect(vercel).toContain('Vercel reads vercel.json only at the root of what it publishes');
+    expect(vercel).not.toMatch(/_headers|_redirects|Netlify|Cloudflare/);
+    // After the language note, which still says the page changes language.
+    expect(notFoundHostNote('/handbook', 'netlify', ['/ar/'], all)).toMatch(/never redirect to it\. Netlify reads _headers and _redirects .* copy its lines into the domain’s own robots\.txt\.$/);
+    // At the root of the domain every file is already where it is read.
+    expect(notFoundHostNote('', 'cloudflare', [], all)).toBe(notFoundHostNote('', 'cloudflare'));
+    expect(notFoundHostNote('/handbook', 'cloudflare', [], [])).toBe(notFoundHostNote('/handbook', 'cloudflare'));
+  });
+
+  it('#2291: lists the files a built website has that are read only at a root', () => {
+    const out = scratch('root-only-out');
+    expect(rootOnlyFiles(out)).toEqual([]);
+    for (const name of ['_headers', 'robots.txt', 'index.html']) writeFileSync(join(out, name), 'x');
+    mkdirSync(join(out, '_redirects'));
+    expect(rootOnlyFiles(out)).toEqual(['_headers', 'robots.txt']);
   });
 
   it('reads 404.html only as a plain file, and stops a build that has a 404.html of its own', async () => {
