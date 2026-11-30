@@ -584,6 +584,7 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
   const italic = os2 && os2.length >= 64 ? (os2.readUInt16BE(62) & 0x201) !== 0 : /italic|oblique/i.test(name ? nameString(name, [17, 2]) ?? '' : '');
   // A variable font with a weight axis covers a range of weights.
   const fvar = tables.get('fvar');
+  let varied = false;
   if (fvar && fvar.length >= 16) {
     const axes = fvar.readUInt16BE(4);
     const count = fvar.readUInt16BE(8);
@@ -593,11 +594,20 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
       if (fvar.toString('ascii', a, a + 4) !== 'wght') continue;
       const min = Math.round(fvar.readInt32BE(a + 4) / 65536);
       const max = Math.round(fvar.readInt32BE(a + 12) / 65536);
-      if (min > 0 && max >= min) weight = min === max ? String(min) : `${min} ${max}`;
+      if (min > 0 && max >= min) {
+        weight = min === max ? String(min) : `${min} ${max}`;
+        varied = min < max;
+      }
     }
   }
   const clean = (f: string) => f.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const shown = clean(family) || 'Custom font';
+  let shown = clean(family) || 'Custom font';
+  // A variable font that spans weights and has no typographic family (16) names its default instance in the legacy
+  // family ("Meridian Sans Light"): the family is the name without that word, the default's weight and slant agreeing.
+  if (varied && name && !nameString(name, [16]) && os2 && os2.length >= 6 && os2.readUInt16BE(4) !== 0) {
+    const bare = legacyFamilies(shown, os2.readUInt16BE(4), italic)[0];
+    if (bare && clean(bare)) shown = clean(bare);
+  }
   // A typographic family (16) is already the whole family, a variable font's name holds no single weight or slant, and
   // a font without an OS/2 table has no weight of its own to bear a weight word out.
   const declared = !!os2 && os2.length >= 64 && os2.readUInt16BE(4) !== 0 && !fvar;
