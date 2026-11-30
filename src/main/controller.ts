@@ -8640,6 +8640,9 @@ export class Controller {
         return { ok: false, code, message: 'The host refused the saved API token. Connect to it again.' };
       case 'not-found':
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };
+      case 'unsupported-target':
+        // The host keeps the variable for the live site together with other environments: a new value would reach them.
+        return { ok: false, code, message: name ? `The host has ${name} for the live site together with other environments, so a new value would reach them too. Give the live site its own ${name} in the host’s settings, then set it here.` : 'The host could not say which variables are set on the site. Try again.' };
       case 'cancelled':
         return { ok: false, code, message: name ? `${name} was not set on the host.` : 'The host was not asked.' };
       case 'outcome-unknown':

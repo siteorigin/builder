@@ -225,6 +225,9 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
+    // A full site and its variables, once the app can build one (#2527).
+    c.hostingServerBuilder = fixtureServerBuilder();
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
   });
 });
 
@@ -856,7 +859,17 @@ describe('a full site’s variables on its host (#2522)', () => {
       throw new HostingError('auth-rejected', `Token ${TOKEN} refused`);
     };
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' })).toEqual({ ok: false, code: 'auth-rejected', message: 'The host refused the saved API token. Connect to it again.' });
-    const said = JSON.stringify([definite, listed, unknown, sent, logged]);
+    // A variable the host keeps for the live site together with other environments: said as that, and nothing set.
+    host.duringEnv = async (call) => {
+      if (call.name) throw new HostingError('unsupported-target', `SEARCH_KEY=${call.value} is shared with preview`);
+    };
+    const shared = await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' });
+    expect(shared).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('together with other environments') });
+    host.duringEnv = async (call) => {
+      if (!call.name) throw new HostingError('unsupported-target', 'not here');
+    };
+    expect(await c.hostingEnv(binding.id)).toEqual({ ok: false, code: 'unsupported-target', message: 'The host could not say which variables are set on the site. Try again.' });
+    const said = JSON.stringify([definite, listed, unknown, shared, sent, logged]);
     for (const v of [value, SEARCH_KEY, btoa(SEARCH_KEY), TOKEN, HOST_SECRET]) expect(said).not.toContain(v);
   });
 

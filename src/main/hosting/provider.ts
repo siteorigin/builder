@@ -25,6 +25,13 @@ export interface DeployFile {
   sha256: string;
   /** Its bytes, read when the adapter uploads it: refused when they are no longer the bytes listed. */
   read(): Promise<Buffer>;
+  /**
+   * A symbolic link of a full site's server code (ServerBuildParts.server.links) rather than a file: its bytes are the
+   * relative path it leads to, as the host takes a link.
+   */
+  link?: true;
+  /** A file its owner may run (a program a function starts), as its mode said when it was listed. */
+  executable?: true;
 }
 
 export interface DeployRequest {
@@ -52,7 +59,12 @@ export interface ServerBuildParts<F> {
   /** The provider whose SvelteKit adapter built it. */
   provider: HostingProviderId;
   assets: { dir: string; files: readonly F[] };
-  server: { dir: string; entries: readonly string[]; files: readonly F[] };
+  /**
+   * `links`: the server code's symbolic links, each leading to a folder of its own files by a relative path, which the
+   * host serves as that folder under a second name (Vercel's adapter makes one for each route group's function). A link
+   * anywhere else, or leading anywhere else, is refused.
+   */
+  server: { dir: string; entries: readonly string[]; files: readonly F[]; links?: readonly F[] };
   config: { dir: string; files: readonly F[] };
 }
 

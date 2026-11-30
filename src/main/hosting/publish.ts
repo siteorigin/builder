@@ -80,11 +80,13 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
     const refused = opts.inspect?.(prefix + path, bytes);
     if (refused) throw new DeployListError(refused, 'secret');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const mode = (await fs.lstat(abs)).mode;
     files.push({
       path,
       size: bytes.length,
       sha1: createHash('sha1').update(bytes).digest('hex'),
       sha256,
+      ...(mode & 0o111 ? { executable: true as const } : {}),
       read: async () => {
         // Still the plain file that was searched: never a link put there since, nor other bytes.
         const st = await fs.lstat(abs);
@@ -116,9 +118,13 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
   if (inside.split(sep)[0] === '..' || isAbsolute(inside)) throw unreadable();
   const parts = [build.assets, build.server, build.config];
   if (parts.some((p) => !p || !relOk(p.dir, true) || !Array.isArray(p.files))) throw unreadable();
-  if (parts.reduce((n, p) => n + p.files.length, 0) > MAX_DEPLOY_FILES) throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
+  const links = build.server.links === undefined ? [] : build.server.links;
+  if (!Array.isArray(links)) throw unreadable();
+  // The server's links are named alongside its files: every name once, in the same count.
+  const lists = [build.assets.files, build.server.files, links, build.config.files];
+  if (lists.reduce((n, l) => n + l.length, 0) > MAX_DEPLOY_FILES) throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
   // Spread first, so a list with holes is read as the undefined it holds there, never skipped.
-  if (parts.some((p) => ![...p.files].every((f) => relOk(f)) || new Set(p.files).size !== p.files.length)) throw unreadable();
+  if (lists.some((l) => ![...l].every((f) => relOk(f)) || new Set(l).size !== l.length)) throw unreadable();
   const serverFiles = new Set(build.server.files);
   if (!Array.isArray(build.server.entries) || !build.server.entries.length || ![...build.server.entries].every((e) => typeof e === 'string' && serverFiles.has(e))) throw unreadable();
   // Each file is one part's alone, as the staged project names it: never server code listed as an asset too, which
@@ -126,7 +132,7 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
   // next build once this one is handed over.
   const listed = new Set<string>();
   const atRoot = inside ? inside.split(sep).join('/') : '';
-  for (const p of parts)
+  for (const p of [...parts, { dir: build.server.dir, files: links }])
     for (const f of p.files) {
       const rel = [p.dir, f].filter(Boolean).join('/');
       // Compared as a disk that ignores case, or the form of an accented letter, would find the file: lower-cased, and
@@ -170,12 +176,86 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
     for (const f of files) await plainFrom(build.root, prefix + f, true, (part) => part);
     return listedFiles(dir ? join(build.root, ...dir.split('/')) : build.root, files, prefix, opts);
   };
+  const serverFilesListed = await list(build.server.dir, build.server.files);
   return {
     provider: build.provider,
     assets: { dir: build.assets.dir, files: await list(build.assets.dir, build.assets.files) },
-    server: { dir: build.server.dir, entries: [...build.server.entries], files: await list(build.server.dir, build.server.files) },
+    server: {
+      dir: build.server.dir,
+      entries: [...build.server.entries],
+      files: serverFilesListed,
+      links: await linkedFolders(build.root, build.server.dir, links, build.server.files, {
+        ...opts,
+        plainFolders: (rel) => plainFrom(build.root, rel, false, (part) => part)
+      })
+    },
     config: { dir: build.config.dir, files: await list(build.config.dir, build.config.files) }
   };
+}
+
+/**
+ * The server code's symbolic links (ServerBuildParts.server.links), each listed as a file whose bytes are the relative
+ * path it leads to: found on disk as a link, reached through plain folders, and leading to a folder of the server's own
+ * listed files that is no link itself, never out of the server's folder or to one of its own folders. Its path is
+ * searched for the user's secrets as a file's bytes are, and read again as it is uploaded.
+ */
+async function linkedFolders(
+  root: string,
+  dir: string,
+  links: readonly string[],
+  serverFiles: readonly string[],
+  opts: { signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null; plainFolders(rel: string): Promise<void> }
+): Promise<DeployFile[]> {
+  const prefix = dir ? `${dir}/` : '';
+  const linked = new Set(links);
+  const out: DeployFile[] = [];
+  for (const path of links) {
+    if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
+    const shown = `${prefix}${path}`;
+    const refused = () => new DeployListError(`The website’s server build has ${shown}, a link that does not lead to a folder of its own server code, so it was not published.`);
+    const parent = path.split('/').slice(0, -1).join('/');
+    if (prefix || parent) await opts.plainFolders([dir, parent].filter(Boolean).join('/'));
+    const abs = join(root, ...shown.split('/'));
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st?.isSymbolicLink()) throw new DeployListError(`The website’s server build has ${shown}, which is not a link, so it was not published.`);
+    const raw = await fs.readlink(abs).catch(() => null);
+    // Windows writes a relative link with its own separator; the host reads one with forward slashes.
+    const target = typeof raw === 'string' && sep === '\\' ? raw.replace(/\\/g, '/') : raw;
+    if (typeof target !== 'string' || !target || target.length > 1024 || isAbsolute(target) || /^[a-z]:/i.test(target) || target.includes('\\') || target.includes('\0')) throw refused();
+    const bytes = Buffer.from(target, 'utf8');
+    const why = opts.inspect?.(shown, bytes);
+    if (why) throw new DeployListError(why, 'secret');
+    // Where it leads, as a path in the server's folder: steps up, then names down (so it leads where it says on any
+    // disk, whatever is on the way), inside the folder, to a folder some of its own listed files are in.
+    const at: string[] = parent ? parent.split('/') : [];
+    let down = false;
+    for (const part of target.replace(/\/+$/, '').split('/')) {
+      if (part === '' || part === '.' || (part === '..' && down)) throw refused();
+      if (part === '..') {
+        if (!at.length) throw refused();
+        at.pop();
+      } else {
+        down = true;
+        at.push(part);
+      }
+    }
+    const to = at.join('/');
+    if (!to || to === path || path.startsWith(`${to}/`) || [...linked].some((l) => to === l || to.startsWith(`${l}/`)) || !serverFiles.some((f) => f.startsWith(`${to}/`))) throw refused();
+    out.push({
+      path,
+      size: bytes.length,
+      sha1: createHash('sha1').update(bytes).digest('hex'),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      link: true,
+      read: async () => {
+        // Still the link that was checked, leading where it did.
+        const now = await fs.lstat(abs).catch(() => null);
+        if (!now?.isSymbolicLink() || (await fs.readlink(abs).catch(() => null)) !== raw) throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
+        return Buffer.from(target, 'utf8');
+      }
+    });
+  }
+  return out;
 }
 
 /** The most a compressed file of the website is read to once unpacked, to be searched. */
@@ -270,7 +350,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   try {
     if (opts.server) {
       artifact = await serverArtifact(opts.server.build, { within: opts.server.within, signal: opts.signal, inspect });
-      files = [...artifact.assets.files, ...artifact.server.files, ...artifact.config.files];
+      files = [...artifact.assets.files, ...artifact.server.files, ...(artifact.server.links ?? []), ...artifact.config.files];
     } else files = await deployManifest(opts.root, { signal: opts.signal, inspect });
   } catch (e) {
     if (opts.signal.aborted) return cancelled;
