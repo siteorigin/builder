@@ -44,7 +44,7 @@ import {
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveScope, ResponsiveStyles, ScalarPropSchema, StyleState, StyleValue, TextNode } from '@shared/types';
-import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
@@ -93,6 +93,7 @@ import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '
 import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
+import { codePartTextProps } from '../../../shared/code-text';
 import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, openPageSettings, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
@@ -2203,6 +2204,12 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   // Style reach, worded as a managed part's is.
   const styleReach = oneItem ? `this ${partName} only` : n === 1 ? `the 1 ${partName}` : `all ${n} ${partName}s`;
   const overrides = countStyles(oneItem ? ownItemStyles : inst.overrides?.[partId]);
+  // The text the part shows, so it can be typed back in when the code leaves the part out while it is empty (#2145).
+  const textProps = (def.source ? codePartTextProps(def.source, partId) : []).flatMap((prop) => {
+    const schema = def.properties[prop];
+    const placed = Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : undefined;
+    return schema && (schema.type === 'string' || schema.type === 'richtext') && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
+  });
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
   // A part repeated over the same list stays on the same item, so moving from one card's title to its price never
   // widens the edit to every card.
@@ -2245,6 +2252,25 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
           }
         />
       </Header>
+      {textProps.length > 0 && (
+        <Section title="Text" id="part-text" level={LEVEL}>
+          {textProps.map(({ prop, schema }) => (
+            <div key={prop} data-field={prop}>
+              <PropField
+                name={prop}
+                schema={asCodeTakes(state, def, prop, schema)}
+                value={inst.props[prop] ?? schema.default}
+                state={state}
+                onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}
+                onList={() => undefined}
+                onTable={() => Promise.resolve(false)}
+                read={() => readProp(owner, inst.id, prop)}
+                alive={propAlive(owner, inst.id, prop)}
+              />
+            </div>
+          ))}
+        </Section>
+      )}
       <Section title="Style" id="part-style" level={LEVEL} scope={[listSchema ? styleReach.charAt(0).toUpperCase() + styleReach.slice(1) : '', overrides ? changes(overrides) : ''].filter(Boolean).join(' · ') || undefined}>
         {allowed !== null && canStyleItem && (
           <div className="field">

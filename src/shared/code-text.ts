@@ -88,3 +88,40 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
   if (schema.type === 'richtext') return { problem: `${what} is rich text given as paragraphs, which can’t be edited on the page as it shows. Give it to the code as blocks (codeForm “blocks”) and show it with RichText.` };
   return { problem: `${what} is not text (it is ${schema.type === 'enum' ? 'a choice' : `a${/^[aeiou]/.test(schema.type) ? 'n' : ''} ${schema.type}`}).` };
 }
+
+/**
+ * The text properties a code component's marked part shows, read from its source alone, for the Inspector to offer
+ * a field for when the part is not on the page (its text is empty and the code leaves it out). An element is the part
+ * when it is written `data-so-part="id"` or takes its class (`so_o?.id`), and it shows a property when the same tag
+ * carries `data-so-text={so_text?.('prop')}`. Only a whole property counts; a field of a list or object is not one
+ * part's text. Empty when the source marks none.
+ */
+export function codePartTextProps(source: string, partId: string): string[] {
+  const out: string[] = [];
+  source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  const esc = partId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const isPart = new RegExp(`data-so-part\\s*=\\s*["']${esc}["']|\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`);
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] !== '<' || !/[A-Za-z]/.test(source[i + 1] ?? '')) continue;
+    // The opening tag ends at the first `>` outside braces and quotes.
+    let depth = 0;
+    let quote = '';
+    let j = i + 1;
+    for (; j < source.length; j++) {
+      const c = source[j];
+      if (quote) {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'" || c === '`') quote = c;
+      else if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth <= 0) break;
+    }
+    const tag = source.slice(i, j + 1);
+    i = j;
+    // A written-out part marker names the tag's part, whatever class it also takes.
+    const written = /data-so-part\s*=\s*["']([^"']*)["']/.exec(tag);
+    if (written ? written[1] !== partId : !isPart.test(tag)) continue;
+    for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g)) if (!out.includes(m[2])) out.push(m[2]);
+  }
+  return out;
+}

@@ -1,0 +1,21 @@
+/** The text properties a marked part shows, read from source so the Inspector can offer them once the part is gone (#2145). */
+import { describe, expect, it } from "vitest";
+import { codePartTextProps } from "../../src/shared/code-text";
+
+describe("codePartTextProps", () => {
+  const src = `{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class={['hero__eyebrow', so_o?.eyebrow]}>{eyebrow}</p>{/if}
+{#if has(heading)}
+  <svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['hero__heading', so_o?.heading]} onclick={() => a > b}>{heading}</svelte:element>
+{/if}
+<h2 data-so-part="plain" data-so-text={so_text?.("title")}>x</h2>
+<h3 class={so_o?.card} data-so-text={so_text?.('cards.title', c.id)}>y</h3>`;
+  it("finds the property a part shows, by class or written part", () => {
+    expect(codePartTextProps(src, "heading")).toEqual(["heading"]);
+    expect(codePartTextProps(src, "eyebrow")).toEqual(["eyebrow"]);
+    expect(codePartTextProps(src, "plain")).toEqual(["title"]);
+  });
+  it("ignores list fields and unmarked parts", () => {
+    expect(codePartTextProps(src, "card")).toEqual([]);
+    expect(codePartTextProps(src, "nothing")).toEqual([]);
+  });
+});
