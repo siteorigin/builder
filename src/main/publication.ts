@@ -169,6 +169,9 @@ export function publicationState(state: ProjectState): ProjectState {
   return { ...rest, manifest, site, collections };
 }
 
+/** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
+const namingDocsText = (state: ProjectState) => [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+
 /**
  * `state`'s library as the publication has it: the records its other canonical documents name (a page's picture, an
  * entry's image, the site's logo), and the fonts whose files the website in `dir` ships (styles name a font by its
@@ -177,7 +180,7 @@ export function publicationState(state: ProjectState): ProjectState {
  * its location is another file, of another size.
  */
 export async function libraryAsShipped(dir: string, state: ProjectState): Promise<ProjectState> {
-  const text = [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+  const text = namingDocsText(state);
   // Only a plain file of the publication's, of a size it can hold, is read: never a path that leads elsewhere.
   const files = new Set((await stagedFiles(dir)).filter((rel) => rel.startsWith('static/') && snapshotPlace(rel).kind === 'tree'));
   const readShipped = async (rel: unknown) => (typeof rel === 'string' && files.has(rel) && (await fs.stat(join(dir, rel))).size <= GIT_LIMITS.maxBlobBytes ? fs.readFile(join(dir, rel)) : null);
@@ -294,6 +297,52 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
   // Written as it was: its own indentation, its line ends, and a line end after.
   const indent = text!.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t';
   await fs.writeFile(path, `${JSON.stringify({ ...pkg, scripts: rest }, null, indent)}\n`.replace(/\n/g, text!.includes('\r\n') ? '\r\n' : '\n'));
+}
+
+/** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
+export type PublishedOnlyProjection = { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
+
+/**
+ * Turn the staged editable project in `dir` (snapshotSource's, from `state`) into a published-only handoff (#2140):
+ * the project a recipient can go on editing, holding nothing the website keeps back from visitors. Published pages
+ * that link to drafts stop it, as they stop the website, and so does a file of the author's own at a draft's address.
+ * Then: the published state's documents (publicationState: no drafts, no reference to one, detached from external
+ * sources, no brief), Content mode kept, as it travels with every editable project; the published site's generated
+ * files; the library narrowed to the files the website names and those of the records the documents still name (a
+ * collection's layout with no entry published yet keeps its pictures), so an unused file and a cropped picture's
+ * source go; every photo, video and recording without where it was made and the device that made it; and the library
+ * as it then ships, with no crop to go back to.
+ */
+export async function projectPublishedOnly(dir: string, state: ProjectState): Promise<PublishedOnlyProjection> {
+  const stop = (message: string, warnings: string[] = []): PublishedOnlyProjection => ({ ok: false, message, warnings });
+  const draftStop = draftLinksStop(state);
+  if (draftStop) return stop(draftStop.message, draftStop.warnings);
+  const withheld = withheldStaticFiles(dir, state)[0];
+  if (withheld)
+    return stop(
+      withheld.markdown
+        ? `${withheld.file} is served at ${withheld.route} as the Markdown copy of the draft ${withheld.draft}, so the published content would still carry it. Remove or move the file, then export again.`
+        : `${withheld.file} is served at ${withheld.route}, the address of the draft ${withheld.draft}, so the published content would still carry it. Remove or move the file, then export again.`
+    );
+  const live = publishedState(state);
+  const shown = publicationState(state);
+  let projected: ProjectState = state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown;
+  await leaveOutDrafts(dir, live, projected);
+  await settleServerHook(dir);
+  await settlePageModules(dir);
+  // The files of every record the documents still name stay, a cropped picture's source apart: it is no file of theirs.
+  const text = namingDocsText(projected);
+  const keep = new Set(Object.values(projected.assets.assets).flatMap((a) => (text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : [])));
+  const credits = await variantCredits(dir, projected);
+  await pruneWebsiteAssets(dir, projected, keep);
+  const photos = await cleanWebsitePhotos(dir, projected, credits);
+  const media = await cleanWebsiteMedia(dir, projected);
+  const unclean = uncleanableMessage(photos, media, 'the published content');
+  if (unclean) return stop(unclean);
+  await shipFeedSizes(dir, projected);
+  projected = await libraryAsShipped(dir, projected);
+  await writePublicationDocs(dir, projected);
+  return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
 }
 
 export type Projection = { ok: true; state: ProjectState; files: PublicationFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };

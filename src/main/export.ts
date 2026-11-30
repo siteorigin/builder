@@ -706,7 +706,12 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
  */
 const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) || audioFormat(rel) ? named.whole : named.file)(basename(rel));
 
-export async function pruneWebsiteAssets(project: string, state: ProjectState): Promise<AssetRecord[]> {
+/**
+ * Remove the library files in static/assets/ of a staged copy that the website does not name, and say which records
+ * lost every file. `keep` names files that stay all the same (a published-only editable project's records its
+ * documents still name, #2140).
+ */
+export async function pruneWebsiteAssets(project: string, state: ProjectState, keep?: ReadonlySet<string>): Promise<AssetRecord[]> {
   const site = await websiteFiles(project, state);
   const candidates = site.files.filter(site.candidate);
   if (!candidates.length) return [];
@@ -715,7 +720,7 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState): 
   const shipped = new Set<string>();
   const removed = new Set<string>();
   for (const rel of candidates) {
-    if (namesAsset(named, rel) || photos.has(rel)) shipped.add(rel);
+    if (namesAsset(named, rel) || photos.has(rel) || keep?.has(rel)) shipped.add(rel);
     else {
       await fs.rm(join(project, rel));
       removed.add(rel);
@@ -1383,29 +1388,29 @@ export function builtPhotosMessage(failed: string[]): string {
 }
 
 /** Why a website export stopped: images whose metadata could not be taken out. */
-export function uncleanablePhotosMessage(failed: string[]): string {
-  return `Photo location and camera details couldn’t be removed from ${listNames(failed)}, so the website was not exported. Replace ${failed.length === 1 ? 'it' : 'them'} with a JPEG, PNG or WebP copy and export again.`;
+export function uncleanablePhotosMessage(failed: string[], what = 'the website'): string {
+  return `Photo location and camera details couldn’t be removed from ${listNames(failed)}, so ${what} was not exported. Replace ${failed.length === 1 ? 'it' : 'them'} with a JPEG, PNG or WebP copy and export again.`;
 }
 
 /** Why a website export stopped: videos or recordings whose metadata could not be taken out (#2197). */
-export function uncleanableMediaMessage(failed: string[]): string {
+export function uncleanableMediaMessage(failed: string[], what = 'the website'): string {
   const them = failed.length === 1 ? 'it' : 'them';
-  return `Location and device details couldn’t be removed from ${listNames(failed)}, so the website was not exported. Replace ${them} with a new copy exported from the app that made ${them}, and export again.`;
+  return `Location and device details couldn’t be removed from ${listNames(failed)}, so ${what} was not exported. Replace ${them} with a new copy exported from the app that made ${them}, and export again.`;
 }
 
 /** Why a website export stopped over the photos and media its cleanup could not clean, or undefined when it may go on. */
-export function uncleanableMessage(photos: PhotoCleanup, media: PhotoCleanup): string | undefined {
-  if (photos.failed.length) return uncleanablePhotosMessage(photos.failed);
-  if (media.failed.length) return uncleanableMediaMessage(media.failed);
+export function uncleanableMessage(photos: PhotoCleanup, media: PhotoCleanup, what?: string): string | undefined {
+  if (photos.failed.length) return uncleanablePhotosMessage(photos.failed, what);
+  if (media.failed.length) return uncleanableMediaMessage(media.failed, what);
   return undefined;
 }
 
 /** The export note naming videos and recordings whose location was left out of the website, if any. */
-export function mediaLocationRemovedNote(located: string[]): string | undefined {
+export function mediaLocationRemovedNote(located: string[], who = 'The website'): string | undefined {
   if (!located.length) return undefined;
   return located.length === 1
-    ? `The website leaves out where ${located[0]} was recorded. The original in your project keeps its location.`
-    : `The website leaves out where these were recorded: ${listNames(located)}. The originals in your project keep their locations.`;
+    ? `${who} leaves out where ${located[0]} was recorded. The original in your project keeps its location.`
+    : `${who} leaves out where these were recorded: ${listNames(located)}. The originals in your project keep their locations.`;
 }
 
 /** Names of the library videos and recordings in a project copy that record where they were made. */
@@ -1425,11 +1430,11 @@ export function mediaLocationKeptNote(located: string[]): string | undefined {
 }
 
 /** The export note naming photos whose location was left out of the website, if any. */
-export function locationRemovedNote(located: string[]): string | undefined {
+export function locationRemovedNote(located: string[], who = 'The website'): string | undefined {
   if (!located.length) return undefined;
   return located.length === 1
-    ? `The website leaves out where ${located[0]} was taken. The original in your project keeps its location.`
-    : `The website leaves out where these photos were taken: ${listNames(located)}. The originals in your project keep their locations.`;
+    ? `${who} leaves out where ${located[0]} was taken. The original in your project keeps its location.`
+    : `${who} leaves out where these photos were taken: ${listNames(located)}. The originals in your project keep their locations.`;
 }
 
 /** The source-export note naming photos that still record a location, if any. */
