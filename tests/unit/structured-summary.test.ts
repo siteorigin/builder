@@ -65,7 +65,7 @@ describe('the sections of a graph', () => {
     const { state } = seoSite();
     const business = run(state, {
       type: 'site.update',
-      identity: { kind: 'LocalBusiness', logo: 'img_icon', address: '1 River Road, Millbrook', telephone: '+1 555 0100', email: 'hello@riverside.example', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'], priceRange: '$$', geo: { latitude: 0, longitude: -73.25 } }
+      identity: { kind: 'LocalBusiness', logo: 'img_icon', address: '1 River Road, Millbrook', telephone: '+1 555 0100', email: 'hello@riverside.example', areaServed: ['Millbrook', 'Riverside'], openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'], priceRange: '$$', geo: { latitude: 0, longitude: -73.25 } }
     });
     const publisher = at(sections(business), 'Publisher');
     expect(publisher.statement).toBe('Riverside Studio, a local business, publishes the site.');
@@ -74,6 +74,7 @@ describe('the sections of a graph', () => {
       Address: '1 River Road, Millbrook',
       Telephone: '+1 555 0100',
       Email: 'hello@riverside.example',
+      'Service area': 'Millbrook, Riverside',
       'Opening hours': 'Mo-Fr 09:00-17:00, Sa 10:00-14:00',
       'Price range': '$$',
       'Map position': '0, -73.25'

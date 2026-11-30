@@ -50,7 +50,7 @@ import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isEntityKind, type Checked, type IdentityPatch } from '@shared/site-identity';
+import { ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isEntityKind, type Checked, type IdentityPatch } from '@shared/site-identity';
 import './SiteStyles.css';
 
 /**
@@ -637,7 +637,7 @@ const linesOf = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x ===
 
 /**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
- * name, home page, logo, profiles elsewhere and contact details, and a local business's hours, prices and place on the
+ * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
  */
 function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState; workspaceKey?: string; onPatch: (patch: IdentityPatch) => unknown }) {
@@ -658,7 +658,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       </div>
       <Field
         label="Published by"
-        hint={kind === 'LocalBusiness' && (identity.openingHours || identity.priceRange || identity.geo) ? 'Another kind clears hours, prices and map position' : undefined}
+        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.priceRange || identity.geo) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
         info="Who search engines and AI answer engines are told the site belongs to."
       >
         <select id="site-identity-kind" className="select" value={kind} onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}>
@@ -707,6 +707,20 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       <CheckedField key={key('email')} id="site-identity-email" label="Email" info={shownAt('email')} value={identity.email} check={(v) => refusalOf(checkEmail(v))} unusable={unusable} onCommit={(v) => commitChecked(checkEmail(v), (email) => onPatch({ email: email || null }))} />
       {kind === 'LocalBusiness' && (
         <>
+          <CheckedField
+            key={key('areas')}
+            id="site-identity-areas"
+            label="Service area"
+            hint="One area per line"
+            info="Where the business works, such as Cape Town Southern Suburbs. Enough on its own for a business with no street address to give."
+            placeholder="Cape Town Southern Suburbs"
+            value={linesOf(identity.areaServed)}
+            multiline
+            rows={2}
+            check={(v) => refusalOf(checkAreaList(v))}
+            unusable={unusable}
+            onCommit={(v) => commitChecked(checkAreaList(v), (areaServed) => onPatch({ areaServed }))}
+          />
           <CheckedField
             key={key('hours')}
             id="site-identity-hours"

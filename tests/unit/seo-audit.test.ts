@@ -631,12 +631,21 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     for (const f of runSeoAudit(s)) expectValidDestination(s, f);
   });
 
-  it('says when a local business has no address, or no telephone number or opening hours, leading to Site details', () => {
+  it('says when a local business has no address or service area, or no telephone number or opening hours, leading to Site details', () => {
     const { state } = auditSite();
     const local = (identity: Record<string, unknown>) => only(run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', name: 'Riverside Studio', ...identity } as never }), 'SEO_LOCAL_BUSINESS_DETAILS_MISSING');
-    expect(local({})).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'entity', site: 'identity.local', aiFixable: false, destination: { kind: 'site', field: 'identity' }, message: 'The site is published by a local business with no address, and no telephone number or opening hours.' })]);
+    expect(local({})).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'entity', site: 'identity.local', aiFixable: false, destination: { kind: 'site', field: 'identity' }, message: 'The site is published by a local business with no address or service area, and no telephone number or opening hours.' })]);
     expect(local({ address: '12 River Road, Riverside' }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
-    expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no address.']);
+    expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no address or service area.']);
+    // A business that works where its customers are names the areas it serves instead of a street address (#2161).
+    expect(local({ telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] })).toEqual([]);
+    expect(local({ areaServed: ['Cape Town Southern Suburbs'], openingHours: ['Mo-Fr 08:00-17:00'] })).toEqual([]);
+    expect(local({ address: '12 River Road, Riverside', areaServed: ['Riverside'], telephone: '+27 21 555 0134' })).toEqual([]);
+    expect(local({ areaServed: ['Cape Town Southern Suburbs'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
+    // A service area edited into the file in a shape the website can't use says nothing of where the business works.
+    const unusableArea = copy(state);
+    unusableArea.site.identity = { kind: 'LocalBusiness', name: 'Riverside Studio', telephone: '+27 21 555 0134', areaServed: [42, 'x'.repeat(101)] } as never;
+    expect(only(unusableArea, 'SEO_LOCAL_BUSINESS_DETAILS_MISSING').map((f) => f.message)).toEqual(['The site is published by a local business with no address or service area.']);
     expect(local({ address: '12 River Road, Riverside', email: 'hello@riverside-pottery.co.za' }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
     const malformed = copy(state);
     malformed.site.identity = { kind: 'LocalBusiness', name: 'Riverside Studio', address: '12 River Road, Riverside', telephone: 'call us', openingHours: ['whenever'] } as never;

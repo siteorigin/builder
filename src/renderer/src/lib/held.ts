@@ -572,7 +572,7 @@ export function tableRowNameEdit(operations: EditOperation[], base: unknown[], c
 /**
  * Whether a typed edit's fields changed only in which publisher the site has (readField's `publisher`, as it is in
  * `state`): each identity field it writes still holds what it held when typing began, and still belongs to the
- * publisher there is now (hours, prices and a map position only to a local business). An identity cleared meanwhile
+ * publisher there is now (service areas, hours, prices and a map position only to a local business). An identity cleared meanwhile
  * is never recreated by the field. A publisher the author chose themselves meanwhile (#2156) is then no conflict.
  */
 export function publisherOnlyChange(state: ProjectState, operations: EditOperation[], base: unknown[], current: unknown[]): boolean {
