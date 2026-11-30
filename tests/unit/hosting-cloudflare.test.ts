@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflarePagesAdapter, DEPLOY_WAIT_MS, pagesProjectName } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
@@ -159,6 +159,10 @@ describe('connecting a Cloudflare API token', () => {
     cf.projects.set(readOnly, [{ name: 'client', subdomain: 'client.pages.dev' }]);
     cf.readOnly.add(readOnly);
     cf.denied.add(denied);
+    // Code 9109 in Cloudflare's words for a missing permission: that account is left out, the token is not refused.
+    const unauthorized = 'f'.repeat(32);
+    cf.accounts.push({ id: unauthorized, name: 'Other team' });
+    cf.hook = (r) => (r.path.startsWith(`/accounts/${unauthorized}/`) ? new Response(JSON.stringify({ success: false, errors: [{ code: 9109, message: 'Unauthorized to access requested resource' }, { code: 7003, message: 'Could not route, perhaps your object identifier is invalid?' }], result: null }), { status: 403 }) : undefined);
     expect(await adapter.verifyToken(TOKEN)).toEqual({
       accounts: [
         { id: ACCOUNT, name: 'Bookshop Ltd' },
@@ -167,7 +171,7 @@ describe('connecting a Cloudflare API token', () => {
         { id: empty, name: empty }
       ]
     });
-    // Accounts are paged by count: the third page, the last, is short, and no fourth is asked for.
+    // Accounts are paged by count: the third page is the last, and no fourth is asked for.
     expect(cf.requests.filter((r) => r.path.startsWith('/accounts?')).map((r) => r.path)).toEqual(['/accounts?page=1&per_page=50', '/accounts?page=2&per_page=50', '/accounts?page=3&per_page=50']);
   });
 
@@ -175,12 +179,19 @@ describe('connecting a Cloudflare API token', () => {
     const { cf, adapter } = setup();
     cf.accounts.push({ id: OTHER, name: 'Agency' });
     cf.projects.set(OTHER, [{ name: 'agency', subdomain: 'agency.pages.dev' }]);
+    const bare = 'e'.repeat(32);
+    cf.accounts.push({ id: bare, name: 'Behind a proxy' });
+    cf.projects.set(bare, [{ name: 'proxied', subdomain: 'proxied.pages.dev' }]);
     cf.hook = (r) => {
       if (r.path === `/accounts/${ACCOUNT}/pages/projects/bookshop/upload-token`) return refusal(404, 8000007, 'Project not found.');
       if (r.path === `/accounts/${OTHER}/pages/projects/agency/upload-token`) return refusal(503, 10013, 'Service unavailable');
+      // A refusal with none of Cloudflare's codes is not Cloudflare refusing the permission.
+      if (r.path === `/accounts/${bare}/pages/projects/proxied/upload-token`) return new Response('Forbidden', { status: 403 });
       return undefined;
     };
-    expect((await adapter.verifyToken(TOKEN)).accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER]);
+    expect((await adapter.verifyToken(TOKEN)).accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER, bare]);
+    // Asked once each, so a busy Cloudflare does not hold up connecting.
+    expect(cf.requests.filter((r) => r.path.endsWith('/upload-token'))).toHaveLength(3);
   });
 
   it('refuses a token Cloudflare does not accept, one that reaches no account, and one with no Pages permission anywhere', async () => {
@@ -392,6 +403,33 @@ describe('publishing a website by Direct Upload', () => {
     expect(files[1].reads).toBe(0);
     expect(progress[0]).toEqual([3, 5]);
     expect(progress.at(-1)).toEqual([5, 5]);
+  });
+
+  it('publishes whatever the caller does with the count it is told', async () => {
+    const { cf, adapter } = setup();
+    const outcome = await deploy(adapter, website(), {
+      onProgress: () => {
+        throw new Error('the window went away');
+      }
+    }).run;
+    expect(outcome.url).toBe('https://bookshop-4xk.pages.dev/');
+    expect(cf.deployments).toHaveLength(1);
+  });
+
+  it('does not send a batch again once it ran out of time', async () => {
+    const { cf, adapter } = setup();
+    cf.hook = (r) => (r.path === '/pages/assets/upload' ? new Promise<Response>(() => undefined) : undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const caught = failure(deploy(adapter, [file('index.html', 'a')]).run);
+      // A small batch has two minutes and a second.
+      await vi.advanceTimersByTimeAsync(121_500);
+      expect(await caught).toMatchObject({ code: 'failed', message: expect.stringContaining('took too long') });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(cf.requests.filter((r) => r.path === '/pages/assets/upload')).toHaveLength(1);
+    expect(cf.deployments).toEqual([]);
   });
 
   it('sends no file again when Cloudflare has them all', async () => {
@@ -613,6 +651,17 @@ describe('calling off a publish to Cloudflare', () => {
       }
     });
     expect(await failure(deploy(adapter, [file('index.html', 'x'), redirects], { signal: last.signal }).run)).toMatchObject({ code: 'cancelled' });
+    // Called off while the first is read: the second is not read at all.
+    const first = new AbortController();
+    const headers = file('_headers', '/*\n  X-Frame-Options: DENY\n', {
+      read: async () => {
+        first.abort();
+        return Buffer.from('/*\n  X-Frame-Options: DENY\n');
+      }
+    });
+    const second = file('_redirects', '/a /b 301\n');
+    expect(await failure(deploy(adapter, [file('index.html', 'y'), headers, second], { signal: first.signal }).run)).toMatchObject({ code: 'cancelled' });
+    expect(second.reads).toBe(0);
     expect(cf.deployments).toEqual([]);
     expect(cf.requests.filter(isCreate)).toEqual([]);
   });

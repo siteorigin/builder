@@ -47,6 +47,8 @@ const ATTEMPTS = 3;
  * (as slow as 1 Mbit/s): a full one has about six minutes, and one that runs out of time is not sent again.
  */
 const REQUEST_MS = 30_000;
+/** The longest the check that a token may publish in an account may take, when connecting. */
+const PROBE_MS = 10_000;
 const UPLOAD_MS = 120_000;
 const uploadMs = (bytes: number) => UPLOAD_MS + Math.ceil(bytes / 131_072) * 1000;
 /** How long a deployment is followed until it is live, and how often it is asked after. */
@@ -135,7 +137,9 @@ class CloudflareRefused extends Error {
     readonly codes: number[],
     /** Cloudflare's own words, with no secret in them. */
     readonly said: string,
-    readonly retryAfterMs: number | null
+    readonly retryAfterMs: number | null,
+    /** Whether one of its errors says, in its own words, that the token is not accepted (code 9109 is used for both). */
+    readonly badTokenWords = false
   ) {
     super(`Cloudflare answered ${status}`);
   }
@@ -169,7 +173,7 @@ const STAGES = new Set(['queued', 'initialize', 'clone_repo', 'build', 'deploy']
 /** Cloudflare's code for an upload token it no longer accepts. */
 const UPLOAD_TOKEN_CODES = new Set([8000013]);
 
-const tokenRefused = (e: CloudflareRefused) => e.status === 401 || e.codes.some((c) => BAD_TOKEN_CODES.has(c)) || (e.codes.includes(AMBIGUOUS_TOKEN_CODE) && /invalid|expired|revoked/i.test(e.said));
+const tokenRefused = (e: CloudflareRefused) => e.status === 401 || e.codes.some((c) => BAD_TOKEN_CODES.has(c)) || e.badTokenWords;
 const busy = (e: unknown) => e instanceof CloudflareRefused && (e.status === 429 || e.status >= 500);
 
 /** Any failure of a request as the author is told it, while `doing` something (worded to follow "permission to"). */
@@ -336,7 +340,8 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
         .replace(/\s+/g, ' ')
         .trim();
       const clean = redactSecrets(said, [o.auth, ...(o.secrets ?? [])]).slice(0, 300);
-      throw new CloudflareRefused(res.ok ? 502 : res.status, codes, clean, retryAfter(res, now()));
+      const badTokenWords = errors.some((e) => e.code === AMBIGUOUS_TOKEN_CODE && typeof e.message === 'string' && /\b(invalid|expired|revoked)\b.*\btoken\b|\btoken\b.*\b(invalid|expired|revoked)\b/i.test(e.message));
+      throw new CloudflareRefused(res.ok ? 502 : res.status, codes, clean, retryAfter(res, now()), badTokenWords);
     }
     return { result: envelope.result as T, info: isObject(envelope.result_info) ? envelope.result_info : null };
   }
@@ -417,12 +422,12 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
         try {
           const raw = probe ? (await retried<unknown>(`${path}?page=1&per_page=1`, { auth: token, signal })).result : await listAll(path, { auth: token, signal }, 'Cloudflare Pages projects');
           const projects = (Array.isArray(raw) ? raw : []).map(projectOf).filter((p): p is PagesProject => !!p);
-          // The upload token it gives is not kept: asking is the check. Only a refusal of the permission counts: a
-          // project gone meanwhile, or Cloudflare busy, leaves the account offered, as one with no project is.
+          // The upload token it gives is not kept: asking is the check, once and briefly. Only Cloudflare's own refusal
+          // of the permission (a 403 with its codes) or of the token counts: a project gone meanwhile, a busy or slow
+          // Cloudflare, or a bare refusal leaves the account offered, as one with no project is.
           if (probe && projects.length)
-            await retried<unknown>(`${path}/${projects[0].name}/upload-token`, { auth: token, signal }).catch((e) => {
-              if (e instanceof CloudflareRefused && (e.status === 403 || tokenRefused(e))) throw e;
-              if (e instanceof Stopped) throw e;
+            await call<unknown>(`${path}/${projects[0].name}/upload-token`, { auth: token, signal, timeoutMs: PROBE_MS }).catch((e) => {
+              if (e instanceof Stopped || (e instanceof CloudflareRefused && (tokenRefused(e) || (e.status === 403 && e.codes.length)))) throw e;
             });
           out[i] = projects;
         } catch (e) {
@@ -551,7 +556,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     /** Every upload token Cloudflare gave, each taken out of what is said. */
     const jwts: string[] = [];
     const freshJwt = async () => {
-      const { result } = await retried<unknown>(`${path}/upload-token`, { auth: token, signal });
+      const { result } = await retried<unknown>(`${path}/upload-token`, { auth: token, secrets: jwts, signal });
       if (!isObject(result) || typeof result.jwt !== 'string' || !result.jwt || /\s/.test(result.jwt)) throw new HostingError('failed', 'Cloudflare did not give an upload token, so nothing was uploaded. Try again.');
       jwt = result.jwt;
       jwts.push(jwt);
