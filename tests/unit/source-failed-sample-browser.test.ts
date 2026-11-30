@@ -1,0 +1,195 @@
+/**
+ * A first Test of a source that fails once the source has answered (keys that are not id and title, say) shows the
+ * records it sent, whether its details are read one by one or by a script (#2247): what the author writes the mapping
+ * or the script against, without reading the API somewhere else. The real dialog runs in a real browser.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { run } from './fixtures/seo-site';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://source-failed-sample.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SourceDialog } from ${renderer('panels/SourceDialog')};`,
+  `import { useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(SourceDialog, { collectionId: 'team', onClose: () => {} })));"
+].join('\n');
+
+/** The preload bridge: a Test answers with `window.__results` and a Save with `window.__saves`, one per call, and every other call answers nothing. */
+const BRIDGE = `
+  window.__results = [];
+  window.__saves = [];
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'project.saveSource' ? window.__saves.shift() : path === 'on' ? () => {} : undefined)
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'source-failed-sample',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The source dialog did not bundle');
+  return chunk.code;
+}
+
+const VENDORS = [
+  { vendor_uuid: 'v-1', company_title: 'Acme' },
+  { vendor_uuid: 'v-2', company_title: 'Globex' }
+];
+const refused = (raw?: unknown[]) => ({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: a record has no ID (record 1).', ...(raw ? { raw } : {}) });
+/** A script that stopped on the records it was given, as the Test says it. */
+const stopped = (raw?: unknown[]) => ({ ok: false, code: 'converter', message: '“Vendors” could not be tested: its converter could not put its records in shape (Its convert failed (line 3): item.missing is undefined).', ...(raw ? { raw } : {}) });
+const passed = (raw: unknown[]) => ({ ok: true, raw, records: [], total: raw.length, created: raw.length, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 });
+
+describe.skipIf(!browserInstalled)('the records a failed first Test of a source read (#2247)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let page: Page;
+  let script = '';
+  const errors: string[] = [];
+  const state = run(createStarterState('blank', 'Test Studio', false), { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' });
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    const [bundled, launched] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    script = bundled;
+    browser = launched;
+  }, 120_000);
+  beforeEach(async () => {
+    await page?.close();
+    page = await browser.newPage();
+    page.setDefaultTimeout(5_000);
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/vendors');
+  });
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const answer = (...results: unknown[]) => page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = r), results);
+  const answerSave = (...results: unknown[]) => page.evaluate((r) => ((globalThis as unknown as { __saves: unknown[] }).__saves = r), results);
+  const note = () => records().locator('.sd-sample-stale').textContent();
+  const testOnce = async () => {
+    await page.getByTestId('source-test').click();
+    await expect.poll(() => page.getByTestId('source-test').isEnabled()).toBe(true);
+  };
+  const records = () => page.getByTestId('source-sample-last');
+
+  it('shows them for a mapping, with the keys the details can be read from', async () => {
+    await answer(refused(VENDORS));
+    await testOnce();
+    expect(await page.getByTestId('source-status').textContent()).toContain('a record has no ID');
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await records().getByRole('heading').textContent()).toBe('Records the source sent');
+    const text = (await records().textContent()) ?? '';
+    for (const word of ['The first 2 records the source sent at this test', 'Record 1', 'Record 2', 'vendor_uuid', 'company_title', 'Globex']) expect(text).toContain(word);
+    expect(await note()).not.toContain('earlier settings');
+    // The link beside the mapping takes the person to them.
+    await page.getByRole('button', { name: 'See the records the source sent' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
+    // Read with a mapping, they may not be what a script's fetchAll reads.
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    expect(await note()).toContain('They were read with earlier settings for the source.');
+    expect(errors).toEqual([]);
+  });
+
+  it('clears records an earlier failed Test read when the source now sends none', async () => {
+    await answer(refused(VENDORS), refused([]));
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    await testOnce();
+    expect(await records().count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('never calls the records of a failed Test those of a passing one', async () => {
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(stopped(VENDORS), stopped());
+    await testOnce();
+    expect(await page.getByRole('button', { name: 'See the records the source sent' }).first().isVisible()).toBe(true);
+    await testOnce();
+    // The script stopped again, with no records of its own: the first failure's are kept, said as an earlier test's.
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await note()).toContain('What the source sent at an earlier test');
+    expect(await page.getByRole('button', { name: 'See records from an earlier test' }).first().isVisible()).toBe(true);
+    expect(await page.getByText('last passing test').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps the records a save’s script stopped on through the script’s repair', async () => {
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(passed([{ id: 1, title: 'Acme' }]), stopped());
+    await answerSave(stopped(VENDORS));
+    await testOnce();
+    await page.getByTestId('source-save').click();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    await testOnce();
+    expect(await records().isVisible()).toBe(true);
+    expect(await note()).toContain('What the source sent at an earlier test');
+    expect(errors).toEqual([]);
+  });
+
+  it('shows the records a save’s own Test was refused on', async () => {
+    await answer(passed([{ id: 1, title: 'Acme' }]));
+    await answerSave(refused(VENDORS));
+    await testOnce();
+    await page.getByTestId('source-save').click();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await records().textContent()).toContain('company_title');
+    expect(await page.getByTestId('source-status').textContent()).toContain('a record has no ID');
+    expect(errors).toEqual([]);
+  });
+
+  it('shows them for a script, and those of a later failed Test in place of a passing one’s', async () => {
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(passed([{ id: 1 }]), refused(VENDORS));
+    await testOnce();
+    expect(await records().count()).toBe(0);
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await records().getByRole('heading').textContent()).toBe('Records to check the script against');
+    expect(await records().textContent()).toContain('company_title');
+    expect(await records().textContent()).not.toContain('"id"');
+    expect(errors).toEqual([]);
+  });
+
+  it('shows nothing when the Test failed before the source answered, and nothing of an empty answer', async () => {
+    await answer(refused(), refused([]));
+    await testOnce();
+    expect(await page.getByTestId('source-status').textContent()).toContain('a record has no ID');
+    expect(await records().count()).toBe(0);
+    await testOnce();
+    expect(await records().count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});

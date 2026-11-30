@@ -93,6 +93,21 @@ describe('a converter run', () => {
     await expect(runConverter('export function convert(items, h) { return [h.fetchJson === undefined]; }', { ...host, fetchJson: async () => [] }, items)).resolves.toMatchObject({ records: [true] });
   });
 
+  it('says what convert was given before it runs, so a convert that fails still leaves the records it read (#2247)', async () => {
+    const given: unknown[][] = [];
+    const onInput = (input: unknown[]) => given.push(input);
+    const throws = 'export function convert(items) { return items.map((i) => i.missing.key); }';
+    await expect(runConverter(throws, host, items, { onInput })).rejects.toThrow(ConverterError);
+    expect(given).toEqual([await items()]);
+    // Read its own way with fetchAll, too.
+    const own = 'export async function fetchAll() { return [{ uuid: "a" }]; }\n' + throws;
+    await expect(runConverter(own, host, items, { onInput })).rejects.toThrow(ConverterError);
+    expect(given[1]).toEqual([{ uuid: 'a' }]);
+    // A fetchAll that fails gives convert nothing.
+    await expect(runConverter('export async function fetchAll() { throw new Error("no"); }\n' + throws, host, items, { onInput })).rejects.toThrow(ConverterError);
+    expect(given).toHaveLength(2);
+  });
+
   it('cannot compile code from text, or reach the worker, however the names are spelled', async () => {
     // A name the check cannot see, put together as it runs: the context's own Function, which compiles nothing.
     const escape = 'export function convert(items) { const k = ["constr", "uctor"].join(""); return [][k][k]("return process")().pid; }';
