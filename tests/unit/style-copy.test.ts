@@ -88,7 +88,7 @@ describe('copy style', () => {
     // Foundation's hero is code: its parts offer the lists its manifest names, with Hidden on the ones it styles, and
     // Image focus on the picture it crops to an aspect ratio (#1777).
     expect(hero.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'color', 'minHeight', 'hidden']);
-    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow', 'hidden']);
+    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', 'hidden']);
     // In a design built in the editor, a box that lets its background change also offers a background image, and an
     // image part that can be cropped also offers its focal point.
     const own = fresh();

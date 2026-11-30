@@ -11,6 +11,7 @@ import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, v
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateComponentsCss, generateProject, generateSiteCss, overrideClass } from '@generator/index';
+import { codePartImage } from '@generator/checks';
 import { componentDetail } from '@agent/context';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { selectionTarget, selectionTools } from '@agent/selection';
@@ -278,12 +279,12 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const def = (componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
     expect(def('hero.split').kind).toBe('code');
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
-    expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
-    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
+    expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
+    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
     // The inspector offers what the part does.
-    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow', 'hidden']);
+    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', 'hidden']);
   });
 
   it('trusts only the release: every release part with an aspect ratio is a picture', () => {
@@ -326,7 +327,7 @@ describe('where Image focus is offered', () => {
     const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
     expect(copy.owner).toBe('project');
     expect(copy.kind).toBe('code');
-    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow']);
     // The other parts keep the lists the release gave them.
     expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
     const placed = instanceOf(made.state, 'Home', copy.componentId);
@@ -339,11 +340,14 @@ describe('where Image focus is offered', () => {
     const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
     expect(partStyleControls(hero, 'heading')).toEqual(hero.parts.heading.styleControls);
     expect(partStyleControls(hero, 'missing')).toBeUndefined();
-    // An image part with no aspect ratio to crop to, or one that already offers focus, is unchanged.
+    // An image part with no aspect ratio to crop to is unchanged; one that already offers focus and fit is too.
     const media = { ...hero.parts.media, styleControls: ['radius'] };
     expect(partStyleControls({ ...hero, parts: { ...hero.parts, media } }, 'media')).toEqual(['radius']);
-    const offered = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio'] };
-    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: offered } }, 'media')).toEqual(['objectPosition', 'aspectRatio']);
+    const offered = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio', 'objectFit'] };
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: offered } }, 'media')).toEqual(['objectPosition', 'aspectRatio', 'objectFit']);
+    // One that offers focus but not fit (the Screenshot hero's) gains fit after its aspect ratio, and keeps focus where it was.
+    const focusOnly = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio'] };
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: focusOnly } }, 'media')).toEqual(['objectPosition', 'aspectRatio', 'objectFit']);
   });
 
   it('tells the AI about the control and the grammar', async () => {
@@ -398,6 +402,73 @@ describe('where Image focus is offered', () => {
 
 // Issue #1967: the release's sections that show a photo per list item framed every photo together, or offered no
 // picture part at all, so one portrait or room could not be framed on its own.
+// Issue #2225: a release section's picture parts showed no picture to frame in the inspector, and the photography
+// sections offered no way to show a whole picture instead of the crop their code gives it.
+describe('the picture a release section\'s part shows', () => {
+  // The section as a project has it once placed: a starter carries only the sections it uses.
+  const defOf = (s: ProjectState, componentId: string) => {
+    const has = (st: ProjectState) => Object.values(st.components).find((d) => d.componentId === componentId);
+    return has(s) ?? has(applyOperations(s, [{ type: 'node.insert', owner: ownerOf(s, 'Home'), parentId: null, componentId }]).state)!;
+  };
+
+  it.each([
+    ['hero.split', 'media', { $prop: 'image' }],
+    ['hero.screenshot', 'media', { $prop: 'image' }],
+    ['block.feature', 'image', { $prop: 'image' }],
+    ['features.bento', 'cardImage', { $item: 'image' }],
+    ['features.alternating', 'rowImage', { $item: 'image' }],
+    // Shown through a thumbnail when the picture opens larger: still the item's own picture.
+    ['media.gallery', 'image', { $item: 'image' }],
+    ['media.carousel', 'image', { $item: 'image' }],
+    ['team.grid', 'portrait', { $item: 'portrait' }]
+  ])('reads %s %s as the property or item field its SoImage shows', (componentId, part, binding) => {
+    const def = defOf(fresh(), componentId);
+    expect(def.kind, componentId).toBe('code');
+    expect(codePartImage(def, part)).toEqual(binding);
+  });
+
+  it('names no picture it can\'t tell from the part alone', () => {
+    const s = fresh();
+    // Repeated pictures with no item to tell them apart (no PartDef.list), rows of a feed, and parts that are no picture.
+    expect(codePartImage(defOf(s, 'content.steps-media'), 'picture')).toBeNull();
+    expect(codePartImage(defOf(s, 'blog.grid'), 'cardImage')).toBeNull();
+    expect(codePartImage(defOf(s, 'hero.split'), 'heading')).toBeNull();
+    expect(codePartImage(defOf(s, 'hero.split'), 'root')).toBeNull();
+    expect(codePartImage(defOf(s, 'hero.split'), 'missing')).toBeNull();
+    const hero = defOf(s, 'hero.split');
+    const source = hero.source!;
+    const tag = /<SoImage\b[^>]*so_o\?\.media[^>]*\/>/.exec(source)![0];
+    // Two pictures placing the same part, or one whose picture is its own (src), could show either.
+    expect(codePartImage({ ...hero, source: source.replace(tag, `${tag}${tag}`) }, 'media')).toBeNull();
+    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace('<SoImage', '<SoImage src="/x.jpg"')) }, 'media')).toBeNull();
+    // A part whose name only starts the hook's (so_o?.mediaFrame) is not that part.
+    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace('so_o?.media', 'so_o?.mediaFrame')) }, 'media')).toBeNull();
+    // A managed design reads its pictures from its tree instead.
+    expect(codePartImage({ ...hero, kind: 'managed' }, 'media')).toBeNull();
+  });
+
+  it('offers Image fit beside the focus on the cropped photography parts', () => {
+    const s = fresh();
+    for (const [componentId, part] of [['media.gallery', 'image'], ['media.carousel', 'image'], ['hero.split', 'media'], ['team.grid', 'portrait'], ['hero.screenshot', 'media']]) {
+      const offered = placementStyleControls(defOf(s, componentId), part, true)!;
+      expect(offered, componentId).toContain('objectFit');
+      expect(offered.indexOf('objectFit'), componentId).toBe(offered.indexOf('aspectRatio') + 1);
+      expect(offered.indexOf('objectPosition'), componentId).toBe(offered.indexOf('objectFit') + 1);
+    }
+  });
+
+  it('shows a whole gallery photo where the code crops it', () => {
+    const s = fresh();
+    const gallery = applyOperations(s, [{ type: 'node.insert', owner: ownerOf(s, 'Home'), parentId: null, componentId: 'media.gallery' }]).state;
+    const placed = instanceOf(gallery, 'Home', 'media.gallery');
+    const r = applyOperations(gallery, [setStyle(gallery, 'Home', placed, 'image', 'base', 'objectFit', 'contain')]);
+    expect(instanceOf(r.state, 'Home', 'media.gallery').overrides?.image).toEqual({ base: { objectFit: 'contain' } });
+    const cls = overrideClass(placed.id, 'image');
+    // A class stronger than the code's own `object-fit: cover`, as the focus is.
+    expect(ruleIn(generateSiteCss(r.state), null, `.${cls}.${cls}.${cls}`)).toContain('object-fit: contain');
+  });
+});
+
 describe('a focal point on one photo of a list', () => {
   const REPEATED: Array<[componentId: string, part: string, list: string]> = [
     ['media.gallery', 'image', 'images'],

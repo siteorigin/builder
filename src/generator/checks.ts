@@ -32,7 +32,7 @@ import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
-import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
+import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
@@ -2404,6 +2404,44 @@ export function showsItemsWithSoImage(source: string, prop: string, field: strin
   // A name the markup gives a value of its own (`{@const item = ...}`) may name another item.
   if (!each || each[1] !== prop || /\{@const\b/.test(markup)) return false;
   return givesImage(attr.expr, `${each[2]}.${field}`);
+}
+
+/**
+ * The picture a part of a code component shows, as a binding the inspector reads it through: the `<SoImage>` that
+ * places the part's override class (`so_o?.part`) shows, whichever way its `image` expression goes, a property of the
+ * component (`{ $prop }`) or, for a part rendered once per item of its list (`PartDef.list`), that item's image field
+ * (`{ $item }`), each as is, a copy with settings added, or its thumbnail (see givesImage). Null when no one SoImage
+ * places the part, its markup can't be read, or the picture is anything else (a feed's row, a computed value).
+ */
+export function codePartImage(def: ComponentDefinition, partId: string): Binding | null {
+  const source = def.source;
+  const name = /^[A-Za-z_$][\w$]*$/;
+  if (def.kind !== 'code' || !source || partId === 'root' || !Object.hasOwn(def.parts, partId) || !name.test(partId) || unreadable(source)) return null;
+  const hook = new RegExp(`\\bso_o\\?\\.${partId.replace(/\$/g, '\\$')}(?![\\w$])`);
+  const exprs: string[] = [];
+  for (const m of source.matchAll(/<SoImage\b/g)) {
+    const tag = tagAttrs(source, m.index + '<SoImage'.length);
+    // A tag that can't be read may be the part's own: then which picture it shows can't be told.
+    if (!tag) return null;
+    const cls = tag.attrs.get('class');
+    if (!cls || !('expr' in cls || 'text' in cls) || !hook.test('expr' in cls ? cls.expr : cls.text)) continue;
+    const image = tag.attrs.get('image');
+    if (!image || !('expr' in image) || [...tag.attrs.keys()].some((n) => OWN_PICTURE.test(n))) return null;
+    exprs.push(image.expr);
+  }
+  if (exprs.length !== 1) return null;
+  const expr = exprs[0];
+  const list = repeatedPartList(def, partId);
+  if (list) {
+    const schema = def.properties[list];
+    if (schema?.type !== 'list' || !name.test(list)) return null;
+    // The names the list's loops give an item; the picture is one image field of whichever item it is.
+    const items = [...source.matchAll(new RegExp(`\\{#each\\s+${list.replace(/\$/g, '\\$')}\\s+as\\s+([A-Za-z_$][\\w$]*)`, 'g'))].map((m) => m[1]);
+    const fields = Object.entries(schema.fields ?? {}).filter(([f, s]) => s?.type === 'image' && name.test(f) && items.some((it) => givesImage(expr, `${it}.${f}`)));
+    return fields.length === 1 ? { $item: fields[0][0] } : null;
+  }
+  const props = Object.entries(def.properties ?? {}).filter(([p, s]) => s?.type === 'image' && name.test(p) && givesImage(expr, p));
+  return props.length === 1 ? { $prop: props[0][0] } : null;
 }
 
 /** The end of a `{...}` expression that opens at `from` (just past its end), past nested braces, strings and comments; -1 if it never closes. */
