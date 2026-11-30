@@ -49,6 +49,8 @@ export function EndpointsPanel() {
   const current = useRef(opening);
   current.current = opening;
   const reading = useRef(0);
+  const shownNow = useRef(open);
+  shownNow.current = open;
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   const refresh = async () => {
@@ -103,15 +105,20 @@ export function EndpointsPanel() {
     if (!route) return setNewError(newEndpointProblem(newRoute.startsWith('/api/') ? newRoute : `/api/${newRoute.replace(/^\/+/, '')}`) ?? 'Enter an address, such as /api/search.');
     if (!(await mayLeave())) return;
     const at = opening;
-    ++reading.current;
+    const asked = ++reading.current;
+    const before = shownNow.current;
     const r = await api.project.createEndpoint(route, newLanguage, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
     if (current.current !== at) return;
     if (!r.ok) return setNewError(r.message);
     setNewRoute('');
     setNewError(null);
+    void refresh();
+    // The new endpoint is made once the preview runs it, which can take a moment: an endpoint opened or edited
+    // meanwhile stays open, its changes kept, and the new one waits in the list.
+    const now = shownNow.current;
+    if (reading.current !== asked || (now && now !== before && now.text !== now.saved)) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
     setOpen({ file: r.endpoint.file, language: r.endpoint.language, saved: r.text ?? '', text: r.text ?? '', hash: r.hash });
     setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
-    void refresh();
   };
 
   const shown = endpoints ?? [];

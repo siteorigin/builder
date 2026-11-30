@@ -106,7 +106,7 @@ import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
-import { waitForPreviewPage } from '../runtime/preview-ready';
+import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
 import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
 import { MAX_COPY_NAME, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
@@ -126,7 +126,7 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
-import { endpointAnswers, type EndpointFile } from '@shared/endpoints';
+import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -5635,7 +5635,7 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof file !== 'string' || typeof text !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Nothing to save.' };
-    return saveEndpoint(at.s.dir, file, text, hash, this.writeFence(at.s));
+    return this.landEndpoint(at.s, [file], (fence) => saveEndpoint(at.s.dir, file, text, hash, fence));
   }
 
   /** Make a new endpoint under /api/, with a starter handler. */
@@ -5643,7 +5643,49 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    return createEndpoint(at.s.dir, route, language, this.writeFence(at.s));
+    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), route);
+  }
+
+  /**
+   * Run an endpoint write (`write`, given the fence to write through) so the preview runs what it wrote before this
+   * resolves (#2234): its files land with the preview's hot updates held and are then handed to it, as a save's are,
+   * so Vite takes them at once (a file made in a folder made just now is otherwise missed by the watcher, and a test
+   * request answers 404). A preview of a private copy brings the copy up to date instead. A new endpoint's `route` is
+   * waited for too, as SvelteKit adds a route to its list a moment after Vite has the file.
+   */
+  private async landEndpoint(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<EndpointWrite>, route?: string): Promise<EndpointWrite> {
+    const fence = this.writeFence(s);
+    let release: ((files: string[]) => void) | null = null;
+    let r: EndpointWrite | null = null;
+    let broke = false;
+    try {
+      r = await write((change) =>
+        fence(async () => {
+          release = this.stage ? null : ((await s.previewHold?.().catch(() => null)) ?? null);
+          try {
+            await change();
+          } catch (e) {
+            // Stopped part way: what it left on disk is handed over too (a file that was there already is not its).
+            broke = (e as NodeJS.ErrnoException).code !== 'EEXIST';
+            throw e;
+          }
+        })
+      );
+    } finally {
+      // Only what was written is handed over: a refused save or a route already taken changed nothing.
+      (release as ((files: string[]) => void) | null)?.(r?.ok || broke ? files : []);
+    }
+    if (!r.ok || this.session !== s) return r;
+    if (this.stage) {
+      this.syncStage(s);
+      await this.stageSync.catch(() => undefined);
+    } else this.notifyPreview(s.revision);
+    const dev = this.dev;
+    if (!(await this.previewPublished(s.revision, 10_000)) || !route || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
+    const at = dev.url;
+    const preview = loopbackPreview(at);
+    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && dev.url === at && !this.closing });
+    return r;
   }
 
   /**

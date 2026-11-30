@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
 
 describe('generated preview client URLs', () => {
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
@@ -74,5 +74,44 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
     }
     const mentioned = vi.fn().mockResolvedValue(new Response('<title>Home</title><p>data-so-render-error=</p>', { status: 500 }));
     await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', mentioned, 0)).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('a new API endpoint in the preview’s route list (#2234)', () => {
+  const answer = (status: number, allow?: string) => new Response(null, { status, headers: allow ? { allow } : {} });
+  const preview = (answers: Response[]) => vi.fn(async () => answers.shift() ?? answer(404)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  const address = 'http://127.0.0.1:12345';
+
+  it('takes SvelteKit’s 405 naming the endpoint’s methods at once, never another route’s methods', async () => {
+    const request = preview([answer(404), answer(405, 'GET, HEAD'), answer(405, 'HEAD, POST'), answer(404, 'GET, HEAD, POST'), answer(405, 'GET, HEAD, POST')]);
+    const started = Date.now();
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request, settleMs: 60_000 })).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(request.mock.calls[0]).toEqual([new URL(`${address}/api/search`), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
+  });
+
+  it('takes another answer but not found (a hook’s, or the endpoint’s own) only once the route list has had time to change', async () => {
+    const request = vi.fn(async () => answer(204)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const started = Date.now();
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'fallback'], { request, settleMs: 250 })).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    // Not found never counts, however long it has been, and nor does another route's 405 (a catch-all beside it).
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request: preview([]), settleMs: 0, timeoutMs: 250 })).toBe(false);
+    const other = vi.fn(async () => answer(405, 'GET, HEAD')) as unknown as typeof fetch;
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request: other, settleMs: 0, timeoutMs: 250 })).toBe(false);
+  });
+
+  it('gives up when the time is up, or as soon as it is told to stop', async () => {
+    const request = preview([]);
+    const started = Date.now();
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request, timeoutMs: 300 })).toBe(false);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    const calls = request.mock.calls.length;
+    let rounds = 0;
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request, live: () => rounds++ < 2 })).toBe(false);
+    expect(request.mock.calls.length).toBe(calls + 2);
   });
 });

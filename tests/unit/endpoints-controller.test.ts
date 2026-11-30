@@ -101,6 +101,90 @@ describe('the Endpoints panel', () => {
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
   });
 
+  it('lands a new or saved endpoint through the preview’s hold, and answers once the preview runs it (#2234)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, dir, opening } = await opened();
+    const file = 'src/routes/api/search/+server.ts';
+    const events: string[] = [];
+    // SvelteKit has the new route only a moment after Vite reports the files published: until then it is not found,
+    // then SvelteKit answers OPTIONS with 405 and the endpoint's methods.
+    let routed = false;
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      if (routed && req.url === '/api/search') {
+        res.statusCode = 405;
+        res.setHeader('allow', 'GET, HEAD, POST');
+      } else res.statusCode = 404;
+      events.push(`probe ${res.statusCode}`);
+      res.end();
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const ctl = c as unknown as { dev: unknown; early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void };
+    // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
+    ctl.early = null;
+    let holding = 0;
+    ctl.dev = {
+      url,
+      status: { state: 'ready', url },
+      stop: async () => undefined,
+      // Only the holds whose release names files are recorded: the session's own publications may hold too.
+      hold: async () => {
+        holding++;
+        const taken = `hold ${existsSync(join(dir, file)) ? 'after' : 'before'} the file`;
+        return (files: string[]) => {
+          holding--;
+          if (files.length) events.push(taken, `release ${files.join(',')} ${existsSync(join(dir, file)) ? 'after' : 'before'} the file`);
+        };
+      },
+      notifyRevision: (revision: number, ticket: number) => {
+        events.push('revision');
+        // Vite takes the files a little later, and only then says the revision is published.
+        setTimeout(() => {
+          events.push('published');
+          ctl.publishedRevision = Math.max(ctl.publishedRevision ?? 0, revision);
+          ctl.publishedTicket = Math.max(ctl.publishedTicket, ticket);
+          ctl.publishMoved();
+          setTimeout(() => {
+            events.push('routed');
+            routed = true;
+          }, 400);
+        }, 30);
+      }
+    };
+    try {
+      const made = await c.createEndpoint('/api/search', 'ts', opening);
+      expect(made).toMatchObject({ ok: true, endpoint: { file } });
+      expect(events.slice(0, 4)).toEqual(['hold before the file', `release ${file} after the file`, 'revision', 'published']);
+      // The route is asked for only once the preview has the files, and waited for while it is not found.
+      const probes = events.slice(4, -2);
+      expect(probes.length).toBeGreaterThan(0);
+      expect(new Set(probes)).toEqual(new Set(['probe 404']));
+      expect(events.slice(-2)).toEqual(['routed', 'probe 405']);
+      // Asked without running the endpoint's own handlers.
+      expect(new Set(asked)).toEqual(new Set(['OPTIONS /api/search']));
+      expect(holding).toBe(0);
+      events.length = 0;
+      asked.length = 0;
+      if (!made.ok) return;
+      const saved = await c.saveEndpoint(file, 'export const GET = () => new Response("hi");\n', made.hash, opening);
+      expect(saved).toMatchObject({ ok: true });
+      // A save changes no route: the preview is waited for, its route list is not asked.
+      expect(events).toEqual(['hold after the file', `release ${file} after the file`, 'revision', 'published']);
+      expect(asked).toEqual([]);
+      expect(holding).toBe(0);
+      events.length = 0;
+      // A save refused as a conflict changes nothing: its hold ends naming no file, and the preview is not waited for.
+      expect(await c.saveEndpoint(file, 'x', made.hash, opening)).toMatchObject({ ok: false, conflict: true });
+      expect(events).toEqual([]);
+      expect(holding).toBe(0);
+    } finally {
+      ctl.dev = null;
+    }
+  });
+
   it('writes nothing in a project open only to look at, while still listing what it has', async () => {
     await updateSettings({ developerMode: true });
     const { c, dir, opening } = await opened();

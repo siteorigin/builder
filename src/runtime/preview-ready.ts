@@ -38,6 +38,40 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
   return !!loaders && ids.every((id) => new RegExp(`\\/nodes\\/${id}(?:\\.js)?(?:\\?[^"']*)?["']`).test(loaders));
 }
 
+/**
+ * Wait until the preview has API endpoint `route`, whose module exports `methods`, in its route list (#2234):
+ * SvelteKit takes a new route file a moment after Vite does (a 100 ms debounce, then the list made again). Asked with
+ * OPTIONS, which runs none of the endpoint's handlers. SvelteKit's own answer for an endpoint without an OPTIONS
+ * handler, 405 naming its methods, counts at once. Any other answer but not found (a project hook's, or the
+ * endpoint's own OPTIONS or fallback handler's) could come from before the route is listed, so it counts only once
+ * `settleMs` have passed. True once one counts, false when `timeoutMs` pass first or `live` says to stop.
+ */
+export async function waitForEndpointRoute(
+  address: string,
+  route: string,
+  methods: string[],
+  opts: { request?: typeof fetch; timeoutMs?: number; settleMs?: number; live?: () => boolean } = {}
+): Promise<boolean> {
+  const { request = fetch, timeoutMs = 5_000, settleMs = 400, live = () => true } = opts;
+  const url = new URL(route, address);
+  const started = Date.now();
+  while (live()) {
+    try {
+      const response = await request(url, { method: 'OPTIONS', redirect: 'manual', signal: AbortSignal.timeout(2_000) });
+      await response.body?.cancel().catch(() => undefined);
+      const allowed = new Set((response.headers.get('allow') ?? '').split(',').map((m) => m.trim().toUpperCase()));
+      if (response.status === 405 && methods.every((m) => allowed.has(m))) return true;
+      // A 405 naming other methods is another route's (a catch-all `[slug]` beside it): never this one.
+      if (response.status !== 404 && response.status !== 405 && Date.now() - started >= settleMs) return true;
+    } catch {
+      // Not answering yet: asked again.
+    }
+    if (Date.now() - started >= timeoutMs) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 /** Wait until Vite can serve the generated home page, not merely accept connections. */
 export async function waitForPreviewPage(
   address: string,
