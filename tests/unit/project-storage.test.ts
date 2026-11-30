@@ -4,7 +4,7 @@
  * only the dropped steps could bring back.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
@@ -391,6 +391,50 @@ describe('project storage', () => {
     for (const f of unnamed.files) expect(has(dir, f)).toBe(false);
     for (const f of fresh.files) expect(has(dir, f)).toBe(true);
   });
+  it('keeps a cropped image\'s original, but not the copies of it the crop retired, in Assets, its frees and saved versions (issue 2280)', async () => {
+    const { dir, s } = await make();
+    const before = image(dir, 'photo', '1a2b3c4d');
+    await add(s, [{ ...before.asset, width: 400, height: 200 }], 'Import image');
+    write(dir, `${ASSETS}/photo-5e6f7a8b.png`, Buffer.alloc(500, 2));
+    await ok(s.apply({ operations: [{ type: 'asset.edit', assetId: before.asset.id, edit: { rotate: 90 }, file: `${ASSETS}/photo-5e6f7a8b.png`, mime: 'image/png', bytes: 500, hash: `5e6f7a8b${'0'.repeat(56)}`, width: 200, height: 400 }] }, { label: 'Turn photo' }));
+    expect(s.state.assets.assets[before.asset.id].edit?.source.file).toBe(`${ASSETS}/${before.files[0]}`);
+    // Every later version of the asset document still names the original as the picture's source.
+    await ok(s.apply({ operations: [{ type: 'asset.update', assetId: before.asset.id, name: 'Turned photo' }] }, { label: 'Rename photo' }));
+    await site(s, { name: 'Later' }, 'Later edit');
+
+    // The original stays the library's, for Restore original; its old copies only Undo can bring back.
+    const info = await s.storageInfo();
+    expect(info.media).toEqual({ files: 2, bytes: 1500 });
+    expect(info.kept).toEqual({ files: 2, bytes: 2000 });
+    expect(info.reclaim).toMatchObject({ files: { files: 2, bytes: 2000 }, undo: ['Import image', 'Turn photo'], keptUndo: 2 });
+
+    // A saved version holds the picture shown and its original, never the retired copies.
+    await ok(s.saveVersion('Turned'));
+    const media = Object.keys(JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions[0].media);
+    expect(media.sort()).toEqual([`${ASSETS}/${before.files[0]}`, `${ASSETS}/photo-5e6f7a8b.png`]);
+
+    expect(await s.reclaimStorage(info.reclaim!.key)).toMatchObject({ ok: true });
+    expect(labels(s)).toEqual(['Rename photo', 'Later edit']);
+    expect(has(dir, before.files[0])).toBe(true);
+    expect(has(dir, 'photo-5e6f7a8b.png')).toBe(true);
+    for (const f of before.files.slice(1)) expect(has(dir, f)).toBe(false);
+
+    // Removed, the turned picture's original is named only as its source by the steps left (the rename and the removal):
+    // a sweep keeps it, so undoing the removal brings back an image whose original is still there to restore.
+    await remove(s, [before.asset], 'Remove photo');
+    await site(s, { name: 'Latest' }, 'Latest edit');
+    const old = new Date(Date.now() - 60 * 60_000);
+    for (const f of [before.files[0], 'photo-5e6f7a8b.png']) utimesSync(join(dir, ASSETS, f), old, old);
+    await s.collectGarbage();
+    expect(labels(s)).toEqual(['Rename photo', 'Later edit', 'Remove photo', 'Latest edit']);
+    expect(has(dir, before.files[0])).toBe(true);
+    expect(has(dir, 'photo-5e6f7a8b.png')).toBe(true);
+    expect((await s.storageInfo()).kept).toEqual({ files: 2, bytes: 1500 });
+    await ok(s.undo());
+    await ok(s.undo());
+    expect(s.state.assets.assets[before.asset.id].edit?.source.file).toBe(`${ASSETS}/${before.files[0]}`);
+  });
+
   it('counts and frees removed documents, videos and recordings the importer wrote, never an author\'s own dated file (issue 2313)', async () => {
     const { dir, s } = await make();
     const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf', 4000);

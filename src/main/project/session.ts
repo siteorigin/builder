@@ -203,9 +203,9 @@ interface AssetInventory {
   dir: string;
   /** Regular files directly in it. */
   files: AssetFile[];
-  /** Tokens (see assetToken) of imported files that recovery material (an active run, a held conflict) names. */
+  /** Needles (see fileNeedles) of imported files that recovery material (an active run, a held conflict) names. */
   pinned: Set<string>;
-  /** For each history entry, the tokens of imported files its versions name. */
+  /** For each history entry, the needles of imported files its versions name. */
   byEntry: Array<Set<string>>;
   /** A file the importer wrote: a picture or font named as it names them, or a document, video or recording whose bytes have the hash its name gives. */
   imported(f: AssetFile): boolean;
@@ -361,6 +361,54 @@ function withoutOriginalNames(text: string): string {
   } catch {
     return text;
   }
+}
+
+/**
+ * The asset document as a search for imported files reads it (#2280): without each cropped or turned picture's source
+ * (#1932), whose eight hash characters are also those of the copies made of it before it was edited, which are no
+ * one's, as an export finds them (leaveOutRetiredAssets). `sources` are those sources' own files, lowercased, so each is
+ * still found by its whole name. Null for a document that can't be read as one.
+ */
+function assetSearchText(text: string): { text: string; sources: Set<string> } | null {
+  let doc: { assets?: Record<string, { edit?: { source?: { file?: unknown } } } | null> } | null;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!doc || typeof doc !== 'object' || !doc.assets || typeof doc.assets !== 'object') return null;
+  const sources = new Set<string>();
+  // Built as own properties, so a record under any id (`__proto__` too) is still searched.
+  const assets = Object.fromEntries(
+    Object.entries(doc.assets).map(([id, a]) => {
+      const file = a?.edit?.source?.file;
+      if (typeof file !== 'string') return [id, a];
+      sources.add(file.toLowerCase());
+      return [id, { ...a, edit: { ...a!.edit, source: undefined } }];
+    })
+  );
+  return { text: JSON.stringify({ ...doc, assets }), sources };
+}
+
+/**
+ * What a search for an imported file in static/assets/ looks for: its eight hash characters (assetToken), and its whole
+ * path, which only the asset document's edit sources are matched against (see needlesIn).
+ */
+const pathNeedle = (name: string) => `static/assets/${name}`.toLowerCase();
+const fileNeedles = (f: AssetFile) => [f.token, pathNeedle(f.name)];
+/** Whether `found` (needles a search found) names the file `f`. */
+const namesAsset = (found: ReadonlySet<string>, f: AssetFile) => found.has(f.token) || found.has(pathNeedle(f.name));
+
+/**
+ * Which of `needles` (see fileNeedles) the text of the project file `path` holds. In the asset document, a token counts
+ * only outside the edit sources and a path only as an edit source (the library's own files are known by name); any other
+ * text, or an asset document that can't be read as one, holds whatever it contains.
+ */
+function needlesIn(path: string | null, text: string, needles: Iterable<string>): string[] {
+  const doc = path === ASSETS_DOC ? assetSearchText(text) : null;
+  const out: string[] = [];
+  for (const n of needles) if (doc ? (n.includes('/') ? doc.sources.has(n) : doc.text.includes(n)) : text.includes(n)) out.push(n);
+  return out;
 }
 
 /** Which of `tokens` the file at `abs` holds, read a piece at a time with an overlap, so nothing split is missed. */
@@ -5044,11 +5092,14 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Which of `tokens` the stored version `hash` names. A version that is gone names nothing (nothing can restore it);
-   * one that cannot be read is taken to name them all, so that a file it might need is never deleted.
+   * Which of `tokens` (needles, see fileNeedles) the stored version `hash` of the project file `path` names (null when
+   * which file it is isn't known). A version that is gone names nothing (nothing can restore it); one that cannot be
+   * read is taken to name them all, so that a file it might need is never deleted.
    */
-  private async namedIn(hash: string, tokens: string[]): Promise<string[]> {
-    let known = this.mentions.get(hash);
+  private async namedIn(hash: string, tokens: string[], path: string | null = null): Promise<string[]> {
+    // The same bytes may be stored for the asset document and another file, which read them differently.
+    const key = path === ASSETS_DOC ? `${hash}:assets` : hash;
+    let known = this.mentions.get(key);
     const unknown = tokens.filter((t) => !known?.has(t));
     if (unknown.length) {
       let text: string;
@@ -5060,9 +5111,10 @@ export class ProjectSession extends EventEmitter {
       this.noteMentions(unknown.length);
       if (!known) {
         known = new Map();
-        this.mentions.set(hash, known);
+        this.mentions.set(key, known);
       }
-      for (const t of unknown) known.set(t, text.includes(t));
+      const found = new Set(needlesIn(path, text, unknown));
+      for (const t of unknown) known.set(t, found.has(t));
     }
     return tokens.filter((t) => known!.get(t));
   }
@@ -5084,7 +5136,7 @@ export class ProjectSession extends EventEmitter {
     if (unknown.length) {
       let found: Set<string>;
       try {
-        found = await searchFile(abs, unknown);
+        found = rel === ASSETS_DOC ? new Set(needlesIn(rel, await fs.readFile(abs, 'utf8'), unknown)) : await searchFile(abs, unknown);
       } catch (e) {
         return gone(e);
       }
@@ -5095,21 +5147,21 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Which of `tokens` the project names as it is now: any of its documents in memory, the version on disk of a
+   * Which of `tokens` (needles, see fileNeedles) the project names as it is now: any of its documents in memory, the version on disk of a
    * document held in conflict, and any file in the project folder, whatever kind of file it is, except its tools,
    * caches, history and builds (NOT_SEARCHED, NEVER_SEARCHED) and the imported files themselves. Links are not
    * followed, except to the project's own top-level folders. Anything that cannot be read is taken to name them all.
    */
   private async namedNow(tokens: string[]): Promise<Set<string>> {
     const found = new Set<string>();
-    const look = (text: string | null) => {
-      if (text) for (const t of tokens) if (!found.has(t) && text.includes(t)) found.add(t);
+    const look = (path: string, text: string | null) => {
+      if (text) for (const t of needlesIn(path, text, tokens.filter((t) => !found.has(t)))) found.add(t);
     };
-    for (const text of this.docs.values()) look(text);
+    for (const [p, text] of this.docs) look(p, text);
     // Both sides of a held conflict: the version on disk may be kept, wherever a link puts it.
     for (const p of this.pending.keys()) {
       try {
-        look(await fs.readFile(safeJoin(this.dir, p), 'utf8'));
+        look(p, await fs.readFile(safeJoin(this.dir, p), 'utf8'));
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return new Set(tokens);
       }
@@ -5172,28 +5224,30 @@ export class ProjectSession extends EventEmitter {
     for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
     const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
     const candidates = files.filter((f) => imported(f) && !listed(f));
-    const tokens = [...new Set(candidates.map((f) => f.token))];
+    const tokens = [...new Set(candidates.flatMap(fileNeedles))];
     const pinned = new Set<string>();
     const byEntry = h.entries.map(() => new Set<string>());
     let current = new Set<string>();
     if (tokens.length) {
       for (const p of this.attempts.keys()) await this.attemptContent(p);
       const attempted = [...this.attempts.values()].filter((a) => a.ref !== null).map((a) => a.content);
-      for (const text of [...(this.activeRun?.before.values() ?? []), ...this.pending.values(), ...attempted]) if (text) for (const t of tokens) if (text.includes(t)) pinned.add(t);
+      const recovery: Array<[string, string | null | undefined]> = [...(this.activeRun?.before ?? []), ...this.pending, ...[...this.attempts].filter(([, a]) => a.ref !== null).map(([p, a]): [string, string | undefined] => [p, a.content])];
+      for (const [p, text] of recovery) if (text) for (const t of needlesIn(p, text, tokens)) pinned.add(t);
       // A held attempted version that cannot be read now may name any of them: none is taken while it is so.
       if (attempted.includes(undefined)) for (const t of tokens) pinned.add(t);
       // A conflict list or run marker on disk may name versions too.
       for (const b of await this.blobsNamedOnDisk([this.local('sessions', 'active-run.json'), this.local('conflicts.json')])) for (const t of await this.namedIn(b, tokens)) pinned.add(t);
-      for (const [i, e] of h.entries.entries()) for (const b of entryBlobs(e)) for (const t of await this.namedIn(b, tokens)) byEntry[i].add(t);
-      const kept = (t: string) => pinned.has(t) || byEntry.some((s) => s.has(t));
-      const ask = mode === 'storage' ? tokens : [...new Set(candidates.filter((f) => !kept(f.token) && now - f.mtimeMs >= ASSET_GRACE_MS).map((f) => f.token))];
+      for (const [i, e] of h.entries.entries())
+        for (const [p, d] of [...Object.entries(e.docs), ...Object.entries(e.files ?? {})]) for (const b of [d.before, d.after]) if (b) for (const t of await this.namedIn(b, tokens, p)) byEntry[i].add(t);
+      const kept = (f: AssetFile) => namesAsset(pinned, f) || byEntry.some((s) => namesAsset(s, f));
+      const ask = mode === 'storage' ? tokens : [...new Set(candidates.filter((f) => !kept(f) && now - f.mtimeMs >= ASSET_GRACE_MS).flatMap(fileNeedles))];
       if (ask.length) current = await this.namedNow(ask);
     }
-    const inHistory = (t: string) => byEntry.some((s) => s.has(t));
-    const inUse = (f: AssetFile) => listed(f) || current.has(f.token);
+    const inHistory = (f: AssetFile) => byEntry.some((s) => namesAsset(s, f));
+    const inUse = (f: AssetFile) => listed(f) || namesAsset(current, f);
     // A sweep never takes a file in its grace period, nor one whose token it did not ask the project about.
     const due = (f: AssetFile) => mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS;
-    return { dir, files, pinned, byEntry, imported, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !pinned.has(f.token) && !inHistory(f.token) };
+    return { dir, files, pinned, byEntry, imported, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !namesAsset(pinned, f) && !inHistory(f) };
   }
 
   /** Why space cannot be freed now, if so. */
@@ -5224,11 +5278,12 @@ export class ProjectSession extends EventEmitter {
         continue;
       }
       if (!inv!.imported(f)) continue;
-      const inHistory = inv!.byEntry.some((s) => s.has(f.token));
-      if (!inHistory && !inv!.pinned.has(f.token)) continue;
+      const inHistory = inv!.byEntry.some((s) => namesAsset(s, f));
+      const pinned = namesAsset(inv!.pinned, f);
+      if (!inHistory && !pinned) continue;
       kept.files++;
       kept.bytes += f.bytes;
-      if (inHistory && !inv!.pinned.has(f.token)) freeable.push(f);
+      if (inHistory && !pinned) freeable.push(f);
     }
     const sum = (blobs: Iterable<string>) => [...new Set(blobs)].reduce((n, b) => n + (sizes.get(b) ?? 0), 0);
     const info: StorageInfo = {
@@ -5240,8 +5295,7 @@ export class ProjectSession extends EventEmitter {
       blocked: this.reclaimBlocked()
     };
     if (!inv || !freeable.length) return { info, drop: null };
-    const tokens = new Set(freeable.map((f) => f.token));
-    const names = (i: number) => [...tokens].some((t) => inv.byEntry[i].has(t));
+    const names = (i: number) => freeable.some((f) => namesAsset(inv.byEntry[i], f));
     let from = 0;
     for (let i = h.cursor - 1; i >= 0; i--)
       if (names(i)) {
@@ -5303,7 +5357,7 @@ export class ProjectSession extends EventEmitter {
         this.history = next;
         this.emit('history');
         // Another app may have saved a file naming one of them while the plan was worked out: that file stays.
-        const named = await this.namedNow([...new Set(drop.files.map((f) => f.token))]);
+        const named = await this.namedNow([...new Set(drop.files.flatMap(fileNeedles))]);
         let freed = 0;
         let failed = 0;
         const remove = async (path: string, bytes: number) => {
@@ -5315,7 +5369,7 @@ export class ProjectSession extends EventEmitter {
             if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
           }
         };
-        for (const f of drop.files) if (!named.has(f.token) && (await this.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
+        for (const f of drop.files) if (!namesAsset(named, f) && (await this.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
         for (const [b, bytes] of drop.blobs) await remove(this.local('history', 'blobs', `${b}.json`), bytes);
         return { ok: true, freed, ...(failed ? { message: `${failed === 1 ? 'One file' : `${failed} files`} could not be deleted yet. ${failed === 1 ? 'It is' : 'They are'} removed automatically later.` } : {}) };
       });
@@ -5396,7 +5450,9 @@ export class ProjectSession extends EventEmitter {
       return [...out].sort();
     }
     // The brief and the to-do list are the author's own notes: a file they name is not one the site uses.
-    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE).map(([p, t]) => (p === ASSETS_DOC ? withoutOriginalNames(t) : t));
+    // A cropped or turned picture's source is the library's (above), but the copies made of it before it was edited are
+    // no one's (#2280): the asset document is read without its edit sources.
+    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE).map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
     const byAddress = (rel: string) => {
       const address = rel.slice('static'.length);
       const encoded = encodeURI(address);
