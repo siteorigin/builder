@@ -1,7 +1,7 @@
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
-import { siteEntries } from '@shared/collections';
+import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { derived } from './cache';
 import { entranceCapable } from '@engine/tree';
@@ -266,8 +266,9 @@ export function usesAppear(state: ProjectState): boolean {
   const inLayout = Object.entries(state.collections ?? {}).some(([id, collection]) => {
     const settings = collection?.settings;
     if (!settings) return false;
-    if (holds(settings.template) && withEntries().has(id)) return true;
-    return hasArchiveLayout(settings) && holds(settings.archiveTemplate) && withArchives().has(id);
+    // A collection keeps a layout while its pages are off; that one asks nothing of the entries.
+    if (hasDetailPages(settings) && holds(settings.template) && withEntries().has(id)) return true;
+    return hasArchivePages(settings) && hasArchiveLayout(settings) && holds(settings.archiveTemplate) && withArchives().has(id);
   });
   return inLayout || parts.some((part) => !onPages.includes(part) && holds(state.site.shell[part]) && (withEntries().size > 0 || withArchives().size > 0));
 }

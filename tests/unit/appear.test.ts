@@ -618,6 +618,9 @@ describe('entrances on collection layouts (#2309)', () => {
       return walks;
     };
     expect(counted(() => usesAppear(s))).toBe(0);
+    // Layouts kept by a collection with its pages off.
+    const off = lifting(lifting(entry(notes({ detail: false, archive: false })), 'template'), 'archive');
+    expect(counted(() => usesAppear(off))).toBe(0);
     s = lifting(s, 'template');
     const once = counted(() => usesAppear(s));
     expect(once).toBe(1);
