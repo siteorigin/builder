@@ -107,14 +107,10 @@ describe('the Endpoints panel', () => {
     const file = 'src/routes/api/search/+server.ts';
     const events: string[] = [];
     // SvelteKit has the new route only a moment after Vite reports the files published: until then it is not found,
-    // then SvelteKit answers OPTIONS with 405 and the endpoint's methods. An address no route has is never found.
+    // then SvelteKit answers OPTIONS with 405 and the endpoint's methods.
     let routed = false;
     const asked: string[] = [];
     const server = createServer((req, res) => {
-      if (req.url?.startsWith('/api/search/so-route-check-')) {
-        res.statusCode = 404;
-        return void res.end();
-      }
       asked.push(`${req.method} ${req.url}`);
       if (routed && req.url === '/api/search') {
         res.statusCode = 405;

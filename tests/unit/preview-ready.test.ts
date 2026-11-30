@@ -79,40 +79,37 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
 
 describe('a new API endpoint in the preview’s route list (#2234)', () => {
   const answer = (status: number, allow?: string) => new Response(null, { status, headers: allow ? { allow } : {} });
-  /** Answers an address no route has with `missing`, and the route with `answers` in turn. */
-  const preview = (answers: Response[], missing = 404) =>
-    vi.fn(async (url: URL) => (String(url).includes('/so-route-check-') ? answer(missing) : answers.shift()!)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
-  const routeCalls = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter(([url]) => !String(url).includes('/so-route-check-'));
+  const preview = (answers: Response[]) => vi.fn(async () => answers.shift() ?? answer(404)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  const address = 'http://127.0.0.1:12345';
 
-  it('waits for SvelteKit’s 405 naming the endpoint’s methods, past not found, a page’s answer or another route’s methods', async () => {
-    const request = preview([answer(404), answer(204), answer(405, 'GET, HEAD'), answer(405, 'HEAD, POST'), answer(405, 'GET, HEAD, POST')]);
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET', 'POST'], { request })).toBe(true);
-    expect(routeCalls(request)).toHaveLength(5);
-    expect(routeCalls(request)[0]).toEqual([new URL('http://127.0.0.1:12345/api/search'), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
-  });
-
-  it('takes any answer but not found from an endpoint that answers OPTIONS itself, or has a fallback', async () => {
-    for (const own of ['OPTIONS', 'fallback']) {
-      const request = preview([answer(404), answer(200)]);
-      expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/cors', ['GET', own], { request })).toBe(true);
-      expect(routeCalls(request)).toHaveLength(2);
-    }
-  });
-
-  it('waits a moment instead where a hook answers OPTIONS everywhere, so the answer tells no route apart', async () => {
-    const request = preview([], 204);
+  it('takes SvelteKit’s 405 naming the endpoint’s methods at once, never another route’s methods', async () => {
+    const request = preview([answer(404), answer(405, 'GET, HEAD'), answer(405, 'HEAD, POST'), answer(404, 'GET, HEAD, POST'), answer(405, 'GET, HEAD, POST')]);
     const started = Date.now();
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, settleMs: 50 })).toBe(false);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(45);
-    expect(routeCalls(request)).toHaveLength(0);
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request, settleMs: 60_000 })).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(request.mock.calls[0]).toEqual([new URL(`${address}/api/search`), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
+  });
+
+  it('takes another answer but not found (a hook’s, or the endpoint’s own) only once the route list has had time to change', async () => {
+    const request = vi.fn(async () => answer(204)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const started = Date.now();
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'fallback'], { request, settleMs: 250 })).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    // Not found never counts, however long it has been.
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request: preview([]), settleMs: 0, timeoutMs: 250 })).toBe(false);
   });
 
   it('gives up when the time is up, or as soon as it is told to stop', async () => {
-    const request = preview([answer(404), answer(404), answer(404)]);
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, timeoutMs: 0 })).toBe(false);
-    expect(routeCalls(request)).toHaveLength(1);
+    const request = preview([]);
+    const started = Date.now();
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request, timeoutMs: 300 })).toBe(false);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    const calls = request.mock.calls.length;
     let rounds = 0;
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, live: () => rounds++ < 1 })).toBe(false);
-    expect(routeCalls(request)).toHaveLength(2);
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request, live: () => rounds++ < 2 })).toBe(false);
+    expect(request.mock.calls.length).toBe(calls + 2);
   });
 });
