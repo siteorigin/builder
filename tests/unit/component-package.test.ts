@@ -41,7 +41,7 @@ const { decodeComponentPackage } = await import('@shared/component-package');
 const { LATEST_SCHEMA_VERSION } = await import('@shared/migrations');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { buildComponentPackage, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
+const { buildComponentPackage, importMayFinish, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
 const { missingPackageFonts } = await import('@engine/component-package');
 
 type Session = InstanceType<typeof ProjectSession>;
@@ -1130,7 +1130,9 @@ describe('component packages: export and import (#371)', () => {
   it('brings helper files only as their package wrote them, never over or beside a file of the project’s own, changing nothing when refused (#2233)', async () => {
     const contrast = "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n";
     // An import in a comment or a string is none.
-    const luminance = "// import './old-luminance.js';\nconst example = \"import { x } from './nowhere'\";\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff + example.length * 0;\n";
+    // An import in a comment or a string is none, and neither is a property of that name.
+    const luminance =
+      "// import './old-luminance.js';\nconst example = \"import { x } from './nowhere'\";\nconst labels = { import: (s: string) => s };\nconst spare = labels.import('Spring').length + Array.from('abc').length * 0;\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff + example.length * spare * 0;\n";
     const helpers = [
       { path: 'src/lib/contrast.ts', text: contrast },
       { path: 'src/lib/colour/luminance.ts', text: luminance }
@@ -1163,7 +1165,8 @@ describe('component packages: export and import (#371)', () => {
     // Nor a file named like a credential, or a helper reaching a design or component of the app's by its name here.
     const keyed = `<script>\n  import keys from '#lib/api-keys.json';\n</script>\n\n<h3>{keys.length}</h3>\n`;
     await expect(importInto(dest, withFiles([{ path: 'src/lib/api-keys.json', text: '[]\n' }], keyed))).rejects.toThrow(/named like a credential or key/);
-    await expect(importInto(dest, withFiles([{ ...helpers[0], text: "export { default } from '#lib/siteorigin/generated/foundation-contact-form.svelte';\n" }]))).rejects.toThrow(/imports the code component or design "#lib\/siteorigin\/generated\/foundation-contact-form\.svelte"/);
+    for (const spec of ['#lib/siteorigin/generated/foundation-contact-form.svelte', '/src/lib/siteorigin/generated/foundation-contact-form.svelte'])
+      await expect(importInto(dest, withFiles([{ ...helpers[0], text: `export { default } from '${spec}';\n` }]))).rejects.toThrow(/imports the code component or design/);
     // A file of the project's own at its path with other code, or one the build would load instead, refuses it.
     mkdirSync(lib, { recursive: true });
     writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 1;\n');
@@ -1203,7 +1206,19 @@ describe('component packages: export and import (#371)', () => {
     ok(await dest.undo());
     expect(dest.state.components[landed.results!.at(-1)!.definitionId as string]).toBeUndefined();
     expect(readFileSync(join(lib, 'contrast.ts'), 'utf8')).toBe(contrast);
+    // Imported again beside a file the author added since, the same helpers are reused, changing nothing it loads.
+    writeFileSync(join(lib, 'contrast.tsx'), 'export const contrastRatio = () => 1;\n');
+    ok(await importInto(dest, withFiles(helpers)));
     await dest.close();
+  });
+
+  it('keeps the helpers of an import whose save reopening the project finishes, and only those (#2233)', () => {
+    expect(importMayFinish({ code: 'SAVE_FAILED', details: { save: 'unfinished' } })).toBe(true);
+    expect(importMayFinish({ code: 'SAVE_FAILED', details: { save: 'landed' } })).toBe(true);
+    expect(importMayFinish({ code: 'CONFLICT', recoverable: false, details: { save: 'unfinished' } })).toBe(true);
+    expect(importMayFinish({ code: 'CONFLICT', recoverable: false })).toBe(true);
+    for (const error of [undefined, { code: 'SAVE_FAILED', details: { save: 'failed' } }, { code: 'SAVE_FAILED', details: { save: null } }, { code: 'CONFLICT', recoverable: false, details: { save: 'blocked' } }, { code: 'CONFLICT', recoverable: true }, { code: 'VALIDATION_FAILED', recoverable: true }, { code: 'STALE_REVISION' }])
+      expect(importMayFinish(error), JSON.stringify(error)).toBe(false);
   });
 
   it('migrates an older package with the rest of the project’s migrations (engine)', async () => {

@@ -57,8 +57,9 @@ export function moduleFiles(p: string): string[] {
   const ext = posix.extname(p);
   const stem = p.slice(0, p.length - ext.length);
   // A component named without `.svelte` is found as it always was here; a folder's index never is one.
-  // In the order the build tries them: TypeScript's source for a `.js` name before a folder's index.
-  return [p, ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`)];
+  // In the order the build tries them: TypeScript's source for a `.js` name first, then an extension added, then a
+  // folder's index.
+  return [p, ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e), ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`)];
 }
 
 /** The authored source saved at each project path, so the strict check can follow imports between components. */

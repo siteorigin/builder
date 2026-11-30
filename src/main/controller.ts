@@ -135,7 +135,7 @@ import { packageFileName, type ComponentPackage } from '@shared/component-packag
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
-import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
+import { buildComponentPackage, importMayFinish, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
@@ -4927,14 +4927,19 @@ export class Controller {
           // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
           // that run still holds the project, asked again as the batch gets its turn.
           const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
-          landed = true;
-          const r = await s.apply(
-            // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-            { operations, expectedRevision: opts.revision ?? s.revision },
-            { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
-          );
+          let r: Awaited<ReturnType<ProjectSession['apply']>>;
+          try {
+            r = await s.apply(
+              // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
+              { operations, expectedRevision: opts.revision ?? s.revision },
+              { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
+            );
+          } catch (e) {
+            landed = importMayFinish({ code: 'SAVE_FAILED', details: { save: s.writeFailure(e) } });
+            throw e;
+          }
+          landed = r.ok || importMayFinish(r.error);
           if (!r.ok) {
-            landed = r.error?.code === 'SAVE_FAILED';
             if (r.error?.code === 'STALE_REVISION') return stale;
             if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
             // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.

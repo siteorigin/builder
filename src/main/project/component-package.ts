@@ -84,8 +84,10 @@ function moduleSpecifiers(file: string, text: string): string[] {
     const out: string[] = [];
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
-      const isImport = t.type === tokTypes._import;
-      const isFrom = t.type === tokTypes.name && t.value === 'from';
+      const before = toks[i - 1]?.type;
+      // Never a property (`labels.import('x')`, `Array.from('abc')`): `from` follows what it imports (`x`, `{ x }`, `*`).
+      const isImport = t.type === tokTypes._import && before !== tokTypes.dot && before !== tokTypes.questionDot;
+      const isFrom = t.type === tokTypes.name && t.value === 'from' && (before === tokTypes.braceR || before === tokTypes.star || before === tokTypes.name);
       if (!isImport && !isFrom) continue;
       let j = i + 1;
       // import('x') and import(`x`), as well as import 'x' and from 'x'.
@@ -124,7 +126,14 @@ async function helperGraph(
         if (helper && !packages.has(pkg)) packages.set(pkg, file);
         continue;
       }
-      const at = /^#lib(?=$|\/)/.test(bare) ? posix.normalize(`src/lib${bare.slice(4)}`) : bare.startsWith('./') || bare.startsWith('../') ? posix.normalize(`${posix.dirname(file)}/${bare}`) : null;
+      // `#lib/…`, a path from the file, or one from the project's root (`/src/lib/…`), as the build resolves them.
+      const at = /^#lib(?=$|\/)/.test(bare)
+        ? posix.normalize(`src/lib${bare.slice(4)}`)
+        : bare.startsWith('./') || bare.startsWith('../')
+          ? posix.normalize(`${posix.dirname(file)}/${bare}`)
+          : bare.startsWith('/') && !bare.startsWith('//')
+            ? posix.normalize(bare.slice(1))
+            : null;
       if (at === null) continue;
       if (isAppCodePath(at)) {
         // A helper may use the runtime every site has. A component or design lands under a new name, which a helper
@@ -256,6 +265,17 @@ export interface PreparedImport {
   discard: () => Promise<void>;
 }
 
+/**
+ * Whether a refused or failed import may still land (#2233): its save failed part way, and reopening the project
+ * finishes it (its journal, or its documents, are on disk). The helper files it brought stay for it then.
+ */
+export function importMayFinish(error: { code?: string; recoverable?: boolean; details?: unknown } | undefined): boolean {
+  const save = (error?.details as { save?: unknown } | undefined)?.save;
+  if (save === 'unfinished' || save === 'landed') return true;
+  // Stopped part way by a file saved outside the app, with part of it on disk already.
+  return error?.code === 'CONFLICT' && error.recoverable === false && save !== 'blocked';
+}
+
 /** The source project's npm packages (its package.json's sections), declared in the project at `dir` too. */
 async function withPackagesOf(dir: string, packageJson: string | null): Promise<void> {
   if (!declaredPackages(packageJson).size) return;
@@ -297,15 +317,27 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
   if (unused) refuse(`it carries ${unused}, which none of its code imports.`);
   const secret = [...carried.keys()].find((path) => path.split('/').some(isPrivateFileName));
   if (secret) refuse(`it carries ${secret}, which is named like a credential or key.`);
-  // A file it adds never changes what an import of the project's own loads: one of the files an import of its name
-  // without an extension may be, or a folder's index, already here.
-  for (const path of carried.keys()) {
+  // A file it adds never changes what an import of the project's own loads: for its name without an extension, and
+  // with each extension, the file the build finds there now is the one it finds once the package's new files land.
+  const here = new Map<string, boolean>();
+  const inProject = async (path: string) => {
+    if (!here.has(path)) here.set(path, await fs.lstat(safeJoin(projectDir, path)).then((st) => st.isFile() || st.isSymbolicLink(), () => false));
+    return here.get(path)!;
+  };
+  const added = new Set<string>();
+  for (const path of carried.keys()) if (!(await inProject(path))) added.add(path);
+  for (const path of added) {
     const stem = path.replace(/\.[^./]+$/, '');
-    if (stem === path) continue;
-    for (const other of moduleFiles(stem)) {
-      if (other === path || carried.has(other)) continue;
-      const st = await fs.lstat(safeJoin(projectDir, other)).catch(() => null);
-      if (st && (st.isFile() || st.isSymbolicLink())) refuse(`it brings ${path}, which would change what this project's own imports of ${other} load. Rename or remove ${other}, then import again.`);
+    for (const spec of [stem, ...['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json', '.svelte'].map((e) => stem + e)]) {
+      let now: string | null = null;
+      let then: string | null = null;
+      for (const c of moduleFiles(spec)) {
+        const there = await inProject(c);
+        if (now === null && there) now = c;
+        if (then === null && (there || added.has(c))) then = c;
+        if (now !== null && then !== null) break;
+      }
+      if (now !== null && then !== now) refuse(`it brings ${then}, which would change what this project's own imports of ${now} load. Rename or remove ${now}, then import again.`);
     }
   }
   const have = declaredPackages(await readIfExists(join(projectDir, 'package.json')).catch(() => null));
