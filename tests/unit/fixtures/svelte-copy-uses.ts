@@ -11,9 +11,14 @@
  * - `{prop}`, the words of a text element (or of a `<svelte:element>` whose tag is a property choosing only headings
  *   and paragraphs);
  * - the picture of the runtime's `<SoImage image={prop}>`, or the rich text of its `<SoRichText value={prop}>`, given
- *   nothing else that changes how they show it.
- * Each shown outside any link, button, control, list (`{#each}`), snippet or other component, and in no element that
+ *   nothing else that changes how they show it;
+ * - `<SoLink link={…}>{prop}</SoLink>`, the words of the runtime's link, whose destination is another property.
+ * Each shown outside any other link, button, control, list (`{#each}`), snippet or other component, and in no element that
  * acts (a role, a tab stop, an event handler) or that something else may name by its ID.
+ *
+ * One field of a list property's items (`field`) is read the same way, where the list is only tested for being set
+ * and repeated by one `{#each list as row}`: every `row.field` (or `row?.field`) is one of the uses above, shown inside
+ * that list and no other, and the row is never handed on whole.
  */
 import { parse } from 'svelte/compiler';
 import type { PropSchema } from '@shared/types';
@@ -24,11 +29,11 @@ export type CopyUse = 'presence' | 'text' | 'rich' | 'image';
 type AstNode = { type: string; start?: number; [key: string]: unknown };
 
 /** Elements whose words a property may be. */
-const TEXT_ELEMENTS = new Set(['p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figcaption', 'div', 'strong', 'em', 'small', 'dt', 'dd', 'li', 'blockquote', 'cite']);
+const TEXT_ELEMENTS = new Set(['p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figcaption', 'div', 'strong', 'em', 'small', 'dt', 'dd', 'li', 'blockquote', 'cite', 'summary']);
 /** Elements a shown property may sit inside: layout and text, never a link, a button, a control or a label. */
-const CONTAINERS = new Set([...TEXT_ELEMENTS, 'section', 'header', 'footer', 'figure', 'article', 'aside', 'main', 'hgroup', 'ul', 'ol', 'dl']);
+const CONTAINERS = new Set([...TEXT_ELEMENTS, 'section', 'header', 'footer', 'figure', 'article', 'aside', 'main', 'hgroup', 'ul', 'ol', 'dl', 'details', 'nav']);
 /** The runtime's own modules, exactly as a shipped component imports them. */
-const RUNTIME = { has: '../runtime/util.js', SoImage: '../runtime/Image.svelte', SoRichText: '../runtime/RichText.svelte' };
+const RUNTIME = { has: '../runtime/util.js', activeItem: '../runtime/util.js', SoImage: '../runtime/Image.svelte', SoRichText: '../runtime/RichText.svelte', SoLink: '../runtime/Link.svelte' };
 /** What else each runtime component may be given beside the property it shows: none of it changes how it shows it. */
 const HELPER_ATTRIBUTES: Record<'image' | 'rich', Set<string>> = { image: new Set(['image', 'eager', 'class', 'sizes', 'fallbackAlt']), rich: new Set(['value', 'class', 'data-so-text']) };
 /** Keys of the parsed source that hold no code. */
@@ -53,8 +58,11 @@ function boundBy(pattern: unknown): string[] {
   return [];
 }
 
-/** How `source` uses its property `prop`, whose schemas (all of the component's) are `properties`. */
-export function copyUses(source: string, prop: string, properties: Record<string, PropSchema>): CopyUses {
+/**
+ * How `source` uses its property `prop`, whose schemas (all of the component's) are `properties`; with `field`, how it
+ * uses that field of the items of `prop`, a list.
+ */
+export function copyUses(source: string, prop: string, properties: Record<string, PropSchema>, field?: string): CopyUses {
   const problems: string[] = [];
   const uses: CopyUse[] = [];
   const root = parse(source, { modern: true }) as unknown as AstNode & { fragment: AstNode; instance?: { content: AstNode & { body: AstNode[] } } };
@@ -63,15 +71,17 @@ export function copyUses(source: string, prop: string, properties: Record<string
   const named = (n: AstNode | undefined) => (n?.type === 'RegularElement' || n?.type === 'Component' ? `<${String(n.name)}>` : (n?.type ?? 'nothing'));
 
   // The names the runtime's helpers are imported under, from the runtime itself.
-  const local = { has: undefined as string | undefined, SoImage: undefined as string | undefined, SoRichText: undefined as string | undefined };
+  const local = { has: undefined as string | undefined, activeItem: undefined as string | undefined, SoImage: undefined as string | undefined, SoRichText: undefined as string | undefined, SoLink: undefined as string | undefined };
   for (const s of body) {
     if (s.type !== 'ImportDeclaration') continue;
     const from = String((s.source as { value: unknown }).value);
     for (const spec of s.specifiers as AstNode[]) {
       const name = String((spec.local as AstNode).name);
       if (spec.type === 'ImportSpecifier' && (spec.imported as AstNode).name === 'has' && from === RUNTIME.has) local.has = name;
+      if (spec.type === 'ImportSpecifier' && (spec.imported as AstNode).name === 'activeItem' && from === RUNTIME.activeItem) local.activeItem = name;
       if (spec.type === 'ImportDefaultSpecifier' && name === 'SoImage' && from === RUNTIME.SoImage) local.SoImage = name;
       if (spec.type === 'ImportDefaultSpecifier' && name === 'SoRichText' && from === RUNTIME.SoRichText) local.SoRichText = name;
+      if (spec.type === 'ImportDefaultSpecifier' && name === 'SoLink' && from === RUNTIME.SoLink) local.SoLink = name;
     }
   }
 
@@ -110,23 +120,27 @@ export function copyUses(source: string, prop: string, properties: Record<string
 
   // Every other name the source binds: a variable, a parameter, a list's item, a snippet's, a `let:` or `{@const}`.
   const rebound = new Set<string>();
+  // How many times something other than a list's row or a function's parameter binds each name: a row is followed
+  // only where its name means nothing else, so the nearest block or function binding it is the one that does.
+  const binds = new Map<string, number>();
+  const bind = (names: string[], scoped = false) => names.forEach((x) => (rebound.add(x), scoped || binds.set(x, (binds.get(x) ?? 0) + 1)));
   const collect = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) return value.forEach(collect);
     const n = value as AstNode;
     if (typeof n.type !== 'string') return;
-    if (n.type === 'VariableDeclarator' && !propsDeclarators.has(n)) boundBy(n.id).forEach((x) => rebound.add(x));
+    if (n.type === 'VariableDeclarator' && !propsDeclarators.has(n)) bind(boundBy(n.id));
     if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') {
-      boundBy(n.id).forEach((x) => rebound.add(x));
-      ((n.params as unknown[] | undefined) ?? []).flatMap(boundBy).forEach((x) => rebound.add(x));
+      bind(boundBy(n.id));
+      bind(((n.params as unknown[] | undefined) ?? []).flatMap(boundBy), true);
     }
-    if (n.type === 'CatchClause') boundBy(n.param).forEach((x) => rebound.add(x));
-    if (n.type === 'EachBlock') boundBy(n.context).forEach((x) => rebound.add(x));
-    if (n.type === 'EachBlock' && typeof n.index === 'string') rebound.add(n.index);
-    if (n.type === 'SnippetBlock') (n.parameters as unknown[]).flatMap(boundBy).forEach((x) => rebound.add(x));
-    if (n.type === 'LetDirective') [String(n.name), ...boundBy(n.expression)].forEach((x) => rebound.add(x));
-    if (n.type === 'AwaitBlock') [...boundBy(n.value), ...boundBy(n.error)].forEach((x) => rebound.add(x));
-    if (n.type === 'ClassDeclaration') boundBy(n.id).forEach((x) => rebound.add(x));
+    if (n.type === 'CatchClause') bind(boundBy(n.param));
+    if (n.type === 'EachBlock') bind(boundBy(n.context), true);
+    if (n.type === 'EachBlock' && typeof n.index === 'string') bind([n.index]);
+    if (n.type === 'SnippetBlock') bind([...boundBy(n.expression), ...(n.parameters as unknown[]).flatMap(boundBy)]);
+    if (n.type === 'LetDirective') bind([String(n.name), ...boundBy(n.expression)]);
+    if (n.type === 'AwaitBlock') bind([...boundBy(n.value), ...boundBy(n.error)]);
+    if (n.type === 'ClassDeclaration') bind(boundBy(n.id));
     for (const [k, v] of Object.entries(n)) if (!SKIP.has(k)) collect(v);
   };
   collect(root);
@@ -147,15 +161,26 @@ export function copyUses(source: string, prop: string, properties: Record<string
     }
     return null;
   };
+  /** What the messages call what is read: the property, or one field of its items. */
+  const what = field === undefined ? prop : `${prop}.${field}`;
+  /** The `{#each}` of the list whose row a field is read from, while one is. */
+  let shownIn: AstNode | null = null;
+  /** The runtime's link, rendered as a link, or with no destination as a plain container (`card`) and nothing else. */
+  const isLink = (a: AstNode | undefined) => {
+    if (!local.SoLink || a?.type !== 'Component' || a.name !== local.SoLink) return false;
+    const card = (a.attributes as AstNode[]).find((x) => x.type === 'Attribute' && x.name === 'card');
+    const value = card?.value as AstNode[] | true | undefined;
+    return !card || (Array.isArray(value) && value.length === 1 && value[0].type === 'Text' && CONTAINERS.has(String(value[0].data)));
+  };
   /** Whether everything from `chain[from]` up to the root is layout or text a property may show inside. */
   const placedPlainly = (chain: AstNode[], from: number, n: AstNode): boolean => {
     for (let i = from; i >= 0; i--) {
       const a = chain[i];
-      if (a.type === 'Fragment' || a.type === 'IfBlock' || a.type === 'Root') continue;
-      const element = (a.type === 'RegularElement' && CONTAINERS.has(String(a.name))) || (a.type === 'SvelteElement' && headingTag(a));
+      if (a.type === 'Fragment' || a.type === 'IfBlock' || a.type === 'Root' || (a.type === 'EachBlock' && a === shownIn)) continue;
+      const element = (a.type === 'RegularElement' && CONTAINERS.has(String(a.name))) || (a.type === 'SvelteElement' && headingTag(a)) || isLink(a);
       const why = element ? acts(a) : null;
       if (element && !why) continue;
-      problems.push(`“${prop}” at line ${lineOf(n)} is inside ${named(a)}${why ? `, which ${why}` : ''}.`);
+      problems.push(`“${what}” at line ${lineOf(n)} is inside ${named(a)}${why ? `, which ${why}` : ''}.`);
       return false;
     }
     return true;
@@ -190,32 +215,137 @@ export function copyUses(source: string, prop: string, properties: Record<string
     const parent = chain.at(-1)!;
     const args = parent.arguments as AstNode[] | undefined;
     if (parent.type === 'CallExpression' && local.has && (parent.callee as AstNode).type === 'Identifier' && (parent.callee as AstNode).name === local.has && args?.length === 1 && args[0] === n) {
-      if (!settled(chain)) return void problems.push(`“${prop}” at line ${lineOf(n)} is tested for being set where more than the test may run again.`);
+      if (!settled(chain)) return void problems.push(`“${what}” at line ${lineOf(n)} is tested for being set where more than the test may run again.`);
       return void uses.push('presence');
     }
     if (parent.type === 'ExpressionTag' && parent.expression === n) {
       const holder = chain.at(-2);
       if (holder?.type === 'Fragment') {
         const el = chain.at(-3);
-        const text = (el?.type === 'RegularElement' && TEXT_ELEMENTS.has(String(el.name))) || (el?.type === 'SvelteElement' && headingTag(el));
-        if (!text) return void problems.push(`“${prop}” at line ${lineOf(n)} is the words of ${named(el)}.`);
+        const text = (el?.type === 'RegularElement' && TEXT_ELEMENTS.has(String(el.name))) || (el?.type === 'SvelteElement' && headingTag(el)) || isLink(el);
+        if (!text) return void problems.push(`“${what}” at line ${lineOf(n)} is the words of ${named(el)}.`);
         if (placedPlainly(chain, chain.length - 3, n)) uses.push('text');
         return;
       }
       if (holder?.type === 'Attribute') {
         const owner = chain.at(-3);
         const kind = owner?.type === 'Component' && owner.name === local.SoImage && holder.name === 'image' ? 'image' : owner?.type === 'Component' && owner.name === local.SoRichText && holder.name === 'value' ? 'rich' : null;
-        if (!kind) return void problems.push(`“${prop}” at line ${lineOf(n)} is the ${String(holder.name)} attribute of ${named(owner)}.`);
+        if (!kind) return void problems.push(`“${what}” at line ${lineOf(n)} is the ${String(holder.name)} attribute of ${named(owner)}.`);
         // The whole value, and nothing beside it that changes how the runtime shows it.
         const others = (owner!.attributes as AstNode[]).filter((a) => a !== holder);
         const extra = others.find((a) => a.type !== 'Attribute' || !HELPER_ATTRIBUTES[kind].has(String(a.name)) || a.name === holder.name);
-        if (holder.value !== parent) return void problems.push(`“${prop}” at line ${lineOf(n)} is part of the ${String(holder.name)} given to ${named(owner)}.`);
-        if (extra) return void problems.push(`“${prop}” at line ${lineOf(n)} is shown by ${named(owner)} given ${extra.type === 'Attribute' ? `“${String(extra.name)}”` : extra.type}.`);
+        if (holder.value !== parent) return void problems.push(`“${what}” at line ${lineOf(n)} is part of the ${String(holder.name)} given to ${named(owner)}.`);
+        if (extra) return void problems.push(`“${what}” at line ${lineOf(n)} is shown by ${named(owner)} given ${extra.type === 'Attribute' ? `“${String(extra.name)}”` : extra.type}.`);
         if (placedPlainly(chain, chain.length - 4, n)) uses.push(kind);
         return;
       }
     }
-    problems.push(`“${prop}” at line ${lineOf(n)} is used in a ${parent.type}${chain.at(-2) ? ` inside a ${chain.at(-2)!.type}` : ''}.`);
+    problems.push(`“${what}” at line ${lineOf(n)} is used in a ${parent.type}${chain.at(-2) ? ` inside a ${chain.at(-2)!.type}` : ''}.`);
+  };
+
+  /** The row each `{#each}` of the list binds, by the block: a plain name nothing but rows and parameters binds. */
+  const rows = new Map<AstNode, string>();
+  /** A use of the list itself while one of its items' fields is read: a presence test, an `{#each}`, or the runtime's activeItem(). */
+  const listReference = (n: AstNode, chain: AstNode[]) => {
+    const parent = chain.at(-1)!;
+    if (parent.type === 'EachBlock' && parent.expression === n) {
+      const row = parent.context as AstNode | null;
+      if (row?.type !== 'Identifier' || binds.has(String(row.name))) return void problems.push(`“${prop}” at line ${lineOf(n)} is repeated with its row bound other than by a plain name of its own.`);
+      return void rows.set(parent, String(row.name));
+    }
+    const args = parent.arguments as AstNode[] | undefined;
+    const calls = (name: string | undefined) => !!name && parent.type === 'CallExpression' && (parent.callee as AstNode).type === 'Identifier' && (parent.callee as AstNode).name === name && args?.[0] === n;
+    // The active item's ID, which reads nothing of an item but its ID.
+    if (calls(local.activeItem) && args?.length === 3) return;
+    if (calls(local.has) && args?.length === 1 && settled(chain)) return;
+    problems.push(`“${prop}” at line ${lineOf(n)} is used in a ${parent.type}, not only repeated.`);
+  };
+  /** The nearest block or function in `chain` that binds `name`. */
+  /**
+   * The nearest block or function in `chain` that binds `name` where the end of `chain` is: a block's row only in its
+   * body and key (its list and its `{:else}` are outside it), a function's parameters only in it.
+   */
+  const binder = (chain: AstNode[], name: string): AstNode | undefined =>
+    chain.findLast((a, i) => {
+      const inside = chain[i + 1];
+      if (a.type === 'EachBlock') return boundBy(a.context).includes(name) && (inside === a.body || inside === a.key);
+      return /Function/.test(a.type) && ((a.params as unknown[] | undefined) ?? []).flatMap(boundBy).includes(name);
+    });
+  /** Whether anything assigns to `name` (`name = …`, `name++`), so what it was declared as may not be what is called. */
+  const assigned = (name: string): boolean => {
+    let found = false;
+    const look = (value: unknown) => {
+      if (found || !value || typeof value !== 'object') return;
+      if (Array.isArray(value)) return value.forEach(look);
+      const m = value as AstNode;
+      const target = m.type === 'AssignmentExpression' || m.type === 'ForOfStatement' || m.type === 'ForInStatement' ? (m.left as AstNode) : m.type === 'UpdateExpression' ? (m.argument as AstNode) : null;
+      if (target && boundBy(target).includes(name)) found = true;
+      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v);
+    };
+    look(root);
+    return found;
+  };
+  /**
+   * The helper a row is handed to: a function the script declares once at its top and never assigns, called by that
+   * name (bound nowhere nearer) with the row as a plain argument, which takes it as a plain parameter and never reads
+   * `arguments`. 'other' when it reads nothing of the row but other fields; 'field' when it reads the field, which is
+   * more than showing it, said for someone to read; null when the row cannot be followed into it.
+   */
+  const handedTo = (n: AstNode, call: AstNode, chain: AstNode[]): 'other' | 'field' | null => {
+    const callee = call.callee as AstNode;
+    const args = call.arguments as AstNode[];
+    const at = args.indexOf(n);
+    if (callee.type !== 'Identifier' || at < 0 || args.some((a) => a.type === 'SpreadElement')) return null;
+    const name = String(callee.name);
+    if (binds.get(name) !== 1 || binder(chain, name) || assigned(name)) return null;
+    let fn: AstNode | undefined;
+    for (const s of body) {
+      if (s.type === 'FunctionDeclaration' && (s.id as AstNode).name === name) fn = s;
+      if (s.type === 'VariableDeclaration' && s.kind === 'const') for (const d of s.declarations as AstNode[]) if ((d.id as AstNode).name === name && /Function/.test(String((d.init as AstNode | null)?.type))) fn = d.init as AstNode;
+    }
+    const param = (fn?.params as AstNode[] | undefined)?.[at];
+    if (!fn || param?.type !== 'Identifier') return null;
+    const own = String(param.name);
+    let reads: 'other' | 'field' | null = 'other';
+    const look = (value: unknown, inner: AstNode[]) => {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) return value.forEach((v) => look(v, inner));
+      const m = value as AstNode;
+      if (typeof m.type !== 'string') return;
+      if (m.type === 'Identifier' && m.name === 'arguments') reads = null;
+      if (m.type === 'Identifier' && m.name === own && m !== param && binder(inner, own) === fn) {
+        const parent = inner.at(-1);
+        const member = parent?.type === 'MemberExpression' && parent.object === m && !parent.computed;
+        if (!member) reads = null;
+        else if ((parent.property as AstNode).name === field) {
+          problems.push(`“${what}” at line ${lineOf(m)} is read by ${name}().`);
+          if (reads) reads = 'field';
+        }
+      }
+      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v, [...inner, m]);
+    };
+    look(fn, []);
+    return reads;
+  };
+  /** A use of a row of the list: its field read as copy, another field, or the row handed on whole. */
+  const rowReference = (n: AstNode, chain: AstNode[], each: AstNode) => {
+    const parent = chain.at(-1);
+    const helper = parent?.type === 'CallExpression' ? handedTo(n, parent, chain) : null;
+    if (helper === 'other') return;
+    if (helper === 'field') {
+      // What the helper's answer is used as, as any use of the field would be read, so a person reads that too.
+      shownIn = each;
+      reference(parent!, chain.slice(0, -1));
+      shownIn = null;
+      return;
+    }
+    if (parent?.type !== 'MemberExpression' || parent.object !== n || parent.computed) return void problems.push(`“${what}” at line ${lineOf(n)}: its row is handed on whole, in a ${parent?.type ?? 'nothing'}.`);
+    if ((parent.property as AstNode).name !== field) return;
+    // `row?.field` is the same read, inside the chain that makes it optional.
+    const chained = chain.at(-2)?.type === 'ChainExpression' && chain.at(-2)!.expression === parent;
+    shownIn = each;
+    reference(chained ? chain.at(-2)! : parent, chain.slice(0, chained ? -2 : -1));
+    shownIn = null;
   };
 
   const walk = (value: unknown, chain: AstNode[]) => {
@@ -230,7 +360,16 @@ export function copyUses(source: string, prop: string, properties: Record<string
       // A property of something else (`so_o?.heading`), or an object's key, is not the property.
       const member = parent?.type === 'MemberExpression' && parent.property === n && !parent.computed;
       const key = parent?.type === 'Property' && parent.key === n && !parent.computed && !parent.shorthand;
-      if (!member && !key) reference(n, chain);
+      if (!member && !key) (field === undefined ? reference : listReference)(n, chain);
+    }
+    if (field !== undefined && n.type === 'Identifier' && rows.size) {
+      // The row's own name, inside its list's block and not where the block binds it.
+      const near = binder(chain, String(n.name));
+      const each = near && rows.get(near) === n.name ? near : undefined;
+      const parent = chain.at(-1);
+      const member = parent?.type === 'MemberExpression' && parent.property === n && !parent.computed;
+      const key = parent?.type === 'Property' && parent.key === n && !parent.computed && !parent.shorthand;
+      if (each && each.context !== n && !member && !key) rowReference(n, chain, each);
     }
     for (const [k, v] of Object.entries(n)) if (!SKIP.has(k)) walk(v, [...chain, n]);
   };

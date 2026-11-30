@@ -4,11 +4,11 @@ import type { CollectionFieldSchema } from '../types';
 /**
  * A live session's Copy Editor: a client who changes the words and pictures on the site's pages and nothing else. It
  * edits the text of a page's own text elements, and the properties a design marks `copyEditable` (its copy, its
- * pictures) on the components placed on a page, a page's search title and description, and the words of a
- * collection's entries (#2187): their prose and search text, in entries it writes as drafts too. It never changes what
- * is on a page or how it is arranged, the structure of the shared header and footer, a design, the site's styles or
- * settings, a collection's settings or which entries are published, the asset library, or where a contact form sends
- * its messages.
+ * pictures) on the components placed on a page and the copy of the items of their lists (#2191), a page's search
+ * title and description, and the words of a collection's entries (#2187): their prose and search text, in entries it
+ * writes as drafts too. It never changes what is on a page or how it is arranged, which items a list has, the
+ * structure of the shared header and footer, a design, the site's styles or settings, a collection's settings or which
+ * entries are published, the asset library, or where a contact form sends its messages.
  *
  * This is the half of the policy that reads only the operations, so it can turn an edit away before anything runs. The
  * host's check against the project (engine/copy-editor.ts) holds every operation, and the project the batch would
@@ -45,10 +45,11 @@ const fieldsOf = (op: object, ...target: string[]) => Object.keys(op).filter((k)
 
 /**
  * Why a Copy Editor may not make this edit, from the operation alone, or null when the project still has to decide
- * (engine/copy-editor.ts). Only the own content of a page, the header or the footer: the text of a text element, or one whole property of a placed
- * component (never a list item's field or an object's), to a written value, never a binding. A page's search title and
- * description. An entry's words and search text (COPY_EDITOR_ENTRY_FIELDS), and a new entry only as a draft, under
- * the ID the editor gave it, so the host can tell it from every other.
+ * (engine/copy-editor.ts). Only the own content of a page, the header or the footer: the text of a text element, one
+ * whole property of a placed component, or one field of one item of its list (never a whole item, or an object's
+ * field), to a written value, never a binding. A page's search title and description. An entry's words and search
+ * text (COPY_EDITOR_ENTRY_FIELDS), and a new entry only as a draft, under the ID the editor gave it, so the host can
+ * tell it from every other.
  */
 export function copyEditorOperationProblem(op: EditOperation): string | null {
   if (!(COPY_EDITOR_OPERATIONS as readonly string[]).includes(op.type)) return `A copy editor cannot make "${op.type.slice(0, 60)}" edits.`;
@@ -72,7 +73,9 @@ export function copyEditorOperationProblem(op: EditOperation): string | null {
   if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return 'A copy editor changes only text and pictures.';
   if (op.owner.kind !== 'page' && !(op.owner.kind === 'shell' && (op.owner.id === 'header' || op.owner.id === 'footer'))) return 'A copy editor changes only what is on the site’s pages, its header and its footer.';
   if (op.type === 'node.setContent' && op.field !== 'text') return 'A copy editor changes only the words of a text element.';
-  if (op.type === 'instance.setProp' && (op.itemId !== undefined || op.field !== undefined)) return 'A copy editor changes a component’s own text and pictures, not a list’s or a group’s.';
+  // One field of one item of a list (#2191), named by both; never a whole item, or one field of an object.
+  if (op.type === 'instance.setProp' && (op.itemId !== undefined || op.field !== undefined) && !(typeof op.itemId === 'string' && op.itemId && typeof op.field === 'string' && op.field))
+    return 'A copy editor changes a component’s own text and pictures, or one field of a list’s item, never a group’s whole.';
   if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
   return null;
 }

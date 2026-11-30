@@ -185,6 +185,8 @@ function parsePath(path: string): { prop: string; itemId?: string; field?: strin
   const dot = path.indexOf('.');
   return dot < 0 ? { prop: path } : { prop: path.slice(0, dot), field: path.slice(dot + 1) };
 }
+/** The property, and the list item and field, a kept value's name names; null for a name that is not a kept value's. */
+export const keptField = (key: string): { prop: string; itemId?: string; field?: string } | null => (key.startsWith(KEEP) ? parsePath(keptPath(key)) : null);
 /** What a property's value shows at a path (a field it leaves out, its design's), as text to compare. */
 function valueAt(value: unknown, path: string, schema: PropSchema | undefined): string {
   const { itemId, field } = parsePath(path);

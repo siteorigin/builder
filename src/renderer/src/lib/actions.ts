@@ -49,7 +49,7 @@ import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
-import { copyEditableText, copyEditing, copyGrant } from './copy-only';
+import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
@@ -1174,8 +1174,11 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 /** Whether a code placement's marked text can be typed over on the canvas now. */
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
-  // A live session's copy editor types on the page only into a page's own text (#1318); the rest is in the Inspector.
-  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t) && !selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId });
+  if (!t || !s.snapshot || !codeTextIn(s.snapshot, t) || selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId })) return false;
+  // A live session's copy editor types on the page only into the copy the host lets it change (#1318, #2191), and
+  // none while editing is paused; the rest is in the Inspector.
+  const grant = copyGrant(s.snapshot);
+  return !grant || (!!copyEditing(s.snapshot) && copyEditableCode(s.snapshot.state, grant, t));
 }
 
 /**

@@ -76,11 +76,12 @@ function project() {
     { type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' },
     { type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: picture, alt: 'The studio' } },
     { type: 'node.insert', owner, parentId: null, index: 1, primitive: 'richtext' },
-    { type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }
+    { type: 'node.insert', owner, parentId: null, componentId: 'hero.split' },
+    { type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }
   ]);
   const rich = r.results[2].nodeId as string;
   const state: ProjectState = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }]).state;
-  return { state, home, hero, paragraph: r.results[0].nodeId as string, rich, bare: r.results[3].nodeId as string };
+  return { state, home, hero, paragraph: r.results[0].nodeId as string, rich, bare: r.results[3].nodeId as string, faq: r.results[4].nodeId as string };
 }
 
 describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { timeout: 30_000 }, () => {
@@ -89,7 +90,7 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { state, home, hero, paragraph, rich, bare } = project();
+  const { state, home, hero, paragraph, rich, bare, faq } = project();
   const grant = { props: copyEditableProps(state), paused: false };
   const at = (nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [], nodeId, ...extra });
 
@@ -134,7 +135,9 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     const text = await panel.innerText();
     expect(text).toMatch(/copy editing/);
     expect(await panel.getByLabel('Heading', { exact: true }).count()).toBe(1);
-    for (const gone of ['Style', 'Advanced', 'Primary button', 'Heading level', 'Anchor ID']) expect(text, gone).not.toContain(gone);
+    for (const gone of ['Style', 'Advanced', 'Primary button link', 'Heading level', 'Anchor ID']) expect(text, gone).not.toContain(gone);
+    // A button's words, but not where it goes (#2191).
+    expect(await panel.getByLabel('Primary button label', { exact: true }).count()).toBe(1);
     // The picture: replaced from the library and described, never removed, imported or marked decorative.
     expect(await panel.getByRole('button', { name: 'Change…' }).count()).toBe(1);
     expect(await panel.getByLabel('Image description').count()).toBe(1);
@@ -181,11 +184,25 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await (await show({ owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header })).innerText()).toMatch(/Only the host can change this/);
   });
 
-  it('rewords rich text with bold and italic only, never its links or lists', async () => {
+  it('rewords rich text with bold, italic and lists, never its links, headings or quotes (#2191)', async () => {
     const panel = await show(at(rich));
     const tools = panel.getByRole('toolbar', { name: 'Text formatting' });
-    expect(await tools.getByRole('button', { name: 'Bold' }).count()).toBe(1);
-    for (const gone of [/link/i, /list/i, /item/i]) expect(await tools.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    for (const offered of ['Bold', 'Italic', 'Bulleted list', 'Numbered list']) expect(await tools.getByRole('button', { name: offered }).count(), offered).toBe(1);
+    for (const gone of [/link/i, /heading/i, /quote/i]) expect(await tools.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+  });
+
+  it('rewords each item of a section’s list, in order, but never adds, removes or moves one (#2191)', async () => {
+    const node = state.pages[home].nodes[faq] as InstanceNode;
+    const items = node.props.items as { id: string; question: string }[];
+    expect(grant.props[node.definitionId]).toEqual(expect.arrayContaining(['items.question', 'items.answer']));
+    const panel = await show(at(faq));
+    // Each item's fields, where Find and replace's Open and a double-click on the page look for them.
+    for (const item of items) {
+      const row = panel.locator(`[data-field="items"] #list-item-${item.id}`);
+      expect(await row.locator('[data-field="question"]').getByLabel(/^Question/).inputValue()).toBe(item.question);
+      expect(await row.locator('[data-field="answer"]').count()).toBe(1);
+    }
+    for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await panel.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
   });
 
   it('never offers a picture where a section has none: adding one changes the layout', async () => {
