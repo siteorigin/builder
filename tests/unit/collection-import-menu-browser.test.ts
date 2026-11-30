@@ -285,4 +285,31 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(after.collections.courses.entries.en_summer01).toMatchObject({ title: 'Summer school', draft: false, values: { tuition: 900, code: 'SUM-1' } });
     await expect.poll(() => so('toasts')).toContain('Imported 1 course as a draft and updated 1 course in Courses.');
   });
+
+  it('imports new records published when chosen, keeping a draft its status names, and files them under new terms (#2129)', async () => {
+    // Courses filed under categories, with none yet but Earth.
+    await mount(run(site(), { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Earth' }), 'courses');
+    await so('answer', {
+      readRecordFile: { ok: true, table: table([['title', 'Status', 'Category', 'Author'], ['Soil science', '', 'Earth, Lab work', 'Ana'], ['Botany', 'draft', 'Earth', '']]) }
+    });
+    await (await options('courses')).getByRole('menuitem', { name: /Import from a spreadsheet/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
+    await dialog.waitFor();
+    // Named as other spreadsheets name them, the status, grouping and author are suggested.
+    expect(await dialog.getByTestId('record-import-column-1').inputValue()).toBe('status');
+    expect(await dialog.getByTestId('record-import-column-2').inputValue()).toBe('terms:categories');
+    expect(await dialog.getByTestId('record-import-column-3').inputValue()).toBe('author');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked, with 1 new term.');
+    await dialog.getByTestId('record-import-publish').check();
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as 1 draft and 1 published, with 1 new term.');
+    await dialog.getByTestId('record-import-confirm').click();
+    await dialog.waitFor({ state: 'detached' });
+    const batches = await so<Array<{ operations: Array<{ type: string }> }>>('batches');
+    expect(batches[0].operations.map((o) => o.type)).toEqual(['collection.createTerm', 'entry.create', 'entry.create']);
+    const after = await project();
+    const entry = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug);
+    expect(entry('soil-science')).toMatchObject({ draft: false, author: 'Ana', terms: { categories: ['earth', 'lab-work'] } });
+    expect(entry('botany')).toMatchObject({ draft: true, terms: { categories: ['earth'] } });
+    await expect.poll(() => so('toasts')).toContain('Imported 2 courses as 1 draft and 1 published in Courses.');
+  });
 });
