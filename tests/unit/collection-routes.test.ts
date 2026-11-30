@@ -98,9 +98,10 @@ describe('collection entries on the website', () => {
     expect(check()).toEqual([]);
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['Bring an apron and a towel.'] });
     expect(check()).toEqual(['entry:posts:en_winter#clean', 'entry:posts:en_winter#dev']);
-    // A new date changes the post's page, the sitemap that dates it and the feed built that day, nothing else.
+    // A new date changes the post's page, the sitemap that dates it and the feeds built that day (the site's and its
+    // collection's own, #2128), nothing else.
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', updatedAt: '2026-03-20' });
-    expect(check().sort()).toEqual(['entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'rss.xml', 'sitemap.xml']);
+    expect(check().sort()).toEqual(['entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'rss.xml', 'rss/posts.xml', 'sitemap.xml']);
   });
 });
 
@@ -412,8 +413,9 @@ describe('a renamed entry in a cached run', () => {
       // llms.txt lists the entry at its address.
       'llms.txt',
       'redirect:posts:en_winter:/blog/winter-workshop/',
-      // The RSS feed links to the entry at its address (#398).
+      // The RSS feeds link to the entry at its address (#398), the site's and its collection's own (#2128).
       'rss.xml',
+      'rss/posts.xml',
       'sitemap.xml'
     ]);
     // A change to its text afterwards reaches its own page alone, not its old address.
@@ -424,9 +426,10 @@ describe('a renamed entry in a cached run', () => {
     expect(made()).toContain('redirect:posts:en_winter:/blog/winter-workshop/');
     expect(generateProject(s, {}, cache).get('src/routes/blog/winter-workshop/+page.svelte')).toContain('resolve("/blog/glaze/")');
     // A change to the collection's name makes its index again, whose heading it is (#397), its entries, whose trail
-    // from Home in their structured data (#586) names it, and llms.txt, which lists its entries under it; no other page.
+    // from Home in their structured data (#586) names it, and llms.txt, which lists its entries under it; and the
+    // collection's own feed, whose title names it, as does every one of its entries' links to it (#2128); no other page.
     s = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' });
-    expect(made()).toEqual(['archive:posts:/blog/', 'entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'entry:posts:en_winter#clean', 'entry:posts:en_winter#dev', 'llms.txt']);
+    expect(made()).toEqual(['archive:posts:/blog/', 'entry:posts:en_secret#clean', 'entry:posts:en_secret#dev', 'entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'entry:posts:en_winter#clean', 'entry:posts:en_winter#dev', 'llms.txt', 'rss/posts.xml']);
     const entryPage = generateProject(s, {}, cache).get('src/routes/blog/glaze/+page.svelte')!;
     const graph = JSON.parse((JSON.parse(/\{@html ("(?:[^"\\]|\\.)*")\}/.exec(entryPage)![1]) as string).replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as { '@graph': Array<{ '@type': string; itemListElement?: Array<{ name: string; item: string }> }> };
     expect(graph['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement!.map((i) => [i.name, i.item])).toEqual([
