@@ -423,6 +423,22 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('names a header notice past its end date before the export, leading to its End date (#2136)', async () => {
+    const blank = createStarterState('business', 'Test Studio', false);
+    const header = blank.site.shell.header.rootIds[0];
+    const set = (prop: string, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop, value });
+    const state = applyOperations(blank, [set('notice', 'Closed for the holidays'), set('noticeEndDate', '2020-01-02')]).state;
+    await open(1480, 920, { quiet: true, state });
+    const box = page.getByTestId('export-notice-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
+    const row = box.getByTestId('export-notice-note');
+    expect(await row.locator('.export-review-what').innerText()).toBe('Header: the notice “Closed for the holidays” ended on 2020-01-02, but the website still shows it. Update or clear the notice, or change its end date.');
+    // Nothing stops the export.
+    expect(await inReach()).toEqual([true, true]);
+    await row.getByRole('button', { name: 'Go to field' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
   it('reminds of open project tasks before the export, leading to the to-do list (#2315)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const state: ProjectState = { ...blank, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Replace the quote', done: false }, { id: 'task_bbbb', title: 'Legal page', done: false }, { id: 'task_cccc', title: 'Done one', done: true }] } };

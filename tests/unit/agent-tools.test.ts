@@ -2783,14 +2783,25 @@ describe('the header notice (#269)', () => {
     const { result } = await run('Tell visitors on every page that the studio is closed on Friday for repairs');
     expect(result?.status).toBe('completed');
     expect(adapter.requests[0].system).toContain('A notice for every page (a closure, holiday hours, an announcement) is the header\'s "notice" text');
+    // A notice that ends gets its last day, a reminder the website does not act on (#2136).
+    expect(adapter.requests[0].system).toContain('set "noticeEndDate" to its last day as YYYY-MM-DD: the website keeps showing it');
     expect(shellProps(session.state, 'header').notice).toBe(NOTICE);
     expect(session.state.site.pageOrder.map((id) => session.state.pages[id].rootIds.length)).toEqual(pages);
+  });
+
+  it('names the end date only on a header that has one (#2136)', async () => {
+    const { adapter, run } = await setup([() => finish('Added.')], {}, 'business', (s) => {
+      delete s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId].properties.noticeEndDate;
+    });
+    await run('Tell visitors on every page that the studio is closed on Friday');
+    expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
+    expect(adapter.requests[0].system).not.toContain('noticeEndDate');
   });
 
   it('says how to get a notice when the project’s header predates it, instead of naming fields it lacks', async () => {
     const { adapter, run } = await setup([() => finish('Update the theme components first.')], {}, 'business', (s) => {
       const header = s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId];
-      for (const key of ['notice', 'noticeLabel', 'noticeLink']) delete header.properties[key];
+      for (const key of ['notice', 'noticeLabel', 'noticeLink', 'noticeEndDate']) delete header.properties[key];
     });
     await run('Tell visitors on every page that the studio is closed on Friday');
     expect(adapter.requests[0].system).toContain('This project\'s header has no notice field.');

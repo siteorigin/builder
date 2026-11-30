@@ -124,6 +124,7 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
   const description = s.label;
   switch (s.type) {
     case 'string':
+      if (s.format === 'date') return { type: 'string', maxLength: 10, description: `${description}. A date written as YYYY-MM-DD, or "" for none.` };
       return { type: 'string', maxLength: s.maxLength ?? 2000, description };
     case 'richtext':
       // A plain string is the smallest form the value normalizer accepts, whatever the stored shape is.

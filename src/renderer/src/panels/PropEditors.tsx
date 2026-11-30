@@ -40,7 +40,7 @@ import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { pagesToAdd, teaserFieldNote } from '../lib/page-teasers';
 import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
-import { articleListedOn, articleRows, feedLimit, pageArticle } from '@shared/articles';
+import { articleListedOn, articleRows, feedLimit, isArticleDate, pageArticle } from '@shared/articles';
 import { entryQuery, feedCollection, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { findEntry, hasDetailPages } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
@@ -2202,6 +2202,17 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
 }
 
 /**
+ * A text property's calendar day (format date), or none. The browser's date field gives '' for a day typed only in
+ * part, which would read as clearing it: nothing is committed then, and the saved day stays until the date is
+ * finished or cleared.
+ */
+function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: true }; value: string; onChange: (v: unknown) => unknown; name?: string }) {
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const unfinished = () => !!(input.current as HTMLInputElement | null)?.validity?.badInput;
+  return <DraftInput {...wired} type="date" inputRef={input} className={value ? 'input' : 'input date-empty'} value={value} ariaLabel={name} onCommit={(v) => (unfinished() || v === value || !(v === '' || isArticleDate(v)) ? undefined : onChange(v))} />;
+}
+
+/**
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
@@ -2210,6 +2221,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
     case 'string':
+      // A calendar day: a date picker, which commits only a real date or nothing (clearing it).
+      if (schema.format === 'date') return <DateProp wired={wired} value={String(value ?? '')} onChange={onChange} name={name} />;
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.

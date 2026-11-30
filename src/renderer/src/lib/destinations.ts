@@ -9,6 +9,7 @@ import { websiteTrees } from '@engine/validate';
 import { findEntry, hasArchivePages } from '@shared/collections';
 import { publishedState } from '@generator/index';
 import { showsSiteSearch } from '@generator/webmcp';
+import { HEADER_NOTICE_EXPIRED } from '@generator/checks';
 import { treeFor } from './model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
@@ -102,7 +103,7 @@ export function entryTextDestination(state: ProjectState, entryId: string): Edit
 }
 
 /** The findings whose diagnostic names the content field that holds what it is about (Diagnostic.at). */
-const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT']);
+const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', HEADER_NOTICE_EXPIRED]);
 
 /** The content field a finding names (Diagnostic.at), on its element as it is now; an image's at its description. */
 function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {

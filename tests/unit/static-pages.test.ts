@@ -451,7 +451,7 @@ describe('what keeps a page’s scripts', () => {
 
   it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {
     const pack = JSON.parse(readFileSync('resources/packs/foundation/pack.json', 'utf8')) as { components: ComponentDefinition[] };
-    for (const [id, [shipped, unmarked]] of Object.entries(STATIC_CODE)) {
+    for (const [id, [shipped, unmarked]] of Object.entries({ ...STATIC_CODE, ...HEADER_CODE })) {
       const source = pack.components.find((c) => c.id === id)!.source!;
       // A theme update that changes one of them fails here: look at the new code again before it counts.
       expect(sha256Hex(source), id).toBe(shipped);

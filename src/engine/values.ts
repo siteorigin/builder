@@ -7,6 +7,7 @@ import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@share
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
+import { isArticleDate } from '@shared/articles';
 import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
@@ -564,6 +565,10 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       const s = String(v);
       const max = schema.maxLength ?? DEFAULT_TEXT_MAX;
       if (s.length > max) fail(`${label}: text is longer than ${max} characters.`);
+      if (schema.format === 'date') {
+        if (s.trim() && !isArticleDate(s.trim())) fail(`${label}: expected a date written as YYYY-MM-DD, or "" for none.`);
+        return s.trim();
+      }
       return schema.multiline ? s : s.replace(/\s*\n\s*/g, ' ');
     }
     case 'richtext':
