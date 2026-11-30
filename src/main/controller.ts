@@ -6045,9 +6045,11 @@ export class Controller {
         if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
         if (r.error?.code === 'STALE_REVISION') return { ok: false, message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.` };
         if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
-        if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${name} is used.` };
-        if (audio) return { ok: true, message: `Every player of ${name} now plays ${basename(file)}.` };
-        if (document) return { ok: true, message: `Every link to ${name} now downloads ${basename(file)}.` };
+        // What the record is called now: a name that came from the old file follows the new one (#2261).
+        const named = s.state.assets.assets[assetId]?.name.trim() || name;
+        if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
+        if (audio) return { ok: true, message: `Every player of ${named} now plays ${basename(file)}.` };
+        if (document) return { ok: true, message: `Every link to ${named} now downloads ${basename(file)}.` };
         // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
         // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
@@ -6064,7 +6066,7 @@ export class Controller {
             this.localDirty = true;
           }
         }
-        return { ok: true, message: `${basename(file)} now shows wherever ${name} is used.`, entryId: r.entryId, revision: r.revision, altReview, hash: found.stored.hash };
+        return { ok: true, message: `${basename(file)} now shows wherever ${named} is used.`, entryId: r.entryId, revision: r.revision, altReview, hash: found.stored.hash };
       } catch (e) {
         if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
         return { ok: false, message: (e as Error).message };
