@@ -165,7 +165,10 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
       const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site');
       if (!r.ok) return r.message;
       if (mounted.current) {
-        // Listed and picked whether or not it can be chosen, so choosing it again needs no second project.
+        // Listed and picked whether or not it can be chosen, so choosing it again needs no second project. A listing
+        // still on its way may have been read before it was made, so it is dropped.
+        reads.current++;
+        setLoading(false);
         setListed((l) => l && { ...l, sites: [...l.sites.filter((s) => s.id !== r.site.id), r.site] });
         setPicked(r.site.id);
         setName('');

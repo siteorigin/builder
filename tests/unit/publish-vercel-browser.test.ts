@@ -23,7 +23,11 @@ const ENTRY = [
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));"
+  "let root;",
+  "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h(ExportModal)));",
+  "show();",
+  // The dialog closed and opened again.
+  "window.__reopen = () => (flushSync(() => root.unmount()), show());"
 ].join('\n');
 
 /**
@@ -40,10 +44,10 @@ const BRIDGE = `
   window.__binding = null;
   window.__hold = [];
   const held = {};
-  window.__release = (name) => held[name]?.();
+  window.__release = (name) => (held[name] ?? []).splice(0).forEach((resolve) => resolve());
   const answer = async (name, args, f) => {
     window.__calls.push([name, ...args]);
-    if (window.__hold.includes(name)) await new Promise((resolve) => (held[name] = resolve));
+    if (window.__hold.includes(name)) await new Promise((resolve) => (held[name] ??= []).push(resolve));
     const result = f();
     window.__done.push(name);
     return result;
@@ -266,6 +270,49 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.evaluate("window.__release('create')");
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-target').innerText()).toContain('harbour-two');
+  });
+
+  it('shows a connection that finishes after the dialog is closed and opened again', async () => {
+    await open("window.__hold = ['connect'];");
+    await card().getByLabel('Access token').fill(TOKEN);
+    await button('Connect').click();
+    await page.evaluate('window.__reopen()');
+    await expect.poll(account).toBe('Not connected.');
+    await page.evaluate("window.__release('connect')");
+    await expect.poll(account).toBe('Connected as ada.');
+  });
+
+  it('keeps a project made while the projects were being read again', async () => {
+    await open(CONNECTED);
+    const projects = card().getByLabel('Project', { exact: true });
+    await projects.waitFor();
+    await page.evaluate("window.__hold = ['list']");
+    await button('Refresh projects').click();
+    await button('Create project').click();
+    await expect.poll(() => done('bind')).toBe(1);
+    await page.evaluate("window.__release('list')");
+    await page.waitForTimeout(100);
+    expect(await projects.inputValue()).toBe('prj_new');
+  });
+
+  it('keeps Publish held until the latest read of a disconnect, when a later read overtakes it', async () => {
+    await open(CONNECTED + BOUND + "window.__hold = ['bind'];");
+    await button('Create project').waitFor();
+    // A project chosen, then the card left and shown again, and disconnected while that choice is still being saved.
+    await button('Create project').click();
+    await expect.poll(() => calls('bind').then((c) => c.length)).toBe(1);
+    const hosts = page.getByTestId('publish-hosts');
+    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    await hosts.getByRole('radio', { name: 'Vercel' }).click();
+    await page.evaluate("window.__hold = ['status']");
+    await button('Disconnect').click();
+    await expect.poll(() => done('disconnect')).toBe(1);
+    // The choice lands, and asks for a read of its own, which overtakes the disconnect's.
+    await page.evaluate("window.__release('bind')");
+    await page.waitForTimeout(100);
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    await page.evaluate("window.__release('status')");
+    await expect.poll(account).toBe('Not connected.');
   });
 
   it('chooses nothing once another host is shown while a project is being made', async () => {

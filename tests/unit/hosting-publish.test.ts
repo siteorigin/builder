@@ -159,20 +159,6 @@ describe('connecting to a hosting provider', () => {
     expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
   });
 
-  it('says the connections once a token still being checked is kept (#2501)', async () => {
-    const { c, host } = await site();
-    const verify = host.adapter.verifyToken.bind(host.adapter);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    host.adapter.verifyToken = async (...a: Parameters<typeof verify>) => (await gate, verify(...a));
-    const connecting = c.hostingConnect('netlify', TOKEN);
-    // Asked while the token is still being checked, as a dialog closed and opened again asks.
-    const status = c.hostingStatus();
-    release();
-    expect(await status).toMatchObject({ ok: true, connections: expect.arrayContaining([expect.objectContaining({ provider: 'netlify', connected: true })]) });
-    expect(await connecting).toMatchObject({ ok: true });
-  });
-
   it('keeps a token only once the provider accepts it, never says it back, and lists every account and its sites', async () => {
     const { c, dir, host, sent } = await site();
     expect(await c.hostingStatus()).toEqual({

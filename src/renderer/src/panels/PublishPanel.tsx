@@ -39,6 +39,8 @@ let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */
 const newPublishId = () => `pub-${Date.now().toString(36)}-${++runs}`;
 let reports = 0;
+/** Connections and targets being changed, by a dialog open now or one closed since. */
+const changes = new Set<Promise<void>>();
 
 const UNEXPECTED = 'The website could not be published.';
 
@@ -124,15 +126,18 @@ export function useHostingPublish(opening: string | undefined): HostingState {
   const hold = useCallback(() => {
     holds.current++;
     setHeld(true);
-    let released = false;
+    let done!: () => void;
+    const change = new Promise<void>((resolve) => (done = resolve));
+    changes.add(change);
     return () => {
-      if (released) return;
-      released = true;
+      if (!changes.delete(change)) return;
+      done();
       if (--holds.current === 0) setHeld(false);
     };
   }, []);
   // Each read's number: an answer to one asked before a later read, a target chosen since, or another project, is dropped.
   const reads = useRef(0);
+  const latest = useRef<Promise<void>>(undefined);
   const live = useRef(opening);
   live.current = opening;
   // False from the moment the dialog goes, in the same commit: a publish whose edits or checks finish after that, but
@@ -143,19 +148,22 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     return () => void (mounted.current = false);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback((): Promise<void> => {
     const at = live.current;
-    if (!at) return;
+    if (!at) return Promise.resolve();
     const n = ++reads.current;
-    await Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding().catch(() => null)]).then(([status, bound]) => {
-      if (n !== reads.current || live.current !== at) return;
+    const read: Promise<void> = Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding().catch(() => null)]).then(([status, bound]) => {
+      // Overtaken by a later read: done once that one is.
+      if (n !== reads.current) return latest.current === read ? undefined : latest.current;
+      if (live.current !== at) return;
       const listed = status?.ok === true && Array.isArray(status.connections);
-      const read = bound?.ok === true && (bound.binding === null || typeof bound.binding?.id === 'string');
+      const ok = bound?.ok === true && (bound.binding === null || typeof bound.binding?.id === 'string');
       const said = (r: unknown) => (r && typeof (r as { message?: unknown }).message === 'string' ? (r as { message: string }).message : '');
       setConnections(listed ? status.connections : null);
-      setBinding(read ? bound.binding : null);
-      setProblem(!listed ? said(status) || 'The hosts could not be read.' : !read ? said(bound) || 'Where this project publishes to could not be read.' : '');
+      setBinding(ok ? bound.binding : null);
+      setProblem(!listed ? said(status) || 'The hosts could not be read.' : !ok ? said(bound) || 'Where this project publishes to could not be read.' : '');
     });
+    return (latest.current = read);
   }, []);
 
   useEffect(() => {
@@ -163,7 +171,13 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     setBinding(null);
     setProblem('');
     void refresh();
-    return () => void reads.current++;
+    // A change still under way when the dialog opens is read again once it is done.
+    let here = true;
+    if (changes.size) void Promise.all(changes).then(() => void (here && refresh()));
+    return () => {
+      here = false;
+      reads.current++;
+    };
   }, [opening, refresh]);
 
   // The dialog gone (its error screen, say) or another project opened while a publish runs: one handed to the main
