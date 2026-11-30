@@ -91,6 +91,18 @@ describe('syntax-tree code checks', () => {
     expect((await errors(imp('$env/static/private'))).length).toBeGreaterThan(0);
   });
 
+  it('accepts $app/env, refuses server-only $app/env/private, and flags deprecated $app/environment (#2180)', async () => {
+    const imp = (spec: string) => `<script>\n\timport { browser } from '${spec}';\n</script>\n<p>{browser}</p>\n`;
+    for (const strict of [false, true]) {
+      expect(await errors(imp('$app/env'), strict)).toEqual([]);
+      expect((await errors(imp('$app/env/private'), strict)).length).toBeGreaterThan(0);
+      expect((await errors(imp('$app/env/./private'), strict)).length).toBeGreaterThan(0);
+    }
+    const old = await checkSvelteSource(imp('$app/environment'), { strict: true });
+    expect(old.filter((p) => p.severity === 'error')).toEqual([]);
+    expect(old.some((p) => p.severity === 'warning' && p.message.includes('$app/env"'))).toBe(true);
+  });
+
   it('refuses the $lib alias SvelteKit 3 removed, pointing to #lib (#1479)', async () => {
     const src = `<script>\n\timport { estimateCluster } from '$lib/vektor-calc.js';\n</script>\n<p>{estimateCluster()}</p>\n`;
     const found = await errors(src);

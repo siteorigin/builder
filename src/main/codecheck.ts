@@ -123,7 +123,12 @@ export function declaredPackages(packageJson: string | null | undefined): Set<st
  */
 export function importAllowed(spec: string, strict = false, packages?: ReadonlySet<string>): boolean {
   if (spec === 'svelte' || spec.startsWith('svelte/')) return !strict || !spec.startsWith('svelte/compiler');
-  if (spec.startsWith('$app/')) return strict ? ['$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : spec !== '$app/server';
+  // Server-only modules fail SvelteKit's client import guard, so components never import them.
+  if (spec.startsWith('$app/')) {
+    // Vite resolves `$app/env/./private` to the same module, so the path is normalized before it is compared.
+    const norm = posix.normalize(spec);
+    return strict ? ['$app/env', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
+  }
   const pkg = packageOf(spec);
   if (pkg !== null) return !strict && !!packages?.has(pkg);
   const p = resolveSpec(spec);
@@ -414,6 +419,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     const pkg = spec === 'svelte' || spec.startsWith('svelte/') ? null : packageOf(spec);
     // SvelteKit 3's build stops at it, so it is refused here, with the spelling that works.
     if (REMOVED_LIB.test(spec)) add('error', `"$lib" was removed in SvelteKit 3. Use "#lib${spec.slice(4)}" instead.`, node);
+    else if (spec === '$app/environment') add('warning', `"$app/environment" is deprecated in SvelteKit 3. Use "$app/env" instead.`, node);
     // The assistant's code never brings in a package, installed or not: what a package does is beyond these checks.
     else if (pkg !== null && strict) forbid(`npm packages ("${spec}")`, node);
     else if (pkg !== null && !opts.packages?.has(pkg))
