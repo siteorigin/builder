@@ -998,15 +998,19 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // author let go of stays gone.
   const aliases = new Map<string, { post?: PlannedPost; page?: PlannedPage }>();
   const alias = (at: string, own: string, owner: { post?: PlannedPost; page?: PlannedPage }, kept: (o: RouteOwner) => boolean, dropped: boolean) => {
+    // A post's as a new post's old address is (an address a route can be), a page's as a new page's.
+    const unfit = owner.post ? validateRoute(at) : null;
     const k = lower(at);
     const held = taken.get(k);
     if (k === lower(own) || dropped || (held && kept(held))) return;
     const device = at.slice(1, -1).split('/').find(isDeviceName);
-    // Checked as a new page's old address is (an old address may be deeper than a page's can be).
+    // A page's may be deeper than a page's own address can be, as a new page's old address may.
     const why =
       at === '/'
         ? 'it is the Home page'
-        : normalizeRoute(at) !== at
+        : unfit
+          ? unfit
+          : normalizeRoute(at) !== at
           ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
           : withPosts && archived && k === lower(route)
             ? `it is the address of the ${name} collection`

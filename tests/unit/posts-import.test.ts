@@ -3275,6 +3275,11 @@ describe('updating the posts and pages of a WordPress export imported before (#2
       expect(plan.pages[0].redirectFrom).toBe(at);
       expect(redirectRecords(commit(first, again, 'update').after).map((r) => r.from)).toContain(at);
     }
+    // A post's is checked as a new post's old address is: no deeper than a route can be.
+    const posted = commit(s, await read(wxr([news('publish')]), s)).after;
+    const deep = planPostImport(posted, await read(wxr([news('publish', 'https://old.example/company/about/regions/africa/team/')]), posted), '2026-11-24').posts[0];
+    expect(deep.redirectFrom).toBeUndefined();
+    expect(deep.lostAddress).toBe('/company/about/regions/africa/team/');
   });
 
   it('leaves a text section the author wrapped or changed into another kind of section, and names new ones apart from every node', async () => {
