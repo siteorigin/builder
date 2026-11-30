@@ -21,6 +21,7 @@ const REFUSED_OPERATIONS = [
   'node.setLocked',
   'site.update',
   'brief.update',
+  'handover.update',
   // The project's to-do list is the host's alone (#1927).
   'task.add',
   'task.update',

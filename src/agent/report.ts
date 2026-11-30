@@ -623,6 +623,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'brief.update':
         // Never what it says: the brief is the author's own.
         return plain(op, 'Changed the project brief', view({ kind: 'brief' }));
+      case 'handover.update':
+        // Never sent by a run: the session refuses it from one.
+        return plain(op, 'Changed the handover note', view({ kind: 'brief' }));
       // The to-do list (#1928): each task by its title, linked to the Project tab, where the list is.
       case 'task.add':
         return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);

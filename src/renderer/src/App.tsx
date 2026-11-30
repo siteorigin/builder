@@ -446,7 +446,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
-  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' ? { modal: null } : {};
+  // So is the handover card: another opening's, not yet shown, still greets its owner when that project opens again.
+  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'handover' ? { modal: null } : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */

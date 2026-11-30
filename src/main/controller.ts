@@ -105,6 +105,7 @@ import {
 } from '@shared/hosting';
 import { httpsGitTransport, type RemotePushTransport } from './remote/transport';
 import { GENERATED_MANIFEST, listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
+import { trustSummary } from './project/trust-summary';
 import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
@@ -1983,11 +1984,11 @@ export class Controller {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
     return timed('controller.open', () => this.openNow(dirArg, opts), (r) => ({ ok: r?.ok ?? false }))();
   }
 
-  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): Promise<OpenResult> {
+  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1996,7 +1997,7 @@ export class Controller {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm);
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -2006,7 +2007,7 @@ export class Controller {
     }
   }
 
-  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null): Promise<OpenResult> {
+  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null, dropped = false): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
       const win = this.getWindow();
@@ -2022,7 +2023,8 @@ export class Controller {
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
-      if (dirArg === undefined) return { ok: false, ...(await notAProject(dir)) };
+      // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
+      if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
       return { ok: false, message: projectNotFound(dir) };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never
@@ -2034,7 +2036,9 @@ export class Controller {
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
       if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
-      return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
+      // What it holds is said beside the warning (#2406), read without running anything.
+      const [reason, summary] = await Promise.all([wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')), trustSummary(dir)]);
+      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary } };
     }
     return this.openTrusted(dir, { replaces, warm });
   }
@@ -2114,7 +2118,8 @@ export class Controller {
       if (this.unpacking === abort) this.unpacking = null;
       this.send('projects:unpacking', null);
     }
-    return { ok: false, needsTrust: { dir: canonicalDir(dir), name, reason: 'unpacked' } };
+    const unpacked = canonicalDir(dir);
+    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
   /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
@@ -8951,7 +8956,8 @@ export class Controller {
           unsaved = `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
         }
       }
-      await timed('export.copySource', () => copyProjectSource(s.dir, dest))();
+      // The handover note (#2406) goes with an editable project, never into what builds the website.
+      await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
       // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
       if (milestone?.version.git && !(await copiedAsCaptured(s.dir, dest, milestone.files, new Set(Object.keys(milestone.version.docs))))) return stop('The project changed on disk while it was being exported. Export again.');
       await writeExportedSources(dest, s.state, { keep: !opts.forBuild });

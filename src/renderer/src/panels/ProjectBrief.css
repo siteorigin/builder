@@ -18,4 +18,7 @@
   /* The notes keep far more than the AI reads (agent/brief.ts), so their count, inside the box like any other, waits
      for the storage limit to near. */
   .brief .brief-notes + .field-count.quiet { visibility: hidden; }
+  /* The handover note (#2406), which unlike the brief goes with the project: set apart from it by a rule. */
+  .brief-fields.brief-handover { gap: 8px; border-top: 1px solid var(--border-strong); }
+  .brief-handover-show { align-self: flex-start; }
 }

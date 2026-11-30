@@ -15,6 +15,8 @@ import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/Blocked
 import { DraftInput, Field } from '../components/ui';
 import { ProjectTasks } from './ProjectTasks';
 import { ContentModeSetting } from './ContentModeSetting';
+import { handoverNote } from '@shared/handover-note';
+import { markHandoverSeen } from '../lib/handover-seen';
 
 /** One line under each field: where the description shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
@@ -108,8 +110,51 @@ function BriefFields() {
           </>
         )}
       </div>
+      {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
+      <HandoverField locked={locked} held={held} />
       {/* The project's to-do list (#1927), as private as the brief. */}
       <ProjectTasks />
+    </div>
+  );
+}
+
+const HANDOVER_HINT = 'Shown once to whoever opens this project on another computer, and in editable project exports. Never on the website.';
+
+/**
+ * The client handover note (#2406): what to edit, how to connect AI, how to publish, for whoever the project is handed
+ * to. Their copy greets them with it once, as a welcome card; here it can be read again, and shown as that card.
+ */
+function HandoverField({ locked, held }: { locked: boolean; held: string | undefined }) {
+  const note = handoverNote(useStore((s) => s.snapshot?.state.handover));
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  return (
+    <div className="brief-fields brief-handover">
+      <Field label="Handover note" hint={HANDOVER_HINT}>
+        {locked ? (
+          <textarea className="textarea" readOnly rows={4} value={note} aria-describedby={held} />
+        ) : (
+          <DraftInput
+            multiline
+            rows={4}
+            quietCount
+            placeholder="A welcome for your client: what to edit, how to connect AI, how to publish"
+            limit={TEXT_LIMITS.handoverNote}
+            keep="handover:note"
+            value={note}
+            aria-describedby={held}
+            onCommit={(v) => {
+              // Written here, so never shown here as a welcome: the card is for the computer it is handed to.
+              markHandoverSeen(v);
+              void applyOps([{ type: 'handover.update', note: v }], 'Edit handover note');
+            }}
+          />
+        )}
+      </Field>
+      {note.trim() && opening && (
+        <button type="button" className="btn btn-ghost btn-sm brief-handover-show" onClick={() => setState({ modal: { kind: 'handover', opening } })}>
+          Show welcome card
+        </button>
+      )}
     </div>
   );
 }

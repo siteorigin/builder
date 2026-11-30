@@ -1607,6 +1607,17 @@ export interface ProjectBriefDoc {
   notes?: string;
 }
 
+/**
+ * The client handover note (#2406): `siteorigin/handover.json` (shared/handover-note.ts), what the author leaves for
+ * whoever the project is handed to. It travels with the project and editable project exports, never reaches the
+ * website, and is absent while empty.
+ */
+export interface ProjectHandoverDoc {
+  schemaVersion: number;
+  /** As typed, line breaks kept. */
+  note: string;
+}
+
 /** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
 export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
 
@@ -2065,6 +2076,8 @@ export interface ProjectState {
   brief?: ProjectBriefDoc;
   /** The private project to-do list. Absent while it has no tasks. */
   tasks?: ProjectTasksDoc;
+  /** The client handover note (#2406). Absent while it is empty. */
+  handover?: ProjectHandoverDoc;
   /** External sources by ID. Absent or empty for a project without any. */
   sources?: Record<string, SourceDoc>;
   /** The page addresses the website has been exported with (see shared/published). Absent until the first export. */
