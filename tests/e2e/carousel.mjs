@@ -33,7 +33,7 @@ try {
   const placed = carouselsOn(await snapshot())[0];
   assert.deepEqual(placed.props.slides, [], 'it starts with no slides');
   // Not blank on the canvas while it has none (#2334): the editor's cue says where they will go.
-  const cue = frame.locator(`[data-so-node="${placed.id}"][data-so-code="true"] [data-so-list-empty="slides"]`);
+  const cue = frame.locator(`[data-so-node="${placed.id}"][data-so-code="true"] section.carousel [data-so-list-empty="slides"]`);
   await eventually(async () => assert.equal(await cue.isVisible(), true, 'the empty Carousel shows where its slides will go'));
   assert.match(await cue.innerText(), /No slides yet/, 'and names them');
 
