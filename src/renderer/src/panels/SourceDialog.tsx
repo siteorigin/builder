@@ -590,8 +590,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     setBusy(null);
     if (!r.ok) {
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
-      const result: SourceSampleResult = { ok: false, message: r.message, ...(r.raw ? { raw: r.raw } : {}) };
-      if (r.raw) setLastRaw({ raw: r.raw, where: whereOf(form, secretsRead), of: result, passed: false });
+      const raw = 'raw' in r ? r.raw : undefined;
+      const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}) };
+      if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false });
       return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
     }
     toast(`Saved “${draft.name}”. Sync now to bring its entries in.`, 'info');

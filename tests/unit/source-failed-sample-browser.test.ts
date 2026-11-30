@@ -116,7 +116,7 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await note()).not.toContain('earlier settings');
     // The link beside the mapping takes the person to them.
     await page.getByRole('button', { name: 'See the records the source sent' }).click();
-    await expect.poll(() => records().getByRole('heading').evaluate((h) => h === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
     // Read with a mapping, they may not be what a script's fetchAll reads.
     await page.getByRole('radio', { name: 'By a script you write' }).check();
     expect(await note()).toContain('They were read with earlier settings for the source.');
