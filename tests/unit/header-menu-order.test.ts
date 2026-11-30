@@ -280,6 +280,14 @@ describe('the header menu order setting (#749)', () => {
       for (const label of ['Kitchens', 'Baths']) expect(links(s).find((l) => l.label === label)!.sub).toBe(false);
     });
 
+    it('keeps the later submenu links under the first when the header’s top level is full', () => {
+      const s = following();
+      const schema = s.components[menuOf(s).definitionId].properties.links as unknown as { maxTopLevel?: number };
+      schema.maxTopLevel = 6;
+      const after = apply(s, [{ type: 'page.remove', pageId: 'pg_lookbook' }]);
+      expect(rows(after)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Kitchens', '  Baths']);
+    });
+
     it('refuses a link moved by hand, which the next reorder would put back', () => {
       const s = following();
       expect(() => apply(s, [moveRow(s, 'Contact', 0)])).toThrow(/follows the page order/);

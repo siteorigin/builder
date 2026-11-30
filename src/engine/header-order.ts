@@ -7,7 +7,7 @@
  * stays where the author put it, and every submenu stays whole.
  */
 import { isBinding, type InstanceNode, type LinkValue, type ProjectState } from '@shared/types';
-import { headerMenu, isSubItem, menuGroups, shellMenus, shownUnder } from './tree';
+import { headerMenu, isSubItem, menuGroups, shellMenus, shownUnder, topLevelCount } from './tree';
 
 /** A shared part's menu: its placement, and the list it shows. */
 type Menu = NonNullable<ReturnType<typeof headerMenu>>;
@@ -285,6 +285,7 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
   const out = structuredClone(kept);
   // Every link left of a submenu whose link went is top-level now, so none of them joins the submenu above.
   let headGone = false;
+  const promoted: MenuItem[] = [];
   let k = 0;
   items.forEach((it, i) => {
     if (!under[i]) headGone = goes(it);
@@ -293,8 +294,14 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
     if (under[i] && headGone) {
       // Said outright: a list whose rows sit under the one above by default would keep it there.
       row.sub = false;
+      promoted.push(row);
     }
   });
+  // A header whose top level is full keeps the later ones under the first, as a deletion may not grow the top level.
+  const most = menu.schema.maxTopLevel;
+  if (most !== undefined && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items))) {
+    for (let n = promoted.length - 1; n > 0 && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items)); n--) promoted[n].sub = true;
+  }
   menu.node.props.links = out;
   const label = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
   return items.filter(goes).map(label);
