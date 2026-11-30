@@ -3,8 +3,8 @@
  * every address held once across pages, old page addresses, collections and entries; links to entries kept or
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
-import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, SCHEMA_VERSION, conditionRef, isEntryBinding } from '@shared/types';
+import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
   RESERVED_GROUPING_IDS,
@@ -1301,10 +1301,10 @@ export function entryUpdate(state: ProjectState, op: Op<'entry.update'>, atStart
   return entryResult(c, entry);
 }
 
-/** Record the WordPress post an entry was imported from. */
-function setImported(entry: EntryDoc, imported: { site: string; postId: string }) {
-  if (entryImportProblem(imported)) fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID.`);
-  entry.imported = { site: imported.site, postId: imported.postId };
+/** Record the WordPress post or Markdown file an entry was imported from. */
+function setImported(entry: EntryDoc, imported: EntryImport) {
+  if (entryImportProblem(imported)) fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID, or a folder and a Markdown file in it.`);
+  entry.imported = imported.kind === 'wordpress' ? { kind: 'wordpress', site: imported.site, postId: imported.postId } : { kind: 'markdown', folder: imported.folder, file: imported.file };
 }
 
 export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>): OpResult {
@@ -1513,7 +1513,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
         out.push({ severity: 'warning', code: 'ENTRY_TEXT_HIDDEN', message: `${what} has text of its own, which entries of ${s.name} do not show. Clear it, or turn entry text back on.`, owner: eo, site: 'body' });
       const sourceProblem = e.source !== undefined ? entrySourceProblem(e.source) : null;
       if (sourceProblem) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: ${sourceProblem}`, owner: eo, site: 'source' });
-      if (e.imported !== undefined && entryImportProblem(e.imported)) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: where it was imported from is damaged, so importing from that site again brings it as a new post.`, owner: eo, site: 'imported' });
+      if (e.imported !== undefined && entryImportProblem(e.imported)) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: where it was imported from is damaged, so importing from the same source again brings it as a new post.`, owner: eo, site: 'imported' });
       if (!isArticleDate(e.publishedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its publication date is not a calendar date written YYYY-MM-DD.`, owner: eo });
       if (e.updatedAt !== undefined && !isArticleDate(e.updatedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`, owner: eo, site: 'updatedAt' });
       if (e.featuredImage !== undefined) {
@@ -1722,10 +1722,12 @@ function referenceProblems(state: ProjectState, f: ReferenceFieldSchema, v: unkn
 const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
-/** Whether a stored or given WordPress origin is not a site's address and a post ID. */
+/** Whether a stored or given origin is neither a WordPress site's address and a post ID nor a folder and a file in it. */
 function entryImportProblem(imported: unknown): boolean {
   const i = (imported && typeof imported === 'object' ? imported : {}) as Record<string, unknown>;
-  return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
+  if (i.kind === 'wordpress') return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
+  if (i.kind === 'markdown') return typeof i.folder !== 'string' || !/^[0-9a-f]{24}$/.test(i.folder) || !isImportedFile(i.file);
+  return true;
 }
 
 function entrySourceProblem(source: unknown): string | null {

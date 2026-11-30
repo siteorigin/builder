@@ -40,7 +40,7 @@ export interface LiveProjectSnapshot {
 export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
   manifest: Omit<ProjectManifest, 'workingCopyName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
-  collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source'>> }>;
+  collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
 };
 
@@ -212,9 +212,10 @@ const shareAssets = (doc: AssetsDoc): LiveProjectState['assets'] => ({
   assets: Object.fromEntries(Object.entries(doc.assets).map(([id, { originalName: _name, edit: _edit, ...asset }]) => [id, asset]))
 });
 
+// Where an entry was synced or imported from (a Markdown file's name in the host's folder) is the host's own.
 const shareCollection = (c: Collection): LiveProjectState['collections'][string] => ({
   ...c,
-  entries: Object.fromEntries(Object.entries(c.entries).map(([id, { source: _from, ...entry }]) => [id, entry]))
+  entries: Object.fromEntries(Object.entries(c.entries).map(([id, { source: _from, imported: _imported, ...entry }]) => [id, entry]))
 });
 
 /**
