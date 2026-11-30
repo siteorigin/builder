@@ -200,51 +200,45 @@ export interface CollectionTranslationClash {
   language: string;
 }
 
-/** The first two of `members` (each named and in a language) that are in the same language, if any. */
-function firstNamedClash(members: Array<{ name: string; language: string }>): CollectionTranslationClash | null {
-  const seen = new Map<string, string>();
-  for (const m of members) {
-    const key = languageKey(m.language);
-    const first = seen.get(key);
-    if (first !== undefined) return { a: first, b: m.name, language: m.language };
-    seen.set(key, m.name);
-  }
-  return null;
-}
-
-/** Two collections of a translation group in the same language, the first such pair, if any. */
-export function collectionTranslationClash(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, group: string): CollectionTranslationClash | null {
-  return firstNamedClash(collectionTranslationMembers(state, group).map((c) => ({ name: String(c.settings.name ?? c.settings.id), language: collectionLanguage(state, c.settings) })));
-}
-
-/** Two entries of a translation group in the same language (their collections'), the first such pair, if any. */
-export function entryTranslationClash(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, group: string): CollectionTranslationClash | null {
-  return firstNamedClash(entryTranslationMembers(state, group).map(({ collection, entry }) => ({ name: String(entry.title ?? entry.id), language: collectionLanguage(state, collection.settings) })));
-}
-
 /**
- * Every set of linked collections, and of linked entries, with two versions in one language: its first such pair, keyed
- * by what the set is (`collection` or `entry`, and its group key). None for a site that links neither.
+ * Every set of linked collections, and of linked entries, with two versions in one language, once for each language
+ * it has twice: the first pair in it, keyed by what the set is (`collection` or `entry`, and its group key) and that
+ * language. Worked out in one pass over the collections and their entries; none for a site that links neither.
  */
 export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): Array<{ key: string; clash: CollectionTranslationClash }> {
-  const collections = new Set<string>();
-  const entries = new Set<string>();
-  for (const c of Object.values(state.collections ?? {})) {
-    const group = c?.settings && translationGroup(c.settings);
-    if (group) collections.add(group);
-    for (const e of Object.values(c?.entries ?? {})) {
+  const sets = new Map<string, Array<{ name: string; language: string }>>();
+  const add = (set: string, member: { name: string; language: string }) => {
+    const members = sets.get(set);
+    if (members) members.push(member);
+    else sets.set(set, [member]);
+  };
+  for (const id of Object.keys(state.collections ?? {}).sort()) {
+    const c = state.collections[id];
+    if (!c?.settings) continue;
+    // Its language, worked out once and only when something of it is linked.
+    let language: string | undefined;
+    const own = () => (language ??= collectionLanguage(state, c.settings));
+    const group = translationGroup(c.settings);
+    if (group) add(`collection\n${group}`, { name: String(c.settings.name ?? id), language: own() });
+    for (const e of Object.values(c.entries ?? {})) {
       const key = e && typeof e === 'object' ? translationGroup(e) : undefined;
-      if (key) entries.add(key);
+      if (key) add(`entry\n${key}`, { name: String(e.title ?? e.id), language: own() });
     }
   }
   const out: Array<{ key: string; clash: CollectionTranslationClash }> = [];
-  for (const group of [...collections].sort()) {
-    const clash = collectionTranslationClash(state, group);
-    if (clash) out.push({ key: `collection\n${group}`, clash });
-  }
-  for (const group of [...entries].sort()) {
-    const clash = entryTranslationClash(state, group);
-    if (clash) out.push({ key: `entry\n${group}`, clash });
+  for (const [set, members] of sets) {
+    if (members.length < 2) continue;
+    const first = new Map<string, string>();
+    const reported = new Set<string>();
+    for (const m of members) {
+      const lang = languageKey(m.language);
+      const earlier = first.get(lang);
+      if (earlier === undefined) first.set(lang, m.name);
+      else if (!reported.has(lang)) {
+        reported.add(lang);
+        out.push({ key: `${set}\n${lang}`, clash: { a: earlier, b: m.name, language: m.language } });
+      }
+    }
   }
   return out;
 }

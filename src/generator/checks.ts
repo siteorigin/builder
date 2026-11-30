@@ -16,10 +16,10 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
-import { englishLanguageName, shellLanguages } from '@shared/shell-languages';
+import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isArticleDate } from '@shared/articles';
 import type { Diagnostic } from '@shared/api';
-import { siteLanguage } from '@shared/languages';
+import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
@@ -3357,9 +3357,14 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
   const shell = shellIds(state);
   // Only published entries are pages of the website a build has to follow links on.
   const published = parts ? parts.shared('publishedEntries', () => publishedEntries(state)) : publishedEntries(state);
-  const entries = published.map((e) => e.entry.id);
   // Collections' index and archive pages show the header and footer around a list of entries, with no sections.
-  const archives = parts ? parts.shared('archiveRoutes', () => archivePages(state).map((p) => p.route)) : archivePages(state).map((p) => p.route);
+  const archivePlaces = () => archivePages(state).map((p) => ({ route: p.route, collectionId: p.collectionId }));
+  const archived = parts ? parts.shared('archivePlaces', archivePlaces) : archivePlaces();
+  // Each version of the header or footer is on the entries' and archives' pages of the collections whose language
+  // picks it (#2126), as on the pages in that language.
+  const marks = { header: shellLanguages(state.site.shell.header), footer: shellLanguages(state.site.shell.footer) };
+  const markOf = (part: 'header' | 'footer', collectionId: string) =>
+    shellMarkFor(marks[part], collectionLanguage(state, state.collections[collectionId]?.settings), siteLanguage(state.site));
   const entryIds = new Set([...LAYOUT_IDS, ...shell.header, ...shell.footer]);
   const ids = new Map<string, Set<string>>();
   // A link visitors see at first must find its section on screen. One in a panel kept in the page hidden shows with
@@ -3398,7 +3403,7 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
   const lacks = (a: (typeof articles)[number], fragment: string, hidden?: boolean) =>
     !storedIdsOf(a.collection.settings.id, hidden).has(fragment) || (!entryIdsOf(hidden).has(fragment) && !idsOnEntry(a, hidden).has(fragment));
   /** The published entries whose page lacks a section with this ID. */
-  const lackingIn = (fragment: string, hidden: boolean | undefined) => articles.filter((a) => lacks(a, fragment, hidden)).map((a) => a.entry.id);
+  const lackingIn = (fragment: string, hidden: boolean | undefined, shown: (collectionId: string) => boolean) => articles.filter((a) => shown(a.collection.settings.id) && lacks(a, fragment, hidden)).map((a) => a.entry.id);
   /** Whether a collection's stored layout has a link these checks follow; its entries' pages are read only then. */
   const layoutLinks = new Map<string, boolean>();
   const hasSectionLinks = (collectionId: string) => {
@@ -3415,10 +3420,12 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     return layoutLinks.get(collectionId)!;
   };
   // The header and footer are checked on the pages that show each: they can differ.
-  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number]; versionOnly?: boolean }> = [
-    // Each language's own version on the pages in that language (src/shared/shell-languages.ts); entries and archive
-    // pages show the first, the version pages in the site's language show.
-    ...SHELL_PARTS.flatMap((part) => shellVersions(state, part, pagesShowing(state, part)).map((v, i) => ({ owner: { kind: 'shell' as const, id: part }, tree: v.tree, on: v.pages, ...(i ? { versionOnly: true } : {}) }))).filter((src) => src.on.length > 0 || (!src.versionOnly && (entries.length > 0 || archives.length > 0))),
+  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number]; shownBy?: (collectionId: string) => boolean }> = [
+    // Each language's own version on the pages in that language (src/shared/shell-languages.ts), and on the entries'
+    // and archives' pages of the collections in that language.
+    ...SHELL_PARTS.flatMap((part) =>
+      shellVersions(state, part, pagesShowing(state, part)).map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: v.tree, on: v.pages, shownBy: (collectionId: string) => markOf(part, collectionId) === v.mark }))
+    ).filter((src) => src.on.length > 0 || published.some((e) => src.shownBy(e.collection.settings.id)) || archived.some((a) => src.shownBy(a.collectionId))),
     ...pages.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree, on: [p] })),
     // A collection's layout, as each of its published entries shows it (the entry's page is made when it is read).
     ...articles.filter((a) => hasSectionLinks(a.collection.settings.id)).map((a) => ({
@@ -3454,9 +3461,10 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
-        // A language's own header or footer shows on its pages alone, never an entry's or an archive's.
-        const lacking = src.owner.kind === 'shell' ? (src.versionOnly ? [] : lackingIn(fragment, hidden)) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
-        const listing = src.owner.kind === 'shell' && !src.versionOnly && !entryIdsOf(hidden).has(fragment) ? archives : [];
+        // A language's own header or footer shows on its pages, and on its collections' entries and archives alone.
+        const shownBy = src.shownBy;
+        const lacking = shownBy ? lackingIn(fragment, hidden, shownBy) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
+        const listing = shownBy && !entryIdsOf(hidden).has(fragment) ? archived.filter((a) => shownBy(a.collectionId)).map((a) => a.route) : [];
         if (missing.length || lacking.length || listing.length)
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment, pages: missing, ...(lacking.length ? { entries: lacking } : {}), ...(listing.length ? { archives: listing } : {}) };
       }

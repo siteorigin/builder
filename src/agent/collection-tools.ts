@@ -858,6 +858,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
     // A new address reaches the site's addresses: more than the post, so the pinned write has none to send.
     delete upsert.properties.slug;
+    // So does a link to a translation, which writes the other version too.
+    delete upsert.properties.translationOf;
   }
   return { list, read, upsert };
 }

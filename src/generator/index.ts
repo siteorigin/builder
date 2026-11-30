@@ -90,7 +90,7 @@ import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
-import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
+import { isFileAddress, routeDir, routeUrl, slugify, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
@@ -119,7 +119,7 @@ import type { EntryNeighbours } from '@shared/entry-fields';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT, TODAY_JS } from './today';
 import { archiveFile, generateArchive, siteArchives } from './archive';
-import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import { archiveNoindex, archivePages, archiveTerms, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
 import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, stateActionProblem } from '@engine/schema';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -5731,7 +5731,7 @@ export function collectionVersions(state: ProjectState): Record<string, Collecti
     if (!group || a.page !== 1) continue;
     const language = collectionLanguage(state, settings);
     if (!a.term) add(`collection\n${group}`, { language, route: a.route, key: `collection:${a.collectionId}` });
-    else add(`term\n${group}\n${a.term.taxonomy}\n${a.term.id}`, { language, route: a.route, key: termVersionKey(a.collectionId, a.term) });
+    else if (!placeholderTermId(state.collections[a.collectionId], a.term)) add(`term\n${group}\n${a.term.taxonomy}\n${a.term.id}`, { language, route: a.route, key: termVersionKey(a.collectionId, a.term) });
   }
   for (const { collection, entry, route } of siteEntries(state)) {
     const group = translationGroup(entry);
@@ -5740,6 +5740,16 @@ export function collectionVersions(state: ProjectState): Record<string, Collecti
   const out: Record<string, CollectionVersion[]> = {};
   for (const members of sets.values()) for (const m of distinctVersions(members)) out[m.key] = distinctVersions(members);
   return out;
+}
+
+/**
+ * Whether a term's ID says nothing of it: the "term" (or "term-2"...) a name with no plain letters is given (termIdFor),
+ * which a term of another collection named in another script is given too. No version of another term is found by it.
+ */
+function placeholderTermId(collection: Collection, term: { taxonomy: string; id: string }): boolean {
+  if (!/^term(?:-\d+)?$/.test(term.id)) return false;
+  const label = archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id)?.label ?? '';
+  return !slugify(label);
 }
 
 /** The key of a term's archive among collectionVersions: its collection, grouping and ID. */

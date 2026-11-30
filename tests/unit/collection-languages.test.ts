@@ -5,7 +5,8 @@
  * Collections, and entries, link to their versions in other languages as pages do.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { missingSectionLinks } from '@generator/checks';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -332,5 +333,64 @@ describe('the editor', () => {
     // A Polish header of its own, shown by the Polish collection's pages alone, is one the publication checks read.
     const own = run(pl, { type: 'shell.localize', part: 'header', language: 'pl' });
     expect(shellVersions(own, 'header', Object.values(own.pages)).map((v) => v.mark)).toContain('pl');
+  });
+});
+
+describe('review regressions', () => {
+  it('refuses a new clash in a set that already had one', () => {
+    // A set written by hand with two English versions, and a French and a German one besides.
+    const { s } = bilingual();
+    const four = run(
+      s,
+      { type: 'collection.create', collectionId: 'more', route: '/more/' },
+      { type: 'collection.create', collectionId: 'nouvelles', route: '/nouvelles/', language: 'fr' },
+      { type: 'collection.create', collectionId: 'neues', route: '/neues/', language: 'de' }
+    );
+    const hand = structuredClone(four);
+    for (const id of ['posts', 'more', 'nouvelles', 'neues']) hand.collections[id].settings.translationGroup = 'tr_hand';
+    // The German one made French is a second clash, refused though the set already had one.
+    expect(() => run(hand, { type: 'collection.update', collectionId: 'neues', language: 'fr' })).toThrow(/would both be in “fr”/);
+    // Anything else goes on as it did.
+    expect(run(hand, { type: 'collection.update', collectionId: 'neues', name: 'Neuigkeiten' }).collections.neues.settings.name).toBe('Neuigkeiten');
+  });
+
+  it('never pairs terms by the placeholder ID a name in another script is given', () => {
+    const { s } = bilingual();
+    const linked = run(
+      s,
+      { type: 'collection.create', collectionId: 'oshirase', route: '/ja/oshirase/', language: 'ja', linkTranslationTo: 'akhbar' },
+      { type: 'collection.createTerm', collectionId: 'oshirase', taxonomyId: 'categories', label: 'イベント' },
+      { type: 'collection.createTerm', collectionId: 'akhbar', taxonomyId: 'categories', label: 'فعاليات' },
+      { type: 'entry.create', collectionId: 'oshirase', title: '展示', slug: 'tenji', publishedAt: '2026-11-29', draft: false, terms: { categories: ['term'] } },
+      { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_second', terms: { categories: ['term'] } }
+    );
+    expect(Object.keys(linked.collections.oshirase.settings.taxonomies.categories.terms!)).toEqual(['term']);
+    expect(Object.keys(linked.collections.akhbar.settings.taxonomies.categories.terms!)).toContain('term');
+    expect(Object.keys(collectionVersions(linked)).filter((k) => k.startsWith('term:'))).toEqual([]);
+    // The two indexes are still each other's versions.
+    expect(collectionVersions(linked)['collection:oshirase']?.map((v) => v.route)).toEqual(['/ar/news/', '/ja/oshirase/']);
+  });
+
+  it('checks a section link in a header only a collection’s pages show', () => {
+    const { s } = bilingual();
+    const pl = run(s, { type: 'collection.update', collectionId: 'posts', language: 'pl' }, { type: 'shell.localize', part: 'header', language: 'pl' });
+    const tree = pl.site.shell.header;
+    const own = tree.rootIds.map((id) => tree.nodes[id]).find((n) => n.language === 'pl') as InstanceNode;
+    (own.props.links as Array<{ link: unknown }>)[0].link = { type: 'anchor', target: 'no-such-section' };
+    const issues = missingSectionLinks(pl).filter((i) => i.owner.kind === 'shell' && i.owner.id === 'header' && i.fragment === 'no-such-section');
+    expect(issues).toHaveLength(1);
+    expect(issues[0].entries).toEqual(['en_open']);
+    expect(issues[0].archives).toEqual(['/blog/']);
+    expect(issues[0].pages).toEqual([]);
+  });
+
+  it('follows the site’s own direction for a collection in its language', () => {
+    const { s } = bilingual();
+    const rtl = run(s, { type: 'site.update', direction: 'rtl' });
+    const directions = map(routeDirections(rtl));
+    // English collection pages run as the site does: nothing of their own.
+    expect(directions['/blog']).toBeUndefined();
+    expect(directions['/blog/open-studio']).toBeUndefined();
+    expect(collectionDirection(rtl, rtl.collections.posts.settings)).toBe('rtl');
   });
 });
