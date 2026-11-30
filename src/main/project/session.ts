@@ -2714,6 +2714,8 @@ export class ProjectSession extends EventEmitter {
    * changed are touched, and only when they still hold exactly what the run wrote.
    */
   private async recoverInterruptedRun() {
+    // Checked again where it is rolled back, before any file is: a replayed journal can have replaced the marker.
+    await assertKnownRollback(this.dir);
     const marker = await readIfExists(this.local('sessions', 'active-run.json'));
     if (!marker) return;
     let run: { id: string; paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>; files?: RunMarker['files']; deletedOutside?: unknown };

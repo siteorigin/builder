@@ -244,6 +244,23 @@ describe('a project of another document format', () => {
     expect(tree(dir)).toEqual(before);
   });
 
+  it('checks the run it rolls back again, as a replayed save can have left it', async () => {
+    const dir = await project();
+    const rel = HOME(dir);
+    const old = blob(dir, toJson({ ...read(dir, rel), schemaVersion: SCHEMA_VERSION - 1 }));
+    const proto = ProjectSession.prototype as unknown as { recoverInterruptedRun: () => Promise<void> };
+    const recover = proto.recoverInterruptedRun;
+    // The marker appears after the first look at the project.
+    vi.spyOn(proto, 'recoverInterruptedRun').mockImplementation(async function (this: ProjectSession) {
+      mkdirSync(join(dir, '.siteorigin/sessions'), { recursive: true });
+      write(dir, '.siteorigin/sessions/active-run.json', { id: 'run1', paths: { [rel]: { before: old, after: null, written: [null] } } });
+      rmSync(join(dir, rel));
+      return recover.call(this);
+    });
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished AI change to ${rel} is in format ${SCHEMA_VERSION - 1}`));
+    expect(existsSync(join(dir, rel))).toBe(false);
+  });
+
   it('keeps no undo step of another format', async () => {
     const dir = await project();
     const first = await session(dir);
