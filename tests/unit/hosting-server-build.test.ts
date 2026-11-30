@@ -3,7 +3,7 @@
  * fixture builds show: Vercel's links from each route to its function, settled into plain files, and the builds the
  * locator refuses.
  */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -72,6 +72,15 @@ describe('Vercel’s links from each route to its function', () => {
     const isr = vercelOutput(['![-]/catchall'], { news: '![-]/catchall' }, [{ src: '^/news$', dest: '/news?__pathname=$1' }]);
     write(isr.out, 'functions/news.prerender-config.json', '{}');
     await expect(vercelAliases(isr.out)).rejects.toThrow('incremental static regeneration');
+
+    // Its routes kept in a file linked to one elsewhere (a hard link): that one is left as it was.
+    const hard = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [{ handle: 'filesystem' }, { src: '^/api/hello$', dest: '/api/hello' }]);
+    const kept = join(temp(), 'config.json');
+    linkSync(join(hard.out, 'config.json'), kept);
+    const before = readFileSync(kept, 'utf8');
+    await locateServerBuild(hard.project, 'vercel');
+    expect(readFileSync(kept, 'utf8')).toBe(before);
+    expect(readFileSync(join(hard.out, 'config.json'), 'utf8')).toContain('/![-]/catchall');
 
     // Its output reached through a link: nothing in it is touched.
     const elsewhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [{ handle: 'filesystem' }, { src: '^/api/hello$', dest: '/api/hello' }]);

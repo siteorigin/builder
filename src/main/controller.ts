@@ -9255,7 +9255,9 @@ export class Controller {
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);
       if (node) {
-        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        // A host also serves `old.html` at `old/` before its server code is asked (Cloudflare moves one address to the other).
+        const asHtml = hostBuild && from !== '/' ? join(pagesRoot, `${from.replace(/\/$/, '')}.html`) : null;
+        if (existsSync(file) || (asHtml && isPlainFile(asHtml))) return { ok: false, message: `The build has a page at ${from}, an old address ${hostBuild ? 'the website’s server code' : 'the Node.js server'} should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
         continue;
       }
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };

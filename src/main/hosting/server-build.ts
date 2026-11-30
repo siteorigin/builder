@@ -129,7 +129,10 @@ export async function vercelAliases(output: string): Promise<void> {
     const real = links.get(name || 'index');
     return real === undefined ? route : { ...route, dest: `/${real}${q < 0 ? '' : dest.slice(q)}` };
   });
-  await fs.writeFile(configFile, `${JSON.stringify(config, null, '\t')}\n`);
+  // Written beside it and moved into its place: a file linked to one elsewhere (a hard link) is replaced, never written through.
+  const written = `${configFile}.siteorigin-${process.pid}`;
+  await fs.writeFile(written, `${JSON.stringify(config, null, '\t')}\n`);
+  await fs.rename(written, configFile);
   for (const link of links.keys()) await fs.unlink(join(functions, ...`${link}.func`.split('/')));
   // The folders the links were made in (a route's own, for its data link), when nothing else is left in them.
   const dirs = [...links.keys()].flatMap((l) => l.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))).filter((d) => !d.endsWith('.func'));

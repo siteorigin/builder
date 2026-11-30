@@ -702,6 +702,13 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(host.servers).toEqual([]);
   });
 
+  it('stops on a file of the site’s own in static/ that the host would serve at an old address in place of its redirect', async () => {
+    const { c, dir, host } = await boundAt('cloudflare', { redirect: true });
+    writeFileSync(join(dir, 'static/old.html'), '<p>The old page</p>');
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'build-failed', message: 'The build has a page at /old/, an old address the website’s server code should answer with a permanent redirect. Remove what puts the page there, then export again.' });
+    expect(host.servers).toEqual([]);
+  });
+
   it('checks an old address and an endpoint at the host too, and says on the receipt when the live site does not answer as it should', async () => {
     const answers = new Map<string, () => Response>();
     const live = fakeLiveSite((path) => answers.get(path)?.() ?? (path.includes('/siteorigin-check-') ? new Response('', { status: 404 }) : live.page()));
