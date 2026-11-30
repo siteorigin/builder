@@ -21,8 +21,8 @@ export interface HostPanelProps {
   binding: HostingBinding | null;
   /** Nothing may change while a publish or an export runs. */
   disabled: boolean;
-  /** Read the connections and the target again, after connecting or disconnecting. */
-  refresh(): void;
+  /** Read the connections and the target again, after connecting or disconnecting: done once they are shown. */
+  refresh(): Promise<void>;
   /** Choose the site the project publishes to (null: none), for the project the dialog was opened on. */
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
   /** Hold Publish back while the connection or the target is being changed, until the returned release is called. */
@@ -96,7 +96,7 @@ export interface HostingState {
   /** `ready` is asked once the edits are saved, just before the main process is; false stops it there. */
   publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean> }): Promise<void>;
   cancel(): void;
-  refresh(): void;
+  refresh(): Promise<void>;
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
   /** A host's controls are changing the connection or the target: nothing is published meanwhile. */
   held: boolean;
@@ -143,11 +143,11 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     return () => void (mounted.current = false);
   }, []);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async () => {
     const at = live.current;
     if (!at) return;
     const n = ++reads.current;
-    void Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding().catch(() => null)]).then(([status, bound]) => {
+    await Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding().catch(() => null)]).then(([status, bound]) => {
       if (n !== reads.current || live.current !== at) return;
       const listed = status?.ok === true && Array.isArray(status.connections);
       const read = bound?.ok === true && (bound.binding === null || typeof bound.binding?.id === 'string');
@@ -162,7 +162,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     setConnections(null);
     setBinding(null);
     setProblem('');
-    refresh();
+    void refresh();
     return () => void reads.current++;
   }, [opening, refresh]);
 
@@ -207,7 +207,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
       // What the last publish came to was said of the target as it was.
       setOutcome(null);
       // Read again, in place of any read still on its way, which would bring the target as it was.
-      refresh();
+      void refresh();
     }
     return r;
   }, []);
@@ -262,7 +262,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
         else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
         else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
         // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
-        if (live.current === at && job.current === j && (r.ok || r.code === 'smoke-failed' || r.code === 'not-bound')) refresh();
+        if (live.current === at && job.current === j && (r.ok || r.code === 'smoke-failed' || r.code === 'not-bound')) void refresh();
       } catch (e) {
         say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });
       } finally {

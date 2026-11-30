@@ -8323,6 +8323,8 @@ export class Controller {
 
   /** Every hosting provider: whether the app can publish to it yet, and whether a token is saved for it. Never a token. */
   async hostingStatus(): Promise<HostingStatusResult> {
+    // After any connection or disconnection under way: a dialog opened again meanwhile is told what it came to.
+    await this.hostingQueue;
     try {
       const connected = await this.hostingCredentials.connected();
       return { ok: true, connections: HOSTING_PROVIDERS.map((p) => this.hostingConnection(p, connected)) };

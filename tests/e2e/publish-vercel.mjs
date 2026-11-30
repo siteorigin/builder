@@ -9,7 +9,8 @@ import { createProject, desktopCursor, desktopIntents, eventually, launch, scrat
 const { WORK, SHOTS, cleanup } = scratch('publish-vercel');
 const { app, win, errors } = await launch(WORK);
 const TOKEN = 'vercel-e2e-token-0123456789';
-const LIVE = 'https://harbour-lane-two.vercel.app/';
+// Not the address the project's name would give: the receipt says what the host answered.
+const LIVE = 'https://harbour-lane-live.vercel.app/';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
 const fake = () => app.evaluate(() => ({ held: globalThis.__fakeVercel.held, token: globalThis.__fakeVercel.token, created: globalThis.__fakeVercel.created, deployedTo: globalThis.__fakeVercel.deployedTo }));
@@ -30,7 +31,7 @@ try {
       },
       listSites: async () => ({ accounts, sites }),
       createSite: async (_token, { accountId, name }) => {
-        if (sites.some((s) => s.name === name)) throw new hook.HostingError('invalid', `This Vercel team already has a project named ${name}. Choose that project, or another name.`);
+        if (sites.some((s) => s.accountId === accountId && s.name === name)) throw new hook.HostingError('invalid', `This Vercel team already has a project named ${name}. Choose that project, or another name.`);
         const site = { id: `prj_${name}`, name, accountId, kind: 'site', url: `https://${name}.vercel.app/` };
         sites.push(site);
         host.created.push({ accountId, name });
@@ -46,7 +47,7 @@ try {
         });
         host.held = false;
         onProgress?.(files.length, files.length);
-        return { deployId: 'dpl_1', url: 'https://harbour-lane-two.vercel.app' };
+        return { deployId: 'dpl_e2e', url: 'https://harbour-lane-live.vercel.app' };
       }
     });
   });
@@ -99,7 +100,7 @@ try {
   step('publishing says its progress and ends at a live .vercel.app receipt');
   await target.getByRole('button', { name: 'Publish' }).click();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true), 300000, 500), 310000, 'The publish');
-  await eventually(async () => assert.match(await dialog.locator('.export-progress').innerText(), /Uploading to Vercel…/));
+  await eventually(async () => assert.match(await dialog.locator('.export-progress').innerText(), /Uploading to Vercel…[\s\S]*1 of \d+ files sent/));
   assert.equal(await card.getByRole('button', { name: 'Disconnect' }).getAttribute('aria-disabled'), 'true', 'nothing changes while it publishes');
   await app.evaluate(() => globalThis.__fakeVercel.release());
   const outcome = dialog.getByTestId('publish-outcome');
@@ -109,7 +110,8 @@ try {
   assert.equal((await fake()).deployedTo, 'prj_harbour-lane-two');
   assert.equal(await outcome.getByRole('button', { name: 'Open live site' }).count(), 1);
   assert.equal(await outcome.getByRole('button', { name: 'Copy URL' }).count(), 1);
-  assert.match(await target.innerText(), /Last published .*, revision \d+\./);
+  await eventually(async () => assert.match(await target.innerText(), /Last published .*, revision \d+\./));
+  assert.equal((await hosting('hostingBinding')).binding.receipt.deployId, 'dpl_e2e');
   await shoot('published');
 
   step('disconnecting forgets the token and keeps the project and its last publish');

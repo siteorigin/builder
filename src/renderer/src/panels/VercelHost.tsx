@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
 import type { HostingAccount, HostingSite } from '@shared/hosting';
+import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
@@ -21,18 +22,6 @@ export function VercelMark() {
       <path d="m12 1.608 12 20.784H0Z" />
     </svg>
   );
-}
-
-/** A project name Vercel takes, made from the website's name. */
-export function vercelProjectName(siteName: string): string {
-  return siteName
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .slice(0, 100)
-    .replace(/^-+|-+$/g, '');
 }
 
 type Work = 'connect' | 'use' | 'create' | 'disconnect';
@@ -60,7 +49,6 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const working = useRef(false);
   // False once this panel goes (another host chosen, the dialog closed, another project): nothing more is asked.
   const mounted = useRef(true);
-  const root = useRef<HTMLDivElement>(null);
   // Where the focus goes once the control that had it is gone.
   const focusNext = useRef<'scope' | 'token' | null>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
@@ -96,11 +84,12 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
 
   useEffect(() => {
     const to = focusNext.current === 'scope' ? scopeRef.current : focusNext.current === 'token' ? tokenRef.current : null;
-    if (!to) return;
+    // Not while it is still unavailable: it could not take the focus yet.
+    if (!to || to.disabled) return;
     focusNext.current = null;
     // Only when the focus went with the control that had it: never taken from wherever the author moved it.
     const at = document.activeElement;
-    if (!at || at === document.body || root.current?.contains(at)) to.focus();
+    if (!at || at === document.body || at.getAttribute('role') === 'dialog') to.focus();
   });
 
   /** One change at a time, with Publish held until it is done. */
@@ -132,7 +121,8 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
         setToken('');
         focusNext.current = 'scope';
       }
-      refresh();
+      // Publish stays held until the shell shows the connection as it is now.
+      await refresh();
       return null;
     });
   };
@@ -147,7 +137,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
         setLoading(false);
         focusNext.current = 'token';
       }
-      refresh();
+      await refresh();
       return null;
     });
 
@@ -193,7 +183,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
     ) : null;
 
   return (
-    <div className="vercel-host" ref={root} role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host">
+    <div className="vercel-host" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host">
       <div className="vercel-head">
         <VercelMark />
         <span className="vercel-head-text">
@@ -281,6 +271,9 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
                 </div>
               </div>
               {said('use')}
+              <button type="button" className="link-btn vercel-tokens" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load()}>
+                <RefreshCw size={12} aria-hidden /> Refresh projects
+              </button>
               <form className="vercel-form" onSubmit={create} noValidate>
                 <div className="field">
                   <label htmlFor={`${ids}-name`}>New project name</label>
