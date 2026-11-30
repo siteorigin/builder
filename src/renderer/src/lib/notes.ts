@@ -1,11 +1,13 @@
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
-import { api, getState, setState, showLayer, toast, type State } from '../store';
+import { VIEWPORT_PRESETS } from '@shared/styles';
+import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
+import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
 import { hostPresenceOf } from './live-host';
 import { admittedRemote, isRemoteShell } from './remote-session';
-import { refLabel } from './model';
 import { noteTargetShown as targetShown } from './noteHandoff';
+export { notePlaceLabel } from './noteHandoff';
 import { dayAndTime } from './when';
 
 /**
@@ -58,7 +60,8 @@ export async function addNote(text: string): Promise<boolean> {
     toast('Open a page to leave a note on it.', 'error');
     return false;
   }
-  const draft: NoteDraft = { text, pageId: place.pageId, target: place.target };
+  // Written at the canvas's width, which whoever opens it is shown (#2188).
+  const draft: NoteDraft = { text, pageId: place.pageId, target: place.target, viewportWidth: s.viewport };
   return took(await api.notes.add(opening, draft).catch(failed), opening);
 }
 
@@ -86,6 +89,7 @@ export function jumpToNote(note: LiveNote): void {
     return;
   }
   const target = note.target && targetShown(st, note) ? note.target : null;
+  showNoteWidth(note);
   if (target && getState().mode !== 'edit') setMode('edit');
   selectPage(note.pageId, target);
   if (target) {
@@ -96,18 +100,22 @@ export function jumpToNote(note: LiveNote): void {
   if (note.target && !target) toast('What that note was pinned to is no longer on the page.', 'info');
 }
 
-/** Where a note is, in words: the element and its page, or the page; or a collection's entry, or its index (#2186). */
-export function notePlaceLabel(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'collectionId' | 'entryId' | 'target'>): string {
-  if (note.pageId === undefined) {
-    const collection = note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
-    if (!collection) return 'A collection since deleted';
-    if (note.entryId === undefined) return `${collection.settings.name} index`;
-    const entry = Object.hasOwn(collection.entries, note.entryId) ? collection.entries[note.entryId] : undefined;
-    return entry ? `${entry.title || 'Untitled'} in ${collection.settings.name}` : `An entry since deleted from ${collection.settings.name}`;
-  }
-  const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId].title || 'Untitled page' : 'A page since deleted';
-  if (!note.target) return page;
-  return targetShown(state, note) ? `${refLabel(state, note.target)} on ${page}` : `${page} (element since removed)`;
+/**
+ * Show the canvas at the width a note was written at (#2188), so what it is about is laid out as its author saw it. A
+ * width the canvas cannot show (narrower or wider than it goes) leaves it as it is; the note still says it.
+ */
+export function showNoteWidth(note: Pick<LiveNote, 'viewportWidth'>): void {
+  const width = note.viewportWidth;
+  if (width === undefined || width < VIEWPORT_LIMITS.min || width > VIEWPORT_LIMITS.max || getState().viewport === width) return;
+  setViewport(width);
+}
+
+const WIDTH_NAMES: Record<number, string> = { [VIEWPORT_PRESETS.desktop]: 'Desktop', [VIEWPORT_PRESETS.tablet]: 'Tablet', [VIEWPORT_PRESETS.phone]: 'Phone' };
+
+/** The width a note was written at, in words: a preset's name and its pixels, or the pixels alone (#2188). */
+export function noteWidthLabel(width: number): string {
+  const name = Object.hasOwn(WIDTH_NAMES, width) ? WIDTH_NAMES[width] : null;
+  return name ? `${name}, ${width} px` : `${width} px`;
 }
 
 /** How long ago a note was left: moments, minutes and hours, then the day and time. */

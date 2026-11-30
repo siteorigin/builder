@@ -27,6 +27,7 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
+import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
@@ -156,7 +157,7 @@ import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
 import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './project/notes';
-import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
+import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
@@ -1065,7 +1066,7 @@ export class Controller {
     hostPaths: () => (this.session ? [this.session.dir, homedir()] : [homedir()]),
     notes: {
       list: async (opening) => {
-        const notes = await this.listNotes(opening);
+        const notes = await this.guestNotes(opening);
         return notes ? { ok: true, notes } : { ok: false, error: { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } };
       },
       add: (opening, author, draft, check) => this.guestNoteChange(opening, check, (s, store, authorize) => this.addNoteTo(s, store, draft, author, authorize)),
@@ -1427,6 +1428,20 @@ export class Controller {
     if (!held) return null;
     const notes = await held.store.list().catch(() => null);
     return notes && this.notesHeld(key, held) ? { notes: [...notes], guestNotes: this.live.guestNotes } : null;
+  }
+
+  /**
+   * The notes as a live session's guests read them (#2188): with where each is, in words, as the project names it now,
+   * since a guest in the browser has none of the project to name it from.
+   */
+  private async guestNotes(key: string): Promise<GuestNotes | null> {
+    const held = this.notesIn(key);
+    const notes = await this.listNotes(key);
+    if (!notes || !held) return null;
+    const state = held.session.state;
+    const places: Record<string, string> = {};
+    for (const note of notes.notes) places[note.id] = fitNotePlace(notePlaceLabel(state, note));
+    return { ...notes, places };
   }
 
   /** Whether the notes read for an opening are still that opening's, and it is still the one open. */

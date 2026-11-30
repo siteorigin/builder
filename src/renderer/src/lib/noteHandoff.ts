@@ -15,6 +15,20 @@ export function noteTargetShown(state: ProjectState, note: Pick<LiveNote, 'pageI
   return target.owner.id === 'header' ? page.showHeader !== false : target.owner.id === 'footer' ? page.showFooter !== false : false;
 }
 
+/** Where a note is, in words: the element and its page, or the page; or a collection's entry, or its index (#2186). */
+export function notePlaceLabel(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'collectionId' | 'entryId' | 'target'>): string {
+  if (note.pageId === undefined) {
+    const collection = note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
+    if (!collection) return 'A collection since deleted';
+    if (note.entryId === undefined) return `${collection.settings.name} index`;
+    const entry = Object.hasOwn(collection.entries, note.entryId) ? collection.entries[note.entryId] : undefined;
+    return entry ? `${entry.title || 'Untitled'} in ${collection.settings.name}` : `An entry since deleted from ${collection.settings.name}`;
+  }
+  const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId].title || 'Untitled page' : 'A page since deleted';
+  if (!note.target) return page;
+  return noteTargetShown(state, note) ? `${refLabel(state, note.target)} on ${page}` : `${page} (element since removed)`;
+}
+
 /** How a note's author's role is named in a request. */
 export const NOTE_ROLE_WORDS: Readonly<Record<NoteAuthorRole, string>> = { host: 'host', viewer: 'viewer', 'copy-editor': 'copy editor', collaborator: 'collaborator' };
 

@@ -263,6 +263,6 @@ function placeAtPath(state: ProjectState, path: string): { pageId: string } | { 
 export function makeNote(draft: NoteDraft, place: NotePlace, author: { name: string; role: NoteAuthorRole }, now = Date.now()): LiveNote | string {
   const text = normalizeNoteText(draft.text);
   if (!text) return draft.text.trim() ? `A note can be at most ${NOTE_TEXT_MAX} characters, with no control characters.` : 'Write something in the note first.';
-  const note: LiveNote = { id: randomUUID(), text, authorName: author.name, authorRole: author.role, createdAt: now, ...('pageId' in place ? { pageId: place.pageId } : { collectionId: place.collectionId, ...(place.entryId !== undefined ? { entryId: place.entryId } : {}) }), target: place.target, resolved: false };
+  const note: LiveNote = { id: randomUUID(), text, authorName: author.name, authorRole: author.role, createdAt: now, ...('pageId' in place ? { pageId: place.pageId } : { collectionId: place.collectionId, ...(place.entryId !== undefined ? { entryId: place.entryId } : {}) }), target: place.target, ...(draft.viewportWidth !== undefined ? { viewportWidth: draft.viewportWidth } : {}), resolved: false };
   return NOTE_SCHEMA.safeParse(note).success ? note : 'That note cannot be kept.';
 }

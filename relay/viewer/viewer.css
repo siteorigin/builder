@@ -1339,6 +1339,44 @@ label[for='name'] {
   font-size: 12px;
 }
 
+.note-list .note-place {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* While the guest picks what to pin a note to (#2188), the notes step aside so the whole page can be clicked. */
+.notes[data-pinning='true'] {
+  display: none;
+}
+
+.note-pin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.note-done {
+  margin-top: 12px;
+}
+
+.note-done summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.note-done .note-list {
+  margin-top: 8px;
+}
+
+.note-done .note-text {
+  color: var(--text-2);
+}
+
 .note-list .note-empty {
   background: none;
   padding: 0;

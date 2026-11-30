@@ -10,6 +10,7 @@ import { dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
 import { isRemoteShell } from '../lib/remote-session';
+import { showNoteWidth } from '../lib/notes';
 import { visitAddress } from './Canvas';
 
 /** Bumped by every index or note's page asked for, so a request still waiting gives way to a later one. */
@@ -60,7 +61,7 @@ export function viewIndex(route: string, name: string) {
  * when it could not be. Says so when that page is no longer there. A guest in the remote shell has no Posts workspace
  * of the host's to open, so it is shown the address in the preview alone.
  */
-export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId'>): Promise<void> {
+export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId' | 'viewportWidth'>): Promise<void> {
   jumps++;
   const still = holds();
   if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.', 'error');
@@ -85,6 +86,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
   if (note.entryId === undefined) {
     if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
     uncover();
+    showNoteWidth(note);
     viewIndex(collection.settings.route, collection.settings.name);
     return;
   }
@@ -97,6 +99,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
     setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null, templateMode: null });
     return toast(`That ${noun} has no page of its own now, so it opens in the writer.`, 'info');
   }
+  showNoteWidth(note);
   if (guest) {
     uncover();
     setMode('preview');

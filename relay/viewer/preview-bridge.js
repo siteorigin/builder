@@ -39,6 +39,8 @@
   // host, instead of doing what it would. The page reports the element the editor's preview marks there (its
   // data-so-* attributes, when the page has them) and the point as shares of the page's whole width and height.
   let pointing = false;
+  /** The viewer's number for the pointing asked for, said back with what it points at, so an older answer is never taken for it. */
+  let pointId = null;
   const MAX_ID = 128;
   const MAX_DEPTH = 16;
   const OWNER = /^(page|shell|component|template|archive):(.+)$/;
@@ -64,8 +66,9 @@
   };
   /** While pointing, the page shows a crosshair everywhere, its links and buttons too. */
   let cursor = null;
-  const startPointing = () => {
+  const startPointing = (id) => {
     pointing = true;
+    pointId = Number.isSafeInteger(id) ? id : null;
     if (!cursor) {
       cursor = document.createElement('style');
       // An embed (a video player, a map) would take the click itself, out of the bridge's reach: it points at its box instead.
@@ -113,7 +116,7 @@
     const root = document.documentElement;
     const width = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0, 1);
     const height = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0, 1);
-    window.parent.postMessage({ type: 'siteorigin-live:pointed', path: path(), target: targetOf(target), x: share((x + window.scrollX) / width), y: share((y + window.scrollY) / height) }, viewer);
+    window.parent.postMessage({ type: 'siteorigin-live:pointed', id: pointId, path: path(), target: targetOf(target), x: share((x + window.scrollX) / width), y: share((y + window.scrollY) / height) }, viewer);
   };
   window.addEventListener(
     'click',
@@ -150,7 +153,7 @@
       swallow(event);
       if (event.key !== 'Escape') return;
       stopPointing();
-      window.parent.postMessage({ type: 'siteorigin-live:point-cancelled' }, viewer);
+      window.parent.postMessage({ type: 'siteorigin-live:point-cancelled', id: pointId }, viewer);
     },
     true
   );
@@ -221,7 +224,7 @@
       return;
     }
     if (event.data.type === 'siteorigin-live:point') {
-      if (event.data.on === true) startPointing();
+      if (event.data.on === true) startPointing(event.data.id);
       else stopPointing();
       return;
     }

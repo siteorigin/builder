@@ -39,6 +39,7 @@ const ui = {
   follow: /** @type {HTMLInputElement} */ ($('follow')),
   point: /** @type {HTMLButtonElement} */ ($('point')),
   pointHint: $('point-hint'),
+  pointHintText: $('point-hint-text'),
   viewports: /** @type {HTMLButtonElement[]} */ ([...root.querySelectorAll('[data-viewport]')]),
   openInBuilder: $('copy-invite'),
   handoff: $('handoff'),
@@ -81,7 +82,13 @@ const ui = {
   noteSend: /** @type {HTMLButtonElement} */ ($('note-send')),
   noteError: $('note-error'),
   notesOff: $('notes-off'),
-  noteList: $('note-list')
+  noteList: $('note-list'),
+  notePin: /** @type {HTMLButtonElement} */ ($('note-pin')),
+  notePinned: $('note-pinned'),
+  noteUnpin: /** @type {HTMLButtonElement} */ ($('note-unpin')),
+  notesDone: /** @type {HTMLDetailsElement} */ ($('notes-done')),
+  notesDoneSummary: $('notes-done-summary'),
+  noteDoneList: $('note-done-list')
 };
 
 /** How long the viewer keeps trying to take its place back after its socket drops: a little past the relay's grace. */
@@ -168,6 +175,13 @@ let frameShownFallback;
 let framePath = '/';
 /** Whether the guest's next click on the site points at what it lands on, for the host (#768). */
 let pointing = false;
+/**
+ * Whether that click pins the note being written to what it lands on (#2188), rather than pointing it out. The note
+ * panel steps aside meanwhile, and comes back when the click lands or pinning stops.
+ */
+let pinning = false;
+/** The number of the pointing last asked of the frame's bridge, which says it back, so an older answer is never taken for a newer ask. */
+let pointSeq = 0;
 /** Whether the page in the frame has said its bridge is there, so pointing can work on it: a page without one cannot point. */
 let bridgeReady = false;
 /** Whether the frame's bridge was last told to hold the site's links (#2185), or null when this page's bridge has not been told. */
@@ -221,9 +235,11 @@ let shownPath = null;
 /**
  * The host's notes as last read, while the guest is in the room (null before they are read, and once it leaves), and
  * whether the host lets guests leave notes now. A note being written is pinned to the page shown when writing began.
- * @type {Array<{ id: string; text: string; authorName: string; createdAt: number; resolved: boolean }> | null}
+ * @type {Array<{ id: string; text: string; authorName: string; createdAt: number; resolved: boolean; viewportWidth?: number }> | null}
  */
 let notesList = null;
+/** Where each note is, in words, by its ID, as the host's project names it (#2188): the guest has none of it to name. */
+let notePlaces = /** @type {Record<string, string>} */ ({});
 let guestNotes = true;
 /** The notes are kept read while the guest is in: set on coming in, so a change told of during the first read counts. */
 let notesWanted = false;
@@ -241,6 +257,12 @@ let notesLoading = null;
 let notesAgain = false;
 /** @type {string | null} */
 let notePath = null;
+/**
+ * What the note being written is pinned to on its page (#2188), as the frame's bridge named what the guest clicked, and
+ * the frame's width then: kept until it is sent or the guest removes it, wherever the frame goes meanwhile.
+ * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>>; width: number } | null}
+ */
+let notePin = null;
 let noteSending = false;
 /**
  * A new note's page is confirmed when Notes opens (#1497): the frame's bridge is asked where it is, since the page the
@@ -575,11 +597,16 @@ function endAccess() {
   notesWanted = false;
   notesRetries = 0;
   notesList = null;
+  notePlaces = {};
   notesAgain = false;
   guestNotes = true;
   notePath = null;
+  notePin = null;
   ui.noteText.value = '';
   ui.noteList.replaceChildren();
+  ui.noteDoneList.replaceChildren();
+  ui.notesDone.hidden = true;
+  ui.notesDone.open = false;
   ui.notes.hidden = true;
   ui.notesButton.setAttribute('aria-expanded', 'false');
   unmountFrame();
@@ -814,10 +841,15 @@ window.addEventListener('message', (event) => {
     if (stale && previewReady && hostConnected && !reconnecting) catchUp();
     if (!ui.notes.hidden) renderNotes();
     // A page the site's own router moved to keeps its bridge: still pointing, it is told so again.
-    if (pointing) iframe.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: true }, config.previewOrigin);
+    if (pointing) iframe.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: true, id: pointSeq }, config.previewOrigin);
     else if (first) render();
   }
-  else if (data.type === BRIDGE_MESSAGES.pointed && pointing) {
+  // Only the answer to the pointing asked last: one the guest has since stopped, or asked again, is no longer wanted.
+  else if (data.type === BRIDGE_MESSAGES.pointed && pointing && data.id === pointSeq) {
+    if (pinning) {
+      setPointing(false);
+      return takePin(data);
+    }
     setPointing(false);
     const spotlight = spotlightOf(data);
     if (!spotlight) return announce('That spot couldn’t be pointed out. Try somewhere else on the page.');
@@ -828,10 +860,7 @@ window.addEventListener('message', (event) => {
     flashPointed();
   }
   else if (data.type === BRIDGE_MESSAGES.held && roomState() === 'host-away') announce('The host isn’t connected. Other pages open once they’re back.');
-  else if (data.type === BRIDGE_MESSAGES.pointCancelled && pointing) {
-    setPointing(false);
-    ui.point.focus({ preventScroll: true });
-  }
+  else if (data.type === BRIDGE_MESSAGES.pointCancelled && pointing && data.id === pointSeq) stopPointingByGuest();
 });
 
 /**
@@ -875,20 +904,38 @@ function canPoint() {
   return phase === 'admitted' && !!iframe && bridgeReady && roomState() === 'live';
 }
 
-/** Start or stop pointing, and tell the frame's bridge. Only pointing the guest can do now is started. */
-function setPointing(/** @type {boolean} */ on) {
+/**
+ * Start or stop pointing, and tell the frame's bridge. Only pointing the guest can do now is started. `pin`: the click
+ * pins the note being written (#2188) instead of pointing it out to the host.
+ */
+function setPointing(/** @type {boolean} */ on, pin = false) {
   const next = on && canPoint();
   if (next === pointing) return;
+  const wasPinning = pinning;
   pointing = next;
-  ui.point.setAttribute('aria-pressed', String(pointing));
+  pinning = next && pin;
+  if (pointing) pointSeq++;
+  ui.point.setAttribute('aria-pressed', String(pointing && !pinning));
+  ui.notePin.setAttribute('aria-pressed', String(pinning));
   ui.stage.dataset.pointing = String(pointing);
+  // The notes step aside while the guest picks what to pin one to, so the whole page can be clicked.
+  ui.notes.dataset.pinning = String(pinning);
+  ui.pointHintText.textContent = pinning ? 'Click the part of the page your note is about.' : 'Click anything on the site to point it out to the host.';
   ui.pointHint.hidden = !pointing;
-  iframe?.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: pointing }, config.previewOrigin);
+  iframe?.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: pointing, id: pointSeq }, config.previewOrigin);
   if (pointing) {
-    announce('Click anything on the site to point it out to the host. Press Escape to cancel.');
+    announce(pinning ? 'Click the part of the page your note is about. Press Escape to cancel.' : 'Click anything on the site to point it out to the host. Press Escape to cancel.');
     // The click is the site's to take: focus goes to the frame, so Escape reaches its bridge as well.
     iframe?.focus({ preventScroll: true });
-  }
+  } else if (wasPinning && !ui.notes.hidden) renderNotes();
+}
+
+/** The guest stopped pointing (Escape): focus goes back to the button that started it. */
+function stopPointingByGuest() {
+  const pin = pinning;
+  setPointing(false);
+  if (pin && !ui.notes.hidden) ui.notePin.focus({ preventScroll: true });
+  else ui.point.focus({ preventScroll: true });
 }
 
 let pointedTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
@@ -1381,7 +1428,7 @@ function failCalls(/** @type {string} */ message, lost = false) {
 
 /** @param {any} note */
 function isNote(note) {
-  return !!note && typeof note.id === 'string' && typeof note.text === 'string' && typeof note.authorName === 'string' && typeof note.createdAt === 'number' && typeof note.resolved === 'boolean';
+  return !!note && typeof note.id === 'string' && typeof note.text === 'string' && typeof note.authorName === 'string' && typeof note.createdAt === 'number' && typeof note.resolved === 'boolean' && (note.viewportWidth === undefined || Number.isSafeInteger(note.viewportWidth));
 }
 
 /** Read the host's notes: one request at a time, and once more after it when they changed again meanwhile. */
@@ -1400,6 +1447,9 @@ function loadNotes() {
       if (at !== grant || phase !== 'admitted') return;
       if (answer.ok && Array.isArray(answer.result?.notes)) {
         notesList = answer.result.notes.filter(isNote);
+        const places = answer.result.places;
+        notePlaces = {};
+        if (places && typeof places === 'object') for (const note of notesList) if (Object.hasOwn(places, note.id) && typeof places[note.id] === 'string') notePlaces[note.id] = places[note.id];
         guestNotes = answer.result.guestNotes !== false;
         notesRetries = 0;
         renderNotes();
@@ -1436,6 +1486,62 @@ function notePage() {
   return notePath ?? (pageAsk ? null : shownPath);
 }
 
+/** A width in words, as the width buttons name it (#2188): a preset's name and its pixels, or the pixels alone. */
+function widthLabel(/** @type {number} */ px) {
+  const name = px === VIEWPORTS.desktop ? 'Desktop' : px === VIEWPORTS.tablet ? 'Tablet' : px === VIEWPORTS.mobile ? 'Mobile' : '';
+  return name ? `${name}, ${px} px` : `${px} px`;
+}
+
+/** The frame's width as a note records it: a whole number of pixels the host takes, or none. */
+function noteWidth() {
+  const px = Math.round(frameWidth());
+  return px >= 200 && px <= 8192 ? px : undefined;
+}
+
+/** Pin the note being written to what the guest clicked (#2188): on its own page only, and only something the page names. */
+function takePin(/** @type {any} */ data) {
+  const path = isSpotlightPath(data.path) ? data.path : null;
+  const target = targetOf(data.target);
+  const error = !path || !target ? 'That can’t be pinned. Click a section or another part of the page the host made.' : notePath && notePath !== path ? `This note is for ${notePath}. Go back to that page to pin it to something there.` : '';
+  if (!ui.notes.hidden) {
+    ui.noteError.textContent = error;
+    ui.noteError.hidden = !error;
+  }
+  if (error || !path || !target) {
+    announce(error);
+    renderNotes();
+    return;
+  }
+  const width = noteWidth();
+  notePin = { path, target, width: width ?? VIEWPORTS.desktop };
+  notePath = path;
+  announce('Your note is pinned to what you clicked.');
+  renderNotes();
+  if (!ui.notes.hidden) ui.noteText.focus({ preventScroll: true });
+}
+
+/** One note in the list: its words, where it is and the width it was written at, and who left it when. */
+function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
+  const li = document.createElement('li');
+  const text = document.createElement('p');
+  text.className = 'note-text';
+  // Notes are other people's words, and places are named by the host's project: always text, never markup.
+  text.textContent = note.text;
+  li.append(text);
+  const where = [Object.hasOwn(notePlaces, note.id) ? `On ${notePlaces[note.id]}` : '', note.viewportWidth ? widthLabel(note.viewportWidth) : ''].filter(Boolean).join(' · ');
+  if (where) {
+    const place = document.createElement('p');
+    place.className = 'note-place';
+    place.textContent = where;
+    li.append(place);
+  }
+  const meta = document.createElement('p');
+  meta.className = 'note-meta';
+  meta.textContent = `${note.authorName} · ${noteAge(note.createdAt)}`;
+  li.append(meta);
+  return li;
+}
+
 /** Ask the frame's bridge which page it shows, for a note not yet pinned to one. */
 function askPage() {
   endPageAsk();
@@ -1463,6 +1569,9 @@ function settlePage() {
 
 function renderNotes() {
   const open = (notesList ?? []).filter((n) => !n.resolved);
+  const done = (notesList ?? []).filter((n) => n.resolved);
+  // The host turned notes from guests off: nothing is being written to pin.
+  if (pinning && !guestNotes) setPointing(false);
   ui.notesCount.hidden = open.length === 0;
   ui.notesCount.textContent = String(open.length);
   ui.notesButton.setAttribute('aria-label', open.length ? `Notes, ${open.length} open` : 'Notes');
@@ -1475,22 +1584,16 @@ function renderNotes() {
   ui.noteLength.textContent = `${length}/${config.noteMax}`;
   ui.noteLength.dataset.over = String(length > config.noteMax);
   ui.noteSend.disabled = noteSending || !page || length === 0 || length > config.noteMax;
+  // A pin is for the note's own page: one begun elsewhere is pinned only once the guest is back on it.
+  ui.notePin.disabled = noteSending || !!pageAsk || !canPoint();
+  ui.notePin.textContent = notePin ? 'Pin somewhere else' : 'Pin to part of the page';
+  ui.notePinned.hidden = !notePin;
+  ui.noteUnpin.hidden = !notePin || noteSending;
   // What is typed while a note is being sent would be lost when the field empties for it, and a note begun before the
   // frame confirms its page could be pinned to one the guest had not yet seen.
   ui.noteText.readOnly = noteSending || !!pageAsk;
   ui.noteSend.textContent = noteSending ? 'Sending…' : 'Send note';
-  const items = open.map((note) => {
-    const li = document.createElement('li');
-    const text = document.createElement('p');
-    text.className = 'note-text';
-    // Notes are other people's words: always text, never markup.
-    text.textContent = note.text;
-    const meta = document.createElement('p');
-    meta.className = 'note-meta';
-    meta.textContent = `${note.authorName} · ${noteAge(note.createdAt)}`;
-    li.append(text, meta);
-    return li;
-  });
+  const items = open.map(noteItem);
   if (!items.length) {
     const li = document.createElement('li');
     li.className = 'note-empty';
@@ -1498,6 +1601,11 @@ function renderNotes() {
     items.push(li);
   }
   ui.noteList.replaceChildren(...items);
+  // Resolved notes stay to be seen, folded away: the host addressed them, never deleted them. The fold stays as the
+  // guest left it when the notes are read again.
+  ui.notesDone.hidden = done.length === 0;
+  ui.notesDoneSummary.textContent = `Resolved (${done.length})`;
+  ui.noteDoneList.replaceChildren(...done.map(noteItem));
 }
 
 function showNotes() {
@@ -1516,6 +1624,8 @@ function showNotes() {
 /** @param {boolean} [returnFocus] */
 function closeNotes(returnFocus = true) {
   ui.notes.hidden = true;
+  // Picking what to pin the note to stops with it; the note and any pin already made are kept.
+  if (pinning) setPointing(false);
   endPageAsk();
   ui.notesButton.setAttribute('aria-expanded', 'false');
   if (!returnFocus) return;
@@ -1537,11 +1647,14 @@ async function sendNote() {
   ui.noteError.hidden = true;
   noteSending = true;
   renderNotes();
-  const answer = await callHost('notes.add', [{ text, previewPath: page }]);
+  const pin = notePin?.path === page ? notePin : null;
+  const width = pin ? pin.width : noteWidth();
+  const answer = await callHost('notes.add', [{ text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }]);
   noteSending = false;
   if (answer.ok) {
     ui.noteText.value = '';
     notePath = null;
+    notePin = null;
     announce('Note sent to the host.');
     void loadNotes();
   } else {
@@ -1654,12 +1767,28 @@ ui.barMore.addEventListener('click', () => {
 
 ui.openInBuilder.addEventListener('click', () => (ui.handoff.hidden ? showHandoff(true) : closeHandoff()));
 ui.handoffClose.addEventListener('click', () => closeHandoff());
-ui.notesButton.addEventListener('click', () => (ui.notes.hidden ? showNotes() : closeNotes()));
+// While the guest picks what to pin a note to, the notes are only stepped aside: the button brings them back.
+ui.notesButton.addEventListener('click', () => (ui.notes.hidden ? showNotes() : pinning ? stopPointingByGuest() : closeNotes()));
+ui.notePin.addEventListener('click', () => {
+  if (ui.notePin.disabled) return;
+  ui.noteError.hidden = true;
+  // Pointing out to the host, if it was on, gives way to the pin.
+  if (pointing) setPointing(false);
+  setPointing(true, true);
+});
+ui.noteUnpin.addEventListener('click', () => {
+  notePin = null;
+  // The note stays on the page it was begun on; empty, it is for the page shown when writing begins again.
+  if (!ui.noteText.value.trim()) notePath = null;
+  announce('Pin removed. The note is on the page as a whole.');
+  renderNotes();
+  ui.notePin.focus({ preventScroll: true });
+});
 ui.notesClose.addEventListener('click', () => closeNotes());
 ui.noteText.addEventListener('input', () => {
   // The note is pinned to the page shown when writing began, even if the frame follows the host elsewhere meanwhile;
   // begun before the frame confirmed its page, it is pinned when it does.
-  notePath = ui.noteText.value.trim() ? notePage() : null;
+  notePath = notePin ? notePin.path : ui.noteText.value.trim() ? notePage() : null;
   if (!ui.noteError.hidden) ui.noteError.hidden = true;
   renderNotes();
 });
@@ -1695,21 +1824,20 @@ document.addEventListener('pointerdown', (event) => {
   const target = /** @type {Node} */ (event.target);
   if (ui.bar.dataset.open === 'true' && !ui.barControls.contains(target) && !ui.barMore.contains(target)) closeOptions();
   if (!ui.handoff.hidden && !ui.handoff.contains(target) && !ui.openInBuilder.contains(target)) closeHandoff(false);
-  if (!ui.notes.hidden && !ui.notes.contains(target) && !ui.notesButton.contains(target)) closeNotes(false);
+  if (!ui.notes.hidden && !pinning && !ui.notes.contains(target) && !ui.notesButton.contains(target)) closeNotes(false);
 });
 window.addEventListener('blur', () => {
   if (!iframe || document.activeElement !== iframe) return;
   closeOptions();
   if (!ui.handoff.hidden) closeHandoff(false);
-  if (!ui.notes.hidden) closeNotes(false);
+  // Picking what to pin a note to puts focus in the frame on purpose: the notes come back once it is picked.
+  if (!ui.notes.hidden && !pinning) closeNotes(false);
 });
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (pointing) {
-    setPointing(false);
-    ui.point.focus({ preventScroll: true });
-  } else if (!ui.handoff.hidden) closeHandoff();
+  if (pointing) stopPointingByGuest();
+  else if (!ui.handoff.hidden) closeHandoff();
   else if (!ui.notes.hidden) closeNotes();
   else if (ui.bar.dataset.open === 'true') {
     closeOptions();
