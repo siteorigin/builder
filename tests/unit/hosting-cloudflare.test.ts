@@ -128,6 +128,7 @@ describe('the key Cloudflare keeps a file under', () => {
     expect(contentTypeOf('sitemap.xml')).toBe('application/xml');
     expect(contentTypeOf('llms.txt')).toBe('text/plain');
     expect(contentTypeOf('_app/x.JS')).toBe('application/javascript');
+    expect(contentTypeOf('_app/immutable/entry/start.mjs')).toBe('application/javascript');
     expect(contentTypeOf('images/logo.svg')).toBe('image/svg+xml');
     expect(contentTypeOf('fonts/a.woff2')).toBe('font/woff2');
     expect(contentTypeOf('captions/en.vtt')).toBe('text/vtt');
@@ -168,6 +169,18 @@ describe('connecting a Cloudflare API token', () => {
     });
     // Accounts are paged by count: the third page, the last, is short, and no fourth is asked for.
     expect(cf.requests.filter((r) => r.path.startsWith('/accounts?')).map((r) => r.path)).toEqual(['/accounts?page=1&per_page=50', '/accounts?page=2&per_page=50', '/accounts?page=3&per_page=50']);
+  });
+
+  it('offers an account whose project went away, or whose check met a busy Cloudflare, as one with no project is', async () => {
+    const { cf, adapter } = setup();
+    cf.accounts.push({ id: OTHER, name: 'Agency' });
+    cf.projects.set(OTHER, [{ name: 'agency', subdomain: 'agency.pages.dev' }]);
+    cf.hook = (r) => {
+      if (r.path === `/accounts/${ACCOUNT}/pages/projects/bookshop/upload-token`) return refusal(404, 8000007, 'Project not found.');
+      if (r.path === `/accounts/${OTHER}/pages/projects/agency/upload-token`) return refusal(503, 10013, 'Service unavailable');
+      return undefined;
+    };
+    expect((await adapter.verifyToken(TOKEN)).accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER]);
   });
 
   it('refuses a token Cloudflare does not accept, one that reaches no account, and one with no Pages permission anywhere', async () => {
@@ -362,6 +375,25 @@ describe('publishing a website by Direct Upload', () => {
     expect(Object.values(made.manifest).every((k) => upserted.has(k))).toBe(true);
   });
 
+  it('never sends a repository, packages or Finder’s files, wherever they are, as wrangler does not', async () => {
+    const { cf, adapter } = setup();
+    const files = [
+      file('index.html', '<h1>Shop</h1>'),
+      file('downloads/theme/.git/config', '[remote "origin"]\n  url = https://user:hunter2@example.com/theme.git\n'),
+      file('downloads/theme/node_modules/x/index.js', 'module.exports = 1'),
+      file('images/.DS_Store', 'Bud1'),
+      // Only those names: a file merely named like one is the website's own.
+      file('docs/git-guide.html', '<h1>Git</h1>')
+    ];
+    const { run, progress } = deploy(adapter, files);
+    await run;
+    expect(Object.keys(cf.deployments[0].manifest).sort()).toEqual(['/docs/git-guide.html', '/index.html']);
+    expect([...cf.assets.values()].some((a) => a.bytes.includes('hunter2'))).toBe(false);
+    expect(files[1].reads).toBe(0);
+    expect(progress[0]).toEqual([3, 5]);
+    expect(progress.at(-1)).toEqual([5, 5]);
+  });
+
   it('sends no file again when Cloudflare has them all', async () => {
     const { cf, adapter } = setup();
     await deploy(adapter, website()).run;
@@ -524,6 +556,7 @@ describe('following a deployment until it is live', () => {
       },
       () => refusal(502, 0, 'Bad gateway'),
       () => new Response('Request Timeout', { status: 408 }),
+      () => refusal(408, 10000, 'Request timeout'),
       // A refusal with none of Cloudflare's codes is something between, not Cloudflare.
       () => new Response('<html>Bad request</html>', { status: 400 })
     ]) {
@@ -531,7 +564,7 @@ describe('following a deployment until it is live', () => {
       expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'outcome-unknown' });
     }
     // Asked for once each time: a deployment is never asked for again after no answer.
-    expect(cf.requests.filter(isCreate)).toHaveLength(4);
+    expect(cf.requests.filter(isCreate)).toHaveLength(5);
 
     cf.hook = null;
     cf.stages = [{ name: 'deploy', status: 'active' }];
@@ -548,6 +581,10 @@ describe('following a deployment until it is live', () => {
     const refused = await failure(deploy(adapter, website()).run);
     expect(refused).toMatchObject({ code: 'failed', message: 'Cloudflare refused to publish to Cloudflare Pages. Cloudflare said: Invalid _redirects configuration: line 1 ([secret] [secret])' });
     for (const secret of [TOKEN, ...cf.jwts]) expect(refused.serialized).not.toContain(secret);
+    // An upload token where Cloudflare's words are cut short: no part of it is left.
+    cf.hook = (r) => (isCreate(r) ? refusal(400, 8000096, `${'x'.repeat(280)} ${cf.jwts.at(-1)}`) : undefined);
+    const cut = await failure(deploy(adapter, website()).run);
+    for (const jwt of cf.jwts) expect(cut.serialized).not.toContain(jwt.slice(0, 16));
   });
 });
 
@@ -598,7 +635,8 @@ describe('calling off a publish to Cloudflare', () => {
       }
     });
     let settled = false;
-    const run = deploy(adapter, [file('index.html', 'x'), slow], { signal: stop.signal }).run.finally(() => (settled = true));
+    const index = file('index.html', 'x');
+    const run = deploy(adapter, [index, slow], { signal: stop.signal }).run.finally(() => (settled = true));
     const caught = failure(run);
     await readStarted;
     const sent = cf.requests.length;
@@ -608,6 +646,8 @@ describe('calling off a publish to Cloudflare', () => {
     release();
     expect(await caught).toMatchObject({ code: 'cancelled' });
     expect(cf.requests).toHaveLength(sent);
+    // The next file is not read once it was called off: its one read was the listing's.
+    expect(index.reads).toBe(1);
     expect(cf.deployments).toEqual([]);
   });
 

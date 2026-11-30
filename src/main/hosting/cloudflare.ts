@@ -42,10 +42,13 @@ export const BUCKET_BYTES = 25 * 1024 * 1024;
 export const BUCKET_FILES = 1000;
 /** How many times a request that got no answer, or found Cloudflare busy, is made in all. */
 const ATTEMPTS = 3;
-/** The longest a request may take, and the deployment; a batch of files also has a second for each 32 KiB it sends. */
+/**
+ * The longest a request may take, and the deployment. A batch of files also has a second for each 128 KiB it sends
+ * (as slow as 1 Mbit/s): a full one has about six minutes, and one that runs out of time is not sent again.
+ */
 const REQUEST_MS = 30_000;
 const UPLOAD_MS = 120_000;
-const uploadMs = (bytes: number) => UPLOAD_MS + Math.ceil(bytes / 32_768) * 1000;
+const uploadMs = (bytes: number) => UPLOAD_MS + Math.ceil(bytes / 131_072) * 1000;
 /** How long a deployment is followed until it is live, and how often it is asked after. */
 export const DEPLOY_WAIT_MS = 180_000;
 export const POLL_MS = 1_500;
@@ -55,6 +58,8 @@ export const MAX_RETRY_AFTER_MS = 30_000;
 const PAGE_SIZE = 50;
 export const MAX_PAGES = 40;
 
+/** What wrangler never uploads, wherever it is: a repository, packages, and Finder's folder settings. */
+const SKIPPED_RE = /(^|\/)(\.git|node_modules)(\/|$)|(^|\/)\.DS_Store$/;
 /** The files at the website's root Cloudflare reads as rules, sent beside the manifest rather than in it. */
 const RULE_FILES = new Set(['_headers', '_redirects']);
 /** What Cloudflare would run as server code, or route to it: no static website has them. */
@@ -219,6 +224,8 @@ interface CallOptions {
   timeoutMs?: number;
   /** Values to take out of anything Cloudflare says, besides `auth`. */
   secrets?: readonly string[];
+  /** Whether a request that ran out of time is made again (not an upload, whose time is already its whole budget). */
+  retryTimeout?: boolean;
 }
 
 interface PagesProject {
@@ -343,7 +350,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
       try {
         return await call<T>(path, o);
       } catch (e) {
-        if (attempt >= ATTEMPTS || !(busy(e) || e instanceof CloudflareUnreachable)) throw e;
+        if (attempt >= ATTEMPTS || !(busy(e) || (e instanceof CloudflareUnreachable && (!e.timedOut || o.retryTimeout !== false)))) throw e;
         const wait = e instanceof CloudflareRefused && e.retryAfterMs !== null ? e.retryAfterMs : 1000 * 2 ** (attempt - 1);
         if (wait > MAX_RETRY_AFTER_MS) throw e;
         await sleep(wait, o.signal);
@@ -410,8 +417,13 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
         try {
           const raw = probe ? (await retried<unknown>(`${path}?page=1&per_page=1`, { auth: token, signal })).result : await listAll(path, { auth: token, signal }, 'Cloudflare Pages projects');
           const projects = (Array.isArray(raw) ? raw : []).map(projectOf).filter((p): p is PagesProject => !!p);
-          // The upload token it gives is not kept: asking is the check.
-          if (probe && projects.length) await retried<unknown>(`${path}/${projects[0].name}/upload-token`, { auth: token, signal });
+          // The upload token it gives is not kept: asking is the check. Only a refusal of the permission counts: a
+          // project gone meanwhile, or Cloudflare busy, leaves the account offered, as one with no project is.
+          if (probe && projects.length)
+            await retried<unknown>(`${path}/${projects[0].name}/upload-token`, { auth: token, signal }).catch((e) => {
+              if (e instanceof CloudflareRefused && (e.status === 403 || tokenRefused(e))) throw e;
+              if (e instanceof Stopped) throw e;
+            });
           out[i] = projects;
         } catch (e) {
           // An account the token has no Pages permission for is one it cannot publish to: it is left out.
@@ -496,6 +508,8 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     const path = projectPath(request.accountId, request.siteId);
     const rules: DeployFile[] = [];
     const assets: { file: DeployFile; key: string }[] = [];
+    /** Files never sent (SKIPPED_RE): counted as done from the start. */
+    let skipped = 0;
     let project: PagesProject;
     try {
       // 1. The project, for its address.
@@ -509,6 +523,10 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
         if (signal.aborted) throw new Stopped();
         if (SERVER_FILE_RE.test(file.path))
           throw new HostingError('unsupported-target', `The built website has ${file.path}, which Cloudflare Pages would run as server code. Remove it to publish the website as a static site.`);
+        if (SKIPPED_RE.test(file.path)) {
+          skipped++;
+          continue;
+        }
         if (RULE_FILES.has(file.path)) {
           rules.push(file);
           continue;
@@ -567,7 +585,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
       // Every path counts once Cloudflare has its key; `_headers` and `_redirects` once the deployment is taken.
       const paths = new Map<string, number>();
       for (const a of assets) paths.set(a.key, (paths.get(a.key) ?? 0) + 1);
-      let done = assets.filter((a) => !missing.has(a.key)).length;
+      let done = skipped + assets.filter((a) => !missing.has(a.key)).length;
       progress(done);
 
       // One file for each missing key, the largest first, in batches of up to BUCKET_FILES files and BUCKET_BYTES.
@@ -600,7 +618,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
           payload.push({ key, value, metadata: { contentType: contentTypeOf(file.path) }, base64: true });
         }
         if (signal.aborted) throw new Stopped();
-        await withJwt('/pages/assets/upload', { method: 'POST', json: payload, signal, timeoutMs: uploadMs(size) });
+        await withJwt('/pages/assets/upload', { method: 'POST', json: payload, signal, timeoutMs: uploadMs(size), retryTimeout: false });
         done += b.reduce((n, { key }) => n + (paths.get(key) ?? 0), 0);
         progress(done);
       }
@@ -615,8 +633,9 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     }
 
     // 4. The deployment: the manifest, and the rule files as parts of their own, all read before it is asked for.
-    const form = new FormData();
+    let form: FormData;
     try {
+      form = new FormData();
       const manifest: Record<string, string> = {};
       for (const a of assets) manifest[`/${a.file.path}`] = a.key;
       form.append('manifest', JSON.stringify(manifest));
@@ -636,7 +655,7 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     } catch (e) {
       // Cloudflare's own refusal (a 4xx with its error codes) made nothing. No answer, a 5xx, a timeout (408) or a bare
       // refusal from something between, or a cancellation, may have left it made.
-      if (e instanceof CloudflareRefused && e.status < 500 && e.status !== 408 && e.codes.length && !signal.aborted) throw uploading(e, 'publish to Cloudflare Pages');
+      if (e instanceof CloudflareRefused && e.status >= 400 && e.status < 500 && e.status !== 408 && e.codes.length && !signal.aborted) throw uploading(e, 'publish to Cloudflare Pages');
       throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     }
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
