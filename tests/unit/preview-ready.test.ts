@@ -97,8 +97,10 @@ describe('a new API endpoint in the preview’s route list (#2234)', () => {
     expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'fallback'], { request, settleMs: 250 })).toBe(true);
     expect(Date.now() - started).toBeGreaterThanOrEqual(250);
     expect(request.mock.calls.length).toBeGreaterThan(1);
-    // Not found never counts, however long it has been.
+    // Not found never counts, however long it has been, and nor does another route's 405 (a catch-all beside it).
     expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request: preview([]), settleMs: 0, timeoutMs: 250 })).toBe(false);
+    const other = vi.fn(async () => answer(405, 'GET, HEAD')) as unknown as typeof fetch;
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request: other, settleMs: 0, timeoutMs: 250 })).toBe(false);
   });
 
   it('gives up when the time is up, or as soon as it is told to stop', async () => {

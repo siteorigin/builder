@@ -106,6 +106,7 @@ export function EndpointsPanel() {
     if (!(await mayLeave())) return;
     const at = opening;
     const asked = ++reading.current;
+    const before = shownNow.current;
     const r = await api.project.createEndpoint(route, newLanguage, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
     if (current.current !== at) return;
     if (!r.ok) return setNewError(r.message);
@@ -115,7 +116,7 @@ export function EndpointsPanel() {
     // The new endpoint is made once the preview runs it, which can take a moment: an endpoint opened or edited
     // meanwhile stays open, its changes kept, and the new one waits in the list.
     const now = shownNow.current;
-    if (reading.current !== asked || (now && now.text !== now.saved)) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
+    if (reading.current !== asked || (now && now !== before && now.text !== now.saved)) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
     setOpen({ file: r.endpoint.file, language: r.endpoint.language, saved: r.text ?? '', text: r.text ?? '', hash: r.hash });
     setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
   };

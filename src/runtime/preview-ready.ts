@@ -61,7 +61,8 @@ export async function waitForEndpointRoute(
       await response.body?.cancel().catch(() => undefined);
       const allowed = new Set((response.headers.get('allow') ?? '').split(',').map((m) => m.trim().toUpperCase()));
       if (response.status === 405 && methods.every((m) => allowed.has(m))) return true;
-      if (response.status !== 404 && Date.now() - started >= settleMs) return true;
+      // A 405 naming other methods is another route's (a catch-all `[slug]` beside it): never this one.
+      if (response.status !== 404 && response.status !== 405 && Date.now() - started >= settleMs) return true;
     } catch {
       // Not answering yet: asked again.
     }
