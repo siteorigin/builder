@@ -36,6 +36,22 @@ export function addRowNote(rows: number): string | null {
   return rows >= TABLE_LIMITS.rows ? `Limit reached: a table holds at most ${TABLE_LIMITS.rows} rows. Remove one to add another.` : null;
 }
 
+/** Whether a pasted first row is this table's header: its column names, in order. */
+export function namesColumns(cells: string[], t: TableValue): boolean {
+  return cells.length === t.columns.length && t.columns.every((c, i) => cells[i].trim().toLowerCase() === (typeof c.label === 'string' ? c.label.trim().toLowerCase() : ''));
+}
+
+/** What a screen reader hears after rows were imported or one was duplicated. */
+export function importedAnnouncement(count: number, replaced: boolean): string {
+  return `${replaced ? 'Replaced the rows with' : 'Imported'} ${plural(count, 'row')}`;
+}
+
+/** What the import dialog's button says it will do. */
+export function importButtonLabel(count: number, replace: boolean): string {
+  if (!count) return 'Import rows';
+  return replace ? `Replace with ${plural(count, 'row')}` : `Import ${plural(count, 'row')}`;
+}
+
 /** Why Add column does nothing, or null while there is room. */
 export function addColumnNote(columns: number): string | null {
   return columns >= TABLE_LIMITS.columns ? `Limit reached: a table holds at most ${TABLE_LIMITS.columns} columns. Remove one to add another.` : null;

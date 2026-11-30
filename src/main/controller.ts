@@ -116,6 +116,7 @@ import type { AgentFontLibrary, AgentLibrary, AuthorSave } from '@agent/orchestr
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
+import { readTextFile } from './text-file';
 import { csvText } from '@shared/csv';
 import { offeredDownloads, postImportPreview } from './posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from './posts-import/download';
@@ -5887,31 +5888,13 @@ export class Controller {
     }
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     const name = basename(file);
-    let bytes: Buffer;
-    try {
-      // Read no further than the most an import takes, whatever size the file says it is.
-      const handle = await fs.open(file, 'r');
-      try {
-        const buf = Buffer.alloc(MAX_RECORD_FILE_BYTES + 1);
-        let read = 0;
-        for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
-        bytes = buf.subarray(0, read);
-      } finally {
-        await handle.close();
-      }
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      return { ok: false, message: `${name} can’t be read: ${code === 'EISDIR' ? 'it is a folder' : code === 'ENOENT' ? 'it is no longer there' : (e as Error).message}.` };
-    }
-    if (bytes.length > MAX_RECORD_FILE_BYTES) return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
-    let text: string;
-    try {
-      // UTF-8, as spreadsheets save CSV for other programs; UTF-16 when the file says so (a spreadsheet's Unicode text).
-      const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
-      text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    } catch {
+    const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
+    if (!read.ok) {
+      if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
+      if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
       return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then import again.` };
     }
+    const text = read.text;
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     try {
       return { ok: true, table: readRecordTable(name, text) };

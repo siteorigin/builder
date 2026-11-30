@@ -2033,6 +2033,9 @@ export interface SourceManifest {
   properties?: Record<string, unknown>;
 }
 
+/** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
+export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
+
 export interface BuilderApi {
   platform: string;
   app: {
@@ -2080,6 +2083,8 @@ export interface BuilderApi {
   dialogs: {
     chooseFolder(title: string, defaultPath?: string): Promise<string | null>;
     chooseImages(): Promise<string[]>;
+    /** Choose a file of rows on this computer, for a table to import. */
+    chooseTableFile(): Promise<ChosenTableFile>;
     defaultProjectsFolder(): Promise<string>;
   };
   projects: {

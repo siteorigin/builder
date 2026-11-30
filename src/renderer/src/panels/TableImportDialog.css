@@ -1,0 +1,17 @@
+@layer components {
+  /* Rows brought into a table at once (see TableImportDialog.tsx): the pasted text, how to read it, then a preview. */
+  .table-import { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-size: 13px; }
+  .table-import-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .table-import .textarea.table-import-text { min-height: 120px; max-height: 220px; field-sizing: fixed; white-space: pre; tab-size: 12; font-family: var(--mono); font-size: 12px; }
+  .table-import-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+  .table-import-options label { display: inline-flex; align-items: center; gap: 6px; }
+  .table-import-options .select { width: auto; max-width: 100%; }
+  .table-import-mode { display: flex; flex-wrap: wrap; gap: 4px 16px; flex-basis: 100%; }
+  .table-import-preview { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .table-import-preview p { margin: 0; }
+  .table-import-scroll { overflow: auto; border: 1px solid var(--border-control); border-radius: var(--r-sm); }
+  .table-import-scroll table { min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .table-import-scroll :is(th, td) { max-width: 220px; padding: 5px 8px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .table-import-scroll th { background: var(--panel-2); border-bottom: 1px solid var(--border-strong); font-weight: 600; color: var(--text-2); }
+  .table-import-scroll tr + tr td { border-top: 1px solid var(--border); }
+}

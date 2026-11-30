@@ -389,6 +389,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           switch (op.action) {
             case 'insertRow':
               return `Added ${count(n, 'row')} to the ${label}`;
+            case 'duplicateRow':
+              return `Duplicated ${count(n, 'row')} in the ${label}`;
+            case 'importRows':
+              return op.mode === 'replace' ? `Replaced the rows of the ${label}` : `Added rows to the ${label}`;
             case 'insertColumn':
               return `Added ${count(n, 'column')} to the ${label}`;
             case 'removeRow':
@@ -403,7 +407,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               return `Reordered the columns of the ${label}`;
           }
         };
-        return add(op, `${op.type}:${op.action}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        // Adding rows and replacing them are told apart.
+        return add(op, `${op.type}:${op.action}:${op.mode ?? ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'token.set':
         if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));

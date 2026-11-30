@@ -9,7 +9,7 @@
  */
 import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue } from '@shared/types';
 import { newId } from '@shared/ids';
-import { cellWords } from '@shared/table-cells';
+import { cellSpans, cellWords } from '@shared/table-cells';
 import { fail } from './tree';
 
 /** `cell` counts the words a visitor reads; `cellSource`, a cell's text form, its marks and link destinations included. */
@@ -54,7 +54,8 @@ const TABLE_SHAPE = '{ columns: ["Day", "Workshop"], rows: [["Monday", "Clay bas
 function line(v: unknown, max: number, what: string): string {
   if (v === undefined || v === null) return '';
   if (typeof v !== 'string' && typeof v !== 'number') fail(`${what}: expected text.`);
-  const s = String(v).replace(/\s*\n\s*/g, ' ');
+  // Each run of space read once: a long one must not stall the editor.
+  const s = String(v).replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
   if (s.length > max) fail(`${what}: text is longer than ${max} characters.`);
   return s;
 }
@@ -152,8 +153,8 @@ export function normalizeTable(v: unknown, label: string, cell: CellReader): Tab
   return { columns, rows };
 }
 
-export type TableAction = 'setCell' | 'renameColumn' | 'alignColumn' | 'insertRow' | 'removeRow' | 'moveRow' | 'insertColumn' | 'removeColumn' | 'moveColumn';
-export const TABLE_ACTIONS: readonly TableAction[] = ['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn'];
+export type TableAction = 'setCell' | 'renameColumn' | 'alignColumn' | 'insertRow' | 'duplicateRow' | 'removeRow' | 'moveRow' | 'insertColumn' | 'removeColumn' | 'moveColumn' | 'importRows';
+export const TABLE_ACTIONS: readonly TableAction[] = ['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows'];
 
 /** One step of an edit, naming the row and column it changes by ID (see `instance.editTable`). */
 export interface TableEdit {
@@ -168,6 +169,91 @@ export interface TableEdit {
   value?: string | RichSpan[] | unknown[];
   /** insertRow: the new row's cells in column order, in the text form. */
   cells?: string[];
+  /** importRows: each new row's cells in column order, as plain words (nothing in them is formatting). */
+  rows?: string[][];
+  /** importRows: the names the rows came with, one per column. */
+  headers?: string[];
+  /** importRows: add the rows after the table's own (the default), or put them in their place. */
+  mode?: 'append' | 'replace';
+  /** importRows: `tableSeen` of the table the rows were lined up with; refused once what they act on differs. */
+  seen?: string;
+}
+
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * A short mark of what an import was shown: the columns, by ID and name in order, and for replacing, the rows it takes
+ * away too. A change to either since (someone else's, in a live session) refuses the import rather than landing rows
+ * under another name or removing a row nobody saw.
+ */
+export function tableSeen(table: TableValue, mode: 'append' | 'replace'): string {
+  const text = JSON.stringify([table.columns.map((c) => [c.id, String(c.label).trim()]), mode === 'replace' ? table.rows.map((r) => [r.id, table.columns.map((c) => cellSpans(entry(r.cells) ? r.cells[c.id] : undefined))]) : null]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return `${text.length}-${hash.toString(36)}`;
+}
+
+/** A row's or header's cells without the blank ones a spreadsheet leaves past its last column. */
+function trimmedEnd(cells: string[], width: number): string[] {
+  let end = cells.length;
+  while (end > width && !cells[end - 1]?.trim()) end--;
+  return cells.slice(0, end);
+}
+
+/**
+ * Rows taken all at once, added after the table's own or in their place. Without headers, cells go into the table's
+ * columns in order. Headers name the columns: added rows must come with the table's own names in its order, and
+ * replacing takes the headers as the columns, each keeping the ID and alignment of the column that had its name.
+ */
+function importRows(table: TableValue, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string } {
+  const { rows: given, headers } = edit;
+  const mode = edit.mode ?? 'append';
+  const words = (list: unknown): list is string[] => Array.isArray(list) && list.every((x) => typeof x === 'string');
+  if (mode !== 'append' && mode !== 'replace') fail(`${label}: importRows adds (append) or replaces (replace) rows.`);
+  if (!Array.isArray(given) || !given.length || !given.every(words)) fail(`${label}: there are no rows to import.`);
+  if (headers !== undefined && !words(headers)) fail(`${label}: headers are a list of column names.`);
+  const total = given.length + (mode === 'append' ? table.rows.length : 0);
+  if (total > TABLE_LIMITS.rows) {
+    const room = TABLE_LIMITS.rows - table.rows.length;
+    fail(`${label}: a table has at most ${TABLE_LIMITS.rows} rows. ${mode === 'append' && table.rows.length ? `There is room for ${counted(room, 'more row')}, and this adds ${given.length}.` : `These are ${given.length} rows.`}`);
+  }
+
+  let columns = table.columns;
+  if (headers) {
+    const names = trimmedEnd(headers, 1).map((h) => h.trim());
+    if (mode === 'append') {
+      const own = table.columns.map((c) => c.label.trim());
+      const same = names.length === own.length && names.every((n, i) => n.toLowerCase() === own[i].toLowerCase());
+      if (!same) fail(`${label}: the first row doesn’t name this table’s columns in order (${own.join(', ')}). Turn off “First row is headers” if it isn’t a header, or choose Replace to use its names.`);
+    } else {
+      if (names.length > TABLE_LIMITS.columns) fail(`${label}: a table has at most ${TABLE_LIMITS.columns} columns, and the first row names ${names.length}.`);
+      const free = [...table.columns];
+      const taken = new Set(free.map((c) => c.id));
+      columns = names.map((name, i): TableColumn => {
+        const text = columnName(name, `${label} → column ${i + 1}`);
+        const at = free.findIndex((c) => c.label.trim().toLowerCase() === text.toLowerCase());
+        if (at >= 0) return { ...free.splice(at, 1)[0], label: text };
+        let id = newId('col');
+        while (taken.has(id)) id = newId('col');
+        taken.add(id);
+        return { id, label: text };
+      });
+    }
+  }
+
+  const ids = new Set(table.rows.map((r) => r.id));
+  const added = given.map((raw, i): TableRow => {
+    const cells = trimmedEnd(raw, columns.length);
+    if (cells.length > columns.length) fail(`${label} → imported row ${i + 1}: has ${cells.length} cells, but the table has ${counted(columns.length, 'column')}.`);
+    let id = newId('row');
+    while (ids.has(id)) id = newId('row');
+    ids.add(id);
+    // Spans, so `*optional*` or `[1]` stays the words it was in the spreadsheet.
+    return { id, cells: cellsFor(cells.map((text) => (text ? [{ text }] : [])), columns, `${label} → imported row ${i + 1}`, cell) };
+  });
+  // A column replacing took away takes its cells with it; a new one starts empty.
+  const kept = mode === 'replace' ? [] : table.rows;
+  return { value: { columns, rows: [...kept, ...added] }, rowId: added[0].id };
 }
 
 function moveTo<T>(list: T[], from: number, index: number): T[] {
@@ -225,6 +311,9 @@ function readStored(v: unknown, read: CellReader): unknown {
  * its ID. Steps that name a row or column the table no longer has are refused, never applied somewhere else.
  */
 export function editTable(current: unknown, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string; columnId?: string } {
+  // Checked on the table as saved, which is what the editor was showing: reading it leniently gives a damaged row a new ID.
+  if (edit.action === 'importRows' && edit.seen !== undefined && edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), edit.mode ?? 'append'))
+    fail(`${label}: the table changed while the rows were waiting. Check where they go, then import again.`);
   const r = applyStep(normalizeTable(readStored(current, cell), label, cell), edit, label, cell);
   // Stored in its usual form: cells in column order, every limit checked on the result.
   return { ...r, value: normalizeTable(r.value, label, cell) };
@@ -278,6 +367,15 @@ function applyStep(table: TableValue, edit: TableEdit, label: string, cell: Cell
       rows.splice(index(rows.length), 0, { id: rowId, cells: cellsFor(edit.cells ?? [], table.columns, `${label} → new row`, cell) });
       return { value: { ...table, rows }, rowId };
     }
+    case 'duplicateRow': {
+      const r = rowAt();
+      if (table.rows.length >= TABLE_LIMITS.rows) fail(`${label}: a table has at most ${TABLE_LIMITS.rows} rows.`);
+      let rowId = newId('row');
+      while (table.rows.some((x) => x.id === rowId)) rowId = newId('row');
+      const rows = [...table.rows];
+      rows.splice(r + 1, 0, { id: rowId, cells: structuredClone(rows[r].cells) });
+      return { value: { ...table, rows }, rowId };
+    }
     case 'removeRow': {
       const r = rowAt();
       return { value: { ...table, rows: table.rows.filter((_, i) => i !== r) } };
@@ -312,6 +410,8 @@ function applyStep(table: TableValue, edit: TableEdit, label: string, cell: Cell
       if (edit.index === undefined) fail(`${label}: moveColumn needs an index.`);
       return { value: { ...table, columns: moveTo(table.columns, c, edit.index) } };
     }
+    case 'importRows':
+      return importRows(table, edit, label, cell);
     default:
       return fail(`${label}: unknown table action "${String((edit as { action?: unknown }).action)}". Use one of ${TABLE_ACTIONS.join(', ')}.`);
   }
