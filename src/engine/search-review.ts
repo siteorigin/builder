@@ -24,11 +24,14 @@ export interface SearchServiceChange {
 /** The address the website sends visitors' searches to, or null while it searches its own index or has none. */
 const sentTo = (state: ProjectState): string | null => searchService(state.site)?.endpoint ?? null;
 
+/** Where a request to the address goes: the address without its fragment, which a browser never sends. */
+const destination = (address: string | null): string | null => address?.split('#')[0] ?? null;
+
 /** The change a batch makes to where Site search sends visitors' searches, or null when it sends them nowhere new. */
 export function searchServiceChange(before: ProjectState, after: ProjectState): SearchServiceChange | null {
   const was = sentTo(before);
   const now = sentTo(after);
-  if (!now || now === was) return null;
+  if (!now || destination(now) === destination(was)) return null;
   return { before: was, after: now, key: `search\u0000${JSON.stringify([was, now])}` };
 }
 

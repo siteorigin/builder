@@ -45,7 +45,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const details: RoutingDialogRequest['details'] = [
     ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
     ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
-    ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the search address below, and whoever runs it sees what they search for. Allow it only if you recognize the address.' }] : []),
+    ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.' }] : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
   const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : ''].filter(Boolean);

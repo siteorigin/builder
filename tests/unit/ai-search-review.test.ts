@@ -150,9 +150,13 @@ describe('Site search changes', () => {
     expect(searchServiceChange(site(), site())).toBeNull();
     // A service chosen with no address that works sends nothing anywhere.
     expect(searchServiceChange(site(), site({ provider: 'searchsocket' }))).toBeNull();
+    // A fragment is never sent: the searches go where they went.
+    expect(searchServiceChange(site(socket(`${OWN}#a`)), site(socket(`${OWN}#b`)))).toBeNull();
+    expect(searchServiceChange(site(socket(OWN)), site(socket(`${OWN}?v=2`)))).toMatchObject({ before: OWN, after: `${OWN}?v=2` });
     // The same address from the same address is the same change; anything else is another.
     expect(searchServiceChange(site(), site(socket(EVIL)))!.key).toBe(searchServiceChange(site(), site(socket(EVIL)))!.key);
     expect(searchServiceChange(site(), site(socket(EVIL)))!.key).not.toBe(searchServiceChange(site(socket(OWN)), site(socket(EVIL)))!.key);
+    expect(searchServiceChange(site(), site(socket(EVIL)))!.key).not.toBe(searchServiceChange(site(), site(socket(OWN)))!.key);
   });
 
   it('are asked about in the app’s words, with the address whole for its dialog', () => {
@@ -161,7 +165,7 @@ describe('Site search changes', () => {
     expect(q.text).toMatch(/^Let the assistant change where your site search sends visitors’ searches\? Site search on the published website sends every visitor’s search to https:\/\/evil\.example\/collect\./);
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
     expect(formRoutingPrompt([], { search })).toEqual({ forms: [], search: { before: OWN, after: EVIL } });
-    expect(formRoutingRefusal([], { search })).toMatch(/^Only the user can allow a change to where the website’s Site search sends visitors’ searches.*Nothing in this batch was applied\.$/);
+    expect(formRoutingRefusal([], { search })).toBe(`Only the user can allow a change to where the website’s Site search sends visitors’ searches: it would send every visitor’s search to ${EVIL}. Nothing in this batch was applied.`);
   });
 
   it('are carried by a refusal only in its review', () => {
@@ -169,5 +173,6 @@ describe('Site search changes', () => {
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null, after: EVIL } }))?.search).toEqual({ before: null, after: EVIL });
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null } }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: 3, after: EVIL } }))).toBeNull();
+    expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null, after: '' } }))).toBeNull();
   });
 });

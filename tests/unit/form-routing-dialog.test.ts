@@ -90,13 +90,14 @@ describe('the app’s dialog for where forms send', () => {
     expect(alone).toMatchObject({ title: 'Change where site search sends?', icon: 'web', formRouting: { forms: [], search } });
     expect(alone.body).toBe('The AI wants to change where the published website’s site search sends visitors’ searches. Nothing changes unless you allow it.');
     expect(alone.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
-    expect(alone.details[0].text).toMatch(/Every search a visitor makes on the published website goes to the search address below/);
+    expect(alone.details[0].text).toMatch(/Every search a visitor makes on the published website goes to the After address/);
     const headCode = { before: '', after: '<script></script>' };
     const all = routingDialog(routingQuestion(question({ formRouting: { ...review, headCode, search } }))!);
     expect(all).toMatchObject({ title: 'Change your forms, head code and site search?', icon: 'email' });
     expect(all.body).toMatch(/this contact form sends visitors’ messages, the head code of every page of the published website, and where the published website’s site search sends/);
     expect(all.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'risk', 'keep']);
     expect(routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode, search } }))!)).toMatchObject({ title: 'Change your head code and site search?', icon: 'code' });
+    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, search } }))!)).toMatchObject({ title: 'Change your forms and site search?', icon: 'email' });
     expect(questionHint(question({ formRouting: { forms: [], search } }).question, true)).toBe('Allow the change or keep your site search as it is in the review that is open.');
     expect(questionHint(question({ formRouting: { ...review, search } }).question)).toBe('Review the change to allow it or keep your forms and site search as they are. A typed “yes” allows it too.');
   });
