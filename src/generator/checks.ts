@@ -3544,6 +3544,9 @@ function targetAtAddress<T extends object>(state: ProjectState, target: string, 
   return anchor ? { ...draft, anchor } : draft;
 }
 
+/** An old address as ownSiteAddress reads a typed one: lowercased, with a slash at its end, a file's too. */
+export const redirectKey = (from: string): string => `${from.replace(/\/$/, '')}/`.toLowerCase();
+
 /**
  * The address of the site a typed web address opens, when it is on the site's own public URL (under its path, when
  * the site is published below one): as a route, decoded, with a slash at its end, the way a static host serves it
@@ -3600,14 +3603,14 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
     ...draftEntries.map((e): [string, DraftTarget] => [e.route.toLowerCase(), { entryId: e.entry.id }]),
     // Followed to where each ends, so an old address leading to a draft through others is the draft's too.
     ...liveRedirects(state).flatMap((r): Array<[string, DraftTarget]> =>
-      r.page ? (draftIds.has(r.page.id) ? [[r.from.toLowerCase(), { pageId: r.page.id }]] : []) : r.entry && isDraftEntry(r.entry.entry) ? [[r.from.toLowerCase(), { entryId: r.entry.entry.id }]] : []
+      r.page ? (draftIds.has(r.page.id) ? [[redirectKey(r.from), { pageId: r.page.id }]] : []) : r.entry && isDraftEntry(r.entry.entry) ? [[redirectKey(r.from), { entryId: r.entry.entry.id }]] : []
     )
   ]);
   // A typed address an archive page answers at (a draft's, made before archive pages) leads to the archive, and one
   // an old address is kept working at (a draft's, until it is published) leads where that sends visitors (#1363).
   const archives = archivePages(state);
   for (const p of archives) withheld.delete(p.route.toLowerCase());
-  for (const r of liveRedirects(live)) withheld.delete(r.from.toLowerCase());
+  for (const r of liveRedirects(live)) withheld.delete(redirectKey(r.from));
   // An entry shows both shared parts, and its collection's layout; so does a collection's index (an archive page).
   const entryShown = entries.length > draftEntries.length || archives.length > 0;
   const draftEntryIds = new Set(draftEntries.map((e) => e.entry.id));
@@ -3746,7 +3749,7 @@ function linksOfSite(state: ProjectState): SiteLink[] {
   const archived = archivePages(live).length > 0;
   // Addresses the website answers at with a page: each page's own, and the old addresses kept for it.
   const addresses = new Map<string, { pageId: string }>(published.map((p) => [p.route.toLowerCase(), { pageId: p.id }]));
-  for (const r of liveRedirects(live)) if (r.page) addresses.set(r.from.toLowerCase(), { pageId: r.page.id });
+  for (const r of liveRedirects(live)) if (r.page) addresses.set(redirectKey(r.from), { pageId: r.page.id });
   const pageOf = (link: LinkValue): string | undefined => {
     // A link to a draft leads to no page of the website.
     if (link.type === 'page') return published.some((p) => p.id === link.target) ? link.target : undefined;

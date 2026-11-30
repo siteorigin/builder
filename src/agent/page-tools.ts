@@ -35,7 +35,7 @@ export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId
 export const MANAGE_REDIRECTS_ARGS = z
   .object({
     action: z.enum(['add', 'update', 'remove']).describe('add keeps an old address working, update sends one somewhere else, remove stops one.'),
-    from: z.string().min(1).max(PATH_MAX).describe('The old address, as a route such as "/old-services/".'),
+    from: z.string().min(1).max(PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
     pageId: page('add or update: the page it sends visitors to (ID or route); it follows the page when it moves.').optional(),
     entryId: z.string().min(1).max(40).optional().describe('add or update: or a collection entry (en_…) it sends visitors to.'),
     to: z.string().min(1).max(PATH_MAX).optional().describe('add or update: or another address of the site ("/services/", "/" for Home).')

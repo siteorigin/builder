@@ -1,0 +1,159 @@
+/**
+ * Redirects from a file's old address (#2163), as another website had it (/about.html, /s/brochure.pdf): kept as
+ * typed, one exact rule for each host, no page of its own, and answered by the site's server hook.
+ */
+import { describe, expect, it } from 'vitest';
+import type { AssetRecord, ProjectState, SiteRedirect } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { validateState } from '@engine/validate';
+import { generateProject, generateSiteHandle, publishedState, redirectFile, redirectModuleFile } from '@generator/index';
+import { generateHostRedirects, generateVercelConfig } from '@generator/host-redirects';
+import { publicationPlan } from '@generator/checks';
+import { resolveRedirects } from '@shared/redirects';
+import { withheldRoutes } from '../../src/main/export';
+
+const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+const refusal = (s: ProjectState, ...ops: EditOperation[]) => {
+  try {
+    applyOperations(s, ops);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error('The change was not refused.');
+};
+const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route)!;
+const site = () => createStarterState('business', 'Riverside Studio', false);
+const withRedirects = (s: ProjectState, redirects: SiteRedirect[]): ProjectState => ({ ...s, site: { ...s.site, redirects } });
+const published = (s: ProjectState, patch: Partial<ProjectState['site']>): ProjectState => ({ ...s, site: { ...s.site, ...patch } });
+const library = (s: ProjectState, asset: Partial<AssetRecord> & { file: string }): ProjectState => ({
+  ...s,
+  assets: { ...s.assets, assets: { ...s.assets.assets, as_brochure: { id: 'as_brochure', name: 'Brochure', mime: 'application/pdf', bytes: 1, hash: 'h', kind: 'document', ...asset } } }
+});
+
+/** The site's server hook, run: what it answers a request for `url` with, or 'page' when it leaves it to SvelteKit. */
+function hook(s: ProjectState, env: { building?: boolean; dev?: boolean } = {}) {
+  const code = generateSiteHandle(s)
+    .replace(/^import .*$/gm, '')
+    .replace('export function siteoriginHandle', 'function siteoriginHandle');
+  const handle = new Function('building', 'dev', 'publishNotFound', `${code}\nreturn siteoriginHandle;`)(!!env.building, !!env.dev, () => '') as (input: unknown) => Response | 'page';
+  return (url: string, method = 'GET') => {
+    const out = handle({ event: { url: new URL(url, 'https://example.com'), request: { method }, route: { id: null } }, resolve: () => 'page' });
+    return out === 'page' ? out : [out.status, out.headers.get('location')];
+  };
+}
+
+describe('a file as an old address', () => {
+  it('is kept as typed, with no slash added, and changed and removed by that name', () => {
+    const s = site();
+    const pageId = pageAt(s, '/about/').id;
+    for (const from of ['/about.html', '/about.htm', '/contact.php', '/default.asp', '/services.aspx', '/s/wedding-pricing-2025.pdf', '/old/feed.xml', '/Files/Wedding_Pricing 2025.PDF', '/お知らせ.html', '/assets/old-name.pdf']) {
+      expect(run(s, { type: 'redirect.add', from, pageId }).site.redirects).toEqual([{ from, custom: true, pageId }]);
+    }
+    // As a browser copies it, and with a slash someone typed after it.
+    expect(run(s, { type: 'redirect.add', from: '/s/Wedding%20Pricing.pdf/', pageId }).site.redirects![0].from).toBe('/s/Wedding Pricing.pdf');
+    // An accent typed apart stays apart: the old link asks for those very bytes.
+    expect(run(s, { type: 'redirect.add', from: '/caf%65%CC%81.pdf', pageId }).site.redirects![0].from).toBe('/café.pdf');
+    const kept = run(s, { type: 'redirect.add', from: '/About.html', pageId });
+    expect(refusal(kept, { type: 'redirect.add', from: '/about.html', pageId })).toMatch(/already sends visitors on/);
+    expect(run(kept, { type: 'redirect.update', from: '/About.html', to: '/contact/' }).site.redirects).toEqual([{ from: '/About.html', custom: true, to: '/contact/' }]);
+    expect(run(kept, { type: 'redirect.remove', from: '/About.html' }).site.redirects).toBeUndefined();
+    // A route is still spelled as routes are.
+    expect(run(s, { type: 'redirect.add', from: '/Old Services', pageId }).site.redirects![0].from).toBe('/old-services/');
+  });
+
+  it('is refused where the website keeps files of its own, and where a host would read a rule', () => {
+    const s = site();
+    const pageId = pageAt(s, '/about/').id;
+    const add = (from: string) => refusal(s, { type: 'redirect.add', from, pageId });
+    for (const from of ['/_app/immutable/start.js', '/api/send.php', '/sitemap.xml', '/Robots.txt', '/rss.xml', '/404.html', '/index.html', '/services/index.html', '/about/index.html.md', '/vercel.json', '/favicon.ico'])
+      expect(add(from), from).toMatch(/kept for the website’s own files/);
+    for (const from of ['/a*.pdf', '/:splat.html', '/menu(1).pdf', '/a$.pdf', '/[slug].html']) expect(add(from), from).toMatch(/use only letters, numbers/);
+    expect(add('/.well-known/a.txt')).toMatch(/starts with a dot/);
+    expect(add('/a/../b.pdf')).toMatch(/starts with a dot/);
+    expect(add(`/${'é'.repeat(80)}.pdf`)).toMatch(/too long/);
+    expect(add('/a/b/c/d/e/f/g/h.pdf')).toMatch(/at most 7 levels/);
+    // Anything else with a dot is a route, refused as before.
+    expect(add('/version-2.0')).toMatch(/can’t be part of an address/);
+    // Only the old address is a file's: nothing is sent to one.
+    expect(refusal(s, { type: 'redirect.add', from: '/old/', to: '/about.html' })).toMatch(/can’t be part of an address/);
+  });
+
+  it('never takes the place of a file the website serves from Assets', () => {
+    const s = library(site(), { file: 'static/assets/brochure-1a2b.pdf', variants: [{ width: 320, file: 'static/assets/photo-320.webp' }] });
+    const pageId = pageAt(s, '/about/').id;
+    for (const from of ['/assets/brochure-1a2b.pdf', '/Assets/Brochure-1a2b.pdf', '/assets/photo-320.webp'])
+      expect(refusal(s, { type: 'redirect.add', from, pageId }), from).toMatch(/is the address of “Brochure” in Assets/);
+    // One saved before the file arrived is left out, and Project health says so.
+    const later = withRedirects(s, [{ from: '/assets/brochure-1a2b.pdf', pageId }]);
+    expect(resolveRedirects(later, 'website').live).toEqual([]);
+    expect(generateHostRedirects(later)).toBeNull();
+    expect(validateState(later).filter((d) => d.code.startsWith('REDIRECT_')).map((d) => [d.code, d.severity, d.site])).toEqual([['REDIRECT_SHADOWED', 'warning', 'redirect:/assets/brochure-1a2b.pdf']]);
+  });
+
+  it('gets one exact rule on each host', () => {
+    const s = published(site(), { baseUrl: 'https://example.com/studio/' });
+    const state = withRedirects(s, [
+      { from: '/s/Wedding Pricing.pdf', to: '/about/' },
+      { from: '/about.html', to: 'https://shop.example.com/' },
+      { from: '/team/', to: '/about/' }
+    ]);
+    const rules = (st: ProjectState) => generateHostRedirects(st)!.split('\n').filter((l) => l && !l.startsWith('#'));
+    expect(rules(state)).toEqual([
+      '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301',
+      '/studio/about.html https://shop.example.com/ 301',
+      '/studio/team/ /studio/about/ 301',
+      '/studio/team /studio/about/ 301'
+    ]);
+    expect(rules(published(state, { redirectHost: 'netlify' }))[0]).toBe('/studio/s/Wedding%20Pricing.pdf /studio/about/ 301!');
+    const vercel = JSON.parse(generateVercelConfig(published(state, { redirectHost: 'vercel' }))!) as { redirects: Array<{ source: string }> };
+    expect(vercel.redirects.map((r) => r.source)).toEqual(['/studio/s/Wedding%20Pricing.pdf', '/studio/about.html', '/studio/team/', '/studio/team']);
+  });
+
+  it('has no page or route module, on a static site or a Node.js server', () => {
+    const state = withRedirects(site(), [{ from: '/s/brochure.pdf', to: '/about/' }, { from: '/team/', to: '/about/' }]);
+    for (const st of [state, published(state, { deployTarget: 'node' })]) {
+      const files = [...generateProject(st).keys()];
+      expect(files).not.toContain(redirectFile('/s/brochure.pdf'));
+      expect(files).not.toContain(redirectModuleFile('/s/brochure.pdf'));
+      expect(files).toContain(redirectFile('/team/'));
+      expect(generateProject(st).get('src/routes/+layout.svelte')).not.toContain('brochure.pdf');
+    }
+  });
+
+  it('is answered by the site’s server hook with a permanent redirect, matched exactly', () => {
+    const state = published(withRedirects(site(), [{ from: '/s/Wedding Pricing.pdf', to: '/about/' }, { from: '/shop.php', to: 'https://shop.example.com/' }]), { baseUrl: 'https://example.com/studio/', deployTarget: 'node' });
+    const ask = hook(state);
+    expect(ask('/studio/s/Wedding%20Pricing.pdf')).toEqual([301, '/studio/about/']);
+    expect(ask('/studio/s/Wedding%20Pricing.pdf?src=qr', 'HEAD')).toEqual([301, '/studio/about/?src=qr']);
+    expect(ask('/studio/shop.php?id=3')).toEqual([301, 'https://shop.example.com/#']);
+    expect(ask('/studio/s/wedding%20pricing.pdf')).toBe('page');
+    expect(ask('/studio/shop.php', 'POST')).toBe('page');
+    expect(ask('/studio/%E0%A4%A')).toBe('page');
+    // While the site is built, a link to one writes no file; the development server has no page there.
+    expect(hook(state, { building: true })('/studio/shop.php')).toEqual([204, null]);
+    expect(hook(state, { dev: true })('/studio/shop.php')).toBe('page');
+    // A site in more than one language runs the same lookup, and a site without such an address has none.
+    const other = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    const multilingual = { ...state, pages: { ...state.pages, [other.id]: { ...other, language: 'fr' } } };
+    expect(generateSiteHandle(multilingual)).toContain('const LANGUAGES');
+    expect(hook(multilingual)('/studio/shop.php')).toEqual([301, 'https://shop.example.com/#']);
+    expect(generateSiteHandle(site())).not.toContain('FILES');
+  });
+
+  it('is left out while it leads to a draft, and a typed link to it is a link to that draft', () => {
+    let s = run(site(), { type: 'page.create', pageId: 'pg_preview01', title: 'Preview', route: '/preview/' }, { type: 'page.update', pageId: 'pg_preview01', draft: true });
+    s = published(withRedirects(s, [{ from: '/preview.html', pageId: 'pg_preview01' }]), { baseUrl: 'https://example.com/' });
+    const live = publishedState(s);
+    expect(generateHostRedirects(live)).toBeNull();
+    // The author's own file there publishes nothing of the draft.
+    expect(withheldRoutes(s, live).map((r) => r.route)).toEqual(['/preview/']);
+    const home = s.pages[s.site.homePageId];
+    const button = Object.values(home.nodes).find((n) => n.kind === 'instance' && Object.values(n.props).some((v) => !!v && typeof v === 'object' && 'type' in v))!;
+    if (button.kind !== 'instance') throw new Error('no linked placement');
+    const prop = Object.keys(button.props).find((k) => { const v = button.props[k]; return !!v && typeof v === 'object' && 'type' in v; })!;
+    const linked = run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: button.id, prop, value: { type: 'url', target: 'https://example.com/preview.html' } });
+    expect(publicationPlan(linked).draftLinks).toHaveLength(1);
+  });
+});

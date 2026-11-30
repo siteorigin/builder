@@ -19,7 +19,7 @@ import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
-import { routeUrl, slugify } from '@shared/routes';
+import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
@@ -8461,6 +8461,12 @@ export class Controller {
     // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
     // page there would take the place of; the server's own answer is checked once it runs (openBuiltPages).
     for (const { from } of liveRedirects(live)) {
+      // A file's old address has no page: nothing may be there, or it would answer in place of the redirect.
+      if (isFileAddress(from)) {
+        const own = publicRoots.flatMap((root) => [join(root, from), join(root, from, 'index.html')].filter((f) => isPlainFile(f) && spelledExactly(root, f)))[0];
+        if (own) return { ok: false, message: `The website has its own file at ${from}, an old address that should send visitors on. Remove or rename the file in static/, or remove the redirect, then export again.`, warnings: warnings() };
+        continue;
+      }
       const file = join(pagesRoot, from, 'index.html');
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);

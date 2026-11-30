@@ -2,6 +2,9 @@
  * Old addresses kept working (SiteDoc.redirects), worked out as the website has them: where each one finally sends
  * visitors, and what keeps one from sending them anywhere.
  *
+ * An old address is a route, or a file's address as another website had it ("/s/brochure.pdf", see isFileAddress).
+ * A file's has no page: the host's rules, or the website's own Node.js server, send it on.
+ *
  * A redirect names a page or a collection entry by ID, so it follows that one's later moves, or another address of the
  * site (`to`). Such an address can be another old address, so one redirect can lead through others (a chain), back to
  * itself (a loop), or to an address nothing has. A chain is followed to its end, so every old address sends visitors
@@ -9,8 +12,8 @@
  */
 import { archivePages } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
-import { validateRoute, validateSegment } from './routes';
-import type { PageDoc, ProjectState, SiteRedirect } from './types';
+import { fileAddressProblem, isFileAddress, validateRoute, validateSegment } from './routes';
+import type { AssetRecord, PageDoc, ProjectState, SiteRedirect } from './types';
 
 /** The most old addresses a chain names on the way (`via`); `hops` counts them all. */
 export const VIA_SHOWN = 10;
@@ -107,19 +110,34 @@ function routeTargetProblem(to: string): string | null {
 /**
  * Why `from` cannot be an old address kept working, or null: Home ("/") never is, and otherwise it may be as deep as
  * an address a redirect leads to, since a category archive's later pages are (/blog/category/news/page/2/), and a
- * collection that moves keeps those working (#1548).
+ * collection that moves keeps those working (#1548). A file's address has rules of its own (fileAddressProblem);
+ * whether a file of the library is there is the project's to say (libraryFileAt).
  */
 export function redirectSourceProblem(from: string): string | null {
   if (from === '/') return 'The Home page address cannot send visitors elsewhere.';
+  if (isFileAddress(from)) return from.slice(1).split('/').length > MAX_SOURCE_DEPTH ? tooDeep : fileAddressProblem(from);
   // The website keeps a page at each one, in a folder per part of it: never more parts than an archive page has.
-  if (from.slice(1, -1).split('/').length > MAX_SOURCE_DEPTH) return `An old address can be at most ${MAX_SOURCE_DEPTH} levels deep.`;
+  if (from.slice(1, -1).split('/').length > MAX_SOURCE_DEPTH) return tooDeep;
   // Nor longer than a page's address can be, so its folder fits where file systems allow.
   if (new TextEncoder().encode(from).length > MAX_SOURCE_BYTES) return 'An old address is too long. Choose a shorter one.';
   return routeTargetProblem(from);
 }
 
+/**
+ * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive
+ * file systems do. An old address there would take the file's place, so none is kept at one.
+ */
+export function libraryFileAt(state: Partial<Pick<ProjectState, 'assets'>>, address: string): AssetRecord | undefined {
+  if (!/^\/assets\//i.test(address)) return undefined;
+  const at = `static${address}`.toLowerCase();
+  return Object.values(state.assets?.assets ?? {}).find((a) => [a?.file, ...(a?.variants ?? []).map((v) => v.file)].some((f) => typeof f === 'string' && f.toLowerCase() === at));
+}
+
 /** The most parts an old address has: a collection's at its deepest (three) and a category archive's later page under it (four more). */
 export const MAX_SOURCE_DEPTH = 7;
+
+/** What an old address with more parts than that is told. */
+const tooDeep = `An old address can be at most ${MAX_SOURCE_DEPTH} levels deep.`;
 
 /** The most bytes an old address has: more than any page's address (four parts of at most 120 bytes) or archive page's. */
 export const MAX_SOURCE_BYTES = 512;
@@ -191,7 +209,7 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   const rules = new Map<string, SiteRedirect>();
   for (const r of list) {
     const key = r.from.toLowerCase();
-    if (redirectSourceProblem(r.from) || pageAt.has(key) || entryAt.has(key) || rules.has(key)) continue;
+    if (redirectSourceProblem(r.from) || pageAt.has(key) || entryAt.has(key) || libraryFileAt(state, r.from) || rules.has(key)) continue;
     // One that leads to a page or an entry that is gone holds nothing, as it always has.
     if (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) continue;
     if (r.entryId !== undefined && !entryById.has(r.entryId)) continue;

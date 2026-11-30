@@ -11,6 +11,9 @@
  * - Netlify serves a page that is there ahead of a rule unless the rule is forced (`301!`), and matches an address with
  *   or without its trailing slash, so one forced rule covers both.
  *
+ * A file's old address ("/s/brochure.pdf") gets one rule, exactly as it is. It has no page of its own, so the rule is
+ * what sends visitors on.
+ *
  * Vercel reads neither: with the host set to Vercel, `vercel.json` beside the project's package.json (and at the root
  * of an exported website) gives it the same rules. Addresses are written as browsers send them (percent-encoded), under
  * the site's sub-path when its public URL has one.
@@ -23,9 +26,10 @@
  *
  * A website built as a Node.js server (SiteDoc.deployTarget) is not served by these hosts' own static serving, so it
  * gets neither redirect file: the server answers each old address with the same HTTP 301 itself, from a route module
- * beside the old address's page (generateRedirectModule).
+ * beside the old address's page (generateRedirectModule), and a file's from the site's server hook
+ * (generateSiteHandle).
  */
-import { routeUrl } from '@shared/routes';
+import { isFileAddress, routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
 import { isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
@@ -69,8 +73,11 @@ function redirectPairs(state: ProjectState): Array<[from: string, to: string]> {
 /** An address as the website has it: under its sub-path, escaped as a browser sends it. */
 const publicPath = (mount: string, route: string) => mount + routeUrl(route);
 
-/** The old address without its trailing slash, which the website also answers at. */
-const withoutSlash = (path: string) => path.replace(/\/$/, '');
+/**
+ * The paths an old address is asked for at, for a host that matches them exactly: a route with its trailing slash and
+ * without, and a file's as it is, the only way its old website answered.
+ */
+const spellings = (from: string, path: string): string[] => (isFileAddress(from) ? [path] : [path, path.replace(/\/$/, '')]);
 
 /**
  * The site's `_redirects`, for the host it names (see the top of this file): null while it keeps no old address.
@@ -86,7 +93,7 @@ export function generateHostRedirects(state: ProjectState): string | null {
   const lines = pairs.flatMap(([from, to]) => {
     const source = publicPath(mount, from);
     const target = isExternalRedirect(to) ? to : publicPath(mount, to);
-    return netlify ? [`${source} ${target} 301!`] : [`${source} ${target} 301`, `${withoutSlash(source)} ${target} 301`];
+    return netlify ? [`${source} ${target} 301!`] : spellings(from, source).map((s) => `${s} ${target} 301`);
   });
   const header = [
     '# Old addresses of this website, each sent on to where it is now with a permanent redirect (HTTP 301).',
@@ -141,11 +148,11 @@ export function generateVercelConfig(state: ProjectState): string | null {
     { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
   ];
   if (!pairs.length) return JSON.stringify({ headers }, null, '\t') + '\n';
-  // Vercel matches the address as given, so each old address has a rule with its trailing slash and one without.
+  // Vercel matches the address as given, so each old address has a rule for each way it is asked for (spellings).
   const redirects = pairs.flatMap(([from, to]) => {
     const source = publicPath(mount, from);
     const destination = isExternalRedirect(to) ? to : publicPath(mount, to);
-    return [source, withoutSlash(source)].map((s) => ({ source: s, destination, statusCode: 301 }));
+    return spellings(from, source).map((s) => ({ source: s, destination, statusCode: 301 }));
   });
   return JSON.stringify({ headers, redirects }, null, '\t') + '\n';
 }

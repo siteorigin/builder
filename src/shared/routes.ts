@@ -10,6 +10,18 @@ import { SITE_ICON_FILES } from './site-icons';
  */
 const RESERVED = new Set(['_app', 'assets', 'api', '__data.json', 'sitemap.xml', 'robots.txt', 'favicon.svg', '_siteorigin', 'llms.txt', 'llms-full.txt', 'rss.xml', '_redirects', '_headers', 'vercel.json', ...SITE_ICON_FILES]);
 
+/**
+ * Files the website writes at its root that a file's old address (isFileAddress) can't take, beside RESERVED: the
+ * not-found page, the sitemap, the feed and the licences of the fonts it serves.
+ */
+const RESERVED_ROOT_FILES = new Set(['404.html', 'font-licenses.txt']);
+
+/**
+ * Names no part of a file's old address can have, at any depth: the file a folder's page is built as
+ * (`/services/index.html` is `/services/`), its Markdown copy (shared/llms.ts), and SvelteKit's data files.
+ */
+const RESERVED_FILE_NAMES = new Set(['index.html', 'index.html.md', '__data.json']);
+
 /** Names of the home page's and the not-found page's files (`build/index.html`, `build/404.html`), which a page at that address alone cannot be built beside. */
 const ROOT_FILES = new Set(['index', '404']);
 
@@ -234,6 +246,58 @@ export function validateRoute(route: string): string | null {
   if (segments.length === 1 && ROOT_FILES.has(segments[0])) return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
   if (RESERVED.has(segments[0]) || segments[0].startsWith('_')) return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
   return null;
+}
+
+/** A last part that names a file: a name, a dot, and an extension of up to ten letters and digits, a letter among them. */
+const FILE_NAME = /[^/]\.(?=[0-9]*[a-z])[a-z0-9]{1,10}$/i;
+
+/** The longest a file's old address may be as a browser sends it: short enough for a host's rule (Cloudflare Pages ignores a line over 1000 characters). */
+const FILE_ADDRESS_BYTES = 450;
+
+/**
+ * Whether `address` is a file's, as an old website had it ("/about.html", "/s/Brochure 2025.pdf"): its last part has
+ * an extension and no slash follows it. No page has such an address, so only an old address kept working can be one.
+ */
+export const isFileAddress = (address: string): boolean => address.startsWith('/') && FILE_NAME.test(address);
+
+/**
+ * A file's old address as someone may type or paste it, or null when `input` names no file. Hosts match it exactly, so
+ * it keeps its capitals, spaces and underscores, and its letters as they are spelled (an accent typed apart stays
+ * apart, as the old link asks for it): only the browser's escapes are decoded, and extra slashes dropped, one after the
+ * file's name included.
+ */
+export function normalizeFileAddress(input: string): string | null {
+  const parts = input
+    .trim()
+    .split('/')
+    .filter(Boolean)
+    .map(decodeSegment);
+  const address = `/${parts.join('/')}`;
+  return isFileAddress(address) ? address : null;
+}
+
+/**
+ * Why a file's old address (isFileAddress) can't be kept working, or null. Each part holds letters and digits of any
+ * script, spaces, hyphens, underscores, dots and tildes: nothing a host reads as part of a rule. None starts with a
+ * dot or starts or ends with a space, and none is one of the website's own.
+ */
+export function fileAddressProblem(address: string): string | null {
+  const segments = address.slice(1).split('/');
+  for (const seg of segments) {
+    if (!seg) return 'An address cannot have an empty part between two slashes.';
+    if (seg.startsWith('.')) return `"${seg}" can’t be part of an old file address: it starts with a dot.`;
+    if (!/^(?! )[\p{L}\p{M}\p{Nd} _.~-]+(?<! )$/u.test(seg))
+      return `"${seg}" can’t be part of an old file address: use only letters, numbers, spaces, hyphens, underscores, dots and tildes.`;
+  }
+  const first = segments[0].toLowerCase();
+  const lower = segments.map((s) => s.toLowerCase());
+  const own =
+    first.startsWith('_') ||
+    (segments.length > 1 && first === 'api') ||
+    lower.some((s) => RESERVED_FILE_NAMES.has(s)) ||
+    (segments.length === 1 && (RESERVED.has(first) || RESERVED_ROOT_FILES.has(first)));
+  if (own) return `The address "${address}" is kept for the website’s own files. Choose another.`;
+  return new TextEncoder().encode(routeUrl(address)).length > FILE_ADDRESS_BYTES ? 'An old address is too long. Choose a shorter one.' : null;
 }
 
 /**
