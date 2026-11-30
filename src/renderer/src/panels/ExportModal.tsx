@@ -850,7 +850,7 @@ export function ExportModal() {
     : awaiting
       ? aiAwaiting('export')
       : aiChanging('export');
-  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.' : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
+  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -884,7 +884,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
+    if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -1001,6 +1001,9 @@ export function ExportModal() {
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
   const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
   const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp;
+  // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
+  const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
+  const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
   const cardState = (kind: ExportKind) => (busy === kind ? ' is-running' : '');
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1138,12 +1141,12 @@ export function ExportModal() {
           </span>
         </span>
       </button>
-      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || blocked || undefined} aria-describedby={blockedBy.join(' ') || undefined} onClick={() => void run('source')}>
+      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || sourceUnavailable || undefined} aria-describedby={sourceBlockedBy.join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
             <strong>Editable project, for a developer</strong>
-            {cardEnd('source', blocked)}
+            {cardEnd('source', sourceUnavailable)}
           </span>
           {publishedOnly ? (
             <>
@@ -1392,7 +1395,7 @@ export function ExportModal() {
                     <span className="export-blocker-text" id="export-draft-links-summary">
                       <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
                       <span>
-                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && ' The editable project can still be exported.'}
+                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
                       </span>
                     </span>
                     {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}

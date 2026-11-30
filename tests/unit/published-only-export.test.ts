@@ -70,7 +70,7 @@ const MENU = 'static/assets/menu-4d5e6f7a.pdf';
  * that records where it was taken, and links to a menu; a draft page shows a sketch; a draft entry beside a published
  * one; and a PDF nothing uses.
  */
-async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean } = {}) {
+async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; files?: Record<string, string> } = {}) {
   const dir = temp('project');
   const svg = (label: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`);
   const bytes: Record<string, Buffer> = { [CROPPED]: svg('cropped'), [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'), [PHOTO]: geotaggedJpeg(), [SKETCH]: svg('sketch'), [SPARE]: Buffer.from('%PDF-1.4 spare'), [MENU]: Buffer.from('%PDF-1.4 menu') };
@@ -97,11 +97,13 @@ async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean
     { type: 'collection.create', collectionId: 'books' },
     { type: 'entry.create', collectionId: 'books', entryId: 'en_live1', title: 'Out now', publishedAt: '2026-01-12', draft: false },
     { type: 'entry.create', collectionId: 'books', entryId: 'en_draft1', title: 'Coming in spring', publishedAt: '2026-01-13', draft: true },
-    ...(opts.draftLink ? [{ type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' }, { type: 'node.setContent' as const, owner: home, nodeId: 'n_soon', field: 'link', value: { type: 'page' as const, target: 'pg_winter01' } }] : [])
+    ...(opts.draftLink ? [{ type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' }, { type: 'node.setContent' as const, owner: home, nodeId: 'n_soon', field: 'link' as const, value: { type: 'page' as const, target: 'pg_winter01' } }] : [])
   ]).state;
   if (opts.contentMode) state = { ...state, manifest: { ...state.manifest, editingMode: 'content' } };
+  // The draft was published once: an earlier export delivered its address.
+  state = { ...state, published: { pages: { '/': state.site.homePageId, '/winter-stock-preview/': 'pg_winter01' }, entries: {} } };
   await (await ProjectSession.create(dir, state)).close();
-  for (const [rel, data] of Object.entries(bytes)) {
+  for (const [rel, data] of [...Object.entries(bytes), ...Object.entries(opts.files ?? {})]) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), data);
   }
@@ -124,6 +126,8 @@ describe('exporting the editable project with published content only (#2140)', (
       expect(text.includes('Coming in spring'), rel).toBe(false);
       expect(text.includes('Winter stock preview'), rel).toBe(false);
       expect(text.includes('confidential whiteboard'), rel).toBe(false);
+      expect(text.includes('pg_winter01'), rel).toBe(false);
+      expect(text.includes('en_draft1'), rel).toBe(false);
     }
     // Only the files the website uses, cropped as it shows them; nothing held aside for an opening to put back.
     expect(filesIn(join(out, 'static/assets')).sort()).toEqual(['menu-4d5e6f7a.pdf', 'porch-6a7b8c9d.jpg', 'team-5e6f7a8b.svg']);
@@ -156,6 +160,36 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(await reopened.fileDiagnostics()).toEqual([]);
     expect(reopened.snapshot()!.conflicts).toEqual([]);
     expect(existsSync(join(out, ORIGINAL))).toBe(false);
+  });
+
+  it('leaves out a copy an editor left beside a draft’s document', async () => {
+    const { c, dir } = await privateProject();
+    writeFileSync(join(dir, 'siteorigin/pages/pg_winter01.json.bak'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));
+    const complete = join(temp('out'), 'complete');
+    expect((await c.exportSourceTo(complete, 'folder')).ok).toBe(true);
+    // The complete export copies it as the project has it.
+    expect(existsSync(join(complete, 'siteorigin/pages/pg_winter01.json.bak'))).toBe(true);
+    const out = join(temp('out'), 'handoff');
+    expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
+    expect(filesIn(join(out, 'siteorigin')).filter((f) => f.includes('pg_winter01'))).toEqual([]);
+  });
+
+  it('stops, delivering nothing, when the website uses a cropped picture’s original by its path', async () => {
+    const { c } = await privateProject({ files: { 'static/extra.css': `.hero { background: url(/assets/team-1a2b3c4d.svg); }\n` } });
+    const out = join(temp('out'), 'handoff');
+    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.message).toBe('The website uses the original of Team photo from before it was cropped or rotated (static/assets/team-1a2b3c4d.svg), so the published content would still carry it. Change what uses team-1a2b3c4d.svg to the edited picture, then export again.');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('stops, delivering nothing, when a route file of the author’s own answers at a draft’s address', async () => {
+    const { c } = await privateProject({ files: { 'src/routes/winter-stock-preview/+server.js': 'export const GET = () => new Response("Winter prices");\n' } });
+    const out = join(temp('out'), 'handoff');
+    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.message).toMatch(/^src\/routes\/winter-stock-preview\/\+server\.js answers at \/winter-stock-preview\/, the address of the draft .*so the published content would still carry it\. Remove or move the file, then export again\.$/);
+    expect(existsSync(out)).toBe(false);
   });
 
   it('keeps everything in the complete export, as before', async () => {
@@ -194,6 +228,7 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(sourceExportOptions({})).toEqual({});
     expect(sourceExportOptions({ publishedOnly: true })).toEqual({ publishedOnly: true });
     expect(sourceExportOptions({ publishedOnly: false })).toEqual({});
-    for (const bad of ['published', 1, [], { publishedOnly: 'yes' }, { publishedOnly: true, extra: 1 }]) expect(sourceExportOptions(bad), JSON.stringify(bad)).toBeNull();
+    expect(sourceExportOptions(null)).toEqual({});
+    for (const bad of ['published', 1, [], new Map([['publishedOnly', true]]), { publishedOnly: 'yes' }, { publishedOnly: true, extra: 1 }]) expect(sourceExportOptions(bad), String(bad)).toBeNull();
   });
 });

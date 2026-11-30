@@ -453,6 +453,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('holds back the published-only editable export, as the website, while a published page links to a draft (#2140)', async () => {
+    await open(1480, 920, { quiet: true, state: draftLinked, bridge: SOURCE_BRIDGE });
+    const card = page.locator('.export-card.secondary');
+    expect(await card.getAttribute('aria-disabled')).toBeNull();
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await card.getAttribute('aria-disabled')).toBe('true');
+    expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
+    expect(await page.locator('#export-draft-links-summary').innerText()).toContain('They stop the editable project with published content only too.');
+    await card.dispatchEvent('click');
+    expect(await page.evaluate('window.__sourceCalls.length')).toBe(0);
+    // Turned off, the complete project goes as before.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder",null]']);
+  });
+
   it('names a Site search that asks SearchSocket with no address before the export, leading to Site search (#1903)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const state = applyOperations(blank, [{ type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'site.search' }, { type: 'site.update', search: { provider: 'searchsocket' } } as EditOperation]).state;

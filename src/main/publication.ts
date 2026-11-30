@@ -20,7 +20,7 @@
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
@@ -46,6 +46,7 @@ import {
   importSpecifiers,
   isGeneratedReadme,
   leaveOutDrafts,
+  libraryAssetFiles,
   missingAssetsStop,
   missingWebsiteAssets,
   ownNotFoundFileStop,
@@ -324,17 +325,31 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
         ? `${withheld.file} is served at ${withheld.route} as the Markdown copy of the draft ${withheld.draft}, so the published content would still carry it. Remove or move the file, then export again.`
         : `${withheld.file} is served at ${withheld.route}, the address of the draft ${withheld.draft}, so the published content would still carry it. Remove or move the file, then export again.`
     );
+  // A copy an editor left beside a file (a draft page's document saved as `.bak`, say) carries what it said.
+  for (const rel of await stagedFiles(dir)) if (EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
   const live = publishedState(state);
   const shown = publicationState(state);
-  let projected: ProjectState = state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown;
+  const cleaned = await withoutEditorMarkers(state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown);
+  if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`);
+  let projected = cleaned.state;
   await leaveOutDrafts(dir, live, projected);
   await settleServerHook(dir);
   await settlePageModules(dir);
+  const atDraft = await draftAddressFileStop(dir, state, live, 'the published content would still carry it', 'export again');
+  if (atDraft) return stop(atDraft);
   // The files of every record the documents still name stay, a cropped picture's source apart: it is no file of theirs.
   const text = namingDocsText(projected);
   const keep = new Set(Object.values(projected.assets.assets).flatMap((a) => (text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : [])));
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected, keep);
+  // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
+  // carries one: the author changes that use first.
+  const shownFiles = new Set([...libraryAssetFiles(projected)].map((f) => f.toLowerCase()));
+  for (const a of Object.values(projected.assets.assets)) {
+    const source = a.edit?.source.file;
+    if (typeof source !== 'string' || shownFiles.has(source.toLowerCase()) || !(await fs.lstat(join(dir, source)).then((st) => st.isFile(), () => false))) continue;
+    return stop(`The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`);
+  }
   const photos = await cleanWebsitePhotos(dir, projected, credits);
   const media = await cleanWebsiteMedia(dir, projected);
   const unclean = uncleanableMessage(photos, media, 'the published content');
@@ -342,7 +357,33 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   await shipFeedSizes(dir, projected);
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
+  // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
+  for (const rel of await stagedFiles(dir)) if (rel.startsWith('siteorigin/') && snapshotPlace(rel).kind !== 'tree') await fs.rm(join(dir, rel), { force: true });
   return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
+}
+
+/**
+ * Why a copy whose generated files are `live`'s cannot go out, or null: a route file the generator does not own (one of
+ * the author's own beside a draft's page, or a page it no longer lists as its own) would still answer at an address
+ * kept back, or a layout of the author's own would show around the website's page there. A route group's folder
+ * (`(shop)`) is no part of the address. An archive's own page at such an address, or an old address's kept working
+ * there, is the generator's; any other route file there is not. `consequence` and `again` finish the sentence.
+ */
+async function draftAddressFileStop(dir: string, state: ProjectState, live: ProjectState, consequence: string, again: string): Promise<string | null> {
+  const owned = new Set(Object.keys((JSON.parse((await readIfExists(join(dir, 'siteorigin/generated-manifest.json'))) ?? '{}') as { files?: Record<string, string> }).files ?? {}));
+  const answering = new Map<string, string[]>();
+  for (const f of await stagedFiles(dir)) {
+    const m = /^src\/routes\/(?:(.*)\/)?\+(?:page|server)\b[^/]*$/.exec(f);
+    if (!m) continue;
+    const url = `/${(m[1] ?? '').split('/').filter((seg) => seg && !/^\(.*\)$/.test(seg)).join('/')}/`.replace(/^\/\/$/, '/').toLowerCase();
+    answering.set(url, [...(answering.get(url) ?? []), f]);
+  }
+  for (const { route, draft, answered } of withheldRoutes(state, live)) {
+    const file = (answering.get(redirectKey(route)) ?? []).find((f) => !answered || !owned.has(f));
+    if (file) return `${file} answers at ${route}, the address of the draft ${draft}, so ${consequence}. Remove or move the file, then ${again}.`;
+  }
+  const around = await answeredAddressFile(dir, state, live);
+  return around ? `${around.file} is at ${around.route}, the address of the draft ${around.draft}, so ${consequence}. Remove or move the file, then ${again}.` : null;
 }
 
 export type Projection = { ok: true; state: ProjectState; files: PublicationFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
@@ -430,25 +471,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   await leaveOutDrafts(dir, live, projected);
   await settleServerHook(dir);
   await settlePageModules(dir);
-  // A route file the generator does not own (one of the author's own beside a draft's page, or a page it no longer
-  // lists as its own) would still answer at an address kept back.
-  // A route group's folder (`(shop)`) is no part of the address. An archive's own page at such an address, or an old
-  // address's kept working there, is the generator's; any other route file there is not.
-  const owned = new Set(Object.keys((JSON.parse((await readIfExists(join(dir, 'siteorigin/generated-manifest.json'))) ?? '{}') as { files?: Record<string, string> }).files ?? {}));
-  const answering = new Map<string, string[]>();
-  for (const f of await stagedFiles(dir)) {
-    const m = /^src\/routes\/(?:(.*)\/)?\+(?:page|server)\b[^/]*$/.exec(f);
-    if (!m) continue;
-    const url = `/${(m[1] ?? '').split('/').filter((seg) => seg && !/^\(.*\)$/.test(seg)).join('/')}/`.replace(/^\/\/$/, '/').toLowerCase();
-    answering.set(url, [...(answering.get(url) ?? []), f]);
-  }
-  for (const { route, draft, answered } of withheldRoutes(state, live)) {
-    const file = (answering.get(redirectKey(route)) ?? []).find((f) => !answered || !owned.has(f));
-    if (file) return stop(`${file} answers at ${route}, the address of the draft ${draft}, so publishing the website would publish it there. Remove or move the file, then prepare the publication again.`);
-  }
-  // Nor may a layout of the author's own show around the website's page at such an address.
-  const around = await answeredAddressFile(dir, state, live);
-  if (around) return stop(`${around.file} is at ${around.route}, the address of the draft ${around.draft}, so publishing the website would publish it there. Remove or move the file, then prepare the publication again.`);
+  const atDraft = await draftAddressFileStop(dir, state, live, 'publishing the website would publish it there', 'prepare the publication again');
+  if (atDraft) return stop(atDraft);
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
   const credits = await variantCredits(dir, projected);
