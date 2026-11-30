@@ -22,7 +22,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { contentModeRefusal } = await import('@engine/content-mode');
 const { liveSnapshot } = await import('@shared/live/snapshot');
-const { isCanonicalPath, newestStoredVersion, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
+const { isCanonicalPath, foreignDocument, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { docChanges } = await import('../../src/main/project/turn-review');
 const { copyProjectSource, isHandoverNote } = await import('../../src/main/export');
@@ -85,7 +85,10 @@ describe('the handover note on disk', () => {
     }
     expect((await readState(dir)).handover).toEqual(noted.handover);
     writeFileSync(join(dir, HANDOVER_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, note: NOTE }));
-    expect(await newestStoredVersion(dir)).toBe(SCHEMA_VERSION + 1);
+    expect(await foreignDocument(dir)).toEqual({ path: HANDOVER_FILE, version: SCHEMA_VERSION + 1 });
+    await expect(readState(dir)).rejects.toThrow(/siteorigin\/handover\.json is in format/);
+    writeFileSync(join(dir, HANDOVER_FILE), JSON.stringify({ note: NOTE }));
+    await expect(readState(dir)).rejects.toThrow(/siteorigin\/handover\.json has no schema version/);
     writeFileSync(join(dir, HANDOVER_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: ['not', 'text'] }));
     await expect(readState(dir)).rejects.toThrow(ProjectFormatError);
     await expect(readState(dir)).rejects.toThrow(/siteorigin\/handover\.json is not a handover note/);
