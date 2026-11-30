@@ -288,6 +288,13 @@ describe('where a moved page is listed (#2294)', () => {
     expect(titles(moveTo(listed(), 'pg_gardens', '/lookbook/kitchens/gardens/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Gardens', 'Baths', 'Contact', 'Work']);
   });
 
+  it('lists the pages it carries after it, even one listed before it', () => {
+    const s = listed();
+    s.site.pageOrder = ['pg_winter01', ...s.site.pageOrder.filter((id) => id !== 'pg_winter01')];
+    // Winter, listed before Spring, stays before it.
+    expect(titles(moveTo(s, 'pg_kitchens', '/kitchens/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Kitchens', 'Winter', 'Spring', 'Contact', 'Work']);
+  });
+
   it('keeps a page that stays in its section where it is listed', () => {
     const s = listed();
     expect(moveTo(s, 'pg_baths', '/lookbook/bathrooms/').site.pageOrder).toEqual(s.site.pageOrder);

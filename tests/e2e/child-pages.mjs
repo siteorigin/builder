@@ -112,7 +112,7 @@ try {
   const firstExport = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), join(WORK, 'export-first')), 300000, 'First export');
   assert.equal(firstExport.ok, true, `the first export succeeds: ${firstExport.message}`);
 
-  step('move Kitchens into Work from its page settings: Move under lists it in Work, the menu stays as it was');
+  step('move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was');
   const work = await apply([{ type: 'page.create', title: 'Work', route: '/work/', starter: 'intro' }], 'Add page Work');
   assert.equal(work.ok, true);
   const workId = work.results[0].pageId;
@@ -127,12 +127,7 @@ try {
   assert.match(await workChoice.innerText(), /\/work\/kitchens\//);
   await workChoice.click();
   await eventually(async () => assert.equal((await pageBy('Kitchens')).route, '/work/kitchens/', 'Kitchens moves into Work'));
-  // Its place in the page order is unchanged, before Work: Pages says so and offers to list it under Work.
-  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Work']));
-  assert.match(await pageRow('Kitchens').innerText(), /Listed apart from Work/);
-  await pageRow('Kitchens').hover();
-  await pageRow('Kitchens').getByRole('button', { name: 'Kitchens options' }).click();
-  await win.getByRole('menuitem', { name: 'Move under Work' }).click();
+  // The move lists it in Work's section too (#2294), so Pages draws it there straight away.
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, in Work');
   const after = await menuRows();

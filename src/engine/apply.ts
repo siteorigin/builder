@@ -40,7 +40,7 @@ import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { pageParents, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
+import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
@@ -1623,7 +1623,9 @@ function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[
   if (!moves.length || parent === was[0]) return;
   const moving = new Set(moves.map((m) => m.pageId));
   const order = state.site.pageOrder;
-  const block = order.filter((id) => moving.has(id));
+  // Each page of the branch after the page it is inside, even one listed before it, the rest in their order.
+  const branch = Object.fromEntries(moves.map((m) => [m.pageId, state.pages[m.pageId]]));
+  const block = pageRows(branch, order.filter((id) => moving.has(id))).map((r) => r.id);
   const rest = order.filter((id) => !moving.has(id));
   // Out to a section it was inside (or the top level): after the section it left at that level. Into another page:
   // at the end of that page's section.

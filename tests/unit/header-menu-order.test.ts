@@ -275,7 +275,8 @@ describe('the header menu order setting (#749)', () => {
       let s = following();
       s = apply(s, [{ type: 'page.update', pageId: 'pg_kitchens', route: '/kitchens/' }, { type: 'page.update', pageId: 'pg_baths001', route: '/baths/' }]);
       s = apply(s, [{ type: 'page.remove', pageId: 'pg_lookbook' }]);
-      expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Kitchens', 'Baths']);
+      // Each page taken out of Lookbook is listed straight after it (#2294), so Baths, taken out last, comes first.
+      expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Baths', 'Kitchens']);
       // Said outright, so a list whose rows go under the one above by default still shows it at the top level.
       for (const label of ['Kitchens', 'Baths']) expect(links(s).find((l) => l.label === label)!.sub).toBe(false);
     });
