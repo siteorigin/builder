@@ -53,6 +53,12 @@ export function mentionQuery(text: string, caret: number | null): MentionQuery |
   return { start: at, end: caret, query };
 }
 
+/**
+ * Whether the menu shows for what is typed: always with rows to choose from. With none, only one short word says that
+ * nothing matches; words with a space in them, or a long run such as a package name, were not a name after all.
+ */
+export const mentionMenuShows = (query: string, rows: number): boolean => rows > 0 || (query.length <= LOOSE_QUERY && !/\s/.test(query));
+
 export type MentionGroup = 'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents';
 
 /** One row of the menu: what it names, how it reads, and the item it writes in. */
@@ -80,12 +86,13 @@ const words = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 function rank(q: string[], label: string, detail: string): number | null {
   if (!q.length) return 2;
   const name = fold(label).replace(/\s+/g, ' ').trim();
+  const phrase = q.join(' ');
+  if (name.startsWith(phrase)) return 0;
+  // A long run of words is a long title being typed, or the message going on after an `@`: Enter must not replace that.
+  // Decided before any word is looked for, so a long paste costs one comparison a row.
+  if (phrase.length > LOOSE_QUERY) return null;
   const hay = `${name} ${fold(detail)}`;
   if (!q.every((w) => hay.includes(w))) return null;
-  const phrase = q.join(' ');
-  // A long run of words is a long title being typed, or the message going on after an `@`: Enter must not replace that.
-  if (phrase.length > LOOSE_QUERY && !name.startsWith(phrase)) return null;
-  if (name.startsWith(phrase)) return 0;
   return name.split(/[\s\-_/.,:·()]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
 }
 
