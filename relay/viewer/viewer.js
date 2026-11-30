@@ -117,8 +117,31 @@ let socket = null;
 let socketId = 0;
 /** Bumped whenever the guest's access may have changed under it (a dropped socket, an ending), so late work stops. */
 let grant = 0;
-/** @type {{ role: 'viewer' | 'collaborator'; projectName: string; guestExpiresAt: number | null } | null} */
+/** @typedef {'viewer' | 'copy-editor' | 'collaborator'} Role */
+/** @type {{ role: Role; projectName: string; guestExpiresAt: number | null } | null} */
 let guest = null;
+/**
+ * What each role is called and told: `panel` in the phone's view options, `live` after "you’re watching <site>", and for
+ * the roles that can edit, `handoff` (how to, under How to edit) and `gained` (said when the host gives the role).
+ * @type {Record<Role, { label: string; panel: string; live: string; handoff?: string; gained?: string }>}
+ */
+const ROLES = {
+  viewer: { label: 'Viewer', panel: 'You’re watching as a viewer.', live: '' },
+  'copy-editor': {
+    label: 'Copy editor',
+    panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Builder.',
+    live: ' as a copy editor, and can change its words and pictures',
+    handoff: 'Open this invite link in SiteOrigin Builder on your computer to change the words and pictures on the site’s pages. This page only shows the preview.',
+    gained: 'You can now change the words and pictures on this site’s pages. How to edit says how.'
+  },
+  collaborator: {
+    label: 'Collaborator',
+    panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.',
+    live: ' as a collaborator, and can edit it with the host',
+    handoff: 'Open this invite link in SiteOrigin Builder on your computer to edit the site with the host. This page only shows the preview.',
+    gained: 'You can now edit this site with the host. How to edit says how.'
+  }
+};
 let sessionExpiresAt = 0;
 /** The relay's clock at a moment of ours, so deadlines count down without trusting this device's clock. */
 let clock = { relayNow: 0, at: 0 };
@@ -398,7 +421,7 @@ function onStatus(frame) {
       settle();
       pastDeadline = false;
       const before = guest?.role;
-      guest = { role: frame.role === 'collaborator' ? 'collaborator' : 'viewer', projectName: String(frame.projectName ?? ''), guestExpiresAt: typeof frame.guestExpiresAt === 'number' ? frame.guestExpiresAt : null };
+      guest = { role: Object.hasOwn(ROLES, frame.role) ? frame.role : 'viewer', projectName: String(frame.projectName ?? ''), guestExpiresAt: typeof frame.guestExpiresAt === 'number' ? frame.guestExpiresAt : null };
       sessionExpiresAt = Number(frame.sessionExpiresAt) || 0;
       anchorClock(frame.now);
       wasAdmitted = true;
@@ -407,11 +430,13 @@ function onStatus(frame) {
       setPhase('admitted');
       // The host's notes are read on coming in, and again on coming back: changes may have been missed meanwhile.
       if (!notesList || back) void loadNotes();
-      // A guest who becomes a collaborator is told they can edit; the bar's "How to edit" says how.
-      if (guest.role === 'collaborator' && before !== 'collaborator') {
-        if (before) announce('You can now edit this site with the host. How to edit says how.');
-        // On a phone the way to edit is in the view options: their button carries a dot until it is opened.
-        ui.barMore.dataset.attention = 'true';
+      // A guest given a role that edits is told what they can now do; the bar's "How to edit" says how.
+      const { gained } = ROLES[guest.role];
+      if (gained && before !== guest.role) {
+        if (before) announce(before === 'collaborator' ? 'You can now change only the words and pictures on this site’s pages. How to edit says how.' : gained);
+        // On a phone the way to edit is in the view options: their button carries a dot until it is opened. A change
+        // between the roles that edit puts nothing new there.
+        if (!before || before === 'viewer') ui.barMore.dataset.attention = 'true';
       }
       return;
     }
@@ -989,7 +1014,7 @@ function renderTime() {
 /** The phone panel's line about the guest's role, and the time they have. */
 function renderRole(/** @type {string} */ time) {
   if (!guest) return;
-  const role = guest.role === 'collaborator' ? 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.' : 'You’re watching as a viewer.';
+  const role = ROLES[guest.role].panel;
   ui.panelRole.textContent = time ? `${role} ${time}` : role;
 }
 
@@ -1202,17 +1227,20 @@ const ROOM = {
 
 function renderRoom() {
   if (!guest) return;
-  const collaborator = guest.role === 'collaborator';
+  const { label, live, handoff } = ROLES[guest.role];
+  const canEdit = Boolean(handoff);
   ui.title.textContent = guest.projectName;
-  ui.role.textContent = collaborator ? 'Collaborator' : 'Viewer';
+  ui.role.textContent = label;
   ui.role.dataset.role = guest.role;
-  ui.openInBuilder.hidden = !collaborator;
+  ui.openInBuilder.hidden = !canEdit;
+  // Instructions left open follow the role the host has changed.
+  if (handoff) ui.handoffText.textContent = handoff;
   const state = roomState();
   // Instructions for editing have no place over an ending or for a guest who can no longer edit. Focus that was in
   // them, or on their button, goes to the nearest thing still there.
   const held = ui.handoff.contains(document.activeElement) || document.activeElement === ui.openInBuilder;
-  if (!collaborator) delete ui.barMore.dataset.attention;
-  if ((!collaborator || state === 'time-up') && (!ui.handoff.hidden || (held && ui.openInBuilder.hidden))) {
+  if (!canEdit) delete ui.barMore.dataset.attention;
+  if ((!canEdit || state === 'time-up') && (!ui.handoff.hidden || (held && ui.openInBuilder.hidden))) {
     closeHandoff(false);
     if (held && started) (ui.barMore.offsetParent ? ui.barMore : ui.title).focus({ preventScroll: true });
   }
@@ -1252,20 +1280,21 @@ function renderRoom() {
     else if (!veil && focusWasInVeil) ui.title.focus({ preventScroll: true });
     veilShown = shown;
   }
-  ui.siteRole.hidden = !collaborator;
-  announceState(state === 'live' ? `Live: you’re watching ${guest.projectName}${collaborator ? ' as a collaborator, and can edit it with the host' : ''}.` : state === 'host-away' ? ui.hostNote.textContent : `${veil?.title}. ${veil?.text}`);
+  ui.siteRole.hidden = !canEdit;
+  ui.siteRole.textContent = label;
+  announceState(state === 'live' ? `Live: you’re watching ${guest.projectName}${live}.` : state === 'host-away' ? ui.hostNote.textContent : `${veil?.title}. ${veil?.text}`);
   layout();
 }
 
 // ---------------------------------------------------------------------------
-// The handoff to the desktop app, for collaborators
+// The handoff to the desktop app, for the roles that edit
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let copiedTimer;
 
 /** @param {boolean} [moveFocus] */
 function showHandoff(moveFocus = false) {
-  ui.handoffText.textContent = 'Open this invite link in SiteOrigin Builder on your computer to edit the site with the host. This page only shows the preview.';
+  ui.handoffText.textContent = (guest && ROLES[guest.role].handoff) || '';
   ui.handoffLink.value = config.inviteLink;
   ui.handoffCopy.textContent = 'Copy link';
   clearTimeout(copiedTimer);

@@ -420,12 +420,12 @@ p {
 }
 
 /* A role is a fact, not a control or a choice: a ring, so blue stays for what is selected or can be pressed. */
-.badge:is([data-role='viewer'], [data-role='collaborator']) {
+.badge:is([data-role='viewer'], [data-role='copy-editor'], [data-role='collaborator']) {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
-.badge[data-role='collaborator'] {
+.badge:is([data-role='copy-editor'], [data-role='collaborator']) {
   color: var(--text);
 }
 

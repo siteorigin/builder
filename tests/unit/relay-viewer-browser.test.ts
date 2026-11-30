@@ -101,7 +101,7 @@ async function ask(s: Scene, name = 'Ann') {
 }
 
 /** The host lets the guest in; resolves once the frame shows the host's site. */
-async function admit(s: Scene, guestId: string, role: 'viewer' | 'collaborator' = 'viewer', guestExpiresAt: number | null = null) {
+async function admit(s: Scene, guestId: string, role: 'viewer' | 'copy-editor' | 'collaborator' = 'viewer', guestExpiresAt: number | null = null) {
   s.host.send('host-to-relay', { type: 'guest:admit', guestId, role, guestExpiresAt });
   await s.host.next('room:roster');
   await s.tab.waitForSelector('#connection[data-state="live"]');
@@ -472,6 +472,47 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.inputValue('#handoff-link')).toBe(`${origin}/s/${s.room.roomId}`);
       await s.tab.click('#handoff-copy');
       expect(await s.tab.evaluate<string>(`navigator.clipboard.readText()`)).toBe(`${origin}/s/${s.room.roomId}`);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('follows the host making a guest a copy editor, and back, in the badge, the panel and How to edit (#2183)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      await admit(s, guestId);
+      expect(await s.tab.isVisible('#copy-invite')).toBe(false);
+      const said = () => s.tab.textContent('#announce');
+      const setRole = (role: 'viewer' | 'copy-editor' | 'collaborator') => s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role });
+
+      setRole('copy-editor');
+      await expect.poll(() => s.tab.textContent('#role')).toBe('Copy editor');
+      expect(await s.tab.getAttribute('#role', 'data-role')).toBe('copy-editor');
+      expect(await s.tab.textContent('#site-role')).toBe('Copy editor');
+      expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re a copy editor: you can change the words and pictures/);
+      await expect.poll(said).toContain('You can now change the words and pictures');
+      await s.tab.click('#copy-invite');
+      expect(await s.tab.isVisible('#handoff')).toBe(true);
+      expect(await s.tab.textContent('#handoff-text')).toContain('change the words and pictures');
+      expect(await s.tab.inputValue('#handoff-link')).toBe(`${origin}/s/${s.room.roomId}`);
+
+      // The open instructions follow the role they are about.
+      setRole('collaborator');
+      await expect.poll(() => s.tab.textContent('#role')).toBe('Collaborator');
+      expect(await s.tab.textContent('#site-role')).toBe('Collaborator');
+      expect(await s.tab.textContent('#handoff-text')).toContain('edit the site with the host');
+      await expect.poll(said).toContain('You can now edit this site with the host');
+      setRole('copy-editor');
+      await expect.poll(() => s.tab.textContent('#handoff-text')).toContain('change the words and pictures');
+      await expect.poll(said).toContain('You can now change only the words and pictures');
+      expect(await s.tab.isVisible('#handoff')).toBe(true);
+
+      setRole('viewer');
+      await expect.poll(() => s.tab.textContent('#role')).toBe('Viewer');
+      expect(await s.tab.isVisible('#handoff')).toBe(false);
+      expect(await s.tab.isVisible('#copy-invite')).toBe(false);
+      expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re watching as a viewer\./);
     } finally {
       await s.done();
     }
