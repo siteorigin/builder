@@ -16,7 +16,7 @@ import { isCollectionLoop } from '@shared/types';
 import { archiveTerms, hasArchiveLayout } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
 import { collectionKind, hasArchivePages, isDraftEntry } from '@shared/collections';
-import { siteLanguage } from '@shared/languages';
+import { collectionLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
@@ -235,7 +235,7 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
     // Read from the collection itself, not its pages: a data-only collection's records are named too.
     const entries = Object.values(own(state.collections, f.collection)?.entries ?? {});
     const options = entries.flatMap((e) => (e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : []));
-    const collator = siteCollator(siteLanguage(state.site));
+    const collator = siteCollator(collectionLanguage(state, settings));
     return options.sort((a, b) => collator.compare(a.label, b.label) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];

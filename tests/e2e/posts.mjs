@@ -275,7 +275,7 @@ await eventually(async () => assert.equal(await frame.locator('body').evaluate((
 step('back to writing, backdated and published');
 await win.locator('.posts-panel').getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true));
-await win.locator('.post-details:not(.post-seo) .section-head').click();
+await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 
 step('a future-dated post asks before it is published (#1115)');
@@ -305,7 +305,7 @@ await date.press('Enter');
 await eventually(() => assert.equal(entryFile(entryId).publishedAt, '2025-06-01', 'the post is backdated'), 20000);
 
 step('the featured image is chosen, imported and removed in the visual picker, each an undo step (#563)');
-const featured = win.locator('.post-details:not(.post-seo)').getByRole('group', { name: 'Featured image' });
+const featured = win.locator('.post-details:not(.post-seo, .post-translations)').getByRole('group', { name: 'Featured image' });
 const featuredNow = () => entryFile(entryId).featuredImage ?? null;
 assert.equal(await featured.locator('select').count(), 0, 'no dropdown of names');
 assert.equal(await featured.locator('.insp-image-name').innerText(), 'No image chosen', 'the post starts with none');

@@ -27,7 +27,7 @@ import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
-import { pageDirection, pageLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
+import { collectionDirection, collectionLanguage, pageDirection, pageLanguage, type TextDirection } from '@shared/languages';
 import { entryTermLabels } from '@shared/entry-fields';
 
 /** The search code, imported by the Site search component from the runtime folder. */
@@ -343,13 +343,13 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   }
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is found where it is.
   const live = publishedState(state);
-  // Collections, and their entries, are written in the site's language.
-  const site = { language: siteLanguage(state.site), dir: siteDirection(state.site) };
+  // Collections, and their entries, are written in each collection's language.
+  const locale = (settings: Collection['settings'] | undefined) => ({ language: collectionLanguage(live, settings), dir: collectionDirection(live, settings) });
   for (const [collectionId, route] of Object.entries(collectionIndexRoutes(live))) {
     // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
     // its absence is the site's, which would find every collection by the same words.
     const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
-    const found: SearchEntry = { route, title, ...site, text: '' };
+    const found: SearchEntry = { route, title, ...locale(live.collections[collectionId].settings), text: '' };
     const description = oneLine(live.collections[collectionId].settings.description);
     if (description) found.description = description;
     out.push(found);
@@ -358,7 +358,7 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     if (entrySearchHidden(entry)) continue;
     const alias = oneLine(entry.seo?.title);
     const title = oneLine(entry.title) || alias || route;
-    const found: SearchEntry = { route, title, ...site, text: entryText(live, collection, entry) };
+    const found: SearchEntry = { route, title, ...locale(collection.settings), text: entryText(live, collection, entry) };
     if (alias && alias !== title) found.alias = alias;
     const description = oneLine(entry.seo?.description) || oneLine(entry.excerpt);
     if (description) found.description = description;

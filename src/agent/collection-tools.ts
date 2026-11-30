@@ -122,7 +122,14 @@ export const UPSERT_ENTRY_ARGS = z
       .strict()
       .optional()
       .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.'),
-    structuredType: ENTRY_STRUCTURED_TYPE
+    structuredType: ENTRY_STRUCTURED_TYPE,
+    translationOf: z
+      .string()
+      .min(1)
+      .max(40)
+      .nullable()
+      .optional()
+      .describe('The entryId of this entry in another language, an entry of a collection in that language: links them, so each page names the other for search engines and the language switcher. null unlinks it from its translations.')
   })
   .strict();
 export type ListEntriesArgs = z.infer<typeof LIST_ENTRIES_ARGS>;
@@ -714,7 +721,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
   if (args.action === 'delete') return deleteEntry(args, collection, host, callId);
-  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
+  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, translationOf, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -740,6 +747,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   if (title !== undefined) fields.title = title.trim();
   // The operation calls an entry's meta description its description.
   if (seoDescription !== undefined) fields.description = seoDescription;
+  // The operation calls a link to its version in another language linkTranslationTo.
+  if (translationOf !== undefined) fields.linkTranslationTo = translationOf;
   if (fields.publishedAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(fields.publishedAt))) issues.push({ field: 'publishedAt', message: `"${String(fields.publishedAt)}" is not a date written YYYY-MM-DD` });
   if (fields.updatedAt !== undefined) {
     // "" removes the revision date: the operation's null.
@@ -764,7 +773,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   ];
   const noun = entryNoun(collection);
   const label = entry ? `Edit ${noun} “${String(fields.title ?? entry.title).slice(0, 60)}”` : `Draft ${noun} “${String(fields.title).slice(0, 60)}”`;
-  const res = await host.apply(ops, revision, label, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, ...(entry ? { entryId: entry.id } : {}) } });
+  const res = await host.apply(ops, revision, label, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, ...(entry ? { entryId: entry.id } : {}), ...(translationOf !== undefined ? { translationOf } : {}) } });
   if (!res.ok) return applyFailure(res, blockEdit && res.error?.code === 'STALE_REVISION' ? 'Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.' : undefined);
   const written = (res.results?.at(-1) ?? {}) as { entryId?: string; slug?: string; route?: string };
   const added = (taxonomyId: string) => (terms?.create ?? []).filter((t) => t.taxonomyId === taxonomyId).map((t) => t.label);
@@ -849,6 +858,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
     // A new address reaches the site's addresses: more than the post, so the pinned write has none to send.
     delete upsert.properties.slug;
+    // So does a link to a translation, which writes the other version too.
+    delete upsert.properties.translationOf;
   }
   return { list, read, upsert };
 }
@@ -919,7 +930,15 @@ export const DEFINE_COLLECTION_ARGS = z
       .optional()
       .describe('Category archive search descriptions ("" removes one); others keep theirs.'),
     structuredData: COLLECTION_STRUCTURED_DATA,
-    cardFields: COLLECTION_CARD_FIELDS
+    cardFields: COLLECTION_CARD_FIELDS,
+    language: z.string().max(20).optional().describe('The language code its pages are in ("ar", "fr"). "" (the default) follows the translated Home its address is under (/ar/news/ under an Arabic Home at /ar/), else the site language.'),
+    translationOf: z
+      .string()
+      .min(1)
+      .max(60)
+      .nullable()
+      .optional()
+      .describe('The collectionId of this collection in another language: links them, so each index names the other for search engines and the language switcher. Link its entries with upsert_collection_entry translationOf. null unlinks it.')
   })
   .strict();
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
@@ -976,7 +995,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const issues: FieldIssue[] = [];
   const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
   if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives, language: args.language?.trim(), linkTranslationTo: args.translationOf });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -1072,7 +1091,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const op = { type: args.action === 'create' ? 'collection.create' : 'collection.update', collectionId: id, ...settings } as EditOperation;
   const name = String(settings.name ?? collection?.settings.name ?? id);
   const label = collection ? `Change collection “${name.slice(0, 60)}”` : `Add collection “${name.slice(0, 60)}”`;
-  const grant: CollectionWriteGrant = { kind: 'schema', collectionId: id, action: args.action, ...(Object.keys(remove).length ? { remove } : {}), ...(args.fieldOrder && settings.fields ? { fieldOrder: Object.keys(settings.fields) } : {}) };
+  const grant: CollectionWriteGrant = { kind: 'schema', collectionId: id, action: args.action, ...(args.translationOf !== undefined ? { translationOf: args.translationOf } : {}), ...(Object.keys(remove).length ? { remove } : {}), ...(args.fieldOrder && settings.fields ? { fieldOrder: Object.keys(settings.fields) } : {}) };
   const res = await host.apply([op], revision, label, callId, { collectionWrite: grant });
   if (!res.ok) return applyFailure(res);
   const now = host.state().collections?.[id]?.settings;

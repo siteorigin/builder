@@ -30,7 +30,7 @@
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
 import { inSiteFeed, siteEntries } from '@shared/collections';
-import { isLanguageCode, siteLanguage } from '@shared/languages';
+import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { audioAssetPath, audioUrlProblem, isAudioValue } from '@shared/audio';
@@ -180,7 +180,8 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
     if (a.published !== b.published) return !a.published ? 1 : !b.published ? -1 : a.published < b.published ? 1 : -1;
     return a.guid < b.guid ? -1 : a.guid > b.guid ? 1 : 0;
   });
-  const language = siteLanguage(state.site);
+  // A collection's own feed is in its language; the site's, in the site's.
+  const language = only === undefined ? siteLanguage(state.site) : collectionLanguage(live, live.collections[only]?.settings);
   const built = days.sort().at(-1);
   const channel = only === undefined ? siteChannel(state, base) : collectionChannel(live, base, only);
   return {

@@ -1,7 +1,8 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { directionIn, isLanguageCode, pageLanguage, siteLanguage, type TextDirection } from '@shared/languages';
+import { collectionLanguage, directionIn, isLanguageCode, pageLanguage, siteLanguage, type TextDirection } from '@shared/languages';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
 
@@ -10,10 +11,10 @@ const panelWording = (site: Pick<SiteDoc, 'visitorText'>, language: string): Par
   Object.fromEntries(Object.entries(ownVisitorTextFor(site, language)).filter(([key]) => !isNotFoundTextKey(key)));
 
 /**
- * The languages the site's pages are in, the site's own first, then any other language the author has wording for
- * (such as "ar" beside pages in "ar-EG", whose wording they use), each once whatever its case.
+ * The languages the site's pages are in, the site's own first, then its collections' (#2126), then any other language
+ * the author has wording for (such as "ar" beside pages in "ar-EG", whose wording they use), each once whatever its case.
  */
-export function siteLanguages(state: Pick<ProjectState, 'site' | 'pages'>): string[] {
+export function siteLanguages(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): string[] {
   const site = siteLanguage(state.site);
   const out = [site];
   const add = (language: string) => {
@@ -22,6 +23,10 @@ export function siteLanguages(state: Pick<ProjectState, 'site' | 'pages'>): stri
   for (const id of state.site.pageOrder) {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     add(page ? pageLanguage(state.site, page) : site);
+  }
+  for (const id of Object.keys(state.collections ?? {}).sort()) {
+    const settings = state.collections[id]?.settings;
+    if (settings && (hasDetailPages(settings) || hasArchivePages(settings))) add(collectionLanguage(state, settings));
   }
   const all = state.site.visitorText;
   if (all && typeof all === 'object' && !Array.isArray(all))
@@ -126,7 +131,7 @@ export function WordingField({ f, own, fallback, fallbackEnglish, onCommit, limi
  * What the site says on its own around the author's content, in each language its pages are in: the author's own
  * wording, with the wording used without it shown in each empty field, found by words in any of it.
  */
-export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectState, 'site' | 'pages'>; onCommit: (language: string, key: VisitorTextKey, value: string) => unknown }) {
+export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectState, 'site' | 'pages' | 'collections'>; onCommit: (language: string, key: VisitorTextKey, value: string) => unknown }) {
   const [chosen, setChosen] = useState(() => siteLanguages(state)[0]);
   // A language listed only for wording of its own stays while it is being edited, even once its last wording is put back.
   const listed = siteLanguages(state);

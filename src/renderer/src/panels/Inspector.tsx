@@ -125,7 +125,7 @@ import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
-import { isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
+import { collectionLanguage, isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
 import { languageCodeFor } from './site-details';
 import { hideAt, hideButtonOp, unlinkedAt, unlinkedField, unlinkedNote } from '../lib/unlinked';
@@ -1054,13 +1054,15 @@ function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: M
  * than the site's that shows the shared one, a version of its own to translate; on a language's own, going back to the
  * shared one. Nothing for a site in one language.
  */
-function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectState; part: ShellPart; nodeId: string; pageId: string | null }) {
+function ShellLanguageAction({ state, part, nodeId, pageId, collectionId }: { state: ProjectState; part: ShellPart; nodeId: string; pageId: string | null; collectionId?: string | null }) {
   const tree = state.site.shell[part];
   const mark = shellMarkOf(tree, nodeId);
   if (mark === undefined) return null;
   const site = siteLanguage(state.site);
   const page = pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  const shown = page && showsPart(page, part) ? pageLanguage(state.site, page) : undefined;
+  // A collection's layout on screen shows the version its collection's language picks (#2126); a page, its own.
+  const collection = collectionId && Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const shown = collection ? collectionLanguage(state, collection.settings) : page && showsPart(page, part) ? pageLanguage(state.site, page) : undefined;
   // The page on screen shows this version in a language that can have one of its own: not the site's, which shows the
   // shared one, nor the version's own (pages in "es-MX" showing the Spanish one can have one of their own).
   const own = shown !== undefined && shellMarkFor(shellLanguages(tree), shown, site) === mark && languageKey(shown) !== languageKey(site) && (!mark || languageKey(mark) !== languageKey(shown)) ? shown : undefined;
@@ -1116,6 +1118,7 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
 function OwnerScope({ owner, state, aside, reach }: { owner: OwnerRef; state: ProjectState; aside?: ReactNode; reach?: SharedReach | null }) {
   const pageId = useStore((s) => s.pageId);
   const selection = useStore((s) => s.selection);
+  const layoutOf = useStore((s) => s.templateMode?.collectionId ?? null);
   if (owner.kind === 'shell') {
     // The selected node of this part, as its own tree holds it: a language's own version reaches that language's pages.
     const nodeId = selection?.owner.kind === 'shell' && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : undefined;
@@ -1141,7 +1144,7 @@ function OwnerScope({ owner, state, aside, reach }: { owner: OwnerRef; state: Pr
             .
           </>
         )}
-        {isShellPart(owner.id) && nodeId !== undefined && <ShellLanguageAction state={state} part={owner.id} nodeId={nodeId} pageId={pageId} />}
+        {isShellPart(owner.id) && nodeId !== undefined && <ShellLanguageAction state={state} part={owner.id} nodeId={nodeId} pageId={pageId} collectionId={layoutOf} />}
       </Scope>
     );
   }

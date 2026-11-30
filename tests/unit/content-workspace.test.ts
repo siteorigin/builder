@@ -252,6 +252,29 @@ describe('the schema dialog', () => {
     expect(schemaUpdateOp(s.collections.team, schemaDraftOf(s.collections.team))).toBeNull();
   });
 
+  it('saves a language of its own, a link to its version in another language, and unlinking (#2126)', () => {
+    const s = run(team(), [
+      { type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: true }, route: '/team/' } as EditOperation,
+      { type: 'collection.create', collectionId: 'equipo', route: '/es/equipo/', language: 'es' } as EditOperation
+    ]);
+    const draft = schemaDraftOf(s.collections.team);
+    expect(draft).toMatchObject({ language: '', linkTo: '', unlink: false });
+    // A language alone is saved alone.
+    expect(schemaUpdateOp(s.collections.team, { ...draft, language: 'fr' })).toEqual({ type: 'collection.update', collectionId: 'team', language: 'fr' });
+    const op = schemaUpdateOp(s.collections.team, { ...draft, language: ' en-AU ', linkTo: 'equipo' });
+    expect(op).toEqual({ type: 'collection.update', collectionId: 'team', language: 'en-AU', linkTranslationTo: 'equipo' });
+    const linked = run(s, [op!]);
+    expect(linked.collections.team.settings.language).toBe('en-AU');
+    expect(linked.collections.team.settings.translationGroup).toBe(linked.collections.equipo.settings.translationGroup);
+    // Saved again unchanged, it sends nothing; unlinked, it leaves the set, and a language cleared follows its address.
+    expect(schemaUpdateOp(linked.collections.team, schemaDraftOf(linked.collections.team))).toBeNull();
+    const apart = schemaUpdateOp(linked.collections.team, { ...schemaDraftOf(linked.collections.team), language: '', unlink: true });
+    expect(apart).toEqual({ type: 'collection.update', collectionId: 'team', language: '', linkTranslationTo: null });
+    const after = run(linked, [apart!]);
+    expect(after.collections.team.settings.language).toBeUndefined();
+    expect(after.collections.equipo.settings.translationGroup).toBeUndefined();
+  });
+
   it('puts records in the RSS feed only when chosen, keeps the choice through a change of kind, and can leave it to the kind', () => {
     // With a page for each entry, as the dialog shows the switch.
     const s = run(team(), [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: false }, route: '/team/' } as EditOperation]);

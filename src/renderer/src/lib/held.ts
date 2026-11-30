@@ -235,6 +235,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       return found(read);
     }
     case 'entry.update': {
+      // Linking translations changes other entries too: a gesture, never held.
+      if (op.linkTranslationTo !== undefined) return null;
       // A post's fields, each as stored: its text is one field, so typing in it never waits on its title or date.
       const c = has(state.collections, op.collectionId);
       const entry = c ? has(c.entries, op.entryId) : undefined;

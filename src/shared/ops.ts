@@ -337,6 +337,16 @@ const COLLECTION_SETTINGS = {
     .optional()
     .describe('The pages the website has for it: one per entry (detail) and an index with category archives at its address (archive, which needs detail). Default both. Neither makes it data only: records other pages show, with no address of their own.'),
   route: z.string().max(1100).optional().describe('Address prefix every entry\'s address starts with, such as "/blog/" or "/お知らせ/". At most three levels deep. With an archive, the collection owns this address too. A data-only collection needs none.'),
+  language: z
+    .string()
+    .max(20)
+    .optional()
+    .describe('Language code such as "ar" its index, archives and entries are written in. "" (the default) uses the language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/), else the site language.'),
+  linkTranslationTo: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('ID of this collection in another language: links them, joining any versions the other has, so each index names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.'),
   taxonomies: z
     .record(
       z.string(),
@@ -445,7 +455,12 @@ const ENTRY_FIELDS = {
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
-  structuredType: ENTRY_STRUCTURED_TYPE
+  structuredType: ENTRY_STRUCTURED_TYPE,
+  linkTranslationTo: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.")
 };
 
 /** Where a posts import made an entry from (see EntryImport). */
