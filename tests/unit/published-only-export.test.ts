@@ -162,20 +162,26 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(existsSync(join(out, ORIGINAL))).toBe(false);
   });
 
-  it('leaves out a copy an editor left beside a draft’s document', async () => {
+  it('leaves out a copy an editor left beside a draft’s document, and keeps data of the author’s own', async () => {
     const { c, dir } = await privateProject();
     writeFileSync(join(dir, 'siteorigin/pages/pg_winter01.json.bak'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));
+    writeFileSync(join(dir, 'siteorigin/pages/Winter copy.json'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));
+    writeFileSync(join(dir, 'siteorigin/catalog.json'), '{"books":[]}');
     const complete = join(temp('out'), 'complete');
     expect((await c.exportSourceTo(complete, 'folder')).ok).toBe(true);
     // The complete export copies it as the project has it.
     expect(existsSync(join(complete, 'siteorigin/pages/pg_winter01.json.bak'))).toBe(true);
     const out = join(temp('out'), 'handoff');
     expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
-    expect(filesIn(join(out, 'siteorigin')).filter((f) => f.includes('pg_winter01'))).toEqual([]);
+    expect(filesIn(join(out, 'siteorigin')).filter((f) => f.includes('pg_winter01') || f.includes('Winter copy'))).toEqual([]);
+    expect(readFileSync(join(out, 'siteorigin/catalog.json'), 'utf8')).toBe('{"books":[]}');
   });
 
   it('stops, delivering nothing, when the website uses a cropped picture’s original by its path', async () => {
-    const { c } = await privateProject({ files: { 'static/extra.css': `.hero { background: url(/assets/team-1a2b3c4d.svg); }\n` } });
+    const { c, bytes } = await privateProject({ files: { 'static/extra.css': `.hero { background: url(/assets/team-1a2b3c4d.svg); }\n` } });
+    // A record nothing uses that holds the same file does not make it a picture of the website's own.
+    const dup = { id: 'a_dup', name: 'Team again', file: ORIGINAL, mime: 'image/svg+xml', bytes: bytes[ORIGINAL].length, hash: sha(bytes[ORIGINAL]), kind: 'image' as const, width: 20, height: 20, createdAt: '2026-01-01T00:00:00.000Z' };
+    expect((await c.apply({ operations: [{ type: 'asset.add', asset: dup }] })).ok).toBe(true);
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
