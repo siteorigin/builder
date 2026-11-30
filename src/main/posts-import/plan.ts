@@ -13,7 +13,7 @@ import { archivePathTail, archiveRoute, collectionIndexRoutes } from '@shared/ar
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment } from '@shared/routes';
-import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms } from '@shared/richtext';
+import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@engine/apply';
@@ -44,6 +44,9 @@ const importedTextNodeId = (i: number) => `n_wptext${i + 1}`;
 const importedGalleryNodeId = (i: number) => `n_wpgallery${i + 1}`;
 /** The theme's section an imported page's text goes in, under the page's introduction with its title. */
 const PAGE_TEXT_SECTION = 'content.text';
+const PAGE_INTRO_SECTION = 'intro.page';
+/** A text, gallery or Page Builder section a posts import named, which updating its page takes for its own. */
+const IMPORTED_NODE = /^n_wp(text|gallery|so)\d+$/;
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
@@ -130,6 +133,14 @@ export interface PlannedPage {
   lostAddress?: string;
   /** It was the old site's front page, whose address (the website's own) stays with the project's Home page. */
   frontPage?: true;
+  /**
+   * The old site's front page filling the project's Home page rather than a page of its own: `pageId` is Home's.
+   * `importedFrom` is the ID it would have had, which Home remembers. `intro`: Home has no sections, so it takes the
+   * introduction a new page would, with these props.
+   */
+  intoHome?: { importedFrom: string; intro?: Record<string, string> };
+  /** A new page's place in the Pages list, after this page: one inside a page already here goes at its section's end. */
+  after?: string;
   draft: boolean;
   draftReason?: string;
   /**
@@ -190,6 +201,11 @@ export interface PostImportPlan {
   posts: PlannedPost[];
   /** A WordPress export's ordinary pages (#1847), whichever way the posts already here go. */
   pages: PlannedPage[];
+  /**
+   * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
+   * sections Home has already, which stay.
+   */
+  frontPage?: { title: string; into: boolean; sections: number };
   /** The words of the text section each page's text goes in, left empty (see pageTextProps). */
   pageText: Record<string, unknown>;
   /**
@@ -405,6 +421,16 @@ function importedFrom(source: ParsedSource, p: SourcePost): { imported?: EntryIm
 }
 
 /**
+ * The project's pages as the reader links to them, by ID. A WordPress page that filled Home (#2155) is there by the ID
+ * the reader knows it by too, so a later export's link to it goes to Home.
+ */
+export function readerPages(state: ProjectState): RichPages {
+  const out: RichPages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+  for (const p of Object.values(state.pages)) if (p.importedFrom && !Object.hasOwn(out, p.importedFrom)) out[p.importedFrom] = { id: p.id, route: p.route };
+  return out;
+}
+
+/**
  * The posts of `state` imported before, for the reader to link to (see KnownPosts): in every collection whose entries
  * have pages to link to, those of `collectionId` (the one imported into; null: Posts) first, so a post imported into
  * two collections is linked to in this one.
@@ -551,7 +577,7 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home' } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -653,20 +679,33 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageIds = new Map<string, string>();
   // A page imported before, still in the project, is left as it is: links to it go to it where it now is.
   const pagesHere = new Set<string>();
+  // The pages an earlier import filled that have an ID of their own (Home), by the ID the import knows them by.
+  const filled = new Map(Object.values(state.pages).flatMap((x) => (x.importedFrom ? [[x.importedFrom, x.id] as const] : [])));
+  const wordpressId = (p: SourcePage) => (source.kind === 'wordpress' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null);
   for (const p of sourcePages) {
-    const known = source.kind === 'wordpress' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null;
+    const own = wordpressId(p);
+    const known = own && !Object.hasOwn(state.pages, own) ? (filled.get(own) ?? own) : own;
     if (known && Object.hasOwn(state.pages, known)) pagesHere.add(p.key);
     let id = known ?? newId('pg', 10);
     while (!known && (Object.hasOwn(state.pages, id) || [...pageIds.values()].includes(id))) id = newId('pg', 10);
     pageIds.set(p.key, id);
   }
+  // The old site's front page can fill the Home page (#2155): a new one, published, whose address is the website's own,
+  // while no other imported page has filled Home, and Home holds no section a later update would take for the import's.
+  const homePage = state.pages[state.site.homePageId];
+  const front =
+    homePage && !homePage.importedFrom && !homePage.id.startsWith('pg_wp') && ![...pageIds.values()].includes(homePage.id) && !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
+      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut)
+      : undefined;
+  const intoHome = opts.frontPage === 'home' ? front : undefined;
+  if (intoHome) pageIds.set(intoHome.key, homePage!.id);
   // A page imported before and undone takes its ID back, and with it the addresses an export delivered for it, which
   // the website keeps working for it again (see addressesLeft): they are held as the page's own old addresses.
   const recorded = state.published?.pages;
   if (recorded && typeof recorded === 'object')
     for (const p of sourcePages) {
       const id = pageIds.get(p.key)!;
-      if (pagesHere.has(p.key)) continue;
+      if (pagesHere.has(p.key) || p === intoHome) continue;
       for (const [from, owner] of Object.entries(recorded)) {
         // Only one the website would keep again: an address it can have, that the author has not let go of.
         if (owner !== id || taken.has(lower(from)) || from === '/' || validateRoute(from) || isDroppedAddress(state, from, { pageId: id })) continue;
@@ -707,7 +746,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // The new posts' old addresses, which a page's new address never takes: each is kept working for its post.
   const postsOld = new Set(source.posts.flatMap((p) => (p.oldPath && !already.has(p.key) ? [onWebsite(mount, p.oldPath)] : [])).flatMap((at) => (at ? [lower(at)] : [])));
   // Every page at its own old address first, so a page's new address is never one another page had.
+  if (intoHome) pageRoute.set(intoHome.key, '/');
   for (const p of sourcePages) {
+    if (p === intoHome) continue;
     if (pagesHere.has(p.key)) {
       pageRoute.set(p.key, state.pages[pageIds.get(p.key)!].route);
       continue;
@@ -1031,7 +1072,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const at = oldAt(p);
     // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
     const frontPage = at === '/' && !!p.frontPage;
-    if (p.oldPath && at === null) {
+    if (p === intoHome) {
+      const n = homePage!.rootIds.length;
+      notes.push(`It was the old website’s front page, so it goes into the Home page.${n ? ` Its text is added below the ${n === 1 ? 'section' : `${n} sections`} Home has already.` : ''}`);
+    } else if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
     } else if (frontPage) {
@@ -1087,6 +1131,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
+      ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length ? pageIntro(state, title.text) : {}) } } : {}),
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,
@@ -1333,6 +1378,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if (owner!.post) delete postAddresses[lower(r.from)];
   }
   const plan: PostImportPlan = {
+    ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : {}),
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
@@ -1341,7 +1387,14 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     newTermIds,
     addedTaxonomies,
     posts,
-    pages,
+    // A page's parent that is here already: one this export names too, else one an earlier import of the site brought.
+    pages: inMenuOrder(state, sourcePages, pages, (key) => {
+      const named = sourcePageAt.get(key);
+      if (named !== undefined) return pages[named].existing ? pages[named].pageId : undefined;
+      if (source.kind !== 'wordpress' || !source.siteKey) return undefined;
+      const own = importedPageId(source.siteKey, key.slice('wp:'.length));
+      return Object.hasOwn(state.pages, own) ? own : filled.get(own);
+    }),
     pageText: textSection ?? {},
     pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),
@@ -1711,6 +1764,71 @@ function pageTextProps(state: ProjectState): Record<string, unknown> | null {
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   if (!props || props.body?.type !== 'richtext') return null;
   return Object.fromEntries(['eyebrow', 'heading'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, '']));
+}
+
+/** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */
+function pageIntro(state: ProjectState, title: string): { intro?: Record<string, string> } {
+  const def = catalogueComponent(state.site.themeId, PAGE_INTRO_SECTION);
+  const props = def ? (state.components[def.id] ?? def).properties : undefined;
+  if (props?.heading?.type !== 'string') return {};
+  return { intro: { heading: title, ...Object.fromEntries(['eyebrow', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string' && !props[k].required).map((k) => [k, ''])) } };
+}
+
+/**
+ * The planned pages (`planned[i]` made from `source[i]`) in the order their new ones are made, which is the order the
+ * Pages list shows them (#2155): each directly before the pages inside it, and pages beside one another by WordPress's
+ * `menu_order`, then as the export lists them. A new page inside one already here (`here`, by its parent's key) goes at
+ * the end of that page's section (`after`) when its address is inside it; the pages already here keep the places the
+ * author gave them.
+ */
+function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[], here: (key: string) => string | undefined): PlannedPage[] {
+  const fresh = new Map(source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [[p.key, { p, page: planned[i] }] as const])));
+  const byOrder = [...fresh.values()].sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
+  const children = new Map<string, typeof byOrder>();
+  const roots: typeof byOrder = [];
+  for (const x of byOrder) {
+    if (x.p.parent && fresh.has(x.p.parent)) {
+      const list = children.get(x.p.parent);
+      if (list) list.push(x);
+      else children.set(x.p.parent, [x]);
+    } else roots.push(x);
+  }
+  // The Pages list as it will be, so each section's end is found past what was put there before.
+  const list = [...state.site.pageOrder];
+  const routes = new Map(planned.map((p) => [p.pageId, p.route]));
+  const routeOf = (id: string) => state.pages[id]?.route ?? routes.get(id)!;
+  const out: PlannedPage[] = [];
+  const done = new Set<string>();
+  const walk = (top: (typeof byOrder)[number]) => {
+    const under = top.p.parent ? here(top.p.parent) : undefined;
+    let after: string | undefined;
+    // Not for a page inside Home, which every other page of the list is beside.
+    if (under && list.includes(under) && routeOf(under) !== '/') {
+      let at = list.indexOf(under);
+      while (at + 1 < list.length && routeOf(list[at + 1]).startsWith(routeOf(under))) at++;
+      after = list[at];
+    }
+    const stack = [top];
+    while (stack.length) {
+      const x = stack.pop()!;
+      if (done.has(x.p.key)) continue;
+      done.add(x.p.key);
+      // The Pages list nests by address: one whose address isn't inside that section would split it, so it goes last.
+      if (after && x.page.route.startsWith(routeOf(under!))) {
+        x.page.after = after;
+        list.splice(list.indexOf(after) + 1, 0, x.page.pageId);
+        after = x.page.pageId;
+      } else list.push(x.page.pageId);
+      out.push(x.page);
+      for (const child of [...(children.get(x.p.key) ?? [])].reverse()) stack.push(child);
+    }
+  };
+  for (const x of roots) walk(x);
+  // Pages an export puts inside one another, with none at the top.
+  for (const x of byOrder) if (!done.has(x.p.key)) walk(x);
+  // Those already here (skipped or updated, never made) and the Home page's keep their places in the export's order.
+  let next = 0;
+  return planned.map((p) => (p.existing || p.intoHome ? p : out[next++]));
 }
 
 /**
@@ -2224,10 +2342,14 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}) } as EditOperation);
+    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.after ? { afterPageId: p.after } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
-    const seo = { ...seoFields(p.seo), ...(socialImage ? { socialImage } : {}) };
-    if (Object.keys(seo).length) ops.push({ type: 'page.update', pageId: p.pageId, ...seo } as EditOperation);
+    // Home has settings of its own already, so what the source resets is reset there too.
+    const seo = { ...seoFields(p.seo, !!p.intoHome), ...(socialImage ? { socialImage } : {}) };
+    if (p.intoHome) {
+      ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, importedFrom: p.intoHome.importedFrom, ...seo } as EditOperation);
+      if (p.intoHome.intro) ops.push({ type: 'node.insert', owner: { kind: 'page', id: p.pageId }, componentId: PAGE_INTRO_SECTION, props: p.intoHome.intro } as EditOperation);
+    } else if (Object.keys(seo).length) ops.push({ type: 'page.update', pageId: p.pageId, ...seo } as EditOperation);
   }
   // The pages already here, in a plan that updates them: their title, status and search settings the source's. Their
   // address and old addresses stay.

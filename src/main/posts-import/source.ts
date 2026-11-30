@@ -120,6 +120,10 @@ export interface SourcePage {
   oldPath?: string;
   /** It was the old site's front page, at the site's own address. */
   frontPage?: true;
+  /** The key of the WordPress page it was inside, when it had one. */
+  parent?: string;
+  /** Where it came among the pages beside it (WordPress's `menu_order`), lowest first. */
+  menuOrder?: number;
   /** Its search settings, when the source gives any. */
   seo?: SourceSeo;
   /** What reading it left out or changed, in plain words. */

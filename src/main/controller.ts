@@ -97,7 +97,7 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentFontLibrary, AgentLibrary, AuthorSave } from '@agent/orchestrator';
-import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
+import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
 import { csvText } from '@shared/csv';
@@ -5420,7 +5420,7 @@ export class Controller {
    * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
    * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
@@ -5440,7 +5440,7 @@ export class Controller {
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) });
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome);
     } finally {
       pending.refreshing = false;
     }
@@ -5458,14 +5458,16 @@ export class Controller {
     postTypes: string[] | undefined,
     current: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
-    again?: { from: PendingPostImport; download?: string[] }
+    again?: { from: PendingPostImport; download?: string[] },
+    /** The old site's front page goes on the Home page (#2155). */
+    intoHome = false
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     const review = perf.span('posts.review', { kind });
     try {
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
-      const pages = Object.fromEntries(Object.values(s.state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+      const pages = readerPages(s.state);
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
@@ -5518,7 +5520,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {

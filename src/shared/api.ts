@@ -1624,6 +1624,11 @@ export interface PostImportPreview {
   /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are skipped or updated with the posts. */
   pages: PostImportPreviewPage[];
   /**
+   * The old site's front page, when it can fill the Home page rather than be a page of its own (#2155): whether this
+   * review does, and how many sections Home has already, which stay. The author chooses with refreshPostImport.
+   */
+  frontPage?: { title: string; into: boolean; sections: number };
+  /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
    * many only once their page is published, and how many can't (each page's note says why).
    */
@@ -2208,7 +2213,7 @@ export interface BuilderApi {
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
      * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */

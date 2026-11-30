@@ -1001,11 +1001,11 @@ function registerIpc() {
     // Null makes Posts when the project has none; anything else names a collection, which must be there.
     controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
   );
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown) =>
+  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
     Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t))
-      ? controller.refreshPostImport(String(id ?? ''), String(opening ?? ''), [...new Set(postTypes as string[])], download === 'skip' || download === 'update' ? download : undefined)
+      ? controller.refreshPostImport(String(id ?? ''), String(opening ?? ''), [...new Set(postTypes as string[])], download === 'skip' || download === 'update' ? download : undefined, intoHome === true)
       : { ok: false, message: 'Those post types can’t be imported.' }
   );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
