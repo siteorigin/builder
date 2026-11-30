@@ -14,9 +14,10 @@ import { recordTemplate } from '@engine/collection-layouts';
 import { generateRssFeed, RSS_PATH } from '@generator/rss';
 import { GenerationCache } from '@generator/cache';
 import { generateProject, publishedState } from '@generator/index';
+import { createStarterState } from '@catalogue/starters';
 import { entryFieldValue, entryValuePresent } from '@shared/entry-fields';
 import { sha } from '../../src/main/project/fsutil';
-import { shipFeedSizes } from '../../src/main/export';
+import { pruneWebsiteAssets, shipFeedSizes } from '../../src/main/export';
 import { run, seoSite } from './fixtures/seo-site';
 import { assertWellFormed } from './fixtures/xml';
 
@@ -92,6 +93,28 @@ describe('an audio field', () => {
   });
 });
 
+describe('a structured collection of episodes', () => {
+  it('plays each episode’s own recording on its page, installs the theme’s player, and lists it in the feed it opts into', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    s.assets.assets[EPISODE.id] = structuredClone(EPISODE);
+    s = run(
+      s,
+      { type: 'site.update', baseUrl: SITE },
+      { type: 'collection.create', collectionId: 'episodes', name: 'Episodes', kind: 'structured', hasBody: true, rss: true, pages: { detail: true, archive: true }, route: '/episodes/', fields: { recording: { type: 'audio', label: 'Recording' } } },
+      { type: 'entry.create', collectionId: 'episodes', entryId: 'en_episode', title: 'Building with light', draft: false, publishedAt: '2026-10-20', values: { recording: { assetId: EPISODE.id } } },
+      { type: 'entry.create', collectionId: 'episodes', entryId: 'en_soonish', title: 'Coming soon', draft: false, publishedAt: '2026-10-27' }
+    );
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    const files = generateProject(publishedState(s));
+    const page = (slug: string) => files.get(`src/routes/episodes/${slug}/+page.svelte`)!;
+    expect(page('building-with-light')).toContain('/assets/episode-one-1a2b3c4d.mp3');
+    // An episode without a recording has no player at all.
+    expect(page('coming-soon')).not.toContain('<audio');
+    expect(page('coming-soon')).not.toContain('Recording');
+    expect(enclosures(s)).toEqual([`<enclosure url="${SITE}/assets/episode-one-1a2b3c4d.mp3" length="48213" type="audio/mpeg"/>`]);
+  });
+});
+
 describe('the RSS feed’s enclosures', () => {
   it('carries a post’s library recording at its address on the website, with its size and type', () => {
     const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
@@ -160,6 +183,23 @@ describe('the feed an export ships', () => {
     const now = readFileSync(join(dir, RSS_PATH), 'utf8');
     expect(now).toBe(xml.replace('length="48213"', 'length="47000"'));
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files[RSS_PATH]).toBe(sha(now));
+  });
+
+  it('keeps a recording only the feed names, and leaves out one no page or feed does', async () => {
+    // A post's layout that plays no recording: the feed is what names it.
+    const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
+    const unused = { ...structuredClone(EPISODE), id: 'a_unused', file: 'static/assets/unused-5e6f7a8b.mp3', hash: 'h3' };
+    s.assets.assets[unused.id] = unused;
+    dir = mkdtempSync(join(tmpdir(), 'so-feed-'));
+    for (const [path, text] of generateProject(publishedState(s))) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    mkdirSync(join(dir, 'static/assets'), { recursive: true });
+    for (const a of [EPISODE, unused]) writeFileSync(join(dir, a.file), Buffer.alloc(16));
+    const omitted = await pruneWebsiteAssets(dir, s);
+    expect(omitted.map((a) => a.id)).toContain('a_unused');
+    expect(omitted.map((a) => a.id)).not.toContain(EPISODE.id);
   });
 
   it('leaves a feed of the author’s own as it is', async () => {
