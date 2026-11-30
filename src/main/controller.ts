@@ -5190,6 +5190,8 @@ export class Controller {
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
     if (!s || pending.session !== s || opening !== pending.opening || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // One read again at a time: the first decides what the review becomes.
+    if (pending.refreshing) return { ok: false, message: 'The export is already being read again.' };
     const offered = new Set(pending.read.postTypes);
     if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
     const target = postImportTargetProblem(s.state, pending.read.collectionId);

@@ -309,6 +309,9 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     await vi.waitFor(() => expect(on).toBeTypeOf('function'));
     env.hold = undefined;
     expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: false, message: expect.stringMatching(/being read again/) });
+    // A second read of it meanwhile is refused, and leaves the first holding it.
+    expect(await c.refreshPostImport(kept.preview.id, key(), ['post'])).toEqual({ ok: false, message: 'The export is already being read again.' });
+    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: false, message: expect.stringMatching(/being read again/) });
     on();
     const swapped = await swapping;
     if (!swapped.ok) throw new Error(swapped.message);

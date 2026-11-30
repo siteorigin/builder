@@ -286,7 +286,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   useEffect(() => {
     if (!refocus.current || reading) return;
     refocus.current = false;
-    typesRef.current?.querySelector<HTMLInputElement>('input:checked, input')?.focus();
+    const boxes = typesRef.current;
+    (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
   const [own] = useState(() => getState().modal);
