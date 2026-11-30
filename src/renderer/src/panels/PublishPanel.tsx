@@ -171,14 +171,18 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     setBinding(null);
     setProblem('');
     void refresh();
-    // A change still under way when the dialog opens is read again once it is done.
+    // A change still under way as the dialog opens holds it too, until what it came to is read.
     let here = true;
-    if (changes.size) void Promise.all(changes).then(() => void (here && refresh()));
+    if (changes.size) {
+      const pending = [...changes];
+      const release = hold();
+      void Promise.all(pending).then(() => (here ? refresh() : undefined)).finally(release);
+    }
     return () => {
       here = false;
       reads.current++;
     };
-  }, [opening, refresh]);
+  }, [opening, refresh, hold]);
 
   // The dialog gone (its error screen, say) or another project opened while a publish runs: one handed to the main
   // process is called off, one still saving its edits is never asked for, and nothing it says lands here any more.
@@ -468,7 +472,7 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
         </div>
         <div className="publish-host" data-testid="publish-host" data-host={shown}>
           {Panel && shownConnection ? (
-            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget}
+            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked || hosting.held} refresh={hosting.refresh} setTarget={hosting.setTarget}
               // The host being worked on stays the one shown, whichever else is connected once it changes.
               hold={() => {
                 setChosen(shown);

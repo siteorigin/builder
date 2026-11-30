@@ -278,8 +278,25 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await button('Connect').click();
     await page.evaluate('window.__reopen()');
     await expect.poll(account).toBe('Not connected.');
+    // No second token is sent while the first is still being checked.
+    await expect.poll(() => button('Connect').getAttribute('aria-disabled')).toBe('true');
+    await button('Connect').click({ force: true });
+    expect(await calls('connect')).toHaveLength(1);
     await page.evaluate("window.__release('connect')");
     await expect.poll(account).toBe('Connected as ada.');
+  });
+
+  it('holds Publish in a dialog opened again while a disconnect is still under way', async () => {
+    await open(CONNECTED + BOUND + "window.__hold = ['disconnect'];");
+    await button('Disconnect').click();
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('harbour-lane');
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
+    await publish().click({ force: true });
+    await page.waitForTimeout(500);
+    expect(await calls('publish')).toEqual([]);
+    await page.evaluate("window.__release('disconnect')");
+    await expect.poll(account).toBe('Not connected.');
   });
 
   it('keeps a project made while the projects were being read again', async () => {
@@ -295,24 +312,18 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await projects.inputValue()).toBe('prj_new');
   });
 
-  it('keeps Publish held until the latest read of a disconnect, when a later read overtakes it', async () => {
+  it('takes no second change from a card shown again while a choice is still being saved', async () => {
     await open(CONNECTED + BOUND + "window.__hold = ['bind'];");
-    await button('Create project').waitFor();
-    // A project chosen, then the card left and shown again, and disconnected while that choice is still being saved.
     await button('Create project').click();
     await expect.poll(() => calls('bind').then((c) => c.length)).toBe(1);
     const hosts = page.getByTestId('publish-hosts');
     await hosts.getByRole('radio', { name: 'Netlify' }).click();
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
-    await page.evaluate("window.__hold = ['status']");
-    await button('Disconnect').click();
-    await expect.poll(() => done('disconnect')).toBe(1);
-    // The choice lands, and asks for a read of its own, which overtakes the disconnect's.
+    await expect.poll(() => button('Disconnect').getAttribute('aria-disabled')).toBe('true');
+    await button('Disconnect').click({ force: true });
+    expect(await calls('disconnect')).toEqual([]);
     await page.evaluate("window.__release('bind')");
-    await page.waitForTimeout(100);
-    expect(await publish().getAttribute('aria-disabled')).toBe('true');
-    await page.evaluate("window.__release('status')");
-    await expect.poll(account).toBe('Not connected.');
+    await expect.poll(() => button('Disconnect').getAttribute('aria-disabled')).toBeNull();
   });
 
   it('chooses nothing once another host is shown while a project is being made', async () => {
