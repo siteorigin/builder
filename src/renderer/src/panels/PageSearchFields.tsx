@@ -8,7 +8,7 @@ import { CanonicalUrlField, RevisionDateField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, sharingView } from '../lib/sharing';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { ImageEditor } from './PropEditors';
-import { openSiteSharing } from './SharingPreview';
+import { openSiteSharing, useCropWarning } from './SharingPreview';
 import { LengthMeter, type TypedSeoOn } from './SeoPreview';
 
 /**
@@ -24,6 +24,8 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
   const locked = useLockedFields();
   // How a shared link to the page looks, and whose sharing image it carries.
   const sharing = sharingView(state, page);
+  const crop = useCropWarning(state, page.seo.socialImage || sharing.picker.inherited);
+  const imageDescribedBy = [sharing.imageStatus && `${ids}-image-status`, crop && `${ids}-image-crop`].filter(Boolean).join(' ') || undefined;
   const base = publicUrl(state.site);
   const ownUrl = base ? base + routeUrl(page.route) : null;
   // What results and the browser tab show while it has no title of its own, said in the field too.
@@ -40,7 +42,7 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
       </Field>
       {/* The page's own choice, or the site's while it has none: the picker shows both, and Use the site’s image returns to it. */}
       <div className="col seo-field-group" style={{ gap: 4 }} data-seo-field="socialImage">
-        <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} aria-label={`Sharing image: ${sharing.imageName ?? 'none'}`} aria-describedby={sharing.imageStatus ? `${ids}-image-status` : undefined}>
+        <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} aria-label={`Sharing image: ${sharing.imageName ?? 'none'}`} aria-describedby={imageDescribedBy}>
           <ImageEditor
             title="Sharing image"
             value={{ assetId: page.seo.socialImage || null, alt: '' }}
@@ -62,6 +64,11 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
             </button>
           )}
         </div>
+        {crop && (
+          <div className="field-hint" id={`${ids}-image-crop`}>
+            {crop}
+          </div>
+        )}
       </div>
       <SwitchRow
         id={`${ids}-noindex`}

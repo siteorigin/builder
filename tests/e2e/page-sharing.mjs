@@ -5,7 +5,7 @@
 // The Inspector's Search & sharing section has no previews of its own (#708): each page is opened from it in the SEO
 // view, where the link card sits beside the same settings. How the previews follow typing is seo-view.mjs's to show.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
@@ -107,7 +107,7 @@ const shape = (name) => card(name).evaluate((el) => {
   const box = el.querySelector('.share-card-image').getBoundingClientRect();
   return { platform: el.dataset.platform, ratio: box.width / box.height, fits: el.getBoundingClientRect().width <= el.parentElement.getBoundingClientRect().width + 0.5 };
 });
-for (const [name, platform, ratio] of [['X', 'x', 2], ['WhatsApp', 'messages', 1.91], ['Slack', 'chat', null], ['Facebook', 'feed', 1.91]]) {
+for (const [name, platform, ratio] of [['X', 'x', 2], ['LinkedIn', 'linkedin', 1.91], ['WhatsApp', 'messages', 1.91], ['Slack', 'chat', null], ['Facebook', 'feed', 1.91]]) {
   await eventually(async () => assert.equal((await shape(name)).platform, platform));
   assert.equal(await card(name).count(), 1, `${name}’s card shows`);
   await loaded(card(name).locator('.share-card-image img'), /kitchen/);
@@ -149,6 +149,34 @@ await eventually(() => assert.deepEqual([pageFile(kitchens).seo.title, pageFile(
 step('Set the public URL, over the previews, goes to the Public URL');
 await view.locator('.seo-findings').getByRole('button', { name: 'Set the public URL' }).click();
 await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.id), 'site-public-url', 'the Public URL field has the cursor'));
+// Site details says under the site's own sharing image that a landscape card crops a tall one (#2166).
+const importPlain = async (name, width, height) => {
+  const path = join(WORK, `${name}.png`);
+  writeFileSync(path, Buffer.from(await win.evaluate(([w, h]) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').fillRect(0, 0, w, h);
+    return c.toDataURL('image/png').split(',')[1];
+  }, [width, height]), 'base64'));
+  const imported = await win.evaluate((p) => window.builder.project.importAssets([p]), path);
+  assert.equal(imported.ok, true, `${name} imports: ${imported.message}`);
+  return imported.assetIds[0];
+};
+const tallId = await importPlain('tall-headshot', 600, 800);
+const wideId = await importPlain('wide-banner', 1200, 630);
+const siteHint = win.locator('#site-social-image-hint');
+const CROPPED = 'Landscape link cards may crop the top and bottom of this image.';
+await apply([{ type: 'site.update', socialImage: wideId }], 'A wide site image');
+await eventually(async () => assert.match(await siteSocial().locator('.insp-image-name').innerText(), /wide.banner/i));
+assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels', 'nothing is said of a wide one');
+await apply([{ type: 'site.update', socialImage: tallId }], 'A tall site image');
+await eventually(async () => assert.equal(await siteHint.textContent(), `Wide, about 1200 × 630 pixels. ${CROPPED}`));
+// A page that shows the site's picture says it under its own field too.
+await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await openPage('About');
+await eventually(async () => assert.equal(await section().locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), 1, 'About inherits the tall site image'));
+await apply([{ type: 'site.update', socialImage: null }], 'No site image again');
 await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 
 step('two pages with different photos, chosen from the visual picker');

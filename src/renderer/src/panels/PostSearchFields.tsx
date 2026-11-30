@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
 import { hasDetailPages } from '@shared/collections';
@@ -10,7 +11,7 @@ import { CanonicalUrlField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
 import { getState } from '../store';
 import { ImageEditor } from './PropEditors';
-import { openSiteSharing } from './SharingPreview';
+import { openSiteSharing, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { entryNounLower } from '../lib/content';
 import { postSeoEdit, type PostSeoChange, type PostSeoEdit } from '../lib/post-seo';
@@ -42,6 +43,7 @@ export function PostSearchFields({
   ids?: string;
 }) {
   const locked = useLockedFields();
+  const cropId = useId();
   // Where text a field refused is kept, so it is still there when the post shows again, here or in the writer.
   const home = `entry:${collection.settings.id}:${entry.id}`;
   const alive = () => {
@@ -77,6 +79,7 @@ export function PostSearchFields({
       : siteImage
         ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
         : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
+  const crop = useCropWarning(state, shownId);
   /** Save a change, when it changes anything. */
   const change = (c: PostSeoChange) => {
     const edit = postSeoEdit(entry, c);
@@ -111,7 +114,7 @@ export function PostSearchFields({
         </Field>
       </div>
       {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
-      <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} data-seo-field="socialImage" aria-label={`Sharing image: ${imageName ?? 'none'}`}>
+      <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} data-seo-field="socialImage" aria-label={`Sharing image: ${imageName ?? 'none'}`} aria-describedby={crop ? cropId : undefined}>
         <ImageEditor
           title="Sharing image"
           value={{ assetId: seo.socialImage || null, alt: '' }}
@@ -120,6 +123,11 @@ export function PostSearchFields({
           onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
         />
         <div className="field-hint">{locked ? imageNote.replace(/ Choose one to use a different image\.$/, '') : `${imageNote} ${SHARING_IMAGE_SHAPE}`}</div>
+        {crop && (
+          <div className="field-hint" id={cropId}>
+            {crop}
+          </div>
+        )}
         {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
         {!seo.socialImage && !featured && !locked && (
           <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', fontSize: 12 }} onClick={() => openSiteSharing('socialImage')}>

@@ -355,22 +355,25 @@ const cardDrawn = (platform) =>
       desc: line(q('.share-card-desc'))
     };
   });
+const CROPPED = 'Landscape link cards may crop the top and bottom of this image.';
 /** Every platform's card carries the document's host, title and description, and its picture, cropped or whole. */
 const checkCards = async (d) => {
   const asset = assets[d.image];
   const shape = asset.width / asset.height;
-  assert.equal(await view.locator('.share-card').count(), 4, 'a card for each platform');
+  assert.equal(shape < 1, d.cropped, `${d.title}: its fixture is the shape the check expects`);
+  assert.equal(await view.locator('.share-card').count(), 5, 'a card for each platform');
   assert.match(await view.locator('.share-preview-image').innerText(), d.whose, `${d.title}: whose picture it is`);
-  for (const platform of ['Facebook', 'X', 'WhatsApp', 'Slack']) {
+  assert.equal(/crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()), d.cropped, `${d.title}: a tall picture alone is said to be cropped`);
+  for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
     const where = `${d.title} on ${platform}`;
     assert.equal(await sample(platform).locator('.share-card-host').innerText(), 'riverside.example', `${where}: host`);
     assert.equal(await sample(platform).locator('.share-card-title').innerText(), d.seoTitle, `${where}: title`);
-    if (platform === 'X') assert.equal(await sample(platform).locator('.share-card-desc').count(), 0, `${where}: no description beside a large picture`);
+    if (platform === 'X' || platform === 'LinkedIn') assert.equal(await sample(platform).locator('.share-card-desc').count(), 0, `${where}: no description on its card`);
     else assert.ok((await sample(platform).locator('.share-card-desc').innerText()).includes(d.description), `${where}: description`);
     await eventually(async () => assert.ok((await cardDrawn(platform)).loaded, `${where}: its picture loads`));
     const v = await cardDrawn(platform);
     assert.ok(v.src.includes(asset.file.split('/').pop().replace(/\.[^.]+$/, '')), `${where}: the effective picture (${v.src})`);
-    const expected = { Facebook: 1.91, X: 2, WhatsApp: 1.91, Slack: shape }[platform];
+    const expected = { Facebook: 1.91, X: 2, LinkedIn: 1.91, WhatsApp: 1.91, Slack: shape }[platform];
     assert.ok(Math.abs(v.ratio - expected) < 0.03, `${where}: the picture’s box is ${expected}:1 (${v.ratio})`);
     assert.equal(v.fit, platform === 'Slack' ? 'contain' : 'cover', `${where}: cropped or whole`);
     assert.equal(v.position, '50% 50%', `${where}: cropped about its centre`);
@@ -380,10 +383,13 @@ const checkCards = async (d) => {
     else if (platform === 'X') assert.ok(at.title.top > at.picture.top && at.title.bottom < at.picture.bottom, `${where}: the title is over the picture`);
     else assert.ok(at.title.top >= at.picture.bottom, `${where}: the text is under the picture`);
     if (platform === 'WhatsApp') assert.ok(at.host.top >= at.desc.bottom, `${where}: the host is under the description`);
+    if (platform === 'LinkedIn') assert.ok(at.host.top >= at.title.bottom - 1, `${where}: the host is under the title`);
     if (platform === 'Facebook') assert.ok(at.host.bottom <= at.title.top + 1, `${where}: the host is over the title`);
     assert.ok(Math.abs(v.card - Math.min(v.natural, v.room)) < 1, `${where}: the card is drawn at its width, or the room there is (${v.card} of ${v.natural} in ${v.room})`);
     if (platform === 'Slack') assert.ok(Math.abs(v.width / v.card - Math.min(360, 500 * shape, asset.width) / v.natural) < 0.01, `${where}: shrunk within its bounds`);
   }
+  // The Sharing image field beside the previews says the same of the picture it shows (#2166).
+  assert.equal(await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), d.cropped ? 1 : 0, `${d.title}: the field says a tall picture is cropped`);
 };
 const card = (platform) => sample(platform);
 const graphShown = view.getByTestId('seo-graph');
@@ -479,8 +485,8 @@ const bothScreensBothThemes = async (d) => {
   await screen('Computer').click();
 };
 const documents = [
-  { image: ownImport.assetIds[0], whose: /this page’s own sharing image\./, title: 'About', seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river', url: `https://riverside.example${about.route}`, trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}` },
-  { image: siteImage, whose: /the site’s sharing image\./, title: 'Spring open studio', dated: true, seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us', url: 'https://riverside.example/blog/spring-open-studio/', trail: 'riverside.example › blog › spring-open-studio' }
+  { image: ownImport.assetIds[0], cropped: true, whose: /this page’s own sharing image\./, title: 'About', seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river', url: `https://riverside.example${about.route}`, trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}` },
+  { image: siteImage, cropped: false, whose: /the site’s sharing image\./, title: 'Spring open studio', dated: true, seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us', url: 'https://riverside.example/blog/spring-open-studio/', trail: 'riverside.example › blog › spring-open-studio' }
 ];
 // The editor is dark from here on; the results page stays light until its own dark toggle is used.
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'dark' }));
@@ -541,7 +547,7 @@ for (const long of ['WHEEL THROWING, HAND BUILDING AND GLAZING CLASSES FOR EVERY
   await apply([{ type: 'page.update', pageId: about.id, seoTitle, description: long.slice(0, 300).trim() }], 'Long text');
   await surface('Link preview').click();
   await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), seoTitle));
-  for (const [platform, titleLines, descLines] of [['Facebook', 2, 1], ['X', 1, 0], ['WhatsApp', 2, 2], ['Slack', 2, 3]]) {
+  for (const [platform, titleLines, descLines] of [['Facebook', 2, 1], ['X', 1, 0], ['LinkedIn', 2, 0], ['WhatsApp', 2, 2], ['Slack', 2, 3]]) {
     const v = await cardDrawn(platform);
     const lines = (t) => Math.round(t.height / t.line);
     assert.equal(lines(v.title), titleLines, `${platform}: the title keeps ${titleLines} (${JSON.stringify(v.title)})`);
@@ -556,7 +562,7 @@ for (const long of ['WHEEL THROWING, HAND BUILDING AND GLAZING CLASSES FOR EVERY
 }
 await win.screenshot({ path: join(SHOTS, 'seo-view-cards-long.png') });
 // The cards are samples of other apps: the editor's appearance doesn't colour them.
-const grounds = () => Promise.all(['Facebook', 'X', 'WhatsApp', 'Slack'].map(async (p) => (await cardDrawn(p)).colours));
+const grounds = () => Promise.all(['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack'].map(async (p) => (await cardDrawn(p)).colours));
 const editorGround = () => win.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const editorBefore = await editorGround();
 const groundsBefore = await grounds();
@@ -734,6 +740,12 @@ await lastStep('Change post sharing image');
 await sharing.getByRole('button', { name: /Use the (featured|site’s) image/ }).click();
 await eventually(async () => assert.equal((await entryNow('en_spring')).seo.socialImage, undefined));
 await lastStep('Use the default sharing image');
+// A tall picture of the post's own is said to be cropped under its field, which is described by the note (#2166).
+await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: ownImport.assetIds[0] }], 'A tall post image');
+await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 1, 'the post field says its tall picture is cropped'));
+assert.equal(await sharing.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), CROPPED);
+await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: null }], 'The default again');
+await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 0, 'and nothing once it shows the wide default'));
 // Both visibility switches, which the structured data's status follows.
 await surface('Structured data').click();
 await eventually(async () => assert.equal(await view.locator('[data-status="search"] dd').innerText(), 'May list it'));

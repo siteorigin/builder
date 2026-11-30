@@ -28,6 +28,7 @@ import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
 import { SiteImageField } from './PropEditors';
+import { useCropWarning } from './SharingPreview';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
@@ -1160,6 +1161,7 @@ export function SiteStyles() {
   const remotePhase = useStore((s) => s.remote.phase);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
+  const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const uses = useMemo(() => (snap ? tokenUsePlaces(snap.state) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
@@ -2373,7 +2375,7 @@ export function SiteStyles() {
             Images
           </div>
           <SiteImage id="site-favicon" title="Favicon" plain="favicon" state={st} value={site.favicon} onChange={(id) => updSite({ favicon: id })} hint="Square, larger than 48 × 48 pixels" />
-          <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint="Wide, about 1200 × 630 pixels" />
+          <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'} />
         </div>
         <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
       </Section>
