@@ -56,7 +56,7 @@ export function EntryValueFields({
     <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
       {fields.map(([name, schema]) => (
         <div key={name} data-entry-value={name} className="entry-value">
-          <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} self={entry.id} readOnly={readOnly} set={set} refuse={refuse} readValue={readValue} />
+          <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} given={!!entry.values && Object.hasOwn(entry.values, name)} self={entry.id} readOnly={readOnly} set={set} refuse={refuse} readValue={readValue} />
         </div>
       ))}
     </fieldset>
@@ -68,6 +68,7 @@ function EntryValueField({
   name,
   schema,
   value,
+  given,
   self,
   readOnly,
   set,
@@ -78,6 +79,8 @@ function EntryValueField({
   name: string;
   schema: CollectionFieldSchema;
   value: unknown;
+  /** Whether the entry holds a value of its own for the field, rather than showing the field's default. */
+  given: boolean;
   self: string;
   readOnly?: boolean;
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
@@ -92,7 +95,11 @@ function EntryValueField({
   // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
   // which can be behind a save still on its way.
   const text = schema.type === 'string' || schema.type === 'richtext';
-  return <ScalarField schema={schema as ScalarPropSchema} value={value} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(value) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  // A number the entry never gave, left at a default the site does not show (zero), is empty with the zero greyed in:
+  // typing 0 gives the entry a zero of its own, which its card and page show (#2227).
+  const blank = schema.type === 'number' && !given && !(typeof value === 'number' && Number.isFinite(value) && value !== 0);
+  const shown = blank ? '' : value;
+  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
 }
 
 /**

@@ -2104,7 +2104,7 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
  * the reason under it until it is corrected or put back with Escape. An emptied field sends nothing, and the saved
  * value comes back. The reason belongs to this field alone, so it goes with it.
  */
-function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLabel }: { schema: NumberProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string }) {
+function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLabel, placeholder }: { schema: NumberProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = `${useId()}-problem`;
   return (
@@ -2126,6 +2126,7 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
           return 'value' in read ? onChange(read.value, edit) : 'empty' in read ? undefined : false;
         }}
         ariaLabel={ariaLabel}
+        placeholder={placeholder}
       />
       {problem && (
         <div className="field-error" id={problemId} role="alert">
@@ -2166,7 +2167,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
         />
       );
     case 'number':
-      return <NumberInput schema={schema} value={value} onChange={onChange} id={id} describedBy={describedBy} invalid={invalid} ariaLabel={name} />;
+      return <NumberInput schema={schema} value={value} onChange={onChange} id={id} describedBy={describedBy} invalid={invalid} ariaLabel={name} placeholder={placeholder} />;
     case 'boolean':
       return <Switch id={id} describedBy={describedBy} checked={!!value} onChange={onChange} label={name ?? schema.label} />;
     case 'enum':
