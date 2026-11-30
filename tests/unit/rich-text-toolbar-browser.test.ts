@@ -27,15 +27,16 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { RichTextField } from ${renderer('components/RichTextField')};`,
-  "import { parseRichText, richTextToMarkdown } from '@shared/richtext';",
-  'const saved = (v) => richTextToMarkdown(parseRichText(v, { markdown: true }), {});',
+  "import { linkFromTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';",
+  'const saved = (v) => richTextToMarkdown(parseRichText(v, { markdown: true, link: (to, n, r) => linkFromTarget(to, {}, n, r) }), {});',
   'window.saved = saved;',
   'window.commits = [];',
   'function App() {',
   `  const [value, setValue] = useState(${JSON.stringify(TEXT)});`,
   "  return h('div', { style: { width: '320px', padding: '16px' } },",
   "    h(RichTextField, { ariaLabel: 'Text', pages: {}, value, onCommit: (v) => { window.commits.push(v); setValue(saved(v)); } }),",
-  "    h('input', { 'aria-label': 'Heading' })",
+  "    h('input', { 'aria-label': 'Heading' }),",
+  "    h('button', { type: 'button', onClick: () => setValue('Something else.') }, 'Change elsewhere')",
   '  );',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -154,13 +155,31 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await lands(`${TEXT}\n\n**with us.**`);
   });
 
-  it('keeps what was typed as typed once the project has saved it in its own layout', async () => {
+  it('shows the project’s layout again once the field is left for somewhere else', async () => {
     await typeLines('with us.');
     await page.getByRole('textbox', { name: 'Heading' }).click();
     await expect.poll(commits).toEqual([`${TEXT}\nwith us.`]);
-    // What was typed says the same as what was saved: it stays as typed.
-    await page.waitForTimeout(800);
-    expect(await field().inputValue()).toBe(`${TEXT}\nwith us.`);
+    await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n\nwith us.`);
+  });
+
+  it('still shows text changed somewhere else after a command', async () => {
+    await typeLines('with us.');
+    await select('with us.');
+    await page.getByRole('button', { name: 'Bold' }).click();
+    await lands(`${TEXT}\n\n**with us.**`);
+    await page.getByRole('button', { name: 'Change elsewhere' }).click();
+    await expect.poll(() => field().inputValue()).toBe('Something else.');
+  });
+
+  it('runs a shortcut on saved text kept as typed without saving it again', async () => {
+    await typeLines('with us.');
+    await select('with us.');
+    await page.getByRole('button', { name: 'Bold' }).click();
+    await lands(`${TEXT}\n\n**with us.**`);
+    await select('Book');
+    await page.keyboard.press('ControlOrMeta+I');
+    await expect.poll(commits).toEqual([`${TEXT}\nwith us.`, `${TEXT}\n**with us.**`, `*Book* a stay\n**with us.**`]);
+    expect(await note()).toBe('');
   });
 
   it('makes a typed line a subheading, with trailing spaces typed after it', async () => {
@@ -177,12 +196,17 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await lands(`${TEXT}\n\n- One room\n- Two rooms`);
   });
 
-  it('opens the link row for words typed on a new line', async () => {
+  it('links words typed on a new line', async () => {
     await typeLines('Book now');
     await select('Book now');
     await page.getByRole('button', { name: 'Link' }).click();
-    await expect.poll(note).toBe('');
     await expect.poll(() => page.getByRole('group', { name: 'Add link' }).textContent()).toContain('for “Book now”');
+    expect(await note()).toBe('');
     expect(await commits()).toEqual([`${TEXT}\nBook now`]);
+    await page.getByRole('textbox', { name: /Link destination/ }).fill('https://example.com');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(commits).toEqual([`${TEXT}\nBook now`, `${TEXT}\n[Book now](https://example.com)`]);
+    await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n[Book now](https://example.com)`);
+    expect(await note()).toBe('');
   });
 });

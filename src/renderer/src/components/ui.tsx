@@ -1502,7 +1502,7 @@ function DraftField({
       // Left as it was last saved, but the project has moved on since (a change made elsewhere while the field held other
       // text): the field shows what the project holds now, so typing in it again starts from what the author sees.
       const snap = useStore.getState().snapshot;
-      if (from?.acked !== undefined && snap && snap.revision > from.acked && text !== valueRef.current) setDraft(valueRef.current);
+      if (from?.acked !== undefined && snap && snap.revision > from.acked) showSaved(valueRef.current);
       return forget();
     }
     if (limit !== undefined && text.length > limit) return TOO_LONG;
@@ -1577,7 +1577,7 @@ function DraftField({
           if (snap.revision > revision) {
             if (draftRef.current === text) {
               forget();
-              setDraft(valueRef.current);
+              showSaved(valueRef.current);
               clean();
             }
             return true;

@@ -361,6 +361,15 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     }
   };
   const NOT_SAVED = 'Save or undo what you typed in this field first, then try again.';
+  const root = useRef<HTMLDivElement>(null);
+  /** A toolbar button is being pressed: the text has been left for it, but focus has not reached it yet. */
+  const pressing = useRef(false);
+  /**
+   * While the author works in this field (its text, its toolbar, its link row), what was typed stays laid out as typed
+   * once the project has saved it in its own layout, so the words a command is about to work on stay selected
+   * (#2170). Left for somewhere else, the field shows the project's layout again.
+   */
+  const keepsLayout = (shown: string, saved: string) => (pressing.current || !!root.current?.contains(document.activeElement)) && same(shown, saved);
 
   /**
    * Run a command on the selection. `owner` is what the author ran it from: a toolbar button, or the text itself (a
@@ -538,8 +547,19 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
 
   return (
-    <div className="rich-field">
-      <div className="rich-tools" role="toolbar" aria-label="Text formatting" aria-controls={id} onKeyDown={roam}>
+    <div className="rich-field" ref={root}>
+      <div
+        className="rich-tools"
+        role="toolbar"
+        aria-label="Text formatting"
+        aria-controls={id}
+        onKeyDown={roam}
+        onMouseDownCapture={() => {
+          // Until the press is over: by then the button has focus, or the press went nowhere.
+          pressing.current = true;
+          window.addEventListener('mouseup', () => (pressing.current = false), { once: true, capture: true });
+        }}
+      >
         {GROUPS.map((g) => g.filter((t) => shows(t.cmd))).filter((g) => g.length).map((g, i) => (
           <span key={i} className="rich-tools-group">
             {g.map((t) => {
@@ -659,7 +679,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={same} ariaLabel={ariaLabel} placeholder={placeholder} prose />
+      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={keepsLayout} ariaLabel={ariaLabel} placeholder={placeholder} prose />
     </div>
   );
 }
