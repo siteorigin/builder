@@ -222,14 +222,38 @@ describe('downloading the pictures the author asked for', () => {
     expect(s.outcomes.get(urls[middle])).toHaveProperty('path');
   });
 
-  it('gives up on a picture whose fetch never settles, and lets one go at the deadline to offer again', async () => {
+  it('ends at its deadline though a fetch never settles, offering its picture again', async () => {
     const s = await store();
     // A host whose address is never found: the fetch ignores its signal.
     const never: ImageFetcher = () => new Promise(() => undefined);
-    await downloadPictures(s, ['https://stuck.example/a.jpg'], { signal: new AbortController().signal, fetchImage: never, timeoutMs: 20 });
-    expect(s.outcomes.get('https://stuck.example/a.jpg')).toEqual({ problem: 'stuck.example took too long to send it' });
+    await downloadPictures(s, ['https://stuck.example/a.jpg'], { signal: new AbortController().signal, fetchImage: never, timeoutMs: 20, deadlineMs: 80 });
+    expect(s.outcomes.has('https://stuck.example/a.jpg')).toBe(false);
     await downloadPictures(s, ['https://stuck.example/b.jpg'], { signal: new AbortController().signal, fetchImage: never, timeoutMs: 60_000, deadlineMs: 30 });
     expect(s.outcomes.has('https://stuck.example/b.jpg')).toBe(false);
+  });
+
+  it('keeps a stuck fetch’s place until it ends, so no more fetches run at once than the limit', async () => {
+    const s = await store();
+    let running = 0;
+    let most = 0;
+    const settles: Array<() => void> = [];
+    // Each fetch ignores its signal, as an address lookup does, and ends only when let go.
+    const stuck: ImageFetcher = () => {
+      running++;
+      most = Math.max(most, running);
+      return new Promise((_, reject) => settles.push(() => (running--, reject(new Error('gone')))));
+    };
+    const urls = ['https://stuck.example/1.jpg', 'https://stuck.example/2.jpg', 'https://stuck.example/3.jpg'];
+    const done = downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage: stuck, timeoutMs: 10, concurrency: 1 });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(most).toBe(1);
+    while (settles.length || running) {
+      settles.shift()?.();
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await done;
+    expect(most).toBe(1);
+    expect(urls.map((u) => s.outcomes.get(u))).toEqual(urls.map(() => ({ problem: 'stuck.example took too long to send it' })));
   });
 
   it('stops at its deadline, leaving the pictures not asked for to offer again', async () => {

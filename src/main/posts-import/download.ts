@@ -151,15 +151,18 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     reserved += MAX_PICTURE_BYTES;
     // Settles when the picture's time is up or the download ends, so a fetch still finding its host's address is not
     // waited for. Its own, and let go of once the fetch is done, so nothing keeps a picture's bytes after.
-    let onAbort: (() => void) | undefined;
-    const gaveUp = new Promise<'gave up'>((resolve) => {
-      if (signal.aborted) return resolve('gave up');
-      onAbort = () => resolve('gave up');
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
+    const gaveUp = whenAborted(signal);
+    const fetching = fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem);
     try {
-      const got = await Promise.race([fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem), gaveUp]);
-      if (got === 'gave up') return ended.aborted ? null : failure(url, null, true);
+      const got = await Promise.race([fetching, gaveUp.promise.then(() => 'gave up' as const)]);
+      if (got === 'gave up') {
+        if (ended.aborted) return null;
+        // Its time is up, but a fetch finding its host's address goes on: its place is kept until it ends, so no more
+        // than DOWNLOAD_CONCURRENCY are ever under way, unless the whole download ends first.
+        const over = whenAborted(ended);
+        await Promise.race([fetching.then(() => undefined, () => undefined), over.promise]).finally(over.dispose);
+        return ended.aborted ? null : failure(url, null, true);
+      }
       if (!got.bytes) return { problem: `${hostOf(url)} did not send it`, stalled: false };
       bytes += got.bytes.byteLength;
       return { bytes: got.bytes, mime: got.mime };
@@ -169,7 +172,7 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
       return failure(url, e, timer.aborted);
     } finally {
       reserved -= MAX_PICTURE_BYTES;
-      if (onAbort) signal.removeEventListener('abort', onAbort);
+      gaveUp.dispose();
     }
   };
 
@@ -207,6 +210,17 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     while (next < queue.length && !stopped()) await one(queue[next++]);
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? DOWNLOAD_CONCURRENCY, queue.length)) }, worker));
+}
+
+/** A promise that settles when `signal` aborts, and its listener's removal, so nothing is kept once it is not wanted. */
+function whenAborted(signal: AbortSignal): { promise: Promise<void>; dispose: () => void } {
+  let listener: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    listener = () => resolve();
+    signal.addEventListener('abort', listener, { once: true });
+  });
+  return { promise, dispose: () => listener && signal.removeEventListener('abort', listener) };
 }
 
 /** Why a picture was left out when it could not be downloaded: the plan's notes and the review's list say it. */
