@@ -377,7 +377,9 @@ describe('collections', () => {
     );
     expect(entryLinkUses(s, 'en_spring')).toHaveLength(1);
     expect(entryLinkUses(s, 'en_spring')[0]).toMatchObject({ owner: { kind: 'entry', id: 'en_winter', collectionId: 'posts' }, where: 'Winter hours (Posts)', label: 'the spring post' });
-    expect(() => apply(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }])).toThrow(/1 link point to “Spring open studio”/);
+    expect(() => apply(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }])).toThrow(/1 link points to “Spring open studio”/);
+    const two = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_other', body: ['Also [spring](entry:en_spring).'] });
+    expect(() => apply(two, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }])).toThrow(/2 links point to “Spring open studio”/);
     const toEntry = apply(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_other' }]);
     expect(toEntry.results[0]).toMatchObject({ referencesRepointed: 1 });
     expect(toEntry.state.collections.posts.entries).not.toHaveProperty('en_spring');

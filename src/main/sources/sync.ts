@@ -413,7 +413,7 @@ async function syncWithSpool(
   // file is missing or not the size it was fetched at, stops the sync with nothing imported.
   for (const key of plan.images.keys()) {
     const at = fetched.get(key);
-    if (!at || !(await spool.holds(at.index, at.img.size))) return { ok: false, message: syncFailureMessage(source.name, 'image') };
+    if (!at || !(await spool.holds(at.index, at.img.size))) return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image') };
   }
   return session.withImport(async (): Promise<SourceSyncResult> => {
     const known = Object.values(session.state.assets.assets);
@@ -424,14 +424,14 @@ async function syncWithSpool(
       if (!deps.current()) return closed;
       if (session.revision !== revision) return stale;
       const at = fetched.get(key);
-      if (!at) return { ok: false, message: syncFailureMessage(source.name, 'image') };
+      if (!at) return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image') };
       const name = pictureName(wanted.name, wanted.url);
       // Read from its file only now, one picture at a time: the bytes the worker fetched, of the size it said.
       let bytes: Buffer;
       try {
         bytes = await spool.read(at.index, at.img.size);
       } catch {
-        return { ok: false, message: syncFailureMessage(source.name, 'image') };
+        return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image') };
       }
       if (!deps.current()) return closed;
       if (session.revision !== revision) return stale;
@@ -448,7 +448,7 @@ async function syncWithSpool(
         }
         assetIds.set(key, record.id);
       } catch (e) {
-        return { ok: false, message: syncFailureMessage(source.name, 'image', redactSecrets((e as Error).message, values).replace(/\.$/, '')) };
+        return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image', redactSecrets((e as Error).message, values).replace(/\.$/, '')) };
       }
     }
     if (!deps.current()) return closed;
