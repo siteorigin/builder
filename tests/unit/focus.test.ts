@@ -460,6 +460,8 @@ describe('the picture a release section\'s part shows', () => {
     const shadowed = source.replace(/(<\/section>|<\/div>\s*$)/, '{#each other as item (item.id)}{item.id}{/each}$1');
     expect(shadowed).not.toBe(source);
     expect(codePartImage({ ...gallery, source: shadowed }, 'image')).toBeNull();
+    const computed = source.replace(/(<\/section>|<\/div>\s*$)/, '{#each (other ?? []) as item (item.id)}{item.id}{/each}$1');
+    expect(codePartImage({ ...gallery, source: computed }, 'image')).toBeNull();
   });
 
   it('offers Image fit beside the focus on the cropped photography parts', () => {

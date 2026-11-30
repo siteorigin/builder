@@ -598,8 +598,8 @@ export function StyleControls({
     const heightSet = has(size, ['height', 'maxHeight', 'minHeight', 'customCss']);
     const plainBox = !has(size, ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'customCss']);
     // A code part's box takes the shape its code gives it unless a ratio is set here: the canvas's box is that shape,
-    // to within any border, which its code may draw too.
-    const measured = ((heightSet && plainBox) || !!image?.codeBox) && size === preview ? boxRatio : null;
+    // unless a border set here takes room from the picture inside it.
+    const measured = (heightSet || !!image?.codeBox) && plainBox && size === preview ? boxRatio : null;
     const ratio = declaredAt(size) ?? measured;
     const fit = fitAt(size);
     // Custom CSS is written after these properties, so it can set the crop itself.
@@ -619,6 +619,7 @@ export function StyleControls({
         unreached={scope === 'base' && !reached}
         uncertain={ratio === null && heightSet}
         custom={custom}
+        bordered={!plainBox}
         ratio={ratio}
         fit={fit}
         image={image}

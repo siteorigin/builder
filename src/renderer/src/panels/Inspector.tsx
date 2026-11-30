@@ -2199,16 +2199,16 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   };
   const thisItem = canStyleItem ? itemName(listItems[itemIndex], itemIndex) : '';
   // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one). The
-  // code's own rules are no style record, so nothing lies under the placement's; a release's code always crops its
+  // code's own rules are no style record, so nothing lies under the placement's; the release's code always crops its
   // pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox).
+  // Only a release's code (or a Make unique copy of it, which keeps its pack) is known to crop its pictures that way.
   const devUrl = useDevUrl();
-  const pictureOf = codePartImage(def, partId);
+  const pictureOf = def.owner === 'theme' || def.provenance?.pack ? codePartImage(def, partId) : null;
   const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
     pictureOf
       ? {
           ...focusImage(state, devUrl, shownImage(state, selection, pictureOf), below, itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'),
-          // A copy Make unique took of a release section keeps the release's code, and its crops.
-          codeBox: def.owner === 'theme' || !!def.provenance?.forkedFrom,
+          codeBox: true,
           ...(note ? { note } : {})
         }
       : undefined;

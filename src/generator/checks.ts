@@ -2439,7 +2439,7 @@ export function codePartImage(def: ComponentDefinition, partId: string): Binding
     const schema = def.properties[list];
     if (schema?.type !== 'list' || !name.test(list)) return null;
     // The names the list's loops give an item, and no other loop: the picture is one image field of whichever item it is.
-    const loops = [...source.matchAll(/\{#each\s+([^\s}]+)\s+as\s+([A-Za-z_$][\w$]*)/g)].map((m) => ({ over: m[1], as: m[2] }));
+    const loops = [...source.matchAll(/\{#each\s+([^}]*?)\s+as\s+([A-Za-z_$][\w$]*)/g)].map((m) => ({ over: m[1].trim(), as: m[2] }));
     const items = loops.filter((l) => l.over === list && loops.every((o) => o.as !== l.as || o.over === list)).map((l) => l.as);
     const fields = Object.entries(schema.fields ?? {}).filter(([f, s]) => s?.type === 'image' && name.test(f) && items.some((it) => givesImage(expr, `${it}.${f}`)));
     return fields.length === 1 ? { $item: fields[0][0] } : null;
