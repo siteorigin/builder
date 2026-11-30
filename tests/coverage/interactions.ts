@@ -3000,7 +3000,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Use macOS text services: smart quotes and dashes, text replacement, speech, paste and match style',
     start: 'macOS, typing in a field',
-    routes: ['role:pasteAndMatchStyle', 'role:showSubstitutions', 'role:toggleSmartQuotes', 'role:toggleSmartDashes', 'role:toggleTextReplacement', 'role:startSpeaking', 'role:stopSpeaking'],
+    routes: ['menu:Edit > Paste and Match Style', 'role:showSubstitutions', 'role:toggleSmartQuotes', 'role:toggleSmartDashes', 'role:toggleTextReplacement', 'role:startSpeaking', 'role:stopSpeaking'],
     outcome: 'The system’s own text services act on the focused field',
     scenario: 'none',
     platforms: ['darwin'],
