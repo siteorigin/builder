@@ -16,7 +16,7 @@ import { normalizeRoute, readablePath } from '@shared/routes';
 import { itemStylesOf, placementItems, repeatedPartList } from '@shared/item-styles';
 import { ownVisitorTextFor } from '@shared/visitor-text';
 import { notFoundLinks } from '@shared/not-found';
-import { coordinatesText } from '@shared/site-identity';
+import { BUSINESS_FIELDS, coordinatesText } from '@shared/site-identity';
 import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
 import { isTaskOp, projectTasks } from '@shared/tasks';
@@ -512,6 +512,23 @@ export function tableRowNameEdit(operations: EditOperation[], base: unknown[], c
   const name = typeof after?.name === 'string' ? after.name : Array.isArray(after?.name) ? (after.name as RichSpan[]) : null;
   if (!before || !after?.nameColumnId || name === null || !sameValue({ ...before, name }, after)) return null;
   return { ...op, columnId: after.nameColumnId, value: name };
+}
+
+/**
+ * Whether a typed edit's fields changed only in which publisher the site has (readField's `publisher`, as it is in
+ * `state`): each identity field it writes still holds what it held when typing began, and still belongs to the
+ * publisher there is now (hours, prices and a map position only to a local business). An identity cleared meanwhile
+ * is never recreated by the field. A publisher the author chose themselves meanwhile (#2156) is then no conflict.
+ */
+export function publisherOnlyChange(state: ProjectState, operations: EditOperation[], base: unknown[], current: unknown[]): boolean {
+  if (!operations.length || operations.some((op) => op.type !== 'site.update' || !op.identity)) return false;
+  const stored: unknown = state.site.identity;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false;
+  const business = (op: EditOperation) => op.type === 'site.update' && !!op.identity && BUSINESS_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined);
+  const publisher = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>).publisher : undefined);
+  if (operations.some((op, i) => business(op) && publisher(current[i]) !== 'LocalBusiness')) return false;
+  const rest = (v: unknown) => (v && typeof v === 'object' ? { ...(v as Record<string, unknown>), publisher: undefined } : v);
+  return current.some((v, i) => !sameValue(v, base[i])) && current.every((v, i) => sameValue(rest(v), rest(base[i])));
 }
 
 /**

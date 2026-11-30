@@ -19,7 +19,7 @@ import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue'
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -1507,7 +1507,25 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       r = kept.result;
     }
     // Named by the opening of its project, so a change sent just as that project closes never lands in the next.
-    else r = await sendEdit(expectedRevision === undefined ? { operations } : { operations, expectedRevision }, { label, coalesceKey, opening: s.snapshot?.workspaceKey }, typed?.text);
+    else {
+      const sent = sendEdit(expectedRevision === undefined ? { operations } : { operations, expectedRevision }, { label, coalesceKey, opening: s.snapshot?.workspaceKey }, typed?.text);
+      // A choice of the author's (not typed) is followed until it is answered, so a field typed meanwhile can tell
+      // the change it made from one made elsewhere (see writeTyped).
+      const gesture = typed ? null : sent.then((a) => {
+        if (a.ok && workspaceKey) recordOwnRevision(workspaceKey, a.revision);
+      }, () => undefined);
+      // Only a choice of who publishes the site is waited for: no other save can explain a publisher changed meanwhile.
+      const publishing = operations.some((op) => op.type === 'site.update' && op.identity !== undefined);
+      const gestures = gesture && publishing && workspaceKey ? (ownGestures.get(workspaceKey) ?? new Set<Promise<unknown>>()) : null;
+      if (gesture && gestures) {
+        ownGestures.set(workspaceKey, gestures.add(gesture));
+        void gesture.then(() => {
+          gestures.delete(gesture);
+          if (!gestures.size && ownGestures.get(workspaceKey) === gestures) ownGestures.delete(workspaceKey);
+        });
+      }
+      r = await sent;
+    }
     if (!r.ok && opts.replanStale && r.error?.code === 'STALE_REVISION') {
       landed({ ok: true });
       return { ...r, workspaceKey };
@@ -1633,6 +1651,27 @@ const ownSaves = new Map<string, { revision: number; text: string | null; contro
  *  in: one this window may already show the result of before its answer comes (see writeTyped). */
 const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
 
+/** How many of an opening's latest revisions ownRevisions remembers. */
+const OWN_REVISIONS = 64;
+/** The revisions this window's own saves made lately, typed or not, by opening: a change the author made themselves. */
+const ownRevisions = new Map<string, number[]>();
+/** This window's own saves of the site's identity that are not typed (Published by, say) still on their way, by opening (see writeTyped). */
+const ownGestures = new Map<string, Set<Promise<unknown>>>();
+
+function recordOwnRevision(opening: string, revision: number): void {
+  const seen = ownRevisions.get(opening) ?? [];
+  if (!seen.includes(revision)) seen.push(revision);
+  ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
+}
+
+/** Whether every revision after `from`, up to and including `to`, is one of this window's own saves. */
+function ownSince(opening: string, from: number, to: number): boolean {
+  const seen = ownRevisions.get(opening);
+  if (!seen || to <= from) return false;
+  for (let r = from + 1; r <= to; r++) if (!seen.includes(r)) return false;
+  return true;
+}
+
 /** A typed edit's fields as they were when typing began: what it is checked against before it is written. */
 function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): { base: ProjectSnapshot; before: unknown[] } | null {
   if (!base) return null;
@@ -1701,6 +1740,10 @@ async function writeTyped(
       const ownRowName =
         rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
         savedRowName(rowNameSave.text, rowName, snap.state);
+      // Changed only in who publishes the site, by the author's own choice (Published by, chosen just before typing
+      // began, #2156): every save since the base is this window's own, and the fields typed still hold what they did.
+      const publisherOnly = check.kind === 'changed' && publisherOnlyChange(snap.state, operations, before, current);
+      const ownPublisher = publisherOnly && ownSince(base.workspaceKey, base.revision, snap.revision);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
@@ -1709,13 +1752,21 @@ async function writeTyped(
       // (its project already here): checked again once it is, when it counts as the author's own. Only those: any other
       // edit is held at once, as it always has been, so a live session that ends meanwhile still finds it.
       const sending = [...(ownSending.get(field) ?? [])].filter((o) => !o.control || !typed.control || o.control === typed.control);
-      if (!typed.review && check.kind === 'changed' && !ownOnly && !ownRowName && sending.length && waited++ < 3) {
+      if (!typed.review && check.kind === 'changed' && !ownOnly && !ownRowName && !ownPublisher && sending.length && waited++ < 3) {
         await Promise.all(sending.map((o) => o.sent));
         snap = getState().snapshot;
         tries--;
         continue;
       }
-      if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName) return hold({ phase: 'changed', current });
+      // Likewise a publisher changed by a choice of this window's that has not been answered yet (its project already here).
+      const gestures = [...(ownGestures.get(base.workspaceKey) ?? [])];
+      if (!typed.review && publisherOnly && !ownPublisher && gestures.length && waited++ < 3) {
+        await Promise.all(gestures);
+        snap = getState().snapshot;
+        tries--;
+        continue;
+      }
+      if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName && !ownPublisher) return hold({ phase: 'changed', current });
     }
     // Answered once its answer is recorded (ownSaves), so an edit waiting on it reads that.
     let answered!: () => void;
@@ -1739,6 +1790,7 @@ async function writeTyped(
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
       latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
+      recordOwnRevision(base.workspaceKey, r.revision);
       settled();
       return { held: false, result: r };
     }
