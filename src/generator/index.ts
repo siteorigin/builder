@@ -5448,14 +5448,15 @@ function distinctVersions<T extends { language: string }>(members: T[]): T[] {
 /**
  * The versions a page's alternate-language links name, in its head and in the sitemap alike: the published versions
  * that search engines may list, each naming the same set (itself among them), then `x-default` naming the version in
- * the site's language when that one is among them. A version hidden from search engines or a copy of another address
- * is named by none, and a page that is one lists none, so a set left with one version has no links, and a set whose
+ * the site's language when that one is among them. A version hidden from search engines, a copy of another address,
+ * or one under a path robots.txt closes to every crawler is named by none, and a page that is one lists none, so a set left with one version has no links, and a set whose
  * listed versions clash on language has none either.
  */
 export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   const searchable = (id: string) => {
     const meta = pageMetadata(state, id);
-    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url));
+    // A version under a path robots.txt closes is one no crawler may fetch, so no other version points crawlers to it.
+    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
   };
   if (!searchable(page.id)) return [];
   const members = distinctVersions(publishedVersions(state, page).filter((m) => searchable(m.pageId)));

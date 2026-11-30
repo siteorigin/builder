@@ -507,9 +507,9 @@ const agenticDiscovery: SeoAuditRule = {
       finding('agentic', {
         severity: 'warning',
         code: 'SEO_LLMS_TXT_EMPTY',
-        message: 'llms.txt lists no pages or posts: every one is a draft or hidden from search engines.',
+        message: 'llms.txt lists no pages or posts: every one is a draft, hidden from search engines, or under a path Crawlers closes.',
         site: 'llmsTxt',
-        explanation: 'llms.txt lists only what search engines may list, so AI agents are told of nothing on the site. Let search engines list the pages you want found.',
+        explanation: 'llms.txt lists only what search engines may list and crawlers may fetch, so AI agents are told of nothing on the site. Let search engines list the pages you want found, and open their paths to crawlers.',
         aiFixable: false
       })
     ];

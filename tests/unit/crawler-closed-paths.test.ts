@@ -95,6 +95,32 @@ describe('closed paths', () => {
     for (const a of listed) expect(generateSitemap(closing(open, `${a}$`))).not.toContain(`<loc>https://example.com/studio${a}</loc>`);
   });
 
+  it('leave a closed translation out of its open versions’ alternate links, in the sitemap and the page head alike', () => {
+    const { state, services } = seoSite();
+    const open = run(
+      state,
+      { type: 'page.create', pageId: 'pg_french', title: 'Services FR', route: '/fr/services/' },
+      { type: 'page.update', pageId: 'pg_french', language: 'fr', linkTranslationTo: services },
+      { type: 'page.create', pageId: 'pg_german', title: 'Leistungen', route: '/de/leistungen/' },
+      { type: 'page.update', pageId: 'pg_german', language: 'de', linkTranslationTo: services }
+    );
+    expect(generateSitemap(open)).toContain('hreflang="fr" href="https://example.com/studio/fr/services/"');
+    expect(generateProject(open).get('src/routes/services/+page.svelte')).toContain('/fr/services/');
+    const s = closing(open, '/fr/');
+    const sitemap = generateSitemap(s)!;
+    expect(sitemap).not.toContain('/fr/services/');
+    expect(sitemap).toContain('hreflang="de" href="https://example.com/studio/de/leistungen/"');
+    expect(generateProject(s).get('src/routes/services/+page.svelte') ?? '').not.toContain('/fr/services/');
+  });
+
+  it('match a pattern of many stars without backtracking for long', () => {
+    const pattern = '/' + '*a'.repeat(40) + '$';
+    const address = '/' + 'a'.repeat(39) + 'b'.repeat(200);
+    const start = performance.now();
+    expect(crawlerPathMatches(pattern, address)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
   it('the page’s SEO preview says why it is not in the sitemap or llms.txt', () => {
     const s = closing(site(), '/board-preview/');
     const preview = structuredPreview(s, { kind: 'page', pageId: 'pg_board' })!;

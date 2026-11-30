@@ -233,12 +233,28 @@ export const isWholeSitePattern = (path: string) => /^\/(\*+\$?)?$/.test(path);
  */
 export function crawlerPathMatches(pattern: string, address: string): boolean {
   const anchored = pattern.endsWith('$');
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const source = body
-    .split('*')
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*');
-  return new RegExp(`^${source}${anchored ? '$' : ''}`).test(address);
+  const p = anchored ? pattern.slice(0, -1) : pattern;
+  // Greedy wildcard matching that backs up only to the last "*", so a pattern of many stars stays linear in practice
+  // and never backtracks the way a regular expression would.
+  let i = 0;
+  let j = 0;
+  let star = -1;
+  let from = 0;
+  while (j < address.length) {
+    if (i === p.length && !anchored) return true;
+    if (i < p.length && p[i] === '*') {
+      star = i++;
+      from = j;
+    } else if (i < p.length && p[i] === address[j]) {
+      i++;
+      j++;
+    } else if (star !== -1) {
+      i = star + 1;
+      j = ++from;
+    } else return false;
+  }
+  while (i < p.length && p[i] === '*') i++;
+  return i === p.length;
 }
 
 /**
