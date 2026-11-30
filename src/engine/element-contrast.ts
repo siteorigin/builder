@@ -36,6 +36,9 @@ import type { Keeper } from './validation-cache';
  * - Only what is known for certain is measured, since a wrong warning is worse than a missed one. The page starts
  *   with the theme's text colour on its page background; inside a placed code component, whose own markup and
  *   stylesheet may paint anything, nothing is known until an element of the page sets a colour or a background again.
+ *   A section Foundation ships, exactly as it ships, is read as its release paints it (#2200, foundation-paint): its
+ *   own colours for the options chosen, then the placement's changes to its parts and their items, down to the words it
+ *   shows and what is placed in its slots. Its own colours alone choose nothing.
  *   A placed managed component's design is read as its placement renders it (#1893): its elements' styles, the chosen
  *   options and the placement's own changes, cascaded as the stylesheet does, with each site style property at the
  *   token the placement chose, its values deciding its conditions and its lists' items. What is placed in its slots
