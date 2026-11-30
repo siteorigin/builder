@@ -77,7 +77,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.contact.details': ['b4e2738e81d80d8ec1b344ed650e9774a38c19160d925310faa7db3ad728e4f2', '5b1143e2f1290d7914cafb90811158e69ef33fdd2f544c9b9f937c0e95d8f106'],
   'foundation.pricing.plans': ['9048dd0c21381e11b9a6a352e6ceaaeccd8bd6670afc9806d7f4ad3179466c84', '25838a469ed5734ac70f19d7f4d3a9efa03b4337e881265e1e21c1448cb76d93'],
   'foundation.pricing.compare': ['094577cbb9ed1264bfa24056ab4d371b76a73cf66a97c206f5295fca5221bdc8', 'addefdeb2490d99eb0e20deda92d93f53cbb75f273e546a9d8b79944f79f574c'],
-  'foundation.data.table': ['fa52787d1be9e06fa279bd87f54c41d4bbff63db7e5bb3de39c5ad78a8612d0f', '2d3ba8bb143b9091ec92c9860c4e3a14d959398f8b5cf4e01c4145f8fbdf3e78'],
+  'foundation.data.table': ['11bcfdb54093ae02e418fe1473d213f54a5bd9c8262607c71f5240fe3e5eef08', '081b07b55a77e290ddafd786cbadc059a17d35c2ea86bbc0ab9b6591c9c7ae7c'],
   'foundation.faq.list': ['62a09467a2629a8c4583b260bd29df33418cb28636c9cd3df7f96eae3fc00c10', '15312dcb291fdb06990df960a8daaf8588d6fd41dff8b7a87044f248af2b4ca8'],
   'foundation.blog.featured': ['5a557af583a707aecaff2a3bd57f6705e635149cdd31c84e88283cd8e60537e1', '0da7e9574d1f1e76f91ad9786bf3de3cde676803f28d9584d771aa61d3f13382'],
   'foundation.blog.grid': ['ae0bc1a6465ea340f9d7320a72053db67e7df9480fca835e7af39a73689a47c2', '3a9b61fca4b5db1eb8d3be5e0526cb35d39e3db5d67e9cebeee8e01ba5ce3162'],
