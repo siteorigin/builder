@@ -17,7 +17,8 @@ describe('Redirects note for a Node.js server', () => {
     const state = createStarterState('business', 'Kloof Studio', false);
     const node = { ...state, site: { ...state.site, deployTarget: 'node' as const } };
     const out = renderToStaticMarkup(createElement(RedirectsFields, { state: node, problems: [] }));
-    expect(out).toContain('HTTP 301');
+    expect(out).toContain('answers each old address with a permanent redirect (HTTP 301)');
+    expect(out).not.toContain('temporary');
     expect(out).not.toContain('HTTP 200');
   });
 });
