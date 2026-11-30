@@ -75,6 +75,8 @@ describe('responsive copies', () => {
     const turned = await sharp(await photo(2400, 1600)).withMetadata({ orientation: 6 }).jpeg({ quality: 90 }).toBuffer();
     const p3 = await sharp(await photo(2400, 1600)).withMetadata({ orientation: 6 }).withIccProfile('p3').jpeg({ quality: 90 }).toBuffer();
     const clear = await sharp(await photo(1800, 1200, 'png')).ensureAlpha(0.6).png().toBuffer();
+    expect([(await sharp(p3).metadata()).icc && copyColourProfile((await sharp(p3).metadata()).icc!)]).not.toContain(null);
+    expect([(await sharp(p3).metadata()).orientation, (await sharp(clear).metadata()).hasAlpha]).toEqual([6, true]);
     for (const [buf, mime, width] of [[turned, 'image/jpeg', 1600], [p3, 'image/jpeg', 1600], [clear, 'image/png', 1800]] as const) {
       const shared = await renderVariants(buf, mime, width);
       // The whole set: its own format, WebP and AVIF (this photo is one AVIF saves well on).
@@ -861,6 +863,8 @@ describe('web-sized copies', () => {
       const fromBytes = await renderWebCopy(tiff, 2560);
       const fromFile = await renderWebCopy(path, 2560);
       expect([fromFile.width, fromFile.height, fromFile.mime]).toEqual([fromBytes.width, fromBytes.height, fromBytes.mime]);
+      // Turned upright by its orientation, and fitted inside the edge.
+      expect([fromFile.width, fromFile.height]).toEqual([1707, 2560]);
       expect((await sharp(fromFile.data).metadata()).icc?.equals(copyColourProfile((await sharp(tiff).metadata()).icc!)!)).toBe(true);
       expect(fromFile.data.equals(fromBytes.data)).toBe(true);
       expect(await isReadable(path, 'image/tiff')).toBe(true);

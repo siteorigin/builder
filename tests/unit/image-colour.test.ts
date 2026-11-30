@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { renderEdit, renderVariants, renderWebCopy } from '../../src/main/project/image-variants';
-import { cleanPhoto, copyColourProfile } from '../../src/main/project/photo-metadata';
+import { renderEdit, renderSiteIcons, renderVariants, renderWebCopy } from '../../src/main/project/image-variants';
+import { cleanPhoto, copyColourProfile, pngWithProfile } from '../../src/main/project/photo-metadata';
 import { iccSeg } from './fixtures/photos';
 
 /** A green sRGB cannot show, as its Display P3 samples: converted to sRGB they read about (0, 220, 20). */
@@ -24,6 +24,11 @@ const near = (actual: number[], expected: number[], label: string) => {
 };
 
 const profileOf = async (buf: Buffer) => (await sharp(buf).metadata()).icc;
+
+const shape = async (buf: Buffer) => {
+  const m = await sharp(buf).metadata();
+  return [m.format === 'heif' ? 'avif' : m.format, m.width, m.height];
+};
 
 /** A copy keeps its source's colours: the same samples, under the source's profile as cleaned. */
 async function keepsColours(copy: Buffer, source: Buffer, label: string) {
@@ -103,8 +108,11 @@ async function mentions(buf: Buffer, text: string) {
 
 describe('wide-gamut colour in the pictures made from a photo', () => {
   it('starts from samples a conversion to sRGB would change', async () => {
-    const samples = await stored(await p3Picture('jpeg'));
-    expect(samples[0]).toBeGreaterThan(60);
+    const source = await p3Picture('png');
+    expect(copyColourProfile((await profileOf(source))!)).not.toBeNull();
+    const converted = [...(await sharp(source).raw().toBuffer()).subarray(0, 3)];
+    near(converted, [GREEN.r, GREEN.g, GREEN.b], 'converted');
+    expect((await stored(source))[0] - converted[0]).toBeGreaterThan(60);
   });
 
   it.each(FORMATS)('keeps a Display P3 %s’s colours in every responsive copy, in each format', async (format) => {
@@ -114,31 +122,82 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
     expect(all.length).toBeGreaterThanOrEqual(2);
     const asked = await renderVariants(source, mime, 600, FORMATS.flatMap((f) => [480, 600].map((width) => ({ width, mime: `image/${f}` as const }))));
     expect(asked).toHaveLength(8);
-    for (const v of [...all, ...asked]) await keepsColours(v.data, source, `${format} to ${v.width} ${v.mime}`);
+    for (const v of [...all, ...asked]) {
+      await keepsColours(v.data, source, `${format} to ${v.width} ${v.mime}`);
+      expect(await shape(v.data)).toEqual([v.mime.slice('image/'.length), v.width, Math.round((v.width * 2) / 3)]);
+    }
+    expect(all.map((v) => v.width)).toContain(480);
   }, 60_000);
 
   it.each(FORMATS)('keeps a Display P3 %s’s colours when it is turned and cropped', async (format) => {
-    const source = await p3Picture(format);
-    const made = await renderEdit(source, `image/${format}`, { rotate: 90, crop: { x: 10, y: 20, width: 300, height: 200 } });
+    // Green on the left, blue on the right: a quarter turn clockwise puts blue along the bottom.
+    const blue = await sharp({ create: { width: 300, height: 400, channels: 3, background: '#1414dc' } }).png().toBuffer();
+    const source = await swatch(600, 400).composite([{ input: blue, left: 300, top: 0 }]).withIccProfile('p3')[format]({ quality: 100 }).toBuffer();
+    const made = await renderEdit(source, `image/${format}`, { rotate: 90, crop: { x: 0, y: 200, width: 300, height: 200 } });
     expect([made.width, made.height]).toEqual([300, 200]);
+    expect(await shape(made.data)).toEqual([format, 300, 200]);
     await keepsColours(made.data, source, format);
+    const at = async (buf: Buffer, left: number, top: number) => stored(await sharp(buf).keepIccProfile().extract({ left, top, width: 1, height: 1 }).png().toBuffer());
+    near(await at(made.data, 150, 180), await at(source, 590, 200), `${format} bottom`);
   });
 
   it('keeps them in a web-sized copy, a see-through one too', async () => {
     const jpeg = await p3Picture('jpeg', 3000, 1000);
-    await keepsColours((await renderWebCopy(jpeg, 1200)).data, jpeg, 'jpeg');
+    const web = await renderWebCopy(jpeg, 1200);
+    expect(await shape(web.data)).toEqual(['jpeg', 1200, 400]);
+    await keepsColours(web.data, jpeg, 'jpeg');
+    // See-through channel and all opaque: flattened into a JPEG.
+    const solid = await swatch(3000, 1000).ensureAlpha(1).removeAlpha().ensureAlpha(1).withIccProfile('p3').png().toBuffer();
+    const flat = await renderWebCopy(solid, 1200);
+    expect([flat.mime, (await sharp(flat.data).metadata()).channels]).toEqual(['image/jpeg', 3]);
+    await keepsColours(flat.data, solid, 'opaque alpha');
     const clear = await p3Picture('png', 3000, 1000, 4);
     const copy = await renderWebCopy(clear, 1200);
     expect(copy.mime).toBe('image/png');
-    expect((await sharp(copy.data).metadata()).hasAlpha).toBe(true);
+    const alpha = async (buf: Buffer) => (await sharp(buf, { ignoreIcc: true }).raw().toBuffer())[3];
+    expect(await shape(copy.data)).toEqual(['png', 1200, 400]);
+    expect(Math.abs((await alpha(copy.data)) - (await alpha(clear)))).toBeLessThanOrEqual(2);
     await keepsColours(copy.data, clear, 'png');
   }, 30_000);
 
-  it('keeps them for a 16-bit photo', async () => {
-    const source = await swatch(600, 400).toColourspace('rgb16').withIccProfile('p3').png().toBuffer();
-    expect((await sharp(source).metadata()).depth).toBe('ushort');
+  it('keeps a 16-bit photo’s own samples, whatever its primaries', async () => {
+    // P3 with its red and green primaries swapped: samples converted into any other space would not match.
+    const p3 = await sharpsP3();
+    const tags = tagsOf(p3);
+    const of = (sig: string) => tags.find((t) => t.sig === sig)!.data;
+    const swapped = profileWith(p3, tags.map((t) => (t.sig === 'rXYZ' ? { sig: t.sig, data: of('gXYZ') } : t.sig === 'gXYZ' ? { sig: t.sig, data: of('rXYZ') } : t)));
+    const plain = await swatch(600, 400).toColourspace('rgb16').png().toBuffer();
+    expect((await sharp(plain).metadata()).depth).toBe('ushort');
+    const source = pngWithProfile(plain, swapped)!;
     const [copy] = await renderVariants(source, 'image/png', 600, [{ width: 480, mime: 'image/png' }]);
     await keepsColours(copy.data, source, '16-bit');
+  });
+
+  it('writes a 16-bit photo it converts in true sRGB samples: copies, crops, web copies and icons', async () => {
+    const source = await swatch(600, 400).toColourspace('rgb16').withIccProfile('srgb').png().toBuffer();
+    const meta = await sharp(source).metadata();
+    expect([meta.depth, !!meta.icc]).toEqual(['ushort', true]);
+    const copies = await renderVariants(source, 'image/png', 600, FORMATS.map((f) => ({ width: 480, mime: `image/${f}` as const })));
+    expect(copies).toHaveLength(4);
+    const edited = await renderEdit(source, 'image/png', { rotate: 180 });
+    const web = await renderWebCopy(source, 500);
+    for (const [label, data] of [...copies.map((v) => [v.mime, v.data] as const), ['edit', edited.data] as const, ['web', web.data] as const]) {
+      expect(await profileOf(data), label).toBeUndefined();
+      near(await stored(data), [GREEN.r, GREEN.g, GREEN.b], label);
+    }
+    // A square icon of a wide picture has bands above and below it: the middle is the picture.
+    const [icon] = await renderSiteIcons(source, 'image/png', [{ size: 60 }]);
+    near(await stored(await sharp(icon).extract({ left: 30, top: 30, width: 1, height: 1 }).png().toBuffer()), [GREEN.r, GREEN.g, GREEN.b], 'icon');
+  });
+
+  it('writes the credits beside the profile in WebP and AVIF copies', async () => {
+    const source = await swatch(600, 400).withExif({ IFD0: { Artist: 'Ana Field' } }).withIccProfile('p3').jpeg({ quality: 100 }).toBuffer();
+    const copies = await renderVariants(source, 'image/jpeg', 600, (['webp', 'avif'] as const).map((f) => ({ width: 480, mime: `image/${f}` as const })));
+    expect(copies).toHaveLength(2);
+    for (const v of copies) {
+      await keepsColours(v.data, source, v.mime);
+      expect(cleanPhoto(v.data)!.credits.tiff?.toString('latin1'), v.mime).toContain('Ana Field');
+    }
   });
 
   it('carries nothing of the profile that names a person or a device, in any format, and an export accepts the copy', async () => {
@@ -155,6 +214,7 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
       const cleaned = cleanPhoto(data);
       expect(cleaned, label).not.toBeNull();
       expect([cleaned!.device, cleaned!.location], label).toEqual([false, false]);
+      await keepsColours(cleaned!.data, source, `${label} published`);
     }
   });
 
@@ -163,26 +223,89 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
     expect((await sharp(source).metadata()).space).toBe('cmyk');
     const copies = await renderVariants(source, 'image/jpeg', 600);
     const edited = await renderEdit(source, 'image/jpeg', { rotate: 90 });
+    expect(copies.map((v) => v.width)).toContain(480);
+    const managed = [...(await sharp(source).toColourspace('srgb').raw().toBuffer()).subarray(0, 3)];
     for (const data of [...copies.map((v) => v.data), edited.data, (await renderWebCopy(source, 500)).data]) {
       expect(await profileOf(data)).toBeUndefined();
       expect((await sharp(data).metadata()).channels).toBe(3);
+      near(await stored(data), managed, 'CMYK');
     }
   });
 
   it('writes an sRGB photo’s copies without a profile', async () => {
     const source = await swatch(600, 400).withIccProfile('srgb').jpeg().toBuffer();
     expect(await profileOf(source)).toBeDefined();
-    for (const v of await renderVariants(source, 'image/jpeg', 600)) expect(await profileOf(v.data)).toBeUndefined();
-    expect(await profileOf((await renderEdit(source, 'image/jpeg', { rotate: 90 })).data)).toBeUndefined();
+    const copies = await renderVariants(source, 'image/jpeg', 600);
+    expect(copies.map((v) => v.width)).toContain(480);
+    const edited = await renderEdit(source, 'image/jpeg', { rotate: 90 });
+    for (const data of [...copies.map((v) => v.data), edited.data, (await renderWebCopy(source, 500)).data]) {
+      expect(await profileOf(data)).toBeUndefined();
+      near(await stored(data), [GREEN.r, GREEN.g, GREEN.b], 'sRGB');
+    }
   });
 });
 
 describe('the profile a copy carries', () => {
+  it('has a fixed date and cleared reserved bytes, whatever the photo’s profile put there', async () => {
+    const dirty = await personalProfile();
+    const header = Buffer.from(dirty.subarray(0, 128));
+    header.write('ID', 10, 'latin1');
+    [2031, 7, 23, 11, 5, 9].forEach((v, k) => header.writeUInt16BE(v, 24 + k * 2));
+    const marked = tagsOf(dirty).map((t) => {
+      const data = Buffer.from(t.data);
+      if (/XYZ|wtpt|chad|TRC/.test(t.sig)) data.write('ANA!', 4, 'latin1');
+      if (t.sig.endsWith('TRC')) data.write('QZ', 10, 'latin1');
+      return { sig: t.sig, data };
+    });
+    const clean = copyColourProfile(profileWith(header, marked))!;
+    for (const secret of ['ID', 'ANA!', 'QZ']) expect(clean.includes(Buffer.from(secret, 'latin1')), secret).toBe(false);
+    expect(Array.from({ length: 6 }, (_, k) => clean.readUInt16BE(24 + k * 2))).toEqual([2000, 1, 1, 0, 0, 0]);
+    expect(clean.equals(copyColourProfile(dirty)!)).toBe(true);
+  });
+
+  it('is judged sRGB by its primaries, never by its name', async () => {
+    const srgb = (await profileOf(await swatch(8, 8).withIccProfile('srgb').jpeg().toBuffer()))!;
+    const renamed = profileWith(srgb, tagsOf(srgb).map((t) => (t.sig === 'desc' ? { sig: t.sig, data: mluc('Studio proof') } : t)));
+    expect(copyColourProfile(srgb)).toBeNull();
+    expect(copyColourProfile(renamed)).toBeNull();
+    expect(copyColourProfile(await personalProfile('sRGB studio'))).not.toBeNull();
+  });
+
+  it('keeps sampled tone curves whole', async () => {
+    const curve = Buffer.alloc(12 + 2 * 3);
+    curve.write('curv', 0, 'latin1');
+    curve.writeUInt32BE(3, 8);
+    [0, 20000, 65535].forEach((v, k) => curve.writeUInt16BE(v, 12 + k * 2));
+    const p3 = await sharpsP3();
+    const clean = copyColourProfile(profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: Buffer.concat([curve, Buffer.from('SLACK')]) } : t))))!;
+    for (const t of tagsOf(clean).filter((x) => x.sig.endsWith('TRC'))) expect(t.data.equals(curve)).toBe(true);
+  });
+
+  it('is called by its neutral name only when that is all its description holds', () => {
+    // A version 2 description: the ASCII name reads as neutral, the Unicode part after it does not.
+    const ascii = Buffer.from('ICC profile\0', 'latin1');
+    const hidden = Buffer.from('SERIAL-4471', 'utf16le').swap16();
+    const be32 = (n: number) => {
+      const b = Buffer.alloc(4);
+      b.writeUInt32BE(n);
+      return b;
+    };
+    const desc = Buffer.concat([Buffer.from('desc', 'latin1'), Buffer.alloc(4), be32(ascii.length), ascii, Buffer.alloc(4), be32(hidden.length / 2), hidden, Buffer.alloc(70)]);
+    const header = Buffer.alloc(128);
+    header.write('acsp', 36, 'latin1');
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), iccSeg(profileWith(header, [{ sig: 'desc', data: desc }])), Buffer.from([0xff, 0xda, 0, 2, 1, 2, 0xff, 0xd9])]);
+    const cleaned = cleanPhoto(jpeg)!;
+    expect(cleaned.data.includes(hidden)).toBe(false);
+    expect(cleaned.device).toBe(true);
+    expect(cleanPhoto(cleaned.data)!.device).toBe(false);
+  });
+
   it('keeps a standard colour space’s name and drops any other', async () => {
     const nameOf = async (name: string) => textOf(tagsOf(copyColourProfile(await personalProfile(name))!).find((t) => t.sig === 'desc')!.data);
     expect(await nameOf('Adobe RGB (1998)')).toBe('Adobe RGB (1998)');
     expect(await nameOf('Display P3')).toBe('Display P3');
     expect(await nameOf('Ana’s laptop')).toBe('ICC profile');
+    expect(await nameOf('Rec. 2020 SERIAL-4471')).toBe('ICC profile');
   });
 
   it('holds only the tags that convert colour, each no longer than its contents, and is the same when made again', async () => {
@@ -192,18 +315,25 @@ describe('the profile a copy carries', () => {
     expect(copyColourProfile(clean)!.equals(clean)).toBe(true);
   });
 
-  it('is none for sRGB, lookup tables, another colour space, a missing or damaged tag, or bytes that are no profile', async () => {
+  it('is none for lookup tables, another colour space, a missing or damaged tag, or bytes that are no profile', async () => {
     const good = await personalProfile('Display P3');
     const header = good.subarray(0, 128);
     const tags = tagsOf(good);
     expect(copyColourProfile(good)).not.toBeNull();
-    expect(copyColourProfile(await personalProfile('sRGB IEC61966-2.1'))).toBeNull();
-    expect(copyColourProfile(profileWith(header, [...tags, { sig: 'A2B0', data: Buffer.alloc(32) }]))).toBeNull();
+    for (const sig of ['A2B0', 'B2A1', 'D2B0', 'B2D3']) expect(copyColourProfile(profileWith(header, [...tags, { sig, data: Buffer.alloc(32) }])), sig).toBeNull();
+    const lab = Buffer.from(good);
+    lab.write('Lab ', 20, 'latin1');
+    expect(copyColourProfile(lab)).toBeNull();
     const cmyk = Buffer.from(good);
     cmyk.write('CMYK', 16, 'latin1');
     expect(copyColourProfile(cmyk)).toBeNull();
     expect(copyColourProfile(profileWith(header, tags.filter((t) => t.sig !== 'gTRC')))).toBeNull();
     expect(copyColourProfile(profileWith(header, tags.map((t) => (t.sig === 'rTRC' ? { sig: t.sig, data: t.data.subarray(0, 14) } : t))))).toBeNull();
+    // A tone curve too long for any container, however often the tags share it.
+    const long = Buffer.alloc(12 + 2 * 5000);
+    long.write('curv', 0, 'latin1');
+    long.writeUInt32BE(5000, 8);
+    expect(copyColourProfile(profileWith(header, tags.map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: long } : t))))).toBeNull();
     expect(copyColourProfile(good.subarray(0, 100))).toBeNull();
     expect(copyColourProfile(Buffer.from('not a profile'))).toBeNull();
   });
