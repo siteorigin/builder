@@ -36,6 +36,7 @@ import { notFoundCopy, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { searchPageRoute } from '@generator/structured-data';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
+import { reviewRecords } from '@shared/translation-review';
 import { builtInLanguage } from '@shared/built-in-language';
 import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
@@ -779,7 +780,8 @@ export function pageDetail(state: ProjectState, pageId: string) {
     ...(p.preferStaticHtml === true ? staticHtmlDetail(state, p.id) : {}),
     ...(isDraftPage(state, p) ? { draft: true } : {}),
     language: pageLanguage(state.site, p),
-    ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t) })) } : {}),
+    // A version that changed since this page was last updated is marked: this page may need its changes (#2127).
+    ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t), ...(reviewRecords(p)[t.id] === 'pending' ? { changedSinceThisPage: true } : {}) })) } : {}),
     // A dated article: News lists show it by this date, with its byline and excerpt.
     ...(p.article ? { article: p.article } : {}),
     owner: { kind: 'page', id: p.id },

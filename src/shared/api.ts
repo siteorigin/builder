@@ -706,8 +706,8 @@ export type EditorDestination =
    * reached by turning Developer mode on first when it is off (#2141).
    */
   | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' }
-  /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
+  /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, Header & footer, or its Translation review. */
+  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' | 'translationReview' }
   | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */

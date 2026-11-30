@@ -736,7 +736,8 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
                 OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true })
               : t === 'page.update'
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
-                  OPERATION_SCHEMAS[t].omit({ ...RETIRED_PAGE_FIELDS, article: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
+                  // Marking a translation up to date is the author's word that it was checked (#2127).
+                  OPERATION_SCHEMAS[t].omit({ ...RETIRED_PAGE_FIELDS, article: true, translationUpToDate: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
@@ -2362,6 +2363,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (ops.some((o) => o.type === 'asset.replace' && o.keepAlt !== undefined)) return toolError('INVALID_ARGUMENT', 'asset.replace does not take keepAlt: uses with the old image’s suggested alt text take the new one’s, and its result lists the uses whose alt text to check.');
       // Choosing some uses is the author's, from the places Assets lists; the AI replaces an image everywhere.
       if (ops.some((o) => o.type === 'asset.replace' && o.uses !== undefined)) return toolError('INVALID_ARGUMENT', 'asset.replace does not take uses: it replaces the image wherever it is used. To change one place, set that image value instead.');
+      // Only the author, having checked a page against its newer versions in other languages, marks it up to date (#2127).
+      if (ops.some((o) => o.type === 'page.update' && o.translationUpToDate !== undefined))
+        return toolError('INVALID_ARGUMENT', 'page.update does not take translationUpToDate: only the author marks a translation up to date, from its Translation review once they have checked it. Bring the page in line with its other versions instead, or tell the user which ones changed.');
       // A swap keeps every piece of content or is refused, naming what has no place: content goes only by an edit that says so.
       if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))
         return toolError('INVALID_ARGUMENT', 'instance.swapComponent does not take allowDrops. Pick a design with a place for the content, or, if the user asked for that content to go, clear it with instance.setProp first and then swap.');

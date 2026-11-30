@@ -40,7 +40,8 @@ import {
   BookmarkPlus,
   Download,
   Repeat,
-  SearchCheck
+  SearchCheck,
+  CheckCheck
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
@@ -122,6 +123,7 @@ import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
+import { translationReview } from '@shared/translation-review';
 import { languageCodeFor } from './site-details';
 import { hideAt, hideButtonOp, unlinkedAt, unlinkedField, unlinkedNote } from '../lib/unlinked';
 import { teaserFieldNote } from '../lib/page-teasers';
@@ -3500,6 +3502,52 @@ function clashReason(state: ProjectState, page: PageDoc, other: PageDoc, mine: S
   return { reason: `${lang} twice already: ${clash.a.title} and ${clash.b.title}`, direct: null };
 }
 
+/**
+ * The versions in other languages that changed since this page was last brought up to date (#2127): each one opens,
+ * and the page is marked up to date once it has been checked against them. Shown only while there is something to
+ * review, and in Content mode too, where the Language section is not: keeping words in step is content work.
+ */
+function TranslationReview({ page, state }: { page: PageDoc; state: ProjectState }) {
+  const revision = useStore((s) => s.snapshot?.revision);
+  const entries = translationReview(state, page);
+  if (!entries.length) return null;
+  const pending = entries.filter((e) => e.state === 'pending').map((e) => e.page.title);
+  const names = (titles: string[]) => (titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles[0]);
+  return (
+    <Section title="Translation review" id="page-translation-review" level={LEVEL} scope={pending.length ? 'Needs review' : 'Edited since'}>
+      <p className="muted insp-note">
+        {pending.length
+          ? `${names(pending)} changed since this version was last updated. Check that this page still says the same, then mark it up to date.`
+          : `This page has been edited since ${names(entries.map((e) => e.page.title))} changed. Mark it up to date once it says the same.`}
+      </p>
+      <ul className="insp-translations" aria-label="Versions changed since this page was updated">
+        {entries.map(({ page: p, state: at }) => (
+          <li key={p.id}>
+            <button
+              className="insp-translation"
+              data-translation-review={p.id}
+              data-review-state={at}
+              onClick={() => {
+                selectPage(p.id);
+                focusName();
+              }}
+              aria-label={`Open ${p.title}, ${pageLanguageName(state, p)}, ${at === 'pending' ? 'changed since this page was updated' : 'this page edited since'}`}
+            >
+              <span className="insp-translation-title">{p.title}</span>
+              <span className="insp-translation-meta">
+                {pageLanguageName(state, p)} · {at === 'pending' ? 'Changed' : 'Edited since'}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button id="page-translation-up-to-date" className="btn btn-sm insp-inline-btn" onClick={() => void applyOps([{ type: 'page.update', pageId: page.id, translationUpToDate: true }], `Mark ${page.title} up to date`, undefined, revision)}>
+        <CheckCheck aria-hidden="true" /> Mark up to date
+      </button>
+    </Section>
+  );
+}
+
 /** A page's language by name ("French"), its own or the site's. */
 const pageLanguageName = (state: ProjectState, p: PageDoc) => languageName(pageLanguage(state.site, p));
 
@@ -3815,6 +3863,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
         )}
       </Section>
       {/* Settings most pages leave alone sit closed, each heading saying where it stands, so Search & sharing is in reach. */}
+      <TranslationReview page={page} state={state} />
       <PageLanguage page={page} state={state} />
       <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
         <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">

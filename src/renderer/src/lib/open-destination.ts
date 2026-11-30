@@ -51,7 +51,9 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   route: '[aria-label="Page address"]',
   draft: '#page-draft',
   showHeader: '#page-show-header',
-  showFooter: '#page-show-footer'
+  showFooter: '#page-show-footer',
+  // The first version still to check, before the button that clears the review; that button when none is left.
+  translationReview: '[data-review-state="pending"], #page-translation-up-to-date'
 };
 
 /** The page Inspector section each page setting is in. */
@@ -61,7 +63,8 @@ const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo'
   route: 'page-basic',
   draft: 'page-basic',
   showHeader: 'page-shell',
-  showFooter: 'page-shell'
+  showFooter: 'page-shell',
+  translationReview: 'page-translation-review'
 };
 
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */

@@ -26,6 +26,7 @@ import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName, EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
 import { findRemoval, restoreRemoval } from '@engine/restore';
+import { reviewOnlyChange, revertedReview, withReview } from '@engine/translation-review';
 import { pageLinkUses } from '@engine/page-links';
 import { foreignSyncedEntry, strandedSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
@@ -6648,18 +6649,26 @@ export class ProjectSession extends EventEmitter {
     });
     // A step that also changed the site's API endpoints (#1974) is taken back whole, from History.
     if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints.');
-    const paths = Object.keys(entry.docs);
+    const versions = new Map<string, PageDoc | null>();
+    const read = async (hash: string) => {
+      if (!versions.has(hash)) versions.set(hash, await this.getBlob(hash).then((t) => JSON.parse(t) as PageDoc, () => null));
+      return versions.get(hash)!;
+    };
+    // Besides its page, the step may have written the page's versions in other languages, whose translation review
+    // alone the removal moved (#2127): those are not what it changed.
+    const all = Object.keys(entry.docs);
+    const paths: string[] = [];
+    for (const p of all) {
+      const e = entry.docs[p];
+      if (all.length > 1 && PAGE_DOC.test(p) && e.before && e.after && reviewOnlyChange(await read(e.before), await read(e.after))) continue;
+      paths.push(p);
+    }
     const path = paths[0];
     const pageId = path?.match(PAGE_DOC)?.[1];
     const d = entry.docs[path];
     if (paths.length !== 1 || !pageId || !d.before || !d.after) return refuse();
     const page = this.state.pages[pageId];
     if (!page) return refuse('Its page has been deleted.');
-    const versions = new Map<string, PageDoc | null>();
-    const read = async (hash: string) => {
-      if (!versions.has(hash)) versions.set(hash, await this.getBlob(hash).then((t) => JSON.parse(t) as PageDoc, () => null));
-      return versions.get(hash)!;
-    };
     const lost = 'History no longer holds the page as it was.';
     const [before, after] = [await read(d.before), await read(d.after)];
     if (!before || !after) return refuse(lost);
@@ -6694,7 +6703,9 @@ export class ProjectSession extends EventEmitter {
     const taken = anchorsInUse(this.state, { kind: 'page', id: pageId });
     const clash = removal.ids.map((id) => before.nodes[id].anchor).find((a) => a && taken.has(a));
     if (clash) return refuse(`Something else on the page now uses its anchor “#${clash}”.`);
-    const next: ProjectState = { ...this.state, pages: { ...this.state.pages, [pageId]: { ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes } } };
+    // The translation review the removal moved on its own page goes back too, where nothing has changed it since
+    // (#2127). Its other versions keep what they were flagged for: a later edit of the page may have flagged them too.
+    const next: ProjectState = { ...this.state, pages: { ...this.state.pages, [pageId]: withReview({ ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes }, revertedReview(page, before, after)) } };
     // What it brings back must still make sense with everything changed since (a component or image it uses may be
     // gone). Diagnostics are told apart by where they are, as two missing images on one page share a message.
     const known = new Set(this.savingProblems(this.state).map(diagnosticKey));
@@ -6816,6 +6827,11 @@ export class ProjectSession extends EventEmitter {
     if (found.source !== 'ai' || !found.runId) return { error: 'That change was not made by the AI.' };
     const entry = found as HistoryEntry & { runId: string };
     const versions = await this.stepVersions(entry);
+    // Pages whose translation review alone the turn moved, by flagging them for its edits of their other versions
+    // (#2127): a later change to one is not built on the turn, and taking the turn back leaves them as they are.
+    // A turn that changed nothing else (an edit it took back itself) is taken back whole.
+    const flagged = (versions ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
+    const reviewOnly = new Set(flagged.length < Object.keys(entry.docs).length ? flagged : []);
     const applied = at < h.cursor;
     const reverter = h.entries.slice(0, h.cursor).find((e) => e.revertsRunId === entry.runId);
     // What the turn made or published that taking it back takes away (by page, and by the address it answers at), and
@@ -6865,7 +6881,9 @@ export class ProjectSession extends EventEmitter {
     for (const e of h.entries.slice(at + 1, h.cursor)) {
       const own = await this.stepVersions(e);
       for (const v of own ?? []) if (!atTurn.has(v.path)) atTurn.set(v.path, v.before);
-      const paths = Object.keys(e.docs).filter((p) => Object.hasOwn(entry.docs, p));
+      // Nor is a later step that only flagged one of the turn's pages for an edit of another version built on it.
+      const onlyFlagged = new Set((own ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path));
+      const paths = Object.keys(e.docs).filter((p) => Object.hasOwn(entry.docs, p) && !reviewOnly.has(p) && !onlyFlagged.has(p));
       const shared = paths.find((p) => entry.docs[p].before === null && entry.docs[p].after !== null) ?? paths[0];
       let reason: string | undefined;
       if (shared) reason = entry.docs[shared].before === null ? `It changes ${this.docName(shared)}, which this turn added.` : `It changes ${this.docName(shared)}, which this turn changed too.`;
@@ -6917,9 +6935,13 @@ export class ProjectSession extends EventEmitter {
     // Every one of its documents is still as it left them: no later step touched one, so only a change made outside
     // History (none is ever made without a step) could tell them apart.
     const docs = new Map(this.docs);
+    const stepOf = new Map((versions ?? []).map((v) => [v.path, v]));
     for (const [path, d] of Object.entries(entry.docs)) {
+      if (reviewOnly.has(path)) continue;
       const cur = docs.get(path);
-      if ((cur === undefined ? null : sha(cur)) !== d.after) return refuse(`${this.docName(path)} has changed since.`);
+      // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
+      // all the same: its records are taken back one by one below.
+      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path))) return refuse(`${this.docName(path)} has changed since.`);
       if (d.before === null) docs.delete(path);
       else docs.set(path, await this.getBlob(d.before));
     }
@@ -6928,7 +6950,18 @@ export class ProjectSession extends EventEmitter {
     if (restored.orphans.length) return refuse(`${restored.orphans[0]} would have no collection.`);
     if (restored.duplicates.length) return refuse(`${restored.duplicates[0]} would share its entry ID with another entry.`);
     // The documents it does not change are the very objects the project holds (shareUnchanged).
-    const next = shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs);
+    const next = { ...shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs) };
+    // Each page the turn wrote waits on what it waited on before the turn, but for records changed since (#2127):
+    // the review is taken back as the turn changed it, not worked out again from the words it puts back.
+    for (const [path, v] of stepOf) {
+      const id = path.match(PAGE_DOC)?.[1];
+      if (!id || !Object.hasOwn(next.pages, id) || !Object.hasOwn(this.state.pages, id)) continue;
+      const page = withReview(next.pages[id], revertedReview(this.state.pages[id], v.before, v.after));
+      if (page !== next.pages[id]) next.pages = { ...next.pages, [id]: page };
+    }
+    // Nothing of it left to take back (a turn that only flagged a page since marked up to date): no step is made.
+    if (flagged.length && flagged.length === Object.keys(entry.docs).length && flagged.every((p) => sameValue(next.pages[p.match(PAGE_DOC)![1]], this.state.pages[p.match(PAGE_DOC)![1]])))
+      return refuse('Nothing it changed is still there to take back. Undo it in History to go back to before it.');
     const pin = themePinProblem(next);
     if (pin) return refuse(pin);
     const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);

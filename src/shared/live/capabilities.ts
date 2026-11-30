@@ -88,10 +88,10 @@ export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
 
 /**
  * The page settings a collaborator may change: its name, address, search text and image, its shared parts, whether it
- * prefers plain HTML (which never overrides what the page needs), and an article's byline and excerpt (copy the page
- * shows). Whether and when a page is published, indexed, listed in News or dated stays with the host.
+ * prefers plain HTML (which never overrides what the page needs), an article's byline and excerpt (copy the page
+ * shows), and marking it up to date with its versions in other languages. Whether and when a page is published, indexed, listed in News or dated stays with the host.
  */
-export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'byline', 'excerpt'] as const;
+export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'byline', 'excerpt', 'translationUpToDate'] as const;
 
 const isHostOnlyProp = (prop: string) => (HOST_ONLY_PROPS as readonly string[]).includes(prop);
 

@@ -509,6 +509,10 @@ export const OPERATION_SCHEMAS = {
     updatedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When its content was last revised, YYYY-MM-DD, for the sitemap. null removes it.'),
     language: z.string().max(20).optional().describe('Language code such as "fr", when not the site language. "" uses the site language.'),
     linkTranslationTo: z.string().nullable().optional().describe('Page ID of this page in another language: links them, joining any versions the other has. Each version needs its own language. null unlinks.'),
+    translationUpToDate: z
+      .literal(true)
+      .optional()
+      .describe('Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'),
     ...ARTICLE_FIELDS,
     article: z.literal(false).optional().describe('false makes a dated article an ordinary page again: its date, byline and excerpt are removed and News lists no longer show it.'),
     newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),

@@ -45,6 +45,7 @@ import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropR
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
+import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
@@ -1581,6 +1582,8 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
     if (language) page.language = language;
     else delete page.language;
   }
+  // Reviewed against its other versions' newer changes: nothing is left to review until one changes again.
+  if (op.translationUpToDate) delete page.translationReview;
   if (op.linkTranslationTo !== undefined) {
     if (op.linkTranslationTo === null) leaveTranslations(state, page);
     else linkTranslation(state, page, op.linkTranslationTo);
@@ -1707,8 +1710,14 @@ function linkTranslation(state: ProjectState, page: PageDoc, otherId: string) {
 function leaveTranslations(state: ProjectState, page: PageDoc) {
   const group = translationGroup(page);
   delete page.translationGroup;
+  // Nothing it was behind, nor anything behind it, follows it out: joining a set again starts afresh (#2127).
+  delete page.translationReview;
   if (!group) return;
   const rest = translationMembers(state, group);
+  for (const p of rest) {
+    const review: unknown = p.translationReview;
+    if (review && typeof review === 'object' && !Array.isArray(review) && Object.hasOwn(review, page.id)) delete (review as Record<string, unknown>)[page.id];
+  }
   if (rest.length === 1) delete rest[0].translationGroup;
 }
 
@@ -5339,9 +5348,13 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   // A sync attaches its collection and says where each entry it wrote came from.
   if (ctx.sourceSync) finishSourceSync(working, ctx.sourceSync, state);
   const draft = finished(working);
+  // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
+  let step = span('apply.translationReview');
+  settleTranslationReview(state, draft);
+  step();
   // Synced collections' entries are what the batch began with, unless it detached them (see syncedEntryChange), or
   // the batch is the sync of the one collection it writes.
-  let step = span('apply.syncedEntries');
+  step = span('apply.syncedEntries');
   const synced = syncedEntryChange(state, draft, ctx.sourceSync?.collectionId);
   if (synced) throw new EngineError('VALIDATION_FAILED', `This ${synced}`);
   step();

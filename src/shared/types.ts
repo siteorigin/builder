@@ -1144,6 +1144,9 @@ export interface CollectionStructuredData {
   fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'CreativeWork' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 
+/** Where a page stands with a newer change to another version of it in another language (PageDoc.translationReview). */
+export type TranslationReviewState = 'pending' | 'updated';
+
 export interface PageDoc extends NodeTree {
   schemaVersion: number;
   id: string;
@@ -1174,6 +1177,12 @@ export interface PageDoc extends NodeTree {
    * version. No two pages of one group are in the same language. The key means nothing beyond that.
    */
   translationGroup?: string;
+  /**
+   * The other versions in its translation group whose content changed after this page's, by page ID (see
+   * shared/translation-review.ts): `pending` while this page still needs reviewing against that change, `updated` once
+   * this page has been edited since. Cleared when the page is marked up to date. Absent: nothing to review.
+   */
+  translationReview?: Record<string, TranslationReviewState>;
   /** Makes the page a dated article, such as a news item or an announcement (see shared/articles.ts). */
   article?: PageArticle;
   /**

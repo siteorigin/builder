@@ -34,11 +34,12 @@ export function findRemoval<T extends NodeTree>(before: T, after: T): Removal | 
   const ids = subtreeIds(before, rootId);
   if (ids.length !== gone.size || ids.some((id) => !gone.has(id))) return null;
   const at = findParent(before, rootId)!;
-  // The rest of the document must be exactly what `after` holds: the removal and nothing else.
+  // The rest of the document must be exactly what `after` holds: the removal and nothing else, but for the page's
+  // translation review, which the removal itself moves (engine/translation-review.ts).
   const expected = structuredClone(before);
   findParent(expected, rootId)!.list.splice(at.index, 1);
   for (const id of ids) delete expected.nodes[id];
-  if (!sameValue(expected, after)) return null;
+  if (!sameValue({ ...expected, translationReview: undefined }, { ...after, translationReview: undefined })) return null;
   return { rootId, ids, parentId: at.parentId, slot: at.slot, left: at.list.slice(0, at.index).reverse(), right: at.list.slice(at.index + 1) };
 }
 
