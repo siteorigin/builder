@@ -22,9 +22,9 @@ export const SYNC_CLI_BANNER = [
 ].join('\n');
 
 /**
- * The themes the script checks a sync against (registerSyncPacks in standalone.ts): the releases the app ships, with
- * what a check reads of them (tokens, components, which fonts they have) and none of their files, which the exported
- * project does not have. Only Foundation ships (a project on a development fixture is checked against it). Read from
+ * The themes the script checks a sync against and makes the website's pages with (registerSyncPacks in standalone.ts):
+ * the releases the app ships, with all the generator reads of them (tokens, components, their fonts' faces and notices)
+ * and none of their files, which the exported project has its own copies of where the site uses them. Only Foundation ships (a project on a development fixture is checked against it). Read from
  * the committed manifests rather than through the app's loader, which this file cannot import: Electron's build loads
  * it from its config, before the app's module aliases exist. The build checks those releases against their lock
  * first (`npm run build:packs -- --committed`), and the unit tests load them as the app does.
@@ -43,7 +43,7 @@ export function syncPacks(dir = resolve(root, 'resources', 'packs')): ThemePack[
     // As the app's loader refuses one: a release is named after the pack it holds.
     if (pack.id !== id) throw new Error(`${join(dir, id)} holds the pack "${pack.id}"; a release folder is named after its pack.`);
     void [_format, _schema, _files, _previews];
-    return { ...pack, fonts: fonts.map((f) => ({ ...f, notice: '', faces: [] })), digest: createHash('sha256').update(raw).digest('hex'), source: 'bundled' as const };
+    return { ...pack, fonts, digest: createHash('sha256').update(raw).digest('hex'), source: 'bundled' as const };
   });
 }
 

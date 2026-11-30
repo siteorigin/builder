@@ -2122,7 +2122,7 @@ const SOURCES_SECTION = `## External sources
 
 This project's collections are synced from external sources (their settings are in \`siteorigin/sources/\`). \`npm run sync\` syncs them without SiteOrigin Builder, as Sync now does in it, into the entries in \`siteorigin/collections/\` and the images in \`static/assets/\`: run it in CI, or when a source tells you it has changed. It reads each secret a source's settings name from an environment variable of the same name in capitals, with hyphens as underscores (\`\${secret:contentful-token}\` is \`CONTENTFUL_TOKEN\`), and writes no secret anywhere. A sync writes every file or none. Run one sync at a time in a folder.
 
-The website's pages are made from those documents by SiteOrigin Builder, so \`npm run build\` builds the pages in this export as they are. To publish the synced entries, open the project in SiteOrigin Builder, which writes their pages again, and export the website.
+A sync also writes again the website's files those entries change, as SiteOrigin Builder would: their pages, the collections' index and archive pages, \`static/sitemap.xml\`, \`static/rss.xml\`, \`static/llms.txt\`, \`static/llms-full.txt\` and the Markdown copies of pages, so \`npm run sync && npm run build\` builds the synced site. A generated file changed outside SiteOrigin Builder stops the sync with nothing written. New pictures go into pages at their full size until the project is next opened in SiteOrigin Builder, which makes their smaller copies.
 
 `;
 

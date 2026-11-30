@@ -4,9 +4,10 @@
  * webhook can keep the canonical documents current. It is this app's own sync, built into one file
  * (`scripts/sync-sources.mjs`, see scripts/sync-cli.mjs): each source is read in a child process of its own, ended when
  * it answers or takes too long, signed in with the secrets its settings name, from environment variables
- * (`${secret:contentful-token}` is CONTENTFUL_TOKEN); the records are reconciled and checked as the app checks a sync,
- * and every file lands, or none does. The site's pages are made from these documents by SiteOrigin Builder, so a build
- * shows the refreshed entries once the project has been opened in it again.
+ * (`${secret:contentful-token}` is CONTENTFUL_TOKEN); the records are reconciled and checked as the app checks a sync.
+ * The website's generated files the synced documents change (their pages, archives, sitemap, feed and agent files) are
+ * written again as the export writes them (#2125), so `npm run build` builds the synced site. Every file lands, or
+ * none does.
  */
 import { fork } from 'node:child_process';
 import { constants as fsConstants, promises as fs, realpathSync } from 'node:fs';
@@ -16,13 +17,16 @@ import { fileURLToPath } from 'node:url';
 import type { AssetRecord, ProjectState, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@engine/apply';
-import { registerPacks, type ThemePack } from '@catalogue/index';
+import { findTheme, registerPacks, type ThemePack } from '@catalogue/index';
+import { generateProject, publishedState } from '@generator/index';
+import { GenerationCache } from '@generator/cache';
+import { yieldsToOwnFile } from '@generator/host-redirects';
 import { droppedLinksText, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
 import { readState, stateToDocs } from '../project/documents';
 import { imageProblem, imageInfo } from '../project/media';
-import { sha } from '../project/fsutil';
+import { removeEmptyDirs, sha, toJson } from '../project/fsutil';
 import { createSyncRunner, SyncError, type SyncHandle, type SyncRunner } from './client';
 import { droppedLinksOf, holdsSecret, pictureHoldsSecret, pictureName, SECRET_IN_RECORDS, sourceRequest, syncPreflight } from './sync';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from './reconcile';
@@ -48,18 +52,37 @@ export interface PlannedWrite {
   data: string | Uint8Array | null;
 }
 
-/** Only the canonical documents and the library's own files are ever written. */
-const WRITABLE = /^(?:siteorigin\/(?:assets|site)\.json|siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/(?:collection\.json|entries\/en_[A-Za-z0-9_-]+\.json)|static\/assets\/[a-z0-9][a-z0-9-]*\.(?:jpg|png|webp|gif|avif))$/;
+/** The canonical documents and the library's own files a sync writes. */
+const DOCUMENT = /^(?:siteorigin\/(?:assets|site)\.json|siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/(?:collection\.json|entries\/en_[A-Za-z0-9_-]+\.json)|static\/assets\/[a-z0-9][a-z0-9-]*\.(?:jpg|png|webp|gif|avif))$/;
 
-/** Only an entry's document is ever taken away. */
+/** Only an entry's document is ever taken away, of the documents. */
 const REMOVABLE = /^siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/entries\/en_[A-Za-z0-9_-]+\.json$/;
+
+/** The list of the website's files SiteOrigin Builder generated, by the hash of each (see leaveOutDrafts in export.ts). */
+export const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
+
+/**
+ * A path the generator writes a website file at: in src/ or static/ (never the library's own folder), by plain names
+ * with nothing that climbs out or means something else on another system.
+ */
+export function isGeneratedPath(rel: string): boolean {
+  const parts = rel.split('/');
+  if ((parts[0] !== 'src' && parts[0] !== 'static') || parts.length < 2 || (parts[0] === 'static' && parts[1] === 'assets')) return false;
+  return parts.every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\:\0]/.test(p));
+}
+
+/** Only the canonical documents, the library's own files and the website's generated files (with their list) are ever written. */
+const writable = (rel: string) => DOCUMENT.test(rel) || rel === MANIFEST_PATH || isGeneratedPath(rel);
+
+/** Only an entry's document, or a generated file the synced site no longer has, is ever taken away. */
+const removable = (rel: string) => REMOVABLE.test(rel) || isGeneratedPath(rel);
 
 /** `real` is `root` or inside it. */
 const within = (root: string, real: string) => real === root || real.startsWith(root + sep);
 
 /** `rel` inside `dir`, through no link that leads elsewhere, and never a link itself. */
 async function inside(dir: string, rel: string): Promise<string> {
-  if (!WRITABLE.test(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
+  if (!writable(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
   const root = realpathSync(dir);
   const abs = resolve(root, rel);
   let probe = dirname(abs);
@@ -100,10 +123,10 @@ function checkedPlan(raw: unknown): PlanStep[] {
   const seen = new Set<string>();
   for (const [i, step] of raw.entries()) {
     const st = step as Partial<PlanStep> | null;
-    if (!st || typeof st.rel !== 'string' || seen.has(st.rel) || !WRITABLE.test(st.rel)) throw bad();
+    if (!st || typeof st.rel !== 'string' || seen.has(st.rel) || !writable(st.rel)) throw bad();
     seen.add(st.rel);
     if (st.staged === null) {
-      if (!REMOVABLE.test(st.rel)) throw bad();
+      if (!removable(st.rel)) throw bad();
     } else if (st.staged !== String(i) || typeof st.sha !== 'string' || !/^[0-9a-f]{64}$/.test(st.sha)) throw bad();
   }
   return raw as PlanStep[];
@@ -172,8 +195,11 @@ export async function finishPending(dir: string): Promise<boolean> {
     moves.push(!!copy);
   }
   for (const [i, step] of plan.entries()) {
-    if (step.staged === null) await fs.rm(targets[i], { force: true });
-    else if (moves[i]) await moveInto(join(pending, step.staged), targets[i]);
+    if (step.staged === null) {
+      await fs.rm(targets[i], { force: true });
+      // A page taken away takes its route's folder with it, unless something else is in it.
+      if (isGeneratedPath(step.rel)) await removeEmptyDirs(dirname(targets[i]), join(realpathSync(dir), step.rel.split('/')[0]));
+    } else if (moves[i]) await moveInto(join(pending, step.staged), targets[i]);
   }
   await fs.rm(pending, { recursive: true, force: true });
   return true;
@@ -183,7 +209,7 @@ export async function finishPending(dir: string): Promise<boolean> {
 export async function commitWrites(dir: string, writes: readonly PlannedWrite[]): Promise<void> {
   for (const w of writes) {
     await inside(dir, w.rel);
-    if (w.data === null && !REMOVABLE.test(w.rel)) throw new SyncCliError(`A sync never takes away ${w.rel}.`);
+    if (w.data === null && !removable(w.rel)) throw new SyncCliError(`A sync never takes away ${w.rel}.`);
   }
   const pending = await pendingDir(dir);
   await fs.rm(pending, { recursive: true, force: true });
@@ -356,11 +382,93 @@ async function syncSources(dir: string, start: ProjectState, sources: readonly S
   for (const rel of before.keys()) if (!after.has(rel)) removed.push({ rel, data: null });
   // Pictures first, then the library that names them, then what shows them; what was removed goes last.
   const assets = docs.filter((d) => d.rel === 'siteorigin/assets.json');
-  const writes = [...images, ...assets, ...docs.filter((d) => d.rel !== 'siteorigin/assets.json'), ...removed];
+  // Then the website's files those documents make, and their list; the pages taken away go with the documents.
+  const site = await generatedWrites(dir, start, state, log);
+  const writes = [...images, ...assets, ...docs.filter((d) => d.rel !== 'siteorigin/assets.json'), ...site.filter((w) => w.data !== null), ...removed, ...site.filter((w) => w.data === null)];
   if (holdsSecret(writes.map((w) => (typeof w.data === 'string' ? w.data : '')).join('\n'), values)) throw new SyncCliError(`Nothing was synced: ${SECRET_IN_RECORDS}.`);
   if (writes.length) await commitWrites(dir, writes);
   for (const line of lines) opts.log?.(line);
   return out;
+}
+
+/** The generated-manifest.json of the project, or why it cannot be read. */
+async function readManifest(dir: string): Promise<{ files: Record<string, string>; pending?: Record<string, string>; [k: string]: unknown }> {
+  const missing = () => new SyncCliError(`${MANIFEST_PATH} is missing or damaged, so the website's pages cannot be written again with the synced entries. Open the project in SiteOrigin Builder and export it again.`);
+  const text = await fs.readFile(await inside(dir, MANIFEST_PATH), 'utf8').catch(() => null);
+  let raw: unknown = null;
+  try {
+    raw = text === null ? null : JSON.parse(text);
+  } catch {
+    // Said below.
+  }
+  const hashes = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((h) => typeof h === 'string');
+  const m = raw as { files?: unknown; pending?: unknown } | null;
+  if (!m || typeof m !== 'object' || Array.isArray(m) || !hashes(m.files) || (m.pending !== undefined && !hashes(m.pending))) throw missing();
+  return m as { files: Record<string, string>; pending?: Record<string, string> };
+}
+
+/**
+ * The website's generated files a sync from `start` to `state` changes, as the export writes them: those of the
+ * published site (leaveOutDrafts in export.ts), each made again only where the synced documents make it differently,
+ * so a file the export settled (a code component's markers taken out, say) is left as it is, and generated-manifest.json
+ * listing them as they will be. A file SiteOrigin Builder wrote that was changed since stops the sync, nothing written,
+ * so a build never publishes pages the documents no longer make; one of the author's own where a new file would go is
+ * kept, and said.
+ */
+async function generatedWrites(dir: string, start: ProjectState, state: ProjectState, log: (line: string) => void): Promise<PlannedWrite[]> {
+  if (state === start) return [];
+  // Made from another theme's components, a page would not be the site's: only a theme this script carries makes one.
+  if (!findTheme(state.site.themeId)) throw new SyncCliError(`The website's pages cannot be written again with the synced entries: this script does not carry the project's theme (${state.site.themeId}), so nothing was synced. Open the project in SiteOrigin Builder, which writes them, and export it again.`);
+  const cache = new GenerationCache();
+  const before = generateProject(publishedState(start), { instrument: false }, cache);
+  const after = generateProject(publishedState(state), { instrument: false }, cache);
+  const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
+  const gone = [...before.keys()].filter((rel) => !after.has(rel));
+  if (!changed.length && !gone.length) return [];
+  const manifest = await readManifest(dir);
+  const files = { ...manifest.files };
+  const pending = { ...(manifest.pending ?? {}) };
+  const listed = (rel: string) => Object.hasOwn(files, rel) || Object.hasOwn(pending, rel);
+  /** What is at `rel` now: its bytes' hash, or null when nothing is there. Only a file can be. */
+  const onDisk = async (rel: string) => {
+    if (!isGeneratedPath(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
+    const abs = await inside(dir, rel);
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st) return null;
+    if (!st.isFile()) throw new SyncCliError(`${rel} is not a file, so nothing was synced.`);
+    return sha(await fs.readFile(abs));
+  };
+  const ours = (rel: string, hash: string) => hash === files[rel] || hash === pending[rel];
+  const edited = (rel: string) => new SyncCliError(`${rel} was changed outside SiteOrigin Builder, so nothing was synced: the website's pages would not match the synced entries. Open the project in SiteOrigin Builder and restore it in Project health, or delete it, then sync again.`);
+  const writes: PlannedWrite[] = [];
+  for (const [rel, text] of changed) {
+    const hash = await onDisk(rel);
+    if (listed(rel)) {
+      if (hash !== null && !ours(rel, hash)) throw edited(rel);
+    } else if (hash !== null) {
+      // A file SiteOrigin Builder never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
+      if (!yieldsToOwnFile(rel, text)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
+      continue;
+    }
+    writes.push({ rel, data: text });
+    files[rel] = sha(text);
+    delete pending[rel];
+  }
+  for (const rel of gone) {
+    // Only a file the manifest says SiteOrigin Builder wrote is taken away, and only while it is still as written.
+    if (!listed(rel)) continue;
+    const hash = await onDisk(rel);
+    if (hash !== null && !ours(rel, hash)) throw edited(rel);
+    if (hash !== null) writes.push({ rel, data: null });
+    delete files[rel];
+    delete pending[rel];
+  }
+  if (!writes.length) return [];
+  const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
+  const { pending: _pending, ...rest } = manifest;
+  void _pending;
+  writes.push({ rel: MANIFEST_PATH, data: toJson({ ...rest, files: sorted(files), ...(Object.keys(pending).length ? { pending: sorted(pending) } : {}) }) });
+  return writes;
 }
 
 /** Only what a process needs to start and find its temporary folder: the secrets a source needs go in its request. */
@@ -401,9 +509,9 @@ function serveWorker() {
 declare const __SYNC_PACKS__: ThemePack[];
 
 /**
- * The themes that ship with the app, as checking a sync against the project needs them: their tokens, components and
- * which fonts they have, without the font files (a check compares the project before and after the sync, so what a
- * file would add reads the same on both sides). A project on another theme is checked against the default one.
+ * The themes that ship with the app, as checking a sync against the project and making its pages need them: their
+ * tokens, components and fonts, without the font files (the project has its own copies of those it uses). A project on
+ * another theme is checked against the default one, and its pages are left to the app (generatedWrites).
  */
 export function registerSyncPacks() {
   registerPacks(__SYNC_PACKS__);
