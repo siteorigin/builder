@@ -64,9 +64,10 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
   let browser: Browser;
   let script: string;
   const base = seoSite().state;
+  const DESCRIPTION = 'Notes from the studio on firing, glazing and the kiln, with a new post whenever there is something worth sharing.';
   const withJournal = run(
     base,
-    { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: {} }, tags: { label: 'Tags', terms: { news: { label: 'Newsy' } } } } } as EditOperation,
+    { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: {} }, tags: { label: 'Tags', terms: { news: { label: 'Newsy', description: DESCRIPTION } } } } } as EditOperation,
     { type: 'entry.create', collectionId: 'journal', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { tags: ['news'] } } as EditOperation
   );
 
@@ -92,10 +93,9 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
 
   it('never says "Nothing to fix" over a tag archive hidden from search engines', async () => {
     const hidden = run(withJournal, { type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'news', noindex: true } } as EditOperation);
-    const page = await open(hidden);
-    expect(await page.locator('.seo-clear').count()).toBe(0);
-    const shown = await open(withJournal);
-    expect(await shown.locator(`[data-seo-doc="${KEY}"]`).innerText()).not.toMatch(/Nothing to fix/);
+    // Listed and complete, it is clear; asked to be left out, it is not.
+    expect(await (await open(withJournal)).locator('.seo-clear').count()).toBe(1);
+    expect(await (await open(hidden)).locator('.seo-clear').count()).toBe(0);
   });
 
   it('gives a description finding a link to the field', async () => {
