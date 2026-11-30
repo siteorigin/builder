@@ -90,7 +90,6 @@ describe('imported fonts', () => {
     expect(css(s.state)).not.toContain('Brand Sans');
     const named = { ...s.state, site: { ...s.state.site, globalCss: "h1 { font-family: 'Brand Sans', serif; }" } };
     expect(css(named)).toContain("font-family: 'Brand Sans';");
-    expect(assetUsages(named).f1).toBe(1);
   });
 
   it('preloads only the upright, basic-Latin .woff2 face that draws the weight (#2203)', async () => {

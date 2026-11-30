@@ -349,7 +349,7 @@ export function fontUnicodeRange(a: AssetRecord): string | undefined {
  */
 export function fontFaceCss(state: ProjectState, fontTokens?: ReadonlySet<string>): string {
   const rules: string[] = [];
-  const used = fontTokens && fontAssetUsages(state, fontTokens);
+  const used = fontTokens && fontsInUse(state, fontTokens);
   for (const { family, faces } of projectFontFamilies(state)) {
     if (used && !faces.some((a) => used[a.id])) continue;
     for (const a of [...faces].sort((x, y) => byText(x.file, y.file) || byText(x.id, y.id))) {
@@ -372,7 +372,7 @@ export const FONT_LICENSES_FILE = 'static/font-licenses.txt';
  */
 export function fontLicenseNotice(state: ProjectState, fontTokens?: ReadonlySet<string>): string | null {
   const packages = new Map<string, { families: Set<string>; license: string; notice: string }>();
-  const used = fontTokens && fontAssetUsages(state, fontTokens);
+  const used = fontTokens && fontsInUse(state, fontTokens);
   for (const { family, faces } of projectFontFamilies(state)) {
     if (used && !faces.some((a) => used[a.id])) continue;
     for (const a of faces) {
@@ -405,12 +405,29 @@ export function fontAssetUsages(state: ProjectState, fontTokens: ReadonlySet<str
   if (!families.length) return out;
   const stacks = fontSlots(state, state.components, fontTokens).map((s) => s.get());
   const sources = projectDefinitions(state).flatMap((d) => (d.kind === 'code' && typeof d.source === 'string' ? [searchText(d.source)] : []));
-  // The author's own stylesheet and head markup, which name a family in a font-family of their own (#2203).
-  const own = [state.site.globalCss, state.site.headCode].flatMap((c) => (typeof c === 'string' && c ? [searchText(c)] : []));
   for (const { family, faces } of families) {
     const named = namedIn(family);
-    const n = stacks.filter((v) => stackUsesFamily(v, family)).length + sources.filter(named).length + own.filter(named).length;
+    const n = stacks.filter((v) => stackUsesFamily(v, family)).length + sources.filter(named).length;
     if (n) for (const a of faces) out[a.id] = n;
+  }
+  return out;
+}
+
+/**
+ * The fonts the generated site needs rules for (#2203): those fontAssetUsages counts, and those the author's own
+ * stylesheet or head markup names, or a code component's property default does, whatever the Assets panel says of them.
+ */
+export function fontsInUse(state: ProjectState, fontTokens: ReadonlySet<string> = new Set()): Record<string, number> {
+  const out = fontAssetUsages(state, fontTokens);
+  const text = [state.site.globalCss, state.site.headCode].flatMap((c) => (typeof c === 'string' && c ? [searchText(c)] : []));
+  for (const d of projectDefinitions(state)) {
+    if (d.kind !== 'code') continue;
+    for (const p of Object.values((d as { properties?: Record<string, { default?: unknown }> }).properties ?? {})) if (typeof p?.default === 'string') text.push(searchText(p.default));
+  }
+  if (!text.length) return out;
+  for (const { family, faces } of projectFontFamilies(state)) {
+    const named = namedIn(family);
+    if (text.some(named)) for (const a of faces) out[a.id] = (out[a.id] ?? 0) + 1;
   }
   return out;
 }

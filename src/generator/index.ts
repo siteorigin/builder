@@ -100,7 +100,7 @@ import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, p
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
-import { FONT_LICENSES_FILE, fontAssetUsages, fontFaceCss, fontLicenseNotice, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
+import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
@@ -797,7 +797,7 @@ function firstViewFaces(state: ProjectState, faceFor: (stack: string, weight: nu
 export function preloadUploadedFontFiles(state: ProjectState): string[] {
   const families = projectFontFamilies(state);
   if (!families.length) return [];
-  const used = fontAssetUsages(state, themeFontTokens(state));
+  const used = fontsInUse(state, themeFontTokens(state));
   return firstViewFaces(state, (stack, weight) => {
     const lead = fontFamilies(stack)[0];
     const own = lead && families.find((f) => familyKey(f.family) === familyKey(lead));
@@ -805,7 +805,8 @@ export function preloadUploadedFontFiles(state: ProjectState): string[] {
     const latin = own.faces
       .filter((a) => a.font!.style === 'normal' && (!fontUnicodeRange(a) || BASIC_LATIN_RANGE.test(fontUnicodeRange(a)!)))
       .sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
-    const face = latin.find((a) => faceDraws(a.font!, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
+    // The browser tries the last rule first (fontFaceCss lists them in this order), so the last face that draws it.
+    const face = latin.findLast((a) => faceDraws(a.font!, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
     return face?.file.endsWith('.woff2') ? face.file : undefined;
   });
 }
