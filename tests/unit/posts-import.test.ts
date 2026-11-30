@@ -3091,13 +3091,21 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const t = shaped(2, 3);
       const even = planPostImport(t, await read(file, t), '2026-11-24');
       expect([even.problems, even.pages[0].sections.map((x) => x.length), even.pages[0].notes]).toEqual([[], [3, 3, 2, 2], []]);
+      // Three a gallery exactly: as many full ones as there are, the one picture over left out.
+      const three = shaped(3, 3);
+      const exact = planPostImport(three, await read(file, three), '2026-11-24');
+      expect([exact.pages[0].sections.map((x) => x.length), exact.pages[0].notes]).toEqual([[3, 3, 3], ['A picture in its text was left out: the site’s gallery shows at least 3 pictures together.']]);
       const none = shaped(0, 0);
       expect(planPostImport(none, await read(file, none), '2026-11-24').pageGallery).toBeNull();
       // Nine runs of pictures: the ninth past the most galleries is left out, and the text either side goes on as one.
       const runs = `<img src="${upload('p0.jpg')}" alt="A">` + Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('p0.jpg')}" alt="A">`).join('') + '<p>End.</p>';
       const many = withUploads(wxr([page(11, live('Runs', 'runs', 'https://old.example/runs/'), runs)]), ['p0.jpg']);
-      const { plan } = commit(s, await read(many, s));
+      const { plan, after } = commit(s, await read(many, s));
       const [paged] = plan.pages;
+      // Updating it from the same export leaves it as it is: its text parts where its galleries are, and fits.
+      const layout = (state: ProjectState) => pageAt(state, '/runs/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      const again = commit(after, await read(many, after), 'update');
+      expect([layout(again.after), again.plan.pages[0].draft]).toEqual([layout(after), false]);
       expect([paged.draft, paged.notes, paged.sections.filter((x) => !x.every((b) => b.type === 'image')).map((x) => text(x).join(' '))]).toEqual([
         false,
         ['A picture past the 8 galleries a page is given was left out.'],
@@ -3127,6 +3135,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         ['A picture in its text was left out: the site’s gallery shows at least 2 pictures together.', 'A picture’s caption was shortened to the 5 characters the site’s gallery takes.']
       ]);
       expect(pageAt(after, '/visit/')[2].props.images).toMatchObject([{ caption: 'Our…' }, { caption: '' }]);
+      // Updating it from the same export: the picture left out parts nothing, and the text stays around the gallery.
+      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      expect(layout(after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
+      expect(layout(commit(after, await read(pair, after), 'update').after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
     });
 
     it('cuts text past the most text sections a page holds when it comes after galleries', async () => {

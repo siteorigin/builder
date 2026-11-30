@@ -712,9 +712,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
     const notes: string[] = [];
     const linked = pageLinksOf(p.body);
-    // A page already here takes the source's text alone: its pictures are as the author has them (#2230).
+    // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
+    // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const text = planPageText(p, pageIds, notes, gallerySection && !here ? { media, missing, ...gallerySection } : null, here ? { why: 'updating a page already here changes only its text', found: (k) => !!media.get(k)?.path } : undefined);
+    const planned = planPageText(p, pageIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here);
+    const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     if (opts.consume) (p as { body: RichText }).body = [];
     return { ...text, notes, linked };
   });
@@ -1615,14 +1617,16 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
  * text keeps them (a section heading a heading of the next level, a table its rows as lines, a block of code its lines;
  * rules left out), each said, and split into text sections that each hold what one can. Its pictures found in the
  * chosen folder go between them (#2230), each run of them in a gallery of its own (as many as `gallery.max` a gallery),
- * or are left out (`noGallery` says why, when not for want of one). Past the most sections a page is given, the rest is cut, and said.
+ * or are left out. `updating` a page already here, only its text sections are wanted: what its pictures would do goes
+ * unsaid. Past the most sections a page is given, the rest is cut, and said. `gaps` says, for each text section, how
+ * many runs of galleries come before it.
  */
 function planPageText(
   p: SourcePage,
   pageIds: Map<string, string>,
   notes: string[],
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
-  noGallery?: { why: string; found: (key: string) => boolean }
+  updating = false
 ): { sections: RichText[]; gaps: number[]; cut: boolean } {
   const relink = pageRelinker(pageIds, notes);
   const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing) : null;
@@ -1637,8 +1641,6 @@ function planPageText(
     const last = runs[runs.length - 1];
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
-      // Updating a page, its text still parts where pictures found were, as the galleries the import made part it.
-      if (!pictures && noGallery?.found(b.assetId) && !(last && 'pictures' in last)) runs.push({ pictures: [] });
       const kept = pictures?.keep(b);
       if (!kept) continue;
       if (last && 'pictures' in last) last.pictures.push(kept);
@@ -1670,8 +1672,10 @@ function planPageText(
           })
         }
   );
-  pictures?.noted(notes);
-  if (unplaced) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: ${noGallery?.why ?? `the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in`}.`);
+  const shown = p.body.filter(isImageBlock).length;
+  if (updating && shown) notes.push(`${shown === 1 ? 'A picture in its text was' : `${shown} pictures in its text were`} left out: updating a page already here changes only its text.`);
+  if (!updating) pictures?.noted(notes);
+  if (unplaced && !updating) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in.`);
   if (tables) notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
   if (nested) notes.push('Lists inside its lists became items of the lists around them.');
@@ -1683,26 +1687,31 @@ function planPageText(
   let few = 0;
   let captioned = 0;
   const shares = parts.map((r) => {
-    if (!('pictures' in r) || !r.pictures.length) return [];
+    if (!('pictures' in r)) return [];
     const pics = r.pictures.map((b) => {
       if (!b.caption || b.caption.length <= gallery!.captions) return b;
       captioned++;
       const { caption, ...rest } = b;
       return gallery!.captions ? { ...rest, caption: clip(caption, gallery!.captions).text } : rest;
     });
-    const count = Math.ceil(pics.length / gallery!.max);
+    const { min, max } = gallery!;
+    // As few galleries as hold them, the first `pics.length % count` a picture more than the rest, where each then holds
+    // at least the fewest; otherwise as many as each holds, the rest left over.
+    let count = Math.ceil(pics.length / max);
+    while (count <= pics.length / min && Math.floor(pics.length / count) < min) count++;
     const out: ImageBlock[][] = [];
-    // The first `pics.length % count` a picture more than the rest.
-    for (let i = 0, at = 0; i < count; i++) {
-      const n = Math.floor(pics.length / count) + (i < pics.length % count ? 1 : 0);
-      out.push(pics.slice(at, (at += n)));
-    }
+    if (Math.floor(pics.length / count) >= min)
+      for (let i = 0, at = 0; i < count; i++) {
+        const n = Math.floor(pics.length / count) + (i < pics.length % count ? 1 : 0);
+        out.push(pics.slice(at, (at += n)));
+      }
+    else for (let at = 0; at < pics.length; at += max) out.push(pics.slice(at, at + max));
     return out.filter((x) => x.length >= gallery!.min || ((few += x.length), false));
   });
-  if (few) notes.push(`${few === 1 ? 'A picture in its text was' : `${few} pictures in its text were`} left out: the site’s gallery shows at least ${gallery!.min} pictures together.`);
-  if (captioned) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
+  if (few && !updating) notes.push(`${few === 1 ? 'A picture in its text was' : `${few} pictures in its text were`} left out: the site’s gallery shows at least ${gallery!.min} pictures together.`);
+  if (captioned && !updating) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
   // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
-  // on as one, but where a page being updated had them.
+  // on as one.
   const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] }> = [];
   let placed = 0;
   let over = 0;
@@ -1712,7 +1721,7 @@ function planPageText(
       const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
       over += shares[at].slice(fit.length).flat().length;
       placed += fit.length;
-      if (fit.length || !r.pictures.length) laid.push({ galleries: fit });
+      if (fit.length) laid.push({ galleries: fit });
     } else if (last && 'text' in last) last.text.push(...r.text);
     else laid.push({ text: [...r.text] });
   }
@@ -1773,7 +1782,7 @@ function planPageText(
     }
     pushText(current);
   }
-  if (over) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
+  if (over && !updating) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
   return { sections, gaps, cut };
 }
