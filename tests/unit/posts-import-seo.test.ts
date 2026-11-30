@@ -237,6 +237,14 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
     expect(source.pages![0].seo).toEqual({ description: 'Odd words' });
   });
 
+  it('never takes the words before a “more” marker for the excerpt a placeholder names', async () => {
+    const item = post(1, 'Teased', meta('_yoast_wpseo_metadesc', '%%excerpt%%'))
+      .replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, '')
+      .replace('<p>Text of Teased.</p>', '<p>Teaser.</p><!--more--><p>Rest.</p>');
+    const source = await read(item);
+    expect([source.posts[0].excerpt, source.posts[0].seo]).toEqual(['Teaser.', undefined]);
+  });
+
   it('leaves out a Rank Math field with term options or an overlong date format', async () => {
     const source = await readSite('en-US', post(1, 'Options', filed, meta('rank_math_title', '%categories(limit=1)%'), meta('rank_math_description', `%date(${'F'.repeat(61)})%`)), post(2, 'Longest', meta('rank_math_title', `%date(${'-'.repeat(59)}Y)%`)));
     expect(source.posts[0].seo).toBeUndefined();

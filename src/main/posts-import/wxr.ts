@@ -152,6 +152,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const siteName = decodeEntities(childText(channel, 'title').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
   const authors = new Map(childElements(channel, 'wp:author').map((a) => [childText(a, 'wp:author_login').trim(), childText(a, 'wp:author_display_name').trim()]));
   const categorySlugs = new Map(childElements(channel, 'wp:category').map((c) => [childText(c, 'wp:term_id').trim(), decodeSlug(childText(c, 'wp:category_nicename').trim())]));
+  const listedSlugs = new Set(categorySlugs.values());
   const language = childText(channel, 'language').trim().slice(0, 40);
   /** What the export says of `item` that its SEO plugin's placeholders can stand for. */
   const seoItem = (item: XmlElement, title: string): SeoItem => ({
@@ -163,6 +164,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     categories: terms(item, 'category', true),
     tags: terms(item, 'post_tag'),
     categorySlugs,
+    listedSlugs,
     date: wordpressDay(childText(item, 'wp:post_date'), childText(item, 'wp:post_date_gmt'), childText(item, 'pubDate')),
     modified: wordpressDay(childText(item, 'wp:post_modified'), childText(item, 'wp:post_modified_gmt')),
     author: (authors.get(childText(item, 'dc:creator').trim()) ?? '').slice(0, FIELD_CHARS),

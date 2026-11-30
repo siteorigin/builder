@@ -25,6 +25,8 @@ export interface SeoItem {
   tags: SourceTerm[];
   /** The site's categories' slugs by their term IDs, which a primary category is kept as. */
   categorySlugs: ReadonlyMap<string, string>;
+  /** Those slugs alone: which categories the export lists. */
+  listedSlugs: ReadonlySet<string>;
   /** The days it was published and last changed (`2019-03-01`). */
   date: string | null;
   modified: string | null;
@@ -90,6 +92,8 @@ function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceT
   return slug ? about.categories.find((c) => c.slug === slug) : undefined;
 }
 
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' });
+
 /** Date formatters by language and shape: making one costs far more than writing with it, and an export asks for many. */
 const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
@@ -128,7 +132,7 @@ function writeDay(day: string, language: string, format: string | undefined): st
   const letters: Record<string, () => string> = {
     d: () => date,
     j: () => String(Number(date)),
-    S: () => (english ? ({ one: 'st', two: 'nd', few: 'rd' } as Record<string, string>)[new Intl.PluralRules('en', { type: 'ordinal' }).select(Number(date))] ?? 'th' : ''),
+    S: () => (english ? ({ one: 'st', two: 'nd', few: 'rd' } as Record<string, string>)[ORDINALS.select(Number(date))] ?? 'th' : ''),
     D: () => named({ month: 'long', weekday: 'short' }, 'weekday'),
     l: () => named({ month: 'long', weekday: 'long' }, 'weekday'),
     m: () => month,
@@ -181,9 +185,8 @@ function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string 
     case 'chosen': {
       // A mark the export can't place (a Posts export lists no categories' IDs) is never guessed past. Where it lists
       // every category the post is in, a mark naming none of them is stale, and the first stands.
-      const listed = new Set(about.categorySlugs.values());
       const marked = metaText(item, '_seopress_robots_primary_cat');
-      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && listed.has(c.slug))) return undefined;
+      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && about.listedSlugs.has(c.slug))) return undefined;
       return (only ?? primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
     }
     case 'tags':
