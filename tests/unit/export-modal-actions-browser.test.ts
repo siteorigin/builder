@@ -1872,5 +1872,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] })");
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
     expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+    // Netlify listing its sites again says nothing of a deploy it refused.
+    const hosts = page.getByTestId('publish-hosts');
+    await hosts.getByRole('radio', { name: 'Vercel' }).click();
+    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).count()).toBe(1);
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 });

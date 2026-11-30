@@ -261,7 +261,8 @@ export function useHostingPublish(opening: string | undefined): HostingState {
         else if (r.code === 'smoke-failed') say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits, unverified: r.message });
         else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
         else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
-        if (!r.ok && r.code === 'auth-rejected' && live.current === at && job.current === j) setRefused(binding.provider, true);
+        // Only where the host has controls here to replace the token or try again with.
+        if (!r.ok && r.code === 'auth-rejected' && HOST_PANELS[binding.provider] && live.current === at && job.current === j) setRefused(binding.provider, true);
         // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
         if (live.current === at && job.current === j && (r.ok || r.code === 'smoke-failed' || r.code === 'not-bound')) refresh();
       } catch (e) {

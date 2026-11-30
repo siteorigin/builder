@@ -109,11 +109,12 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
-      setRefused(false);
       setUser(r.user ?? '');
       setTeams(r.accounts);
       const listed = r.sites.filter((s) => s.kind === 'site');
-      setSites([...made.current.filter((m) => !listed.some((s) => s.id === m.id)), ...listed]);
+      // Once Netlify lists it, its list is the word on it: one deleted there is not brought back.
+      made.current = made.current.filter((m) => !listed.some((s) => s.id === m.id));
+      setSites([...made.current, ...listed]);
       setListProblem(null);
       return;
     }
@@ -233,7 +234,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
         return;
       }
       made.current = [r.site, ...made.current];
-      setSites((now) => now && [r.site, ...now.filter((s) => s.id !== r.site.id)]);
+      setSites((now) => [r.site, ...(now ?? []).filter((s) => s.id !== r.site.id)]);
       // Read again: a list on its way was asked for before the site was there, or none was read at all.
       void loadRef.current();
       setChosen(r.site.id);
@@ -331,7 +332,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
                     Replace token
                   </button>
                 )}
-                <button type="button" className="btn btn-sm" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load()}>
+                <button type="button" className="btn btn-sm" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && (setRefused(false), void load())}>
                   Try again
                 </button>
               </div>
