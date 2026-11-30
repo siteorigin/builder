@@ -90,3 +90,27 @@ describe.each([
     );
   });
 });
+
+describe("forced colours keep colour swatches and the crop drawing (#2264)", () => {
+  it("opts the swatches, chips, picker surfaces and thumbs out of replacement", () => {
+    const css = forcedBlocks("src/renderer/src/components/ColorPick.css");
+    for (const sel of [
+      ".color-pick",
+      ".color-chip",
+      ".color-pop-area",
+      ".color-pop-track",
+      ".color-pop-thumb",
+    ])
+      expect(css).toMatch(
+        new RegExp(
+          `(?:^|[\\s,])${sel.replace(".", "\\.")}(?=[\\s,{])[^{]*\\{[^}]*forced-color-adjust: none`,
+        ),
+      );
+    expect(css).toMatch(/\.color-pop-unit \{[^}]*forced-color-adjust: none/);
+  });
+
+  it("opts the crop stage out so the shade, thirds and handles keep drawing", () => {
+    const css = forcedBlocks("src/renderer/src/panels/CropRotateDialog.css");
+    expect(css).toMatch(/\.crop-dialog-stage \{[^}]*forced-color-adjust: none/);
+  });
+});
