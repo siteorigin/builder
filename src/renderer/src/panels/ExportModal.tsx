@@ -2,7 +2,7 @@ import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
-import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
+import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
@@ -17,7 +17,8 @@ import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
-import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
+import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
@@ -381,6 +382,43 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
 }
 
 /**
+ * The header notices the website still shows past their end date (#2136), each with the way to its End date in the
+ * Header's Notice settings. None stops the export: the author may mean to leave a notice up a while longer.
+ */
+function EndedNotices({ notes, disabled }: { notes: ExportNote[]; disabled: boolean }) {
+  const baseId = useId();
+  if (!notes.length) return null;
+  return (
+    <section className="export-review" data-testid="export-notice-review" aria-labelledby={`${baseId}-head`}>
+      <div className="export-review-head">
+        <TriangleAlert aria-hidden />
+        <strong className="grow" id={`${baseId}-head`}>
+          {notes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'}
+        </strong>
+      </div>
+      <ul className="export-review-list">
+        {notes.map((n, i) => (
+          <li key={n.destination?.kind === 'prop' ? n.destination.nodeId : i} data-testid="export-notice-note">
+            <div className="export-review-row">
+              <span className="export-review-what" id={`${baseId}-${i}`}>
+                {n.message}
+              </span>
+              <div className="export-review-actions">
+                {n.destination && (
+                  <button className="btn btn-sm" disabled={disabled} aria-describedby={`${baseId}-${i}`} onClick={() => openEditorDestination(n.destination!)}>
+                    {destinationLabel(n.destination)}
+                  </button>
+                )}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
  * Everything else Project health lists, as counted lines with the way there: the search and sharing findings and the
  * project's other notes, then the sample content the website still shows, in the words Project health and the status
  * bar count it in, leading to its own list. Each is dealt with in Project health, and none of them stops the export.
@@ -685,6 +723,9 @@ export function ExportModal() {
   const formNotes = useMemo(() => (state ? websiteFormNotes(state) : []), [state]);
   // A Site search visitors can't use: SearchSocket chosen with no address that works, as the website export names it.
   const searchNote = useMemo(() => (state ? searchSocketNote(state) : null), [state]);
+  // The header notices shown past their end date on this computer's today (#2136), each leading to its End date.
+  const today = todayArticleDate();
+  const noticeNotes = useMemo(() => (state ? expiredHeaderNotices(state, today).map((d): ExportNote => { const destination = destinationForDiagnostic(state, d); return destination ? { message: d.message, destination } : { message: d.message }; }) : []), [state, today]);
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
@@ -1364,6 +1405,7 @@ export function ExportModal() {
               </div>
             )}
             {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
+            <EndedNotices notes={noticeNotes} disabled={locked} />
             {openTasks > 0 && (
               <p className="export-health" data-testid="export-tasks-summary">
                 <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>

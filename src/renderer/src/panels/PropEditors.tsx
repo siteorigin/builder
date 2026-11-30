@@ -40,7 +40,7 @@ import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { pagesToAdd, teaserFieldNote } from '../lib/page-teasers';
 import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
-import { articleListedOn, articleRows, feedLimit, pageArticle } from '@shared/articles';
+import { articleListedOn, articleRows, feedLimit, isArticleDate, pageArticle } from '@shared/articles';
 import { entryQuery, feedCollection, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { findEntry, hasDetailPages } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
@@ -2210,6 +2210,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
     case 'string':
+      // A calendar day: a date picker, which commits only a real date or nothing (clearing it).
+      if (schema.format === 'date') return <DraftInput {...wired} type="date" className={value ? 'input' : 'input date-empty'} value={String(value ?? '')} onCommit={(v) => (v === '' || isArticleDate(v) ? onChange(v) : undefined)} ariaLabel={name} />;
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.

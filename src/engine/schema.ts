@@ -150,6 +150,10 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       if (r.multiline !== undefined) out.multiline = !!r.multiline;
       const maxLength = length(r.maxLength, `${label} maxLength`);
       if (maxLength) out.maxLength = maxLength;
+      if (r.format !== undefined) {
+        if (r.format !== 'date') fail(`${label}: format must be date.`);
+        out.format = 'date';
+      }
       out.default = '';
       break;
     }

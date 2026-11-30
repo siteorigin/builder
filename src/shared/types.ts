@@ -296,6 +296,11 @@ export interface StringProp extends PropBase {
   multiline?: boolean;
   maxLength?: number;
   /**
+   * `date`: a calendar day written YYYY-MM-DD, or '' for none, edited with a date picker (a notice's end date). Nothing
+   * else is accepted for it.
+   */
+  format?: 'date';
+  /**
    * The design offers this property to a live session's Copy Editor on the site's pages: a piece of copy or a picture,
    * never anything that shapes the layout. It is an offer the host's check still holds to (engine/copy-editor.ts
    * copyEditableLookup): only a top-level property of a managed design that shows it as what it is (or tests whether

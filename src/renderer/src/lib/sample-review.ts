@@ -8,6 +8,8 @@ import type { Diagnostic } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
+import { expiredHeaderNotices } from '@generator/checks';
+import { todayArticleDate } from '@shared/articles';
 import { sampleContactMatches, type ContentField, type SampleContactGroup } from './find-content';
 import { breadcrumb, treeFor } from './model';
 
@@ -63,18 +65,20 @@ export function sampleGroups(state: ProjectState): SampleContactGroup[] {
 }
 
 const NONE: Diagnostic[] = [];
-let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; out: Diagnostic[] } = { out: NONE };
+let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = { out: NONE };
 
 /**
- * Everything Project health lists and the status bar counts: the project's own findings, then the sample details not
- * kept on purpose. The same list (the very same array) while the project, its findings and the kept details are, so
- * a store selector reading it is stable.
+ * Everything Project health lists and the status bar counts: the project's own findings, the header notices shown past
+ * their end date on this computer's today (#2136), then the sample details not kept on purpose. The same list (the very
+ * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
+ * stable, and an editor left open overnight finds a notice that ended yesterday.
  */
-export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[]): Diagnostic[] {
-  if (last.state === state && last.diagnostics === diagnostics && last.kept === kept) return last.out;
+export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayArticleDate()): Diagnostic[] {
+  if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
+  const ended = state ? expiredHeaderNotices(state, today) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;
-  const out = samples.length ? [...(diagnostics ?? NONE), ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
-  last = { state, diagnostics, kept, out };
+  const out = samples.length || ended.length ? [...(diagnostics ?? NONE), ...ended, ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
+  last = { state, diagnostics, kept, today, out };
   return out;
 }
 

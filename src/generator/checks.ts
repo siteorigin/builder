@@ -16,7 +16,9 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
-import { shellLanguages } from '@shared/shell-languages';
+import { englishLanguageName, shellLanguages } from '@shared/shell-languages';
+import { isArticleDate } from '@shared/articles';
+import type { Diagnostic } from '@shared/api';
 import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
@@ -1777,6 +1779,55 @@ const words = (v: unknown) => typeof v === 'string' && !!v.trim();
 const headerNoticeShown = (props: Record<string, unknown>) => words(props.notice);
 /** Whether the header's notice link has words to show, beside the notice's own (its destination aside). */
 const headerNoticeLinkNamed = (props: Record<string, unknown>) => headerNoticeShown(props) && words(props.noticeLabel);
+
+/** The header's notice end date, its last day (YYYY-MM-DD), and the finding for a notice shown past it. */
+export const HEADER_NOTICE_END = 'noticeEndDate';
+export const HEADER_NOTICE_EXPIRED = 'HEADER_NOTICE_EXPIRED';
+
+/**
+ * Each header notice the website shows whose end date has passed (#2136): a closure, holiday hours or an event, left up
+ * on every page once it is over, since the website has nothing that takes it down on that day. One warning per version
+ * of the header the website shows (each language with one of its own), on the Header placement, at its end date, so
+ * Project health and the Export dialog lead to that field. The end date is the notice's last day: it is due the day
+ * after. A notice with no end date, an end date that is not a date, or no words to show is left alone, as is one the
+ * site hides at every size. `today` is this computer's date (todayArticleDate).
+ */
+export function expiredHeaderNotices(state: ProjectState, today: string): Diagnostic[] {
+  if (!isArticleDate(today)) return [];
+  const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
+  const published = pages.filter((p) => !isDraftPage(state, p));
+  // An entry's or an archive's page shows the header too, as the not-found page does (websiteShellMarks).
+  const elsewhere = siteEntries(state).some((e) => !isDraftEntry(e.entry)) || archivePages(state).length > 0;
+  const shown = websiteShellMarks(state, 'header', published, elsewhere);
+  const marked = shellLanguages(state.site.shell.header).length > 0;
+  const out: Diagnostic[] = [];
+  for (const version of shellVersions(state, 'header', published)) {
+    if (!shown.has(version.mark)) continue;
+    const parents = treeParents(version.tree);
+    for (const n of Object.values(version.tree.nodes)) {
+      if (n?.kind !== 'instance' || !Object.hasOwn(state.components, n.definitionId)) continue;
+      const def = state.components[n.definitionId];
+      const schema = Object.hasOwn(def.properties, HEADER_NOTICE_END) ? def.properties[HEADER_NOTICE_END] : undefined;
+      if (schema?.type !== 'string' || schema.format !== 'date' || shippedCode(state, def) !== 'shell.header') continue;
+      const value = (k: string) => (Object.hasOwn(n.props, k) ? n.props[k] : Object.hasOwn(def.properties, k) ? def.properties[k].default : undefined);
+      const props = { notice: value('notice') };
+      const ends = value(HEADER_NOTICE_END);
+      if (!headerNoticeShown(props) || !isArticleDate(ends) || ends >= today || hiddenInTree(version.tree, n.id, parents)) continue;
+      const where = marked && version.mark ? `Header (${englishLanguageName(version.mark)})` : 'Header';
+      const words = String(props.notice).trim();
+      const quoted = words.length > 60 ? `${words.slice(0, 57).trimEnd()}…` : words;
+      out.push({
+        severity: 'warning',
+        code: HEADER_NOTICE_EXPIRED,
+        message: `${where}: the notice “${quoted}” ended on ${ends}, but every page that shows the header still shows it. Update or clear the notice, or change its end date.`,
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: n.id,
+        at: { prop: HEADER_NOTICE_END }
+      });
+    }
+  }
+  return out;
+}
 
 /**
  * What a shipped code component shows visitors, as property names (and `list.field` for list items), read from its
