@@ -222,6 +222,32 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(c.snapshot()!.state.collections.posts.settings).toEqual(settings);
     expect(c.snapshot()!.history.undoLabel).toBe('Import a page');
   });
+
+  it('brings a page’s pictures into Assets, its gallery and its sharing picture, and names the page beside a picture the library refuses (#2230)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = temp('page-pictures');
+    mkdirSync(join(dir, 'wp-content/uploads/2020/01'), { recursive: true });
+    writeFileSync(join(dir, 'wp-content/uploads/2020/01/shop.jpg'), await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 80, b: 60 } } }).jpeg().toBuffer());
+    // Named as a picture, but not one: found for the review, refused by the library when importing.
+    writeFileSync(join(dir, 'wp-content/uploads/2020/01/broken.jpg'), 'not a picture');
+    const up = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item></channel></rss>`
+    );
+    const p = await review(c, join(dir, 'export.xml'));
+    expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([[], 2, [['/visit/', []]]]);
+    const r = await c.commitPostImport(p.id, key(), false);
+    expect(r).toMatchObject({ ok: true, importedPages: 1, notes: [{ file: 'broken.jpg', posts: ['Visit'] }] });
+    const state = c.snapshot()!.state;
+    const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
+    const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;
+    expect(visit.seo.socialImage).toBe(shop.id);
+    const gallery = visit.rootIds.map((id) => visit.nodes[id]).find((n) => n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery');
+    // Only the picture the library took.
+    expect((gallery as unknown as { props: { images: unknown[] } }).props.images).toMatchObject([{ image: { assetId: shop.id, alt: 'Shop' }, caption: 'Our shop' }]);
+  });
 });
 
 describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000 }, () => {
