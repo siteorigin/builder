@@ -9,6 +9,7 @@ import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
+import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
@@ -1590,7 +1591,9 @@ export function assetSummary(a: AssetRecord) {
   if (a.kind === 'audio') return { kind: 'audio' as const, assetId: a.id, name: a.name, ...originalName, format: audioTypeLabel(a.mime, a.file), ...(typeof a.duration === 'number' ? { seconds: Math.round(a.duration) } : {}), description: a.description };
   // A font file is one face of a family: the family name is what a font token or style names.
   if (a.kind === 'font') return { kind: 'font' as const, assetId: a.id, name: a.name, ...originalName, family: a.font?.family, weight: a.font?.weight, style: a.font?.style, description: a.description };
-  return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
+  // An SVG fit to be an icon (#2112) says the value an icon takes for it, so none is ever made up.
+  const icon = isSvgIconAsset(a) ? { iconValue: assetIconValue(a.id) } : {};
+  return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, ...icon, description: a.description, altSuggestion: a.altSuggestion };
 }
 
 /** How a conversation names an image or a document: an empty name still reads as something. */
@@ -2003,6 +2006,9 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
 
 type AssetSummary = ReturnType<typeof assetSummary> & { uses: number };
 
+/** What read_project's icons say beside the names: the project's own SVGs are icons too (#2112). */
+const ICONS_NOTE = 'An icon can also be an SVG from Assets: search_assets lists each one that can be an icon with its iconValue ("asset:<assetId>"), to set exactly as given.';
+
 /**
  * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
  * apart (its kind, ID, name, file name, and an image's size or a document's format): descriptions and alt suggestions
@@ -2183,7 +2189,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // The icon names are read alone too: beside a large project's summary, or the catalogue, a cut result would lose them.
       if (a.sections?.includes('icons')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read icons on its own: sections ["icons"]. Read the other sections in another call.');
-        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS) } };
+        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS), note: ICONS_NOTE } };
       }
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
@@ -2332,7 +2338,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .filter((x) => !!x && librarySearchable(state, x.id) === x)
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion, x.kind === 'image' && x.iconValue ? 'svg icon' : ''].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
       // Font files go after the images and documents, so a library of many faces never crowds them out of a search.
       matched.sort((x, y) => Number(x.kind === 'font') - Number(y.kind === 'font'));
       const list = matched.slice(0, a.limit ?? 20);
@@ -2341,10 +2347,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.' : '';
       const recordings = list.some((x) => x.kind === 'audio') ? ' A recording (kind audio) plays in an audio property, such as an Audio player section’s: set it to { "assetId": assetId, "url": "" }. Nothing else can show it.' : '';
+      const icons = list.some((x) => x.kind === 'image' && x.iconValue) ? ' An SVG with an iconValue can be an icon too: set an icon property, an icon field or a button\'s icon to that iconValue exactly ("asset:<assetId>"). It is drawn in the color of the text around it.' : '';
       const fonts = list.some((x) => x.kind === 'font') ? ' A font is a file of a family (weight and style): use it by its family name in a font token or style (update_site_brand, or token.set on font.body / font.display), never by assetId.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${icons}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

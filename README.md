@@ -177,7 +177,7 @@ ember-and-clay/
 **Export** offers two things, each as a folder or a ZIP file:
 
 - **The website, ready to publish.** Every published page prerendered and checked for editor-only markup, with photo location and camera data stripped. By default that's plain files for any static host; a site set to deploy as a **Node.js server** exports one instead, for API endpoints of its own, with its pages still prerendered.
-- **The editable project, for a developer.** It builds with plain `npm ci && npm run build`, and an exported ZIP opens straight back up in Builder.
+- **The editable project.** An exported folder or ZIP opens straight back up in Builder, for a backup or a handover, and it builds with plain `npm ci && npm run build` for anyone using standard developer tools. The private project brief and to-do list stay behind unless you ask to include them.
 
 Turn on **Developer mode** in Settings and the **Code workspace** opens the project's code beside a live preview: your own Svelte components and their properties, helpers in `src/lib/`, and pages and API endpoints in `src/routes/`. Every component save is checked to compile for browser and server and to avoid raw HTML and `eval`, and the project's Svelte check and tests run from the same window. Developer mode is off by default, because most people building a site like this never need it.
 

@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
@@ -43,7 +43,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, type DamagedFile } from './project/documents';
@@ -168,6 +168,8 @@ import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDef
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
+import { BRIEF_FILE } from '@shared/brief';
+import { TASKS_FILE } from '@shared/tasks';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
@@ -224,6 +226,8 @@ const PREVIEW_PROBE_MS = 5_000;
 const MEASURE_SHARE = 0.4;
 
 interface SnapshotOptions {
+  /** The brief and to-do list an editable export was asked to carry (#2194): checked against the folder. */
+  privateNotes?: ExportNotesChoice;
   forBuild?: boolean;
   /** Files at the project's top the fingerprints cover too (projectInventory). */
   roots?: readonly string[];
@@ -6924,10 +6928,16 @@ export class Controller {
   // Export
   // -------------------------------------------------------------------------
 
-  async exportSource(format: ExportFormat = 'folder', options: SourceExportOptions = {}): Promise<ExportResult> {
+  /**
+   * Export the editable project, choosing where. `notes`: its author asked for the brief or to-do list to go too
+   * (#2194); asked of an opening since closed, it never sends another's. With `publishedOnly`, only what the website
+   * publishes (#2140).
+   */
+  async exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent, options: SourceExportOptions = {}): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
+    if (notes && notes.workspaceKey !== this.openingKey) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
     // Before asking where to save it: files kept aside by an earlier export stop this one until the author decides.
     const leftover = await heldDraftAssetFiles(s!.dir);
     if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
@@ -6937,7 +6947,7 @@ export class Controller {
     const dest = await this.chooseExportTarget('source', format);
     if (!dest) return { ok: false, message: '', warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
-    return this.exportSourceTo(dest, format, options);
+    return this.exportSourceTo(dest, format, notes, options);
   }
 
   /** Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). */
@@ -7117,10 +7127,11 @@ export class Controller {
   }
 
   /**
-   * Export the editable project to `dest` (a new folder, or a ZIP file). Used by export and tests. With
-   * `publishedOnly` (#2140), the project handed over holds only what the website publishes (projectPublishedOnly).
+   * Export the editable project to `dest` (a new folder, or a ZIP file). Used by export and tests. Its brief and to-do
+   * list stay behind unless `privateNotes` asks for them (#2194). With `publishedOnly` (#2140), the project handed over
+   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides.
    */
-  async exportSourceTo(dest: string, format: ExportFormat = 'folder', options: SourceExportOptions = {}): Promise<ExportResult> {
+  async exportSourceTo(dest: string, format: ExportFormat = 'folder', privateNotes?: ExportNotesChoice, options: SourceExportOptions = {}): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session!;
@@ -7135,7 +7146,7 @@ export class Controller {
     const held: Array<() => void> = [];
     return this.withStaging(async (staging) => {
       const folder = join(staging, 'project');
-      const snap = await this.snapshotSource(s, folder, { milestone: EXPORTED_SOURCE, held });
+      const snap = await this.snapshotSource(s, folder, { milestone: EXPORTED_SOURCE, held, privateNotes });
       if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
       // Files an earlier export kept aside that the project still has (an opening left them where they were): the
       // author decides what becomes of them, before this export keeps others aside in their place.
@@ -7198,13 +7209,15 @@ export class Controller {
       if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
+      // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
+      const included = privateNotes ? await writeExportedNotes(folder, snap.state, privateNotes) : null;
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);
       await this.notePublished(s, live, warn);
       await this.listExported(s, snap.milestone, warn);
-      this.recordExport(s, { kind: 'source', format, path: dest, revision: snap.revision, exportedAt: new Date().toISOString(), notes });
-      return { ok: true, path: dest, message: `${format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.'} ${clean ? `${PUBLISHED_ONLY_LEFT_OUT} ` : ''}${PRIVATE_FILES_LEFT_OUT}`, warnings: notes.map((n) => n.message), notes, revision: snap.revision };
+      this.recordExport(s, { kind: 'source', format, path: dest, revision: snap.revision, exportedAt: new Date().toISOString(), notes, ...(included ? { privateNotes: true as const } : {}) });
+      return { ok: true, path: dest, message: [format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.', clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter(Boolean).join(' '), warnings: notes.map((n) => n.message), notes, revision: snap.revision };
     }).finally(() => held.forEach((release) => release()));
   }
 
@@ -8253,6 +8266,11 @@ export class Controller {
       // A source's settings go out as the project holds them, and only when the folder holds them so too.
       const sources = opts.forBuild ? null : await this.sourcesCopyProblem(s);
       if (sources) return stop(sources);
+      // A brief or to-do list asked for goes out as the project holds it, and only when the folder holds it so too: one
+      // changed outside the app and not loaded yet may no longer say what the app still does (#2194).
+      const wanted = opts.privateNotes;
+      const notesChanged = wanted ? await s.unloadedNotes([...(wanted.brief ? [BRIEF_FILE] : []), ...(wanted.tasks ? [TASKS_FILE] : [])]) : null;
+      if (notesChanged) return stop(`${notesChanged} changed outside the app. Export again in a moment.`);
       // The export's milestone (#1156): the project as this export copies it, listed once it is delivered. One that
       // can't be saved (the list of versions unusable, the disk full, a file too large for a Git snapshot) never keeps
       // the site from being exported: the export says so. A document changed outside the app and not loaded yet stops

@@ -233,7 +233,7 @@ function TaskList() {
       <div className="tasks-head">
         <ListTodo aria-hidden="true" />
         <h3 id={titleId}>To-do list</h3>
-        <span className="tasks-count">{items.length ? `${open.length} to do` : 'Never exported'}</span>
+        <span className="tasks-count">{items.length ? `${open.length} to do` : 'Private · not in website'}</span>
       </div>
       <BlockedStatus block={hold} lifted="You can change the to-do list again." />
       {hold && <BlockedNote block={hold} id={HELD_NOTE} live={false} />}

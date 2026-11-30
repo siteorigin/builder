@@ -2,6 +2,7 @@
  * Definition-level editing of project components: removal, property schema, parts, variants, slots and
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
+import { parseAssetIcon } from '@shared/asset-icons';
 import type { Collection, ComponentDefinition, Comparison, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
@@ -885,7 +886,8 @@ function literalFor(field: BindField, node: GraphNode, schema: PropSchema | unde
     case 'icon':
       // A button showed no icon while its property was empty, and keeps showing none.
       if (node.kind === 'link' && !(typeof d === 'string' && d.trim())) return undefined;
-      return typeof d === 'string' && /^[a-z0-9-]{1,40}$/.test(d) ? d : 'sparkles';
+      // A library SVG (#2112) stays the one the property showed.
+      return typeof d === 'string' && (/^[a-z0-9-]{1,40}$/.test(d) || parseAssetIcon(d) !== undefined) ? d : 'sparkles';
     case 'image':
       return schema?.type === 'image' ? clone(d) : { assetId: null, alt: '' };
     case 'link':

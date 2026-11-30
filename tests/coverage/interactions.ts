@@ -406,7 +406,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
     routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
-    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out',
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
     scenario: 'unit fixtures · browser harness',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },

@@ -88,6 +88,7 @@ import { hasBackgroundImage } from '@shared/background-image';
 import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
+import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
@@ -3701,7 +3702,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         return `${p}<svg class=${classExpr(ctx, node, [js('so-band'), js(`so-band--${shape}`)])} viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"${anchorAttr(ctx, node)}${ids}><path d="${BAND_PATHS[shape]}" fill="none" stroke="currentColor" /></svg>`;
       if (shape === 'icon') {
         useImport(ctx, 'SoIcon', `${RUNTIME_DIR}/Icon.svelte`);
-        const icon = typeof node.icon === 'string' && Object.hasOwn(ICONS, node.icon) ? node.icon : DIVIDER_ICON;
+        const icon = typeof node.icon === 'string' && (Object.hasOwn(ICONS, node.icon) || resolveAssetIcon(ctx.state.assets.assets, node.icon)) ? node.icon : DIVIDER_ICON;
         return `${p}<div class=${classExpr(ctx, node, [js('so-band-icon')])} aria-hidden="true"${anchorAttr(ctx, node)}${ids}><span class="so-band-icon__rule"></span><SoIcon name={${js(icon)}} /><span class="so-band-icon__rule"></span></div>`;
       }
       // A plain rule is a real separator; a shape there is no drawing for (validation reports it) shows as one.

@@ -43,6 +43,7 @@ const ENTRY = [
   `import { registerFlush } from ${renderer('lib/pending')};`,
   'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
   // The project changed meanwhile (by a collaborator, say), for a test to send.
+  "window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));",
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
   // The recent exports the main process lists after an export, or a later check of its pages, for a bridge to send.
   'window.__setRecent = (recentExports) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, recentExports } })));'
@@ -173,6 +174,21 @@ const LATER_BRIDGE = `
   ];
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportStatic' ? async (...a) => (window.__calls.push(a), window.__answers.shift())
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
+/** The bridge answering each editable export as delivered, its arguments recorded on window.__calls. */
+const NOTES_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__answers = [{ ok: false, message: '', warnings: [] }, { ok: false, message: 'Resolve file conflicts before exporting.', warnings: [] }, { ok: true, path: '/exports/test-studio-source', message: 'Source project exported.', warnings: [], notes: [], revision: 1 }];
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportSource' ? async (...a) => (window.__calls.push(a), window.__answers.shift() ?? { ok: false, message: '', warnings: [] })
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -449,7 +465,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await card.getByTestId('export-source-photo-privacy').innerText()).toBe('Removes where photos, videos and recordings were made, and the camera and device details.');
     await card.click();
     await page.waitForFunction('window.__sourceCalls.length === 2');
-    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder",null]', '["folder",{"publishedOnly":true}]']);
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder"]', '["folder",null,{"publishedOnly":true}]']);
     expect(await inReach()).toEqual([true, true]);
   });
 
@@ -467,7 +483,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.getByRole('switch', { name: 'Published content only' }).click();
     await card.click();
     await page.waitForFunction('window.__sourceCalls.length === 1');
-    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder",null]']);
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder"]']);
   });
 
   it('names a Site search that asks SearchSocket with no address before the export, leading to Site search (#1903)', async () => {
@@ -509,6 +525,111 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+  });
+
+  const withNotes = (base: 'blank' | 'business'): ProjectState => ({ ...createStarterState(base, 'Test Studio', false), brief: { schemaVersion: 1, notes: 'The hall key is with Ana.' }, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } });
+
+  const consent = { workspaceKey: 'w1', brief: true, tasks: true };
+  const notesBox = (name = 'the project brief and to-do list') => page.getByRole('checkbox', { name: `Include ${name} in the editable project`, exact: true });
+
+  it('sends the brief and to-do list with the editable project only when ticked, and unticks once they have gone (#2194)', async () => {
+    await open(1480, 920, { quiet: true, bridge: NOTES_BRIDGE, state: withNotes('blank') });
+    const box = notesBox();
+    const source = page.locator('.export-card.secondary');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    const exportOnce = async (n: number) => {
+      await source.click();
+      await expect.poll(async () => (await calls()).length).toBe(n);
+      await expect.poll(() => page.locator('.export-progress.is-idle').count()).toBe(1);
+    };
+    expect(await box.isChecked()).toBe(false);
+    await box.check();
+    // The card says it goes with the notes, to whoever can't see the tick.
+    expect(await page.evaluate<string[]>(`document.querySelector('.export-card.secondary').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent)`)).toEqual(['Include the project brief and to-do list in the editable project']);
+    // The folder chooser cancelled, then an export that fails: the choice stays for another try.
+    await exportOnce(1);
+    expect(await box.isChecked()).toBe(true);
+    await exportOnce(2);
+    expect(await box.isChecked()).toBe(true);
+    await exportOnce(3);
+    expect(await calls()).toEqual([['folder', consent], ['folder', consent], ['folder', consent]]);
+    await page.getByRole('button', { name: 'Back to export options' }).click();
+    expect(await box.isChecked()).toBe(false);
+    expect(await source.getAttribute('aria-describedby')).toBeNull();
+    await exportOnce(4);
+    expect((await calls())[3]).toEqual(['folder']);
+  });
+
+  it('withdraws the tick for good when what it named changes, or another project opens (#2194)', async () => {
+    const both = withNotes('blank');
+    const { brief: _brief, ...listed } = both;
+    await open(1480, 920, { quiet: true, bridge: NOTES_BRIDGE, state: listed });
+    const set = (state: ProjectState) => page.evaluate(`window.__setProject(${JSON.stringify(state)})`);
+    await notesBox('the to-do list').check();
+    // A brief that arrives was never named.
+    await set(both);
+    expect(await notesBox().isChecked()).toBe(false);
+    // Gone again, the earlier tick does not come back.
+    await set(listed);
+    expect(await notesBox('the to-do list').isChecked()).toBe(false);
+    await notesBox('the to-do list').check();
+    await page.evaluate(`window.__setOpening('w2')`);
+    expect(await notesBox('the to-do list').isChecked()).toBe(false);
+    await page.evaluate(`window.__setOpening('w1')`);
+    expect(await notesBox('the to-do list').isChecked()).toBe(false);
+    await page.locator('.export-card.secondary').click();
+    await expect.poll(() => page.evaluate<unknown[][]>('window.__calls')).toEqual([['folder']]);
+  });
+
+  it('sends nothing the tick no longer names once the edits still saving have landed (#2194)', async () => {
+    const both = withNotes('blank');
+    const { brief: _brief, ...listed } = both;
+    await open(1480, 920, { quiet: true, bridge: NOTES_BRIDGE, state: listed });
+    await notesBox('the to-do list').check();
+    await page.evaluate('void (window.__release = window.__holdEdits())');
+    await page.locator('.export-card.secondary').click();
+    await page.evaluate(`window.__setProject(${JSON.stringify(both)})`);
+    await page.evaluate('window.__release()');
+    await expect.poll(() => page.evaluate<unknown[][]>('window.__calls')).toEqual([['folder']]);
+  });
+
+  it('offers only what the project holds, and nothing for a project with no brief or tasks (#2194)', async () => {
+    const { brief: _brief, ...listed } = withNotes('blank');
+    await open(1480, 920, { quiet: true, state: listed });
+    expect(await notesBox('the to-do list').count()).toBe(1);
+    await page.context().close();
+    const { tasks: _tasks, ...briefed } = withNotes('blank');
+    await open(1480, 920, { quiet: true, state: briefed });
+    expect(await notesBox('the project brief').count()).toBe(1);
+    await page.context().close();
+    await open(1480, 920, { quiet: true });
+    expect(await page.locator('.export-private-notes').count()).toBe(0);
+  });
+
+  it.each([
+    [1100, 640],
+    [1100, 700]
+  ])('keeps both exports and the notes choice in reach at %i×%i (#2194)', async (width, height) => {
+    await open(width, height, { state: withNotes('business') });
+    await openReviews();
+    expect(await inReach()).toEqual([true, true]);
+    const box = (await page.locator('.export-private-notes').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(await page.evaluate<number>(`document.querySelector('.modal-body').clientHeight`)).toBeGreaterThanOrEqual(100);
+    expect(await scrollWarnings('bottom')).toBe(true);
+    expect(await inReach()).toEqual([true, true]);
+  });
+
+  it.each([
+    [733, 466],
+    [550, 350]
+  ])('brings the notes choice into view and takes a click, zoomed to %i×%i (#2194)', async (width, height) => {
+    await open(width, height, { state: withNotes('business') });
+    const box = notesBox();
+    await box.focus();
+    expect(await page.evaluate<boolean>(`(() => { const el = document.activeElement; const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`)).toBe(true);
+    await box.click();
+    expect(await box.isChecked()).toBe(true);
   });
 
   it('shows no task reminder once every task is done (#2315)', async () => {

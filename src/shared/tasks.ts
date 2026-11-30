@@ -2,7 +2,8 @@
  * The project's to-do list (#1927): the follow-up work an author keeps track of while building the site (replace the
  * placeholder quotes, wire the form, finish the legal pages), each task optionally leading to the page, section, entry
  * or site setting it is about. Like the brief it is private to the project: kept in a document of its own, carried by
- * Duplicate project and saved versions, and left out of the website, every export and a live session's guests. The
+ * Duplicate project and saved versions, and left out of the website, every export (but for an editable project whose
+ * author asks for it, #2194) and a live session's guests. The
  * author's own AI requests read its open tasks as background and change it with update_project_tasks when the author
  * asks (#1928, agent/task-tools.ts); a guest's request never reads or changes it.
  */

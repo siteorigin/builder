@@ -9,6 +9,8 @@
  * Nothing here reads or writes files: the main process reads the images for an export, and checks and stores them
  * for an import before the edit that lands the definitions runs.
  */
+import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { iconTokenPlaces, iconTokens } from './image-uses';
 import type { AssetRecord, ComponentDefinition, GraphNode, OwnerRef, ProjectState, TextStyleValue, TokenDef, TokenGroup, TokenValue } from '@shared/types';
 import { COMPONENT_CATEGORIES, SCHEMA_VERSION } from '@shared/types';
 import { COMPONENT_PACKAGE_FORMAT, COMPONENT_PACKAGE_VERSION, MAX_PACKAGE_DEFINITIONS, MAX_PACKAGE_FONTS, PACKAGE_IMAGE_MIMES, PackageError, type ComponentPackage, type PackageToken } from '@shared/component-package';
@@ -107,14 +109,21 @@ function mapTokenRefs(def: ComponentDefinition, byVar: VarIndex, visit: (id: str
 }
 
 /** Point every library image a definition shows (`{ assetId }` values) at another, in place. */
-function mapAssetRefs(def: ComponentDefinition, visit: (assetId: string) => string) {
+function mapAssetRefs(def: ComponentDefinition, visit: (assetId: string, asIcon: boolean) => string) {
   const walk = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!isRecord(v)) return;
-    if (typeof v.assetId === 'string' && v.assetId) v.assetId = visit(v.assetId);
+    if (typeof v.assetId === 'string' && v.assetId) v.assetId = visit(v.assetId, false);
     Object.values(v).forEach(walk);
   };
   walk(def);
+  // An SVG shown as an icon (#2112) is named in a string, `asset:<id>`: in a property's default or options, or a
+  // design's own icon or a placement's value. It goes with the package as its pictures do, and names its new ID there.
+  const icon = (id: string, holder: Record<string, unknown> | unknown[], key: string | number) => {
+    (holder as Record<string | number, unknown>)[key] = assetIconValue(visit(id, true));
+  };
+  for (const schema of Object.values(def.properties ?? {})) iconTokens(schema, icon);
+  for (const n of Object.values(def.tree?.nodes ?? {})) iconTokenPlaces(n, icon);
 }
 
 const SITE_LINKS = new Set(['page', 'entry', 'document', 'collection']);
@@ -321,9 +330,10 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
   // Images: every one shown must be a picture still in the library.
   const images = new Map<string, AssetRecord>();
   for (const def of defs)
-    mapAssetRefs(def, (id) => {
+    mapAssetRefs(def, (id, asIcon) => {
       const a = own(state.assets.assets, id);
       if (!a) fail(`${quoted(def.name)} shows an image that is no longer in the library. Choose another image for it first.`);
+      if (asIcon && !isSvgIconAsset(a)) fail(`${quoted(def.name)} shows ${quoted(a.name)} as an icon, and it is not an SVG. Choose an SVG or a bundled icon for it first.`);
       if (a.kind === 'video') fail(`${quoted(def.name)} plays ${quoted(a.name)} from this site's library, which a package can't carry. Give it the video's web address instead, or no video.`);
       if (a.kind !== 'image' || !(PACKAGE_IMAGE_MIMES as readonly string[]).includes(a.mime)) fail(`${quoted(def.name)} uses ${quoted(a.name)}, which is not a picture a package can carry.`);
       images.set(id, a);
@@ -912,7 +922,11 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     const id = ids.get(def.id)!;
     if (siteLinks(def, false)) fail(`${quoted(def.name)} links to pages or documents of the site it came from, which this project doesn't have.`);
     mapTokenRefs(def, byVar, (ref) => tokenFor(ref, def.name));
-    mapAssetRefs(def, (asset) => own(input.images, asset) ?? fail(`${quoted(def.name)} shows an image the package doesn't include.`));
+    mapAssetRefs(def, (asset, asIcon) => {
+      const to = own(input.images, asset) ?? fail(`${quoted(def.name)} shows an image the package doesn't include.`);
+      if (asIcon && !isSvgIconAsset(own(state.assets.assets, to))) fail(`${quoted(def.name)} shows an icon the package carries as a picture that is not an SVG.`);
+      return to;
+    });
     for (const n of Object.values(def.tree?.nodes ?? {})) if (n.kind === 'instance') n.definitionId = ids.get(n.definitionId)!;
     // A slot naming a component the package brings names it by the ID it lands under; contract IDs stay as they are.
     for (const decl of Object.values(def.slots ?? {})) if (Array.isArray(decl.componentIds)) decl.componentIds = [...new Set(decl.componentIds.map((c) => ids.get(c) ?? c))];

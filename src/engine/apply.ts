@@ -83,12 +83,10 @@ import { videoAssetId } from '@shared/video';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
-import { ICONS } from '@shared/icons';
-import { unknownIconMessage } from '@shared/icon-suggest';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
 import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
-import { chosenUses, imageUses, variantBackgrounds } from './image-uses';
+import { chosenUses, definitionIconTokens, iconTokenPlaces, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
 import { pageLinkUses, type PageLinkUse } from './page-links';
@@ -105,7 +103,8 @@ import { carryBusinessDetails, detailTexts, fillBusinessDetails, namedDetails, r
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
+import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, missingScrimColor, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -171,6 +170,8 @@ export interface Clipboard {
   recordings?: Record<string, string>;
   /** Collections whose index its links go to, by name. */
   collections?: Record<string, string>;
+  /** The library SVGs it shows as icons (#2112), by ID, each with its name when copied. */
+  icons?: Record<string, string>;
 }
 
 /** State an operation can read that is not part of the project: what the editor has recently copied. */
@@ -668,6 +669,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if ('error' in chosen) fail(`${chosen.error} Nothing was replaced: choose the places again.`);
         uses = chosen.uses;
       }
+      // An icon is drawn from an SVG (#2112): a picture that is none can't take its place there, so nothing is replaced.
+      const icons = uses.filter((u) => u.icon).length;
+      if (icons && !isSvgIconAsset(state.assets.assets[op.withAssetId]))
+        fail(`"${state.assets.assets[op.assetId].name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and "${state.assets.assets[op.withAssetId].name}" is not an SVG, so it can't be an icon. Replace it with an SVG, or choose only the places that show it as a picture.`);
       if (op.assetId === op.withAssetId) return { altReview: [] };
       // A use that still has the old image's suggested description takes the new one's; a decorative use stays as it
       // is; a description of the use's own is kept, for the author to check against the new picture. A copy of the
@@ -677,6 +682,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const altReview: AltReview[] = [];
       for (const u of uses) {
         const t = u.target;
+        // An icon names its SVG and describes nothing of it: only the name changes.
+        if (u.icon) {
+          (u.icon.in as Record<string | number, unknown>)[u.icon.key] = assetIconValue(op.withAssetId);
+          continue;
+        }
         // A picture behind an element's content describes nothing: only the image changes, never a description, and
         // its size, focus and scrim stay as they are.
         if (u.background && u.value) {
@@ -746,6 +756,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg, Opus or WAV recording.`);
       } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
       else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file)) fail(`"${a.name}" is not an image.`);
+      // An SVG shown as an icon (#2112) keeps being one: its new file must be an SVG too.
+      if (a.kind === 'image' && !isSvgIconAsset({ kind: 'image', mime: op.mime, file: op.file })) {
+        const icons = imageUses(state, op.assetId).filter((u) => u.icon).length;
+        if (icons) fail(`"${a.name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and only an SVG can be an icon. Choose an SVG file for it, or replace those icons first.`);
+      }
       // A name still the one the old file gave follows the new file (#2261); one the author chose stays.
       const namedForFile = a.name === defaultAssetName(a);
       a.file = op.file;
@@ -919,6 +934,13 @@ function valueUses(root: unknown, out = new Map<string, number>()): Map<string, 
   return out;
 }
 
+/** The assets a tree uses: its values' (valueUses), and each library SVG an icon of it shows (#2112, see iconTokenPlaces). */
+function treeUses(state: ProjectState, nodes: NodeTree['nodes']): Map<string, number> {
+  const out = valueUses(nodes);
+  for (const n of Object.values(nodes)) iconTokenPlaces(n, (id) => out.set(id, (out.get(id) ?? 0) + 1), state);
+  return out;
+}
+
 function countUse(out: Map<string, number>, v: unknown) {
   const id = (v as { assetId?: unknown }).assetId;
   if (typeof id === 'string') out.set(id, (out.get(id) ?? 0) + 1);
@@ -943,7 +965,11 @@ function pictureUses(state: ProjectState): Map<string, number> {
 /** The assets the components' properties use, then the backgrounds of their designs' variant options. */
 function componentUses(state: ProjectState): Map<string, number> {
   const out = new Map<string, number>();
-  for (const d of Object.values(state.components)) valueUses(d.properties, out);
+  for (const d of Object.values(state.components)) {
+    valueUses(d.properties, out);
+    // Each library SVG a property starts with as an icon (#2112).
+    definitionIconTokens(state, d, (id) => out.set(id, (out.get(id) ?? 0) + 1));
+  }
   for (const v of variantBackgrounds(state)) countUse(out, v.value);
   return out;
 }
@@ -1071,7 +1097,7 @@ export function assetUsages(state: ProjectState, parts?: CheckParts): Record<str
   const shared = (key: string, compute: () => Map<string, number>) => (parts ? parts.shared(key, compute) : compute());
   // The uses walkValues finds, part by part in its order: each tree, the components, each page's sharing settings,
   // then the collections.
-  for (const t of allTrees(state)) add(parts ? parts.tree(t, 'assetUses', () => valueUses(t.tree.nodes)) : valueUses(t.tree.nodes));
+  for (const t of allTrees(state)) add(parts ? parts.tree(t, 'assetUses', () => treeUses(state, t.tree.nodes)) : treeUses(state, t.tree.nodes));
   add(shared('componentAssetUses', () => componentUses(state)));
   for (const [id, p] of Object.entries(state.pages)) add(parts ? parts.tree({ owner: { kind: 'page', id }, tree: p, label: p.title }, 'seoAssetUses', () => valueUses(p.seo)) : valueUses(p.seo));
   add(shared('collectionAssetUses', () => collectionUses(state)));
@@ -2125,11 +2151,12 @@ export function planHomeChange(state: ProjectState, pageId: string, keepOldAddre
 /** What a basic element starts with besides its kind: its text, a divider's shape, and a badge's or divider's icon. */
 type PrimitiveStart = Pick<Op<'node.insert'>, 'text' | 'shape' | 'icon'>;
 
-/** An icon named for a basic element: one of the bundled icons, or none when the name is empty. */
-function startIcon(icon: string | undefined): string | undefined {
+/** An icon named for a basic element: one of the bundled icons or a library SVG (#2112), or none when the name is empty. */
+function startIcon(state: ProjectState, icon: string | undefined): string | undefined {
   const name = icon?.trim();
   if (!name) return undefined;
-  if (!Object.hasOwn(ICONS, name)) fail(unknownIconMessage(name));
+  const problem = iconProblem(state, name);
+  if (problem) fail(problem);
   return name;
 }
 
@@ -2187,12 +2214,12 @@ function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.insert'>[
       if (shape === 'line') return [{ id, kind: 'divider' }];
       // Drawn in the text color around it until the author picks another, so it shows on whatever background the
       // section it sits in has.
-      const icon = startIcon(start.icon);
+      const icon = startIcon(state, start.icon);
       return [{ id, kind: 'divider', shape, ...(icon ? { icon } : {}) }];
     }
     case 'badge': {
       // A pill that sits in a line of text as well as above a heading: inline, as wide as its label.
-      const icon = startIcon(start.icon);
+      const icon = startIcon(state, start.icon);
       const label: GraphNode = { id: newId('n'), kind: 'text', tag: 'span', text: text ?? ELEMENT_STUBS.badge, name: 'Label', styles: { base: declared({ textStyle: space('text.eyebrow') }) } };
       const lead: GraphNode[] = icon ? [{ id: newId('n'), kind: 'icon', icon, styles: { base: { fontSize: '1em' } } }] : [];
       const styles = {
@@ -2866,6 +2893,7 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     Object.values(o).forEach(walk);
   };
   walk(clip.tree.nodes);
+  for (const n of Object.values(clip.tree.nodes)) iconTokenPlaces(n, (id) => ((clip.icons ??= {})[id] = own(state.assets.assets, id)?.name ?? id), state);
   return clip;
 }
 
@@ -2889,6 +2917,8 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   for (const [id, name] of Object.entries(clip.recordings ?? {})) if (own(state.assets.assets, id)?.kind !== 'audio') gone(`plays the recording "${name}"`);
   for (const [id, name] of Object.entries(clip.documents ?? {})) if (own(state.assets.assets, id)?.kind !== 'document') gone(`links to the document "${name}"`);
   for (const [id, name] of Object.entries(clip.videos ?? {})) if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
+  // An SVG shown as an icon must still be one: a new file that is no SVG would leave the icon blank.
+  for (const [id, name] of Object.entries(clip.icons ?? {})) if (!isSvgIconAsset(own(state.assets.assets, id))) gone(`shows the SVG "${name}" as an icon`);
   // An index turned off since would show the pasted link as words alone, which the next edit of them on the page drops.
   const indexes = clip.collections ? collectionIndexRoutes(state) : {};
   for (const [id, name] of Object.entries(clip.collections ?? {})) if (!Object.hasOwn(indexes, id)) gone(`links to the ${name} index`);
@@ -3324,7 +3354,7 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
         if (node.shape !== 'icon') fail('Only a divider of shape "icon" shows an icon.');
         // An icon divider's icon is part of the design: a name, or nothing for the default, never bound.
         if (v !== null && v !== undefined && typeof v !== 'string') fail('A divider\'s icon is the name of an icon.');
-        const icon = startIcon(typeof v === 'string' ? v : undefined);
+        const icon = startIcon(state, typeof v === 'string' ? v : undefined);
         if (icon) node.icon = icon;
         else delete node.icon;
         return {};
@@ -3333,7 +3363,15 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (setBound(node.icon, () => String(v ?? ''))) return {};
       // A button without an icon simply leaves it out.
       if (node.kind === 'link' && !String(v ?? '').trim()) delete node.icon;
-      else node.icon = String(v ?? '');
+      else {
+        // A new icon is one there is a drawing for: a bundled icon or a library SVG (#2112), never a stand-in.
+        const icon = String(v ?? '');
+        if (icon !== node.icon) {
+          const problem = iconProblem(state, icon);
+          if (problem) fail(problem);
+        }
+        node.icon = icon;
+      }
       return {};
     }
     case 'iconPosition': {
@@ -4728,6 +4766,10 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   if (carded.length) fail(`"${def.name}" places its ${carded.map((s) => `“${def.slots?.[s]?.label ?? s}”`).join(', ')} content inside a card that links somewhere, which a code component cannot keep free of other links. Remove the card's link first.`);
   // Source holds a picture's address for good: the library could no longer count, replace or keep that use.
   if (designHasMedia(def)) fail(`"${def.name}" shows a background image from the library, which a code copy would hold only as a file address the library no longer tracks. Remove the background image from its design first.`);
+  // So would an SVG its design shows as an icon (#2112); one a property gives stays a property the library counts.
+  let svgIcon: string | undefined;
+  for (const n of Object.values(def.tree.nodes)) iconTokenPlaces(n, (id) => (svgIcon ??= id), state);
+  if (svgIcon !== undefined) fail(`"${def.name}" shows ${own(state.assets.assets, svgIcon) ? `"${state.assets.assets[svgIcon].name}"` : 'an SVG'} from Assets as an icon in its design, which a code copy would hold only as text the library no longer tracks. Give it an icon property for that icon first, or choose a bundled icon.`);
   const name = op.name?.trim() || `${def.name} (code)`;
   const newId = projectDefId(name, 'code');
   const sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${newId.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;

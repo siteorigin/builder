@@ -114,7 +114,7 @@ describe('exporting the editable project with published content only (#2140)', (
   it('leaves out drafts, unused and draft-only files, the uncropped original and photo locations, and opens with nothing missing', async () => {
     const { dir, bytes, c } = await privateProject({ files: { 'images/team-outing.jpg': geotaggedJpeg() } });
     const out = join(temp('out'), 'handoff');
-    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r.ok, r.message).toBe(true);
     expect(r.message).toContain('drafts, unused library files and the originals of cropped or rotated images were left out');
 
@@ -176,7 +176,7 @@ describe('exporting the editable project with published content only (#2140)', (
     // The complete export copies it as the project has it.
     expect(existsSync(join(complete, 'siteorigin/pages/pg_winter01.json.bak'))).toBe(true);
     const out = join(temp('out'), 'handoff');
-    expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
+    expect((await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
     expect(filesIn(join(out, 'siteorigin')).filter((f) => f.includes('pg_winter01') || f.includes('Winter copy'))).toEqual([]);
     expect(readFileSync(join(out, 'siteorigin/catalog.json'), 'utf8')).toBe('{"books":[]}');
     expect(readFileSync(join(out, 'siteorigin/assets-catalog.json'), 'utf8')).toBe('{"books":[]}');
@@ -189,7 +189,7 @@ describe('exporting the editable project with published content only (#2140)', (
     const dup = { id: 'a_dup', name: 'Team again', file: ORIGINAL, mime: 'image/svg+xml', bytes: bytes[ORIGINAL].length, hash: sha(bytes[ORIGINAL]), kind: 'image' as const, width: 20, height: 20, createdAt: '2026-01-01T00:00:00.000Z' };
     expect((await c.apply({ operations: [{ type: 'asset.add', asset: dup }] })).ok).toBe(true);
     const out = join(temp('out'), 'handoff');
-    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
     expect(r.message).toBe('The website uses the original of Team photo from before it was cropped or rotated (static/assets/team-1a2b3c4d.svg), so the published content would still carry it. Change what uses team-1a2b3c4d.svg to the edited picture, then export again.');
     expect(existsSync(out)).toBe(false);
@@ -198,7 +198,7 @@ describe('exporting the editable project with published content only (#2140)', (
   it('stops, delivering nothing, when a route file of the author’s own answers at a draft’s address', async () => {
     const { c } = await privateProject({ files: { 'src/routes/winter-stock-preview/+server.js': 'export const GET = () => new Response("Winter prices");\n' } });
     const out = join(temp('out'), 'handoff');
-    const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
+    const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
     expect(r.message).toMatch(/^src\/routes\/winter-stock-preview\/\+server\.js answers at \/winter-stock-preview\/, the address of the draft .*so the published content would still carry it\. Remove or move the file, then export again\.$/);
     expect(existsSync(out)).toBe(false);
@@ -218,21 +218,48 @@ describe('exporting the editable project with published content only (#2140)', (
   it('keeps Content mode, as every editable project does', async () => {
     const { c } = await privateProject({ contentMode: true });
     const out = join(temp('out'), 'handoff');
-    expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
+    expect((await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
     expect(JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8')).editingMode).toBe('content');
   });
 
   it('stops before asking where to save it while a published page links to a draft, and the complete export still goes', async () => {
     const { c } = await privateProject({ draftLink: true });
     const asked = env.dialogs;
-    const r = await c.exportSource('folder', { publishedOnly: true });
+    const r = await c.exportSource('folder', undefined, { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
     expect(r.message).toContain('Winter stock preview');
     expect(env.dialogs).toBe(asked);
     const direct = join(temp('out'), 'handoff');
-    expect(await c.exportSourceTo(direct, 'folder', { publishedOnly: true })).toMatchObject({ ok: false, message: r.message });
+    expect(await c.exportSourceTo(direct, 'folder', undefined, { publishedOnly: true })).toMatchObject({ ok: false, message: r.message });
     expect(existsSync(direct)).toBe(false);
     expect((await c.exportSourceTo(join(temp('out'), 'complete'), 'folder')).ok).toBe(true);
+  });
+
+  it('carries the brief and to-do list its author asked for alongside the published content only (#2194)', async () => {
+    const { c } = await privateProject();
+    const home = c.snapshot()!.state.site.homePageId;
+    expect(
+      await c.apply({
+        operations: [
+          { type: 'brief.update', notes: 'The hall key is with Ana.' },
+          { type: 'task.add', taskId: 'task_menu0001', title: 'Update the menu', target: { kind: 'page', pageId: home } }
+        ]
+      })
+    ).toMatchObject({ ok: true });
+    const out = join(temp('out'), 'handoff');
+    const r = await c.exportSourceTo(out, 'folder', { brief: true, tasks: true }, { publishedOnly: true });
+    expect(r.ok, r.message).toBe(true);
+    expect(r.message).toContain('drafts, unused library files and the originals of cropped or rotated images were left out');
+    expect(r.message).toContain('The project brief and to-do list are included: anyone with this copy can read them.');
+    expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(false);
+    expect(c.snapshot()!.recentExports[0]).toMatchObject({ privateNotes: true });
+    const successor = await open(out);
+    expect(successor.snapshot()!.state.brief?.notes).toBe('The hall key is with Ana.');
+    expect(successor.snapshot()!.state.tasks?.items.map((t) => t.title)).toEqual(['Update the menu']);
+    // Not asked for, they stay behind as ever.
+    const bare = join(temp('out'), 'bare');
+    expect((await c.exportSourceTo(bare, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
+    expect(filesIn(join(bare, 'siteorigin')).filter((f) => /brief|tasks/i.test(f))).toEqual([]);
   });
 
   it('reads the options the renderer sends, refusing malformed ones rather than exporting everything', () => {

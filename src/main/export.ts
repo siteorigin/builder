@@ -2,6 +2,7 @@
  * Export helpers: copying a clean snapshot of a project, checking it, and making the exported source ready
  * to hand over. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { isSvgIconAsset } from '@shared/asset-icons';
 import { galleryAssetIds } from '@shared/gallery-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +41,8 @@ import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnF
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
+import { BRIEF_FILE } from '@shared/brief';
+import { TASKS_FILE } from '@shared/tasks';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
 import { countMediaRead, perf } from './perf';
 import { handleStamp, hashFileAt, lookAt, stampOf, statTrusted } from './project/stable-read';
@@ -107,7 +110,7 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type ExportNotesChoice, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
 import { siteMount } from '@shared/crawler-policy';
@@ -122,8 +125,8 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
 
 /**
  * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
- * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project), so no export
- * ever carries them. External
+ * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project): an editable
+ * export carries them only as writeExportedNotes writes them, when its author asked (#2194). External
  * sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
  */
 export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean } = {}) {
@@ -203,11 +206,13 @@ export async function copyFresh(from: string, to: string) {
 }
 
 /**
- * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor left beside it (`brief.json~`,
- * `.brief.json.swp`, `#brief.json#`, `brief.json.bak`), which can hold notes the author has since taken out.
- * Without case: on a case-insensitive disk, another spelling is the same file.
+ * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor or a file manager left beside it
+ * (`brief.json~`, `.brief.json.swp`, `.#brief.json`, `#brief.json#`, `brief.json.bak`, `brief (1).json`,
+ * `Copy of brief.json`, `brief (conflicted copy).json`), which can hold notes the author has since taken out. A file
+ * of the project's own (`client-brief.json`, `brief-data.json`) is not one. Without case: on a case-insensitive disk, another spelling
+ * is the same file.
  */
-const BRIEF_COPY_RE = /^siteorigin\/(?:[.#]?brief\.json(?:[~#]|\.[^/]+)?)$/i;
+const BRIEF_COPY_RE = /^siteorigin\/(?:[.#~$_]|copy (?:\(\d+\) )?of )*brief(?=[. (#~_\d]|-(?:\d|copy|backup|old))[^/]*\.json(?![a-z])[^/]*$/i;
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
@@ -228,9 +233,26 @@ export function isProjectTasks(root: string, p: string): boolean {
   return TASKS_COPY_RE.test(relative(root, p).split(sep).join('/'));
 }
 
-/** Is `p` one of the files private to the project in `root`, which no export carries: its brief or to-do list, or a copy of either? */
+/** Is `p` one of the files private to the project in `root`, which no export copies: its brief or to-do list, or a copy of either? */
 export function isPrivateProjectFile(root: string, p: string): boolean {
   return isProjectBrief(root, p) || isProjectTasks(root, p);
+}
+
+/**
+ * The brief and to-do list an editable export carries when its author asked for them (#2194), to hand the project on or
+ * to back it up: only those asked for, exactly as the project holds them, written into a copy that left both out (copyProjectSource), so no
+ * copy an editor left beside them ever goes out. Says what it wrote, for the export to say; null when the project holds
+ * neither.
+ */
+export async function writeExportedNotes(dest: string, state: ProjectState, asked: ExportNotesChoice): Promise<string | null> {
+  const notes = [
+    { doc: asked.brief ? state.brief : undefined, file: BRIEF_FILE, name: 'project brief' },
+    { doc: asked.tasks ? state.tasks : undefined, file: TASKS_FILE, name: 'to-do list' }
+  ].filter((n) => !!n.doc);
+  // Never through anything the copy already holds at that name.
+  for (const n of notes) await fs.writeFile(join(dest, n.file), toJson(n.doc), { flag: 'wx' });
+  if (!notes.length) return null;
+  return `The ${notes.map((n) => n.name).join(' and ')} ${notes.length === 1 ? 'is' : 'are'} included: anyone with this copy can read ${notes.length === 1 ? 'it' : 'them'}.`;
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */
@@ -534,10 +556,10 @@ export function namesFile(text: string, file: string): boolean {
  * the files of components only drafts place: the published pages never import those, so a picture only they name
  * stays out of the website with the drafts.
  */
-async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }> {
+async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }> {
   const library = libraryAssetFiles(state);
   const files = (await listFiles(project)).map((f) => f.split(sep).join('/'));
-  return { files, browse: browseIndexes(state), code: codeFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
+  return { files, browse: browseIndexes(state), code: codeFiles(state), icons: svgIconFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
 }
 
 /** The generated index of the pages Site search finds: the words pages show, which never load a file. */
@@ -577,6 +599,30 @@ const withoutBrowseData = (rel: string, text: string, code: ReadonlySet<string>)
 /** The files of the project's code components, read whole whatever they hold (a design's file converted to code keeps its note). */
 const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
 
+/** The icon module the generator writes, whose list of library SVGs (#2112) is every one anything may show as an icon. */
+const ICONS_MODULE = `${RUNTIME_DIR}/icons.js`;
+/** A library SVG named as an icon: `asset:<id>` as a whole string, in any quotes (prose that mentions one names nothing). */
+const SVG_ICON = /(["'`])asset:([A-Za-z0-9][A-Za-z0-9_-]{0,60})\1/g;
+
+/**
+ * A file's text as it names library SVGs shown as icons (#2112): the icon module's list of them names none of their
+ * files (it lists every SVG any component may show, a draft's too), and a file that shows one as `asset:<id>` names
+ * its file, so the SVG ships with whatever page or component the website reaches that shows it.
+ */
+function withSvgIconNames(text: string, rel: string, icons: ReadonlyMap<string, string>): string {
+  const own = rel === ICONS_MODULE ? text.replace(/export const ASSET_ICONS = [\s\S]*$/, '') : text;
+  if (!icons.size || !own.includes('asset:')) return own;
+  const files = new Set<string>();
+  for (const m of own.matchAll(SVG_ICON)) {
+    const file = icons.get(m[2]);
+    if (file) files.add(file);
+  }
+  return files.size ? `${own}\n${[...files].join('\n')}` : own;
+}
+
+/** The file name of each library SVG fit to be an icon, by its ID (see withSvgIconNames). */
+const svgIconFiles = (state: ProjectState): ReadonlyMap<string, string> => new Map(Object.values(state.assets.assets).flatMap((a) => (isSvgIconAsset(a) ? [[a.id, basename(a.file)] as const] : [])));
+
 /**
  * What of a generated file names the files it loads, for finding the library files the website uses: all of it
  * (but what its browsed listings' controls read), nothing of the search index, and of a collection's browse index
@@ -584,12 +630,12 @@ const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.v
  * values of its entries (a sorted text field may hold any file's name). A browse index that does not read as the
  * generator writes it (edited by hand) counts whole, so nothing it may name is left out.
  */
-function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>): string {
+function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>, icons: ReadonlyMap<string, string> = new Map()): string {
   if (rel === SEARCH_INDEX) return '';
-  if (!browse.has(rel)) return withoutBrowseData(rel, text, code);
+  if (!browse.has(rel)) return withSvgIconNames(withoutBrowseData(rel, text, code), rel, icons);
   try {
     const rows: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
-    if (!Array.isArray(rows)) return text;
+    if (!Array.isArray(rows)) return withSvgIconNames(text, rel, icons);
     const out: string[] = [];
     const take = (v: unknown) => typeof v === 'string' && out.push(v);
     for (const row of rows) {
@@ -602,9 +648,9 @@ function namingText(rel: string, text: string, browse: ReadonlySet<string>, code
       take(image.srcset);
       if (Array.isArray(image.sources)) for (const s of image.sources) take((s as { srcset?: unknown } | null)?.srcset);
     }
-    return out.join('\n');
+    return withSvgIconNames(out.join('\n'), rel, icons);
   } catch {
-    return text;
+    return withSvgIconNames(text, rel, icons);
   }
 }
 
@@ -618,12 +664,12 @@ function namingText(rel: string, text: string, browse: ReadonlySet<string>, code
  * start of the next, as a search of them all joined by line breaks would; any other is found exactly as that would.
  * With `unreached`, the texts of the draft-only components' files nothing the website reads names are put there.
  */
-async function websiteNames(project: string, { files, candidate, draftOnly, browse, code }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
+async function websiteNames(project: string, { files, candidate, draftOnly, browse, code, icons }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
   const matcher = new NameMatcher([...names, ...[...draftOnly].map((rel) => basename(rel))]);
   const held = new Map<string, string>();
   for (const rel of files) {
     if (!/^(src|static)\//.test(rel) || candidate(rel) || !TEXT_FILE.test(rel) || rel === SEARCH_INDEX) continue;
-    const text = namingText(rel, await readExportFile(join(project, rel), 'utf8'), browse, code);
+    const text = namingText(rel, await readExportFile(join(project, rel), 'utf8'), browse, code, icons);
     if (draftOnly.has(rel)) held.set(rel, text);
     else matcher.scan(text);
   }
@@ -761,7 +807,7 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel) && !photos.has(rel)));
   if (!unshipped.size) return [];
   const used = new NameMatcher([...unshipped].map((rel) => basename(rel)));
-  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code));
+  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code, site.icons));
   for (const text of unreached) used.scan(text);
   const held = new Set([...unshipped].filter((rel) => namesAsset(used, rel)));
   // And a record the drafts use by its ID where the published site does not, whether or not they show it (a document

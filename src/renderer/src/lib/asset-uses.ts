@@ -144,6 +144,8 @@ export interface ImageUseRow extends Omit<PlaceLabel, 'icon'> {
   decorative?: boolean;
   /** A picture behind an element's content, which has no description. */
   background?: true;
+  /** An SVG shown as an icon (#2112), which has no description either. */
+  asIcon?: true;
 }
 
 /** Every use of an image, one row each, in the order a replacement changes them. */
@@ -170,8 +172,9 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
       return { key, target: t, icon: 'site', where: 'Site', what, setting: 'site' };
     }
     const label = describePlace(state, u.place, trees) ?? { icon: 'component' as const, where: 'Site', what: 'Image' };
-    // A background image describes nothing, so it has no description to show or check.
+    // A background image describes nothing, so it has no description to show or check; nor does an icon.
     if (u.background) return { ...label, key, target: t, background: true };
+    if (u.icon) return { ...label, key, target: t, asIcon: true };
     return { ...label, key, target: t, alt: typeof u.value.alt === 'string' ? u.value.alt : '', ...(u.value.decorative ? { decorative: true } : {}) };
   });
 }

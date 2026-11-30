@@ -7,7 +7,7 @@ import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
-import type { Appearance, ChatContext, ConflictChoice, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -639,6 +639,13 @@ controller.live.ai = liveHostAi({
   answer: (runId, questionId, answer) => orchestrator.answer(runId, questionId, answer)
 });
 
+/** The renderer's word to send the brief or to-do list with an editable export (#2194), or none: only a literal true asks. */
+function exportNotesConsent(v: unknown): ExportNotesConsent | undefined {
+  const c = v as Partial<ExportNotesConsent> | null | undefined;
+  if (!c || typeof c !== 'object' || typeof c.workspaceKey !== 'string') return undefined;
+  return { workspaceKey: c.workspaceKey, brief: c.brief === true, tasks: c.tasks === true };
+}
+
 /** An import review's confirmed choices from the renderer, kept only as far as they are well formed. */
 function importChoices(v: unknown): ImportChoices | undefined {
   const c = v as { opening?: unknown; files?: unknown; answering?: { runId?: unknown; questionId?: unknown } | null } | null | undefined;
@@ -1101,10 +1108,10 @@ function registerIpc() {
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
   // A malformed choice of what goes out is refused, never read as the complete project (#2140).
-  handle('project:exportSource', (format?: unknown, options?: unknown) => {
+  handle('project:exportSource', (format?: unknown, notes?: unknown, options?: unknown) => {
     const opts = sourceExportOptions(options);
     if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
-    return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', opts);
+    return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
   });
   handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
     readOnlyReason()
@@ -1202,7 +1209,7 @@ function registerIpc() {
     handle('test:exportStatic', (dest: string, format?: unknown) => controller.buildStaticTo(dest, format === 'zip' ? 'zip' : 'folder'));
     handle('test:exportSource', (dest: string, format?: unknown, options?: unknown) => {
       const opts = sourceExportOptions(options);
-      return opts ? controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', opts) : { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
+      return opts ? controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', undefined, opts) : { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
     });
     // The publication history (#1154) has no window of its own yet: the export script prepares one to build it.
     handle('test:preparePublication', () => controller.preparePublication());
