@@ -372,7 +372,7 @@ describe('readTurnModel', () => {
     expect(readTurnModel({ provider: 'local', id: 'studio-a', unanswered: 1 })?.unanswered).toBeUndefined();
     // The server a local turn went to is kept as `localServerKey` gives it, and only for a local turn.
     expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBe('http://10.0.0.5:8080/v1');
-    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1/' })?.localServer).toBeUndefined();
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1/' })).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a' });
     expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 7 })?.localServer).toBeUndefined();
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBeUndefined();
     for (const bad of [undefined, null, 'studio-a', {}, { provider: 'gemini', id: 'x' }, { provider: 'toString', id: 'x' }, { provider: 'local', id: '' }, { provider: 'local', id: '   ' }, { provider: 'local', id: 7 }]) expect(readTurnModel(bad)).toBeNull();

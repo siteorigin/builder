@@ -99,7 +99,7 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
   if (!next) return null;
   const earlier: TurnModel[] = [];
   let unknown = false;
-  for (const m of [...sentMessages(messages.filter((m) => !m.guest))].reverse()) {
+  for (const m of [...sentMessages(authorMessages(messages))].reverse()) {
     if (m.role !== 'assistant') continue;
     const turn = turnRecipient(m);
     if (!turn) {
@@ -112,6 +112,15 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
   }
   if (!earlier.length && !unknown) return null;
   return { next, earlier, unknown, leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t))) };
+}
+
+/** The author's own messages, kept as one array per conversation so the composer's replay plan stays cached. */
+const authored = new WeakMap<readonly ChatMessage[], readonly ChatMessage[]>();
+function authorMessages(messages: readonly ChatMessage[]): readonly ChatMessage[] {
+  if (!messages.some((m) => m.guest)) return messages;
+  let mine = authored.get(messages);
+  if (!mine) authored.set(messages, (mine = messages.filter((m) => !m.guest)));
+  return mine;
 }
 
 /** "A", "A and B", "A, B and C". */

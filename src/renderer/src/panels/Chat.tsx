@@ -1522,7 +1522,7 @@ export function Chat() {
   });
   /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
   const destination = useMemo<QueuedMessage['recipient']>(
-    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: settings?.ai.local.baseURL ?? '' } : {}) } : null),
+    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}) } : null),
     [configured, next?.provider, next?.id, settings?.ai.local.baseURL]
   );
   const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
@@ -1882,11 +1882,15 @@ export function Chat() {
     lastRequest = m;
   });
 
+  // Where the next message goes, as Settings say now: the provider statuses that carry the warning can lag behind.
+  const remoteHost = provider?.id === 'local' ? remoteServerHost(next?.localServer) : null;
   const privacy =
     provider?.id === 'local' && configured
       ? provider.warning
         ? `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
-        : `Page text and structure go to your local model, on this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
+        : remoteHost
+          ? `Page text and structure go to the server at ${remoteHost}, which is not this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
+          : `Page text and structure go to your local model, on this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
       : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
 
   return (
@@ -1974,7 +1978,7 @@ export function Chat() {
                 <div className="scope-note danger">
                   <CircleAlert />
                   <span>
-                    <strong>{notReady.stage === 'chat' ? 'Your local model did not answer.' : "Can't use your local model server."}</strong> {notReady.message}
+                    <strong>{notReady.stage === 'chat' ? `Your ${remoteHost ? 'remote' : 'local'} model did not answer.` : `Can't use your ${remoteHost ? 'remote' : 'local'} model server.`}</strong> {notReady.message}
                   </span>
                 </div>
                 <button className="btn btn-primary" onClick={openSettings}>

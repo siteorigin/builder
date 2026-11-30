@@ -2091,10 +2091,11 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
     setState({ settings });
     return settings;
   } catch (e) {
-    // Only the provider and model are taken from it, which the composer names to main; the rest shows what is saved.
+    // Only the provider, model and local server are taken from it, which the composer names to main; the rest shows
+    // what is saved.
     const held = await api.app.getSettings().catch(() => null);
     const shown = getState().settings;
-    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, provider: held.ai.provider, models: held.ai.models } } });
+    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, provider: held.ai.provider, models: held.ai.models, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
     throw e;
   } finally {
     setState({ settingsSaving: getState().settingsSaving - 1 });
