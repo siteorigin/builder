@@ -25,7 +25,7 @@ export function paneOf(el: Element | null): Pane | null {
 export function canFocus(el: Element | null | undefined): el is HTMLElement {
   if (!(el instanceof HTMLElement) || !el.isConnected) return false;
   if (el.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
-  if ((el as HTMLButtonElement).disabled) return false;
+  if (el.matches(':disabled')) return false;
   // Nothing drawn: display: none here or above.
   return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 }
@@ -58,8 +58,11 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   if (kept && paneOf(kept) === pane && canFocus(kept)) return kept;
   if (pane === 'toolbar') {
     const bar = editor.querySelector('.toolbar');
-    // The page title and its switcher before the mark, whose press leaves the project.
-    return firstStop(bar?.querySelector('.toolbar-center')) ?? firstStop(bar);
+    // The project and page title, never the mark first, whose press leaves the project.
+    const title = bar?.querySelector<HTMLElement>('.project-title');
+    if (canFocus(title)) return title;
+    for (const el of bar?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []) if (el.tabIndex >= 0 && canFocus(el) && !el.matches('.toolbar-mark')) return el;
+    return null;
   }
   if (pane === 'sidebar') {
     // The rail's one Tab stop (the button last used, or the open view's), then what the sidebar shows.
@@ -67,7 +70,8 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     return canFocus(stop) ? stop : firstStop(editor.querySelector('#editor-sidebar'));
   }
   if (pane === 'main') {
-    // The post writer or the SEO view covers the canvas while it shows: the view itself takes focus.
+    // The post writer or the SEO view covers the canvas while it shows: its first control, or the view itself when it has
+    // none (the writer with no post open).
     for (const sel of ['.post-writer-holder', '.seo-view-holder']) {
       const view = editor.querySelector<HTMLElement>(sel);
       if (canFocus(view)) return firstStop(view) ?? view;
@@ -93,8 +97,9 @@ export function cyclePane(dir: 1 | -1, doc: Document = document): boolean {
     if (pane === from && step < PANES.length) continue;
     const target = paneTarget(pane, doc);
     if (!target) continue;
-    target.focus({ preventScroll: false });
-    return true;
+    target.focus();
+    // Something that would not take focus is passed over like a closed pane.
+    if (doc.activeElement === target) return true;
   }
   return false;
 }

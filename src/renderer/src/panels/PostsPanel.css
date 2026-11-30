@@ -6,6 +6,8 @@
   .canvas-holder { display: contents; }
   .post-writer-holder { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; min-width: 0; background: var(--bg); }
   .post-writer-holder[hidden] { display: none; }
+  /* Focusable for F6 (lib/pane-cycle), which lands on the view itself when it has no control: a click never rings it. */
+  :is(.post-writer-holder, .seo-view-holder):focus:not(:focus-visible) { outline: none; }
   /* The writer's width decides its layout (the sidebar and the dock take what they take), so it is a size container. */
   .post-writer { flex: 1; min-width: 0; display: flex; flex-direction: column; container: writer / inline-size; }
   .post-writer[hidden] { display: none; }

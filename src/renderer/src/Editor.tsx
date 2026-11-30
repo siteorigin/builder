@@ -623,8 +623,10 @@ export function Editor() {
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
       const typing = isTyping(e) && !(e.key === 'Escape' && getState().leftTab === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
-      // The code editor keeps Cmd/Ctrl+/ for commenting lines: a key it used is never the reference's.
-      if (mod && e.key === '/' && (e.defaultPrevented || e.altKey)) return;
+      // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
+      if (e.key === 'F6') return;
+      // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
+      if (mod && e.key === '/' && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor'))) return;
       if (typing && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) && !(mod && e.shiftKey && e.key.toLowerCase() === 'f')) return;
       // Delete removes the canvas selection only from the canvas, Layers or the Insert tile that just made it, never
       // from a button or row in another panel (an Assets tile, a page row) (lib/clip-keys).
@@ -1013,10 +1015,10 @@ export function Editor() {
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
-        <div className="post-writer-holder" style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!writing}>
+        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
-        <div className="seo-view-holder" style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!seoing}>
+        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!seoing}>
           {timedPanel(
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.

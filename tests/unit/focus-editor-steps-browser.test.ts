@@ -23,7 +23,7 @@ const ENTRY = [
   'let revision = 0;',
   'function App() {',
   '  const [value, setValue] = useState(window.initial);',
-  "  return h(FocusEditor, { label: 'Focus point', value, under: undefined, scope: 'base', size: 'desktop', previewed: true, ratio: null, fit: undefined,",
+  "  return h(FocusEditor, { label: 'Focus point', value, under: window.under, scope: 'base', size: 'desktop', previewed: true, ratio: null, fit: undefined,",
   '    onSet: (v) => { window.sets.push(v); setValue(v ?? undefined); return Promise.resolve({ revision: ++revision }); } });',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -72,7 +72,7 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const open = async (initial: string | undefined) => {
+  const open = async (initial: string | undefined, under?: string) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -80,7 +80,7 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}; window.initial = ${JSON.stringify(initial)};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}; window.initial = ${JSON.stringify(initial)}; window.under = ${JSON.stringify(under)};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   };
@@ -127,7 +127,7 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
     // Leaving the field afterwards saves nothing more.
     await down().focus();
     await settle();
-    expect((await sets()).filter((s) => s !== '50% 30%')).toEqual([]);
+    expect(await sets()).toEqual(['50% 30%']);
   });
 
   it('stops at 100 and 0', async () => {
@@ -151,6 +151,20 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
     await page.keyboard.press('ArrowDown');
     await settle();
     expect(await sets()).toEqual(['49% 50%']);
+  });
+
+  it('keeps an inherited point at its edge inherited', async () => {
+    await open(undefined, '100% 0%');
+    await across().focus();
+    await page.keyboard.press('ArrowUp');
+    await down().focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await settle();
+    expect(await sets()).toEqual([]);
+    // Inward it steps, from the inherited point.
+    await page.keyboard.press('ArrowUp');
+    await settle();
+    expect(await sets()).toEqual(['100% 1%']);
   });
 
   it('leaves arrow keys with a modifier alone', async () => {

@@ -5,13 +5,15 @@
  */
 import { forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
 import { forwardsKey } from '../../src/main/history-keys';
-import { shortcutReference } from '../../src/renderer/src/lib/shortcut-reference';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The renderer's modules sit outside the node tsconfig's file list, so they are loaded by a path built at run time.
 const EDITOR = '../../src/renderer/src/Editor';
 const STORE = '../../src/renderer/src/store';
 const FOCUS = '../../src/renderer/src/panels/FocusEditor';
+const REFERENCE_LIST = '../../src/renderer/src/lib/shortcut-reference';
+type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
+let shortcutReference: (platform: string, askAi: string) => Group[];
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let getState: () => { modal: unknown };
 let setState: (patch: Record<string, unknown>) => void;
@@ -23,6 +25,7 @@ beforeAll(async () => {
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState } = await import(/* @vite-ignore */ STORE));
   ({ stepPercent } = await import(/* @vite-ignore */ FOCUS));
+  ({ shortcutReference } = await import(/* @vite-ignore */ REFERENCE_LIST));
 });
 
 const REFERENCE = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -116,6 +119,8 @@ describe('the reference', () => {
     expect(rows('win32').get('Redo')).toBe('Ctrl+Y');
     expect(rows('darwin').get('Back')).toBe('⌘[');
     expect(rows('win32').get('Forward')).toBe('Alt+→');
+    expect(rows('linux').get('Back')).toBe('Alt+←');
+    expect(rows('linux').get('Command menu')).toBe('Ctrl+K');
     // The menu button stands in for a menu bar off macOS only.
     expect(rows('darwin').has('Open the app menu')).toBe(false);
     expect(rows('linux').get('Open the app menu')).toBe('F10');
@@ -151,6 +156,7 @@ describe('a focus point coordinate stepped with the arrow keys', () => {
     expect(stepPercent('95', 50, 10)).toBe(100);
     expect(stepPercent('3', 50, -10)).toBe(0);
     expect(stepPercent('100', 50, 1)).toBe(100);
-    expect(stepPercent('0.15', 50, 0.1)).toBe(0.3);
+    // Rounded to one place as formatFocus stores it: 1.15 is 1.2, never 1.1.
+    expect(stepPercent('0.15', 50, 1)).toBe(1.2);
   });
 });

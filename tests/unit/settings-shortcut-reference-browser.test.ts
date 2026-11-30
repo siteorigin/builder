@@ -109,7 +109,8 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
 
   it('lists the editor’s shortcuts by where they work, as this platform writes them', async () => {
     await mount(true, 'Mod+Shift+L');
-    for (const name of ['Anywhere in the editor', 'Project', 'Selected sections and elements', 'Pages and Layers', 'Preview', 'Code editor', 'Image focus point']) await expect.poll(() => page.getByRole('table', { name }).count(), name).toBe(1);
+    await page.getByRole('table', { name: 'Anywhere in the editor' }).waitFor();
+    for (const name of ['Anywhere in the editor', 'Project', 'Selected sections and elements', 'Pages and Layers', 'Preview', 'Code editor', 'Image focus point']) expect(await page.getByRole('table', { name }).count(), name).toBe(1);
     expect(await keysFor('Anywhere in the editor', 'Command menu')).toBe('Ctrl+K');
     expect(await keysFor('Anywhere in the editor', 'Move to the next pane')).toBe('F6');
     // Edit with AI on the key it has now, which the recorder above it changes.

@@ -414,9 +414,11 @@ export function FocusEditor({
         const input = e.target;
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && input instanceof HTMLInputElement && !input.readOnly) {
           e.preventDefault();
+          const from = readPercent(input.value) ?? point[axis];
           const next = stepPercent(input.value, point[axis], (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
-          // At 0 or 100 with nothing typed, there is nowhere to go.
-          if (String(next) === input.value) return;
+          // At 0 or 100 there is nowhere to go: nothing is set here (an inherited point stays inherited), and what was
+          // typed is saved, as ever, when the field is left.
+          if (next === from) return;
           handles[axis].current?.commit(String(next), { inPlace: true });
         }
       }}

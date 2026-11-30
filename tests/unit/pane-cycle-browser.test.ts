@@ -25,17 +25,16 @@ const ENTRY = [
 const PAGE = `<!doctype html><meta charset="utf-8"><body>
 <div class="editor">
   <header class="toolbar">
-    <button class="toolbar-mark" id="mark">All projects</button>
-    <button id="sidebar-toggle">Sidebar</button>
-    <div class="toolbar-center"><button id="page">Home</button><button id="mode">Preview</button></div>
+    <div class="toolbar-start"><button class="toolbar-mark" id="mark">All projects</button><button id="sidebar-toggle">Sidebar</button><button class="project-title" id="page">Site · Home</button></div>
+    <div class="toolbar-center"><button id="width">Desktop</button></div>
   </header>
   <div class="mode-band" role="region"><button id="done">Done editing</button></div>
   <div class="workspace">
     <div class="rail" role="toolbar"><button data-rail="pages" tabindex="-1" id="rail-pages">Pages</button><button data-rail="layers" tabindex="0" id="rail-layers">Layers</button></div>
     <aside id="editor-sidebar"><input id="search" aria-label="Search"><button id="row">About</button></aside>
     <div class="canvas-holder"><main class="canvas" tabindex="-1" id="canvas" aria-label="Website preview"><iframe id="frame" srcdoc="<input>"></iframe></main></div>
-    <div class="post-writer-holder" hidden><textarea id="writer" aria-label="Post"></textarea></div>
-    <div class="seo-view-holder" hidden><button id="seo">Overview</button></div>
+    <div class="post-writer-holder" tabindex="-1" id="writer-view" hidden><textarea id="writer" aria-label="Post"></textarea></div>
+    <div class="seo-view-holder" tabindex="-1" hidden><button id="seo">Overview</button></div>
     <aside id="editor-dock"><div role="tablist"><button role="tab" aria-selected="false" tabindex="-1" id="tab-ai">AI</button><button role="tab" aria-selected="true" id="tab-inspect">Inspect</button></div><input id="chat" aria-label="Message"></aside>
   </div>
   <footer class="status-bar"><button id="status">Saved</button></footer>
@@ -100,7 +99,7 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
 
   it('goes forward through the four panes and round again, starting from outside them', async () => {
     await page.locator('#status').focus();
-    // The toolbar's page switcher before the mark, the rail's one Tab stop, the canvas and the open dock tab.
+    // The toolbar's project and page title (never the mark first), the rail's one Tab stop, the canvas and the dock tab.
     expect(await walk('F6', 5)).toEqual(['page', 'rail-layers', 'canvas', 'tab-inspect', 'page']);
   });
 
@@ -137,6 +136,24 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.evaluate(`document.querySelector('.post-writer-holder').hidden = true; document.querySelector('.seo-view-holder').hidden = false`);
     await page.locator('#row').focus();
     expect(await walk('F6', 1)).toEqual(['seo']);
+  });
+
+  it('lands on the post writer itself when it has nothing to focus (no post open)', async () => {
+    await page.evaluate(`document.getElementById('writer').remove(); document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`);
+    await page.locator('#row').focus();
+    expect(await walk('F6', 2)).toEqual(['writer-view', 'tab-inspect']);
+  });
+
+  it('falls back past the mark to the first toolbar control when there is no title', async () => {
+    await page.evaluate(`document.getElementById('page').remove()`);
+    await page.locator('#status').focus();
+    expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
+  });
+
+  it('passes over a pane whose stop will not take focus', async () => {
+    await page.evaluate(`document.getElementById('tab-inspect').disabled = true; document.getElementById('chat').disabled = true`);
+    await page.locator('#canvas').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
   });
 
   it('moves out of the page frame to the next pane, or the one before', async () => {
