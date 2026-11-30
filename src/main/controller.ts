@@ -8584,8 +8584,9 @@ export class Controller {
           smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
-          // The deployment stays recorded when only the check's answer could not be kept (the project closed meanwhile).
-          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || receiptSaved;
+          // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
+          // other answer that could not be kept is said, as a receipt that could not be.
+          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
         } else {
           say('finalize');
           receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
@@ -9164,9 +9165,15 @@ export class Controller {
     // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
     // same name and the built folder cannot tell: the project's static/ is looked at instead.
     const shadowRoot = hostBuild ? join(project, 'static') : node ? publicRoots[1] : null;
-    // On a disk that ignores case, a host's adapter writes the page over a file spelled otherwise and keeps that
-    // spelling (static/about/Index.html), so any spelling there is the page's.
-    const shadowing = (route: string) => (shadowRoot ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && (hostBuild !== null || spelledExactly(shadowRoot, f))) : undefined);
+    // A host serves `about.html` and `about/index.html` apart, so only the page's own file can clash there; on a disk
+    // that ignores case, its adapter writes the page over a file spelled otherwise and keeps that spelling
+    // (static/about/Index.html), so any spelling of it counts.
+    const shadowing = (route: string) =>
+      hostBuild
+        ? [join(shadowRoot!, route, 'index.html')].find((f) => isPlainFile(f))
+        : shadowRoot
+          ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f))
+          : undefined;
     const shadowStop = (route: string, file: string) => ({
       ok: false as const,
       message: hostBuild

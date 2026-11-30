@@ -138,6 +138,17 @@ export async function vercelAliases(output: string): Promise<void> {
 
 async function vercelBuild(project: string): Promise<LocatedServerBuild> {
   const root = join(project, '.vercel', 'output');
+  // Settling Vercel's links writes in its output: only ever in plain folders of the staged project, never through a
+  // link to somewhere else.
+  for (const [at, shown, file] of [
+    [join(project, '.vercel'), '.vercel', false],
+    [root, '.vercel/output', false],
+    [join(root, 'functions'), '.vercel/output/functions', false],
+    [join(root, 'config.json'), '.vercel/output/config.json', true]
+  ] as const) {
+    const st = await fs.lstat(at).catch(() => null);
+    if (st && (file ? !st.isFile() : !st.isDirectory())) throw new ServerBuildError(`The website’s server build has ${shown}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`);
+  }
   const config = await readJson(join(root, 'config.json'), '.vercel/output/config.json');
   if (config.version !== 3) throw new ServerBuildError('The website’s server build is not one Vercel’s Build Output API reads (version 3), so it was not published. Publish again.');
   await vercelAliases(root);

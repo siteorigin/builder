@@ -73,6 +73,13 @@ describe('Vercel’s links from each route to its function', () => {
     write(isr.out, 'functions/news.prerender-config.json', '{}');
     await expect(vercelAliases(isr.out)).rejects.toThrow('incremental static regeneration');
 
+    // Its output reached through a link: nothing in it is touched.
+    const elsewhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [{ handle: 'filesystem' }, { src: '^/api/hello$', dest: '/api/hello' }]);
+    const linked = temp();
+    symlinkSync(join(elsewhere.project, '.vercel'), join(linked, '.vercel'));
+    await expect(locateServerBuild(linked, 'vercel')).rejects.toThrow('has .vercel, which is not a plain folder');
+    expect(lstatSync(join(elsewhere.out, 'functions/api/hello.func')).isSymbolicLink()).toBe(true);
+
     const nowhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/missing' }, []);
     await expect(locateServerBuild(nowhere.project, 'vercel')).rejects.toThrow(new ServerBuildError('The website’s server build has functions/api/hello.func, which does not lead to one of its functions, so it was not published.'));
   });
@@ -96,6 +103,7 @@ describe('a host’s build as the locator finds it', () => {
     expect(await unservedBuiltFile(project, served, 'cloudflare')).toBeNull();
     // Only a Worker's build swaps the stand-in for the file itself.
     expect(await unservedBuiltFile(project, served, 'netlify')).toBe('_app/immutable/assets/m.wasm.js');
+    expect(await unservedBuiltFile(project, served, 'vercel')).toBe('_app/immutable/assets/m.wasm.js');
     // Each of a client file, a page, a file a page depends on and its data is looked for.
     for (const missing of ['_app/immutable/app.js', 'index.html', 'feed.xml', 'remote.json']) {
       rmSync(join(served, missing));

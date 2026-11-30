@@ -790,10 +790,10 @@ describe('publishing a full site (#2522, #2524)', () => {
   it('ends the check within its budget when the live site never answers, and keeps the deployment’s receipt', async () => {
     const live = fakeLiveSite((_path, init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })));
     const { c } = await boundAt('netlify', { live });
-    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 60_000, backoffMs: [10] };
+    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 300, backoffMs: [10] };
     const began = Date.now();
     const r = await publish(c, 'p');
-    // Each request ends by the budget, or a second after it for the one asked once it is spent: never a minute.
+    // Each kind of request is asked once with its own time, and none again once the budget is spent.
     expect(Date.now() - began).toBeLessThan(10_000);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'no answer' }, { kind: 'not-found', result: 'failed', answer: 'no answer' }, { kind: 'redirect', result: 'skipped' }, { kind: 'endpoint', result: 'skipped' }] } } });
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'failed' } } } });

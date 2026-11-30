@@ -33,8 +33,8 @@ export interface SmokeOptions {
 
 export const SMOKE_BUDGET_MS = 30_000;
 const ATTEMPT_MS = 5_000;
-/** How long a request may take once the budget is spent: each kind of request is still asked once, briefly. */
-const LAST_ATTEMPT_MS = 1_000;
+/** The least a request asked again is given, however little of the budget is left. */
+const MIN_RETRY_MS = 1_000;
 /** The longest address a receipt keeps (binding.ts): a longer one is checked, and kept without its address. */
 const MAX_KEPT_PATH = 2048;
 const BACKOFF_MS = [1_000, 2_000, 4_000];
@@ -74,9 +74,10 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   const attemptMs = opts.attemptMs ?? ATTEMPT_MS;
   const backoff = opts.backoffMs ?? BACKOFF_MS;
   const deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
-  // Every request ends by the deadline, or a moment after it for one asked once the budget is spent, so the whole
-  // check takes the budget and a few seconds at most.
-  const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(Math.min(attemptMs, Math.max(LAST_ATTEMPT_MS, deadline - Date.now())))]);
+  // Each kind of request is asked once with its whole time, however much of the budget the ones before it spent, so a
+  // slow host never fails an endpoint for a page's sake; one asked again ends by the deadline. The whole check takes
+  // the budget and one attempt for each request after it at most.
+  const timeout = (first: boolean) => AbortSignal.any([signal, AbortSignal.timeout(first ? attemptMs : Math.min(attemptMs, Math.max(MIN_RETRY_MS, deadline - Date.now())))]);
   const kept = (path: string) => (path.length <= MAX_KEPT_PATH ? { path } : {});
   const { signal, live } = opts;
   const origin = new URL(opts.url).origin;
@@ -91,7 +92,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     for (let attempt = 0; ; attempt++) {
       if (signal.aborted) break;
       try {
-        const res = await get(asked, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout() });
+        const res = await get(asked, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout(attempt === 0) });
         try {
           const verdict = await read(res, asked);
           if (verdict.ok) return void checks.push({ kind, result: 'passed', ...kept(path) });
@@ -147,7 +148,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       const to = res.headers.get('location');
       const slashed = path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
       if (!sameAddress(to, origin + slashed, asked)) return { ok: false, answer: 'a redirect elsewhere' };
-      const again = await get(origin + slashed, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout() });
+      const again = await get(origin + slashed, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout(false) });
       void again.body?.cancel().catch(() => undefined);
       return answered(again);
     });
