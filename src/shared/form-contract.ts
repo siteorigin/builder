@@ -297,7 +297,7 @@ export interface FormServiceSetup {
  */
 export const FORM_FILE_PLANS: Record<'endpoint' | 'web3forms', string> = {
   endpoint: 'This form asks for a file. Many form services, Formspree among them, take files only on a paid plan and refuse a message with one attached on a free plan: check that yours takes them.',
-  web3forms: 'This form asks for a file. Web3Forms takes files only on a paid plan, and refuses a message with one attached on a free plan.'
+  web3forms: 'This form asks for a file. Web3Forms takes files only on its Pro plan or above, and refuses a message with one attached on the others.'
 };
 
 /** The plan note for a form that sends files to a third-party service, or undefined. */

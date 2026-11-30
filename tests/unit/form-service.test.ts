@@ -104,11 +104,13 @@ describe('contact form service settings', () => {
     // Before the endpoint is in, too: the plan decides which service to sign up with.
     expect(files({ provider: 'endpoint' })).toBe(FORM_FILE_PLANS.endpoint);
     expect(files({ provider: 'web3forms', accessKey: 'abc-123' })).toBe(FORM_FILE_PLANS.web3forms);
-    expect(FORM_FILE_PLANS.web3forms).toMatch(/paid plan/);
+    expect(FORM_FILE_PLANS.web3forms).toMatch(/Pro plan/);
     // Netlify Forms takes files on every plan.
     expect(files({ provider: 'netlify', formName: 'contact' })).toBeUndefined();
     // The site's own API endpoint takes what its code does.
     expect(files({ provider: 'endpoint', endpoint: '/api/contact' }, { deployTarget: 'node' })).toBeUndefined();
+    // A static website runs no endpoint of its own, so the form still needs a service.
+    expect(files({ provider: 'endpoint', endpoint: '/api/contact' })).toBe(FORM_FILE_PLANS.endpoint);
     // No file asked for, a field list bound from outside, or the default fields: nothing to say.
     expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: [text] })).not.toHaveProperty('files');
     expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: { $prop: 'fields' } })).not.toHaveProperty('files');
