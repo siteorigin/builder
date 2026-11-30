@@ -871,7 +871,7 @@ function askTools(state: ProjectState, codeEnabled: boolean, entry?: { collectio
     const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
     delete schema.$schema;
     // A question asks back only when it is ambiguous, which the question's own instructions say.
-    const brief = name === 'request_clarification' ? 'Ask the author one short question and wait for the answer, with up to four short, concrete choices; to choose between images, pass assetIds: they see the pictures.' : name === 'inspect_layout' && focused ? ASK_FOCUSED_INSPECT_BRIEF : undefined;
+    const brief = name === 'request_clarification' ? 'Ask the author one short question and wait for the answer, with up to four short, concrete choices ({label, description} for a trade-off); to choose between images, pass assetIds: they see the pictures.' : name === 'inspect_layout' && focused ? ASK_FOCUSED_INSPECT_BRIEF : undefined;
     // A small native model reads the description rather than the brief: it says the same.
     return { name, ...describe(name), ...(brief ? { brief } : {}), ...(name === 'inspect_layout' && focused ? { description: ASK_FOCUSED_INSPECT_BRIEF } : {}), parameters: schema };
   });
@@ -2715,8 +2715,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const missing = ids.filter((id) => libraryImage(state, id) === null);
       if (missing.length) return toolError('INVALID_ARGUMENT', `No library image has the assetId ${missing.map((id) => `"${id}"`).join(', ')}. Use the assetIds search_assets returns.`);
       const images = ids.map((id) => imageRef(libraryImage(state, id)!));
-      // A choice is answered by its label alone, so two labels that read the same could never be told apart.
-      const offered = (a.choices ?? []).map((c) => (typeof c === 'string' ? { label: c.trim(), description: '' } : { label: c.label.trim(), description: c.description.trim() }));
+      // A choice is answered by its label alone, as the user reads it (runs of spaces show as one), so two labels that
+      // read the same could never be told apart. A widening question's choices are the app's own: the model's are dropped.
+      const plain = (t: string) => t.replace(/\s+/g, ' ').trim();
+      const offered = a.widenScope ? [] : (a.choices ?? []).map((c) => (typeof c === 'string' ? { label: plain(c), description: '' } : { label: plain(c.label), description: plain(c.description) }));
       if (offered.some((c) => !c.label)) return toolError('INVALID_ARGUMENT', 'A choice has no label: give each choice a few words the user can pick.');
       const seen = new Set<string>();
       const twice = offered.find((c) => (seen.has(c.label.toLowerCase()) ? true : (seen.add(c.label.toLowerCase()), false)));

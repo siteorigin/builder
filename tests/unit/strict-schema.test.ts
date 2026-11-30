@@ -289,8 +289,13 @@ describe('the compact wire schema (#364)', () => {
       expect((described.properties as Record<string, JsonSchema>).description, label).toMatchObject({ type: 'string', maxLength: 160 });
     }
     for (const { label, tools } of constrainedToolSets().filter((s) => s.tools.some((t) => t.name === 'request_clarification'))) {
-      expect(findForbiddenShapes(envelopeSchema(tools)), label).toEqual([]);
-      expect(findForbiddenShapes(envelopeSchema(tools, { compact: true })), label).toEqual([]);
+      for (const envelope of [envelopeSchema(tools), inlineDefinitions(envelopeSchema(tools, { compact: true }))]) {
+        expect(findForbiddenShapes(envelope), label).toEqual([]);
+        // The grammar the model is held to still offers the described form.
+        const branches = ((envelope.properties as Record<string, JsonSchema>).action.anyOf as JsonSchema[]).map((b) => b.properties as Record<string, JsonSchema>);
+        const args = branches.find((b) => (b.tool.enum as string[])[0] === 'request_clarification')!.args;
+        expect((choicesOf(args).anyOf as JsonSchema[])[1], label).toMatchObject({ type: 'object', required: ['label', 'description'] });
+      }
     }
     // Plain, described and mixed lists all parse; a described choice needs both parts.
     const args = TOOL_ARGS.request_clarification;

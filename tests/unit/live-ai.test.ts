@@ -518,7 +518,9 @@ describe('where a collaborator’s turn points (#2029)', () => {
       withQuestion({ choices: ['A'], choiceDescriptions: [null] }),
       withQuestion({ choices: ['A'], choiceDescriptions: [''] }),
       withQuestion({ choices: ['A'], choiceDescriptions: [3] }),
-      withQuestion({ choices: ['A'], choiceDescriptions: 'One' })
+      withQuestion({ choices: ['A'], choiceDescriptions: 'One' }),
+      withQuestion({ choices: ['A'], choiceDescriptions: 'O' }),
+      withQuestion({ choices: ['A', 'B'], choiceDescriptions: ['One', ''] })
     ])
       expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
   });

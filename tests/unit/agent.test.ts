@@ -2334,7 +2334,8 @@ describe('scope authority', () => {
 
   it('keeps a widening question to its own yes and no, whatever choices the model described (#2537)', async () => {
     const env = await setup([
-      () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true, choices: [{ label: 'Everywhere', description: 'Every page and the header.' }] })],
+      // Choices the app drops are never refused, even ones that could not be told apart.
+      () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true, choices: [{ label: 'Everywhere', description: 'Every page and the header.' }, 'everywhere'] })],
       () => finish('Kept it here.')
     ]);
     const homeId = env.session.state.site.homePageId;
@@ -2345,6 +2346,7 @@ describe('scope authority', () => {
     expect(q.widen).toBe(true);
     expect(q.choices).toHaveLength(2);
     expect(q.choices[0]).toMatch(/Yes, allow/);
+    expect(q.choices[1]).not.toMatch(/Yes/);
     expect(q).not.toHaveProperty('choiceDescriptions');
     expect(env.orch.answer(r.runId!, q.id!, q.choices[1])).toBe(true);
     while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
@@ -3174,10 +3176,13 @@ describe('clarification questions', () => {
     await pending;
   });
 
-  it('refuses choices whose labels could not be told apart, before asking (#2537)', async () => {
+  it.each([
+    ['labels that differ only in case or spacing', [{ label: 'Use pages', description: 'One page each.' }, 'use  pages '], 'Two choices are both "use pages"'],
+    ['a blank label', ['Pages', { label: '  ', description: 'Nothing to pick.' }], 'A choice has no label']
+  ])('refuses %s, before asking (#2537)', async (_label, choices, message) => {
     let error = '';
     const env = await setup([
-      () => [call('q1', 'request_clarification', { question: 'Which layout?', choices: [{ label: 'Use pages', description: 'One page each.' }, 'use pages '] })],
+      () => [call('q1', 'request_clarification', { question: 'Which layout?', choices })],
       (req) => {
         const last = req.items.at(-1);
         error = last?.kind === 'tool_result' ? last.content : '';
@@ -3185,7 +3190,7 @@ describe('clarification questions', () => {
       }
     ]);
     await env.run('Ask me about the layout');
-    expect(JSON.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('Two choices are both "use pages"') });
+    expect(JSON.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(message) });
     expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
   });
 
