@@ -257,6 +257,7 @@ export function variablesRead(program: unknown): EndpointReads {
     const [name, holds] = queue[i];
     for (const at of reads.get(name) ?? []) use(at, holds);
   }
-  for (const name of handedOn) if (!GLOBALS.some(([g]) => g === name) && held.has(name)) unnamed = true;
+  // What the code gave a name, one of the globals' own names included, not what that global holds from the start.
+  for (const name of handedOn) if ([...(held.get(name) ?? [])].some((holds) => !GLOBALS.some(([g, own]) => g === name && own === holds))) unnamed = true;
   return { names: [...names].sort(), unnamed };
 }

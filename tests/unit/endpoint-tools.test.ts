@@ -551,6 +551,7 @@ describe('the variables an endpoint reads', () => {
     ['a rest binding', 'const { ...rest } = process.env;'],
     ['a computed destructured key', `export const f = async (name) => { const { [name]: value } = await import(${app}); };`],
     ['an exported alias', 'export const _vars = process.env;'],
+    ['an exported alias under a global’s name', 'const global = process.env; export { global as _vars };'],
     ['a module path with no fixed start', 'export const f = (m) => import(`${m}/private`);'],
     ['export *', `export * from ${app};`],
     ['a namespace re-export', `export * as vars from ${app};`],
