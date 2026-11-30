@@ -3546,7 +3546,11 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
     }))
   ];
   return (
-    <Field label="Inside" controlId={controlId} info="Moves the page’s address inside the page you choose. Its link in the header menu stays where it is.">
+    <Field
+      label="Inside"
+      controlId={controlId}
+      info={`Moves the page’s address inside the page you choose. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'Its link in the header menu stays where it is.'}`}
+    >
       <button
         id={controlId}
         type="button"
@@ -3697,7 +3701,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
           label="Address"
           error={isHome ? null : addressError}
           hint={isHome ? 'The home page is always at /' : addressNote(wasPublishedFor(state, page.route, page.id), inside.length)}
-          info={isHome ? undefined : 'Change it and links on this site follow. The page keeps its place in the header menu.'}
+          info={isHome ? undefined : `Change it and links on this site follow. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`}
         >
           {isHome ? (
             <input className="input" value="/" readOnly aria-label="Page address" />

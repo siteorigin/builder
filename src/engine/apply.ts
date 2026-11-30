@@ -1614,29 +1614,43 @@ function pageAncestors(state: ProjectState, route: string): string[] {
  * A page that moved into another page's folder is listed with that page's section, and the pages inside it follow
  * it there in their order: listed where it was, it would sit inside a section it is no longer in, and the Pages list
  * would draw it (and every page after it in that section) apart from its section (#2294). A page taken out to a
- * section above is listed straight after the section it left, so the pages beside it keep their places. A page that
- * keeps its parent stays where it is listed.
+ * section above is listed straight after the section it left, so the pages beside it keep their places, unless that
+ * section is drawn apart from the one it joins. Pages already in the folder it moved to are inside it now, and join
+ * it. A page that keeps its parent, with no pages joining it, stays where it is listed.
  */
 function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[], was: string[]) {
-  const now = pageAncestors(state, state.pages[pageId].route);
-  const parent = now[0];
-  if (!moves.length || parent === was[0]) return;
-  const moving = new Set(moves.map((m) => m.pageId));
   const order = state.site.pageOrder;
+  if (!moves.length || !order.includes(pageId)) return;
+  const route = state.pages[pageId].route;
+  const parent = pageAncestors(state, route)[0];
+  const moving = new Set(moves.map((m) => m.pageId));
+  for (const id of order) if (!moving.has(id) && routeWithin(state.pages[id]?.route ?? '', route)) moving.add(id);
+  const stays = parent === was[0];
+  if (stays && moving.size === moves.length) return;
   // Each page of the branch after the page it is inside, even one listed before it, the rest in their order.
-  const branch = Object.fromEntries(moves.map((m) => [m.pageId, state.pages[m.pageId]]));
-  const block = pageRows(branch, order.filter((id) => moving.has(id))).map((r) => r.id);
+  const ids = order.filter((id) => moving.has(id));
+  const block = pageRows(Object.fromEntries(ids.map((id) => [id, state.pages[id]])), ids).map((r) => r.id);
   const rest = order.filter((id) => !moving.has(id));
-  // Out to a section it was inside (or the top level): after the section it left at that level. Into another page:
-  // at the end of that page's section.
-  const up = parent === undefined ? was.length - 1 : was.indexOf(parent) - 1;
-  const anchor = up >= 0 ? was[up] : parent;
-  const at = anchor === undefined ? -1 : rest.indexOf(anchor);
+  /** Where the section of the page `id` ends in the rest of the order: past the pages listed straight after it inside it. */
+  const sectionEnd = (id: string) => {
+    let end = rest.indexOf(id) + 1;
+    if (!end) return -1;
+    while (end < rest.length && routeWithin(state.pages[rest[end]]?.route ?? '', state.pages[id].route)) end++;
+    return end;
+  };
+  let at: number;
+  if (stays) at = order.slice(0, order.indexOf(pageId)).filter((id) => !moving.has(id)).length;
+  else {
+    // Out to a section it was inside (or the top level): after the section it left at that level, when that is drawn
+    // inside the section it joins. Into another page, or a section left apart from it: at the end of that section.
+    const left = was[parent === undefined ? was.length - 1 : was.indexOf(parent) - 1];
+    const start = parent === undefined ? -1 : rest.indexOf(parent);
+    const end = parent === undefined ? -1 : sectionEnd(parent);
+    const from = left === undefined ? -1 : rest.indexOf(left);
+    at = from >= 0 && (parent === undefined || (from > start && from < end)) ? sectionEnd(left!) : end;
+  }
   if (at < 0) return;
-  const route = state.pages[anchor!].route;
-  let end = at + 1;
-  while (end < rest.length && routeWithin(state.pages[rest[end]]?.route ?? '', route)) end++;
-  rest.splice(end, 0, ...block);
+  rest.splice(at, 0, ...block);
   state.site.pageOrder = rest;
 }
 
