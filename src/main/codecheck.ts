@@ -41,7 +41,7 @@ const REMOVED_LIB = /^\$lib(?:\/.*|\?.*)?$/;
 const resolveSpec = (spec: string): string | null =>
   LIB_ALIAS.test(spec) ? posix.normalize(`src/lib${spec.slice(4)}`) : spec.startsWith('./') || spec.startsWith('../') ? posix.normalize(`${COMPONENT_DIR}/${spec}`) : null;
 /** The import without its query or fragment (`./data.js?raw`), which never decides which file it is; `#lib` is no fragment. */
-const withoutQuery = (spec: string): string => {
+export const withoutQuery = (spec: string): string => {
   const from = LIB_ALIAS.test(spec) ? 4 : 0;
   const cut = spec.slice(from).search(/[?#]/);
   return cut < 0 ? spec : spec.slice(0, from + cut);
@@ -53,11 +53,13 @@ const MODULE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'
 const TS_FOR_JS: Record<string, string[]> = { '.js': ['.ts', '.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'], '.jsx': ['.ts', '.tsx'] };
 
 /** The files an import of the project path `p` may be, any of which the build would load. */
-function moduleFiles(p: string): string[] {
+export function moduleFiles(p: string): string[] {
   const ext = posix.extname(p);
   const stem = p.slice(0, p.length - ext.length);
   // A component named without `.svelte` is found as it always was here; a folder's index never is one.
-  return [p, ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`), ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e)];
+  // In the order the build tries them: TypeScript's source for a `.js` name first, then an extension added, then a
+  // folder's index.
+  return [p, ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e), ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`)];
 }
 
 /** The authored source saved at each project path, so the strict check can follow imports between components. */
