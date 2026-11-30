@@ -489,8 +489,8 @@ function nothingPlanned(verb: string) {
 /**
  * Follows whether the author stays where a change was asked for while it lands, to select what takes the selection's
  * place only then. The change's own snapshot can arrive before its reply and let go of a selection it took away (an
- * ungrouped container):
- * that is not the author moving on. Any other new selection, layers picked, page, component, layout, mode or opening is.
+ * ungrouped container): that is not the author moving on. Any other new selection, layers or slot picked, page,
+ * component, layout, mode or opening is.
  * (What is selected then follows a change that landed: one refused selects nothing.)
  */
 export function followChange(workspaceKey: string): { still: () => boolean; stop: () => void } {
@@ -499,7 +499,8 @@ export function followChange(workspaceKey: string): { still: () => boolean; stop
   let follow = start.snapshot?.workspaceKey === workspaceKey;
   const stop = useStore.subscribe((now, prev) => {
     if (!follow) return;
-    if (view(now) !== view(start)) follow = false;
+    // A slot picked for Insert leaves the selection empty, and is moving on all the same.
+    if (view(now) !== view(start) || (now.slotTarget && now.slotTarget !== prev.slotTarget)) follow = false;
     else if (now.selection !== prev.selection || now.layerSet !== prev.layerSet)
       follow = now.snapshot !== prev.snapshot && prev.selection === start.selection && prev.layerSet === start.layerSet && !now.selection && !now.layerSet;
   });

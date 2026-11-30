@@ -1005,13 +1005,15 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
     setState({ selection: now.instancePath.length ? { ...ref, instancePath: [map[top], ...now.instancePath.slice(1)] } : { ...ref, nodeId: map[top] } });
   };
   const useShared = async () => {
-    // What the page on screen shows once the version is gone, if it showed it; else what the version's language shows.
-    const language = shown !== undefined && shellMarkFor(shellLanguages(tree), shown, site) === mark ? shown : mark!;
-    const [root] = shownShellRoots({ ...tree, rootIds: tree.rootIds.filter((id) => shellLanguage(tree.nodes[id]) !== mark) }, language, site);
     const watch = followChange(getState().snapshot!.workspaceKey);
     const r = await commitOps([{ type: 'shell.unlocalize', part, language: mark! }], unlocalize!).finally(watch.stop);
-    // The shared one is selected, so the Inspector stays on this part: only while nothing else has been chosen since.
-    if (r?.ok && root && watch.still()) setState({ selection: { owner: { kind: 'shell', id: part }, instancePath: [], nodeId: root } });
+    if (!r?.ok || !watch.still()) return;
+    // The one those pages show now is selected, so the Inspector stays on this part. Read from the project as it is
+    // when the answer lands (it may not show the removal yet): an Undo meanwhile can have taken what was there.
+    const now = getState().snapshot!.state;
+    const live = now.site.shell[part];
+    const [root] = shownShellRoots({ ...live, rootIds: live.rootIds.filter((id) => shellLanguage(live.nodes[id]) !== mark) }, mark!, siteLanguage(now.site));
+    if (root) setState({ selection: { owner: { kind: 'shell', id: part }, instancePath: [], nodeId: root } });
   };
   return (
     <div className="insp-scope-action">

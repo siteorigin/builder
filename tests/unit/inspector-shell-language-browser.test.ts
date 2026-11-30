@@ -8,7 +8,8 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ProjectState, ShellPart } from '@shared/types';
+import type { ProjectState } from '@shared/types';
+import type { ShellPart } from '@shared/page-shell';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -41,6 +42,10 @@ const ENTRY = [
   "  return { ok: true, revision: 2, results: r.results };",
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
+  'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
+  'window.slot = () => useStore.getState().slotTarget;',
+  // A later change arriving before the answer does, as an Undo can.
+  'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
   'window.selection = () => useStore.getState().selection;',
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
@@ -127,7 +132,7 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
     expect(errors).toEqual([]);
   });
 
-  type Editor = { show: (s: unknown, p: unknown) => void; select: (r: unknown) => void; selection: () => unknown; delivery?: string; answer?: () => void };
+  type Editor = { show: (s: unknown, p: unknown) => void; select: (r: unknown) => void; pickSlot: (t: unknown) => void; slot: () => unknown; change: (ops: unknown) => void; selection: () => unknown; delivery?: string; answer?: () => void };
   const refTo = (part: ShellPart, nodeId: string) => ({ owner: { kind: 'shell', id: part }, instancePath: [], nodeId });
   const selected = () => page.evaluate(() => (globalThis as unknown as Editor).selection());
   /** The Spanish page with the part's Spanish version selected, and its button back to the shared one pressed. */
@@ -155,12 +160,38 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
     }
   }
 
-  it('selects the Spanish header on a Mexican Spanish page that gives up its own', async () => {
+  /** Mexican Spanish given a header of its own beside the Spanish one, and its button back to the shared one pressed. */
+  const useSharedFromMexican = async (delivery?: string) => {
     const localized = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: es, language: 'es-MX' }]).state, [{ type: 'shell.localize', part: 'header', language: 'es-MX' }]);
     const mexican = (localized.results[0].nodeIds as string[])[0];
-    await page.evaluate(([st, patch]) => (globalThis as unknown as Editor).show(st, patch), [localized.state, { leftTab: null, pageId: es, selection: refTo('header', mexican) }] as const);
+    await page.evaluate(
+      ([st, patch, how]) => {
+        const editor = globalThis as unknown as Editor;
+        editor.delivery = how ?? undefined;
+        editor.show(st, patch);
+      },
+      [localized.state, { leftTab: null, pageId: es, selection: refTo('header', mexican) }, delivery ?? null] as const
+    );
     await page.getByRole('button', { name: 'Use the shared header on Mexican Spanish pages' }).click();
+  };
+  /** Releases a held answer, and gives the tasks that take it up their turn. */
+  const answer = () =>
+    page.evaluate(async () => {
+      (globalThis as unknown as Editor).answer!();
+      await new Promise((done) => setTimeout(done, 100));
+    });
+
+  it('selects the Spanish header on a Mexican Spanish page that gives up its own', async () => {
+    await useSharedFromMexican();
     await expect.poll(selected).toEqual(refTo('header', own.header));
+  });
+
+  it('selects what the pages show when the answer lands, if the Spanish header went meanwhile', async () => {
+    await useSharedFromMexican('held');
+    await expect.poll(selected).toBeNull();
+    await page.evaluate(() => (globalThis as unknown as Editor).change([{ type: 'shell.unlocalize', part: 'header', language: 'es' }]));
+    await answer();
+    expect(await selected()).toEqual(refTo('header', shared.header));
   });
 
   it('leaves the selection alone when the author has picked and let go of something else meanwhile', async () => {
@@ -170,10 +201,18 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
       const editor = globalThis as unknown as Editor;
       editor.select(ref);
       editor.select(null);
-      editor.answer!();
     }, refTo('footer', own.footer));
-    // The answer is taken up in the tasks that follow it.
-    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    await answer();
     expect(await selected()).toBeNull();
+  });
+
+  it('keeps a slot the author picked for Insert meanwhile', async () => {
+    await useShared('header', 'held');
+    await expect.poll(selected).toBeNull();
+    const slot = { owner: { kind: 'shell', id: 'footer' }, nodeId: own.footer, slot: 'children' };
+    await page.evaluate((target) => (globalThis as unknown as Editor).pickSlot(target), slot);
+    await answer();
+    expect(await selected()).toBeNull();
+    expect(await page.evaluate(() => (globalThis as unknown as Editor).slot())).toEqual(slot);
   });
 });
