@@ -5,6 +5,9 @@
  */
 import type { GitReply, GitRequest } from './protocol';
 import { createGitService } from './service';
+import { trustSystemCAs } from './trust-system-ca';
+
+trustSystemCAs();
 
 const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: GitRequest }) => void) => void; postMessage: (m: GitReply) => void } }).parentPort;
 
