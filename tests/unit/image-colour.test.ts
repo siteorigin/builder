@@ -200,6 +200,28 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
     for (const data of [copy.data, edited.data, (await renderWebCopy(source, 500)).data]) near(await stored(data), [GREEN.r, GREEN.g, GREEN.b], 'unusable');
   });
 
+  it('keeps the shadows of a 16-bit photo in linear light apart', async () => {
+    const p3 = await sharpsP3();
+    // A tone curve with no points is a straight line: linear light.
+    const straight = Buffer.alloc(12);
+    straight.write('curv', 0, 'latin1');
+    const linear = profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: straight } : t)));
+    // Sixteen dark grays, each less than one 8-bit step of linear light from the last.
+    const levels = 16;
+    const ramp = new Uint16Array(levels * 8 * 8 * 3).map((_, i) => (Math.floor((Math.floor(i / 3) % (levels * 8)) / 8) + 1) * 32);
+    const plain = await sharp(ramp, { raw: { width: levels * 8, height: 8, channels: 3 } }).toColourspace('rgb16').png().toBuffer();
+    expect((await sharp(plain).metadata()).depth).toBe('ushort');
+    const source = pngWithProfile(plain, linear)!;
+    const distinct = async (buf: Buffer) => {
+      const { data, info } = await sharp(buf, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true });
+      return new Set(Array.from({ length: levels }, (_, k) => data[(info.width * 4 + k * 8 + 4) * info.channels])).size;
+    };
+    expect(await distinct((await renderEdit(source, 'image/png', { rotate: 0 })).data)).toBeGreaterThan(12);
+    const [icon] = await renderSiteIcons(source, 'image/png', [{ size: levels * 8 }]);
+    const middle = await sharp(icon).extract({ left: 0, top: levels * 4 - 4, width: levels * 8, height: 8 }).png().toBuffer();
+    expect(await distinct(middle)).toBeGreaterThan(12);
+  });
+
   it('fills a 16-bit photo’s icon with exactly the background asked for', async () => {
     const source = await swatch(600, 400).toColourspace('rgb16').withIccProfile('p3').png().toBuffer();
     // The picture is wider than it is tall: the top of its square icon is background.

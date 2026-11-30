@@ -99,30 +99,32 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
 /**
  * The colour profile the copies of a picture keep (copyColourProfile), or null for one whose copies are converted to
  * sRGB: an sRGB or untagged picture, a CMYK or gray one, or a profile that cannot be carried. One the decoder would
- * not read back is not carried: the pixels it describes would be shown as sRGB, in the wrong colours.
+ * not read back is not carried: the pixels it describes would be shown as sRGB, in the wrong colours. Nor is one in or
+ * near linear light on a picture deeper than the copies' 8 bits, which would leave its shadows a few steps apart.
  */
 async function keptProfile(meta: Metadata): Promise<Buffer | null> {
   const profile = meta.icc && (meta.space === 'srgb' || meta.space === 'rgb16') ? copyColourProfile(meta.icc) : null;
   if (!profile) return null;
-  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#000000' } }).png().toBuffer();
+  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#808080' } }).png().toBuffer();
   const tagged = pngWithProfile(dot, profile);
   const read = tagged && (await sharp(tagged).metadata().catch(() => null))?.icc;
-  return read?.equals(profile) ? profile : null;
+  if (!tagged || !read?.equals(profile)) return null;
+  // A mid gray stays near the middle under a curve made for 8 bits (146 for gamma 1.8, 129 for 2.2); linear light makes it 188.
+  if (meta.depth !== 'uchar' && (await sharp(tagged).raw().toBuffer())[0] > 165) return null;
+  return profile;
 }
 
+/** Whether a picture is one the decoder would not bring to sRGB itself (see toSrgb). */
+const needsConverting = (meta: Metadata) => meta.icc?.toString('latin1', 16, 20) === 'RGB ' && meta.depth === 'ushort' && meta.space === 'rgb16';
+
 /**
- * Whether the decoder would not bring a picture to sRGB itself: a 16-bit RGB one with a profile is worked on in
- * Display P3 and written in those samples with nothing to say so. Such a picture, when its profile is not kept, goes
- * through eightBit first, and the 8-bit decode that follows converts it, or leaves alone what its profile cannot.
+ * `img`, of a picture whose profile is not kept, set to come out in sRGB. The decode of an 8-bit one sees to that
+ * itself, but a 16-bit RGB one with a profile of its own is worked on in Display P3 and would be written in those
+ * samples with nothing to say so: it is converted as it is written, at its full depth, so a profile in linear light
+ * keeps its shadows apart.
  */
-const isDeepProfiled = (meta: Metadata) => !!meta.icc && meta.depth === 'ushort' && meta.space === 'rgb16';
-
-/** `img`'s pixels at 8 bits a channel, still its picture's own samples under its own profile. */
-const eightBit = (img: Sharp): Promise<Buffer> => img.keepIccProfile().png({ compressionLevel: 0 }).toBuffer();
-
-/** `img`, of a picture whose profile is not kept, ready to be encoded in sRGB. */
-async function inSrgb(img: Sharp, meta: Metadata): Promise<Sharp> {
-  return isDeepProfiled(meta) ? sharp(await eightBit(img), { limitInputPixels: MAX_VARIANT_PIXELS }) : img;
+function toSrgb(img: Sharp, meta: Metadata): Sharp {
+  return needsConverting(meta) ? img.withIccProfile('srgb', { attach: false }) : img;
 }
 
 /**
@@ -175,11 +177,13 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
   const profile = await keptProfile(meta);
   const shared = (profile !== null || (meta.depth === 'uchar' && meta.space === 'srgb')) && (meta.channels === 3 || meta.channels === 4) && (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS && !targets && !credits.artist && !credits.copyright && !credits.xmp;
   // Never enlarged: a picture smaller than its header claimed keeps the size it has.
-  const sizedTo = (w: number) => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
+  const sizedTo = (w: number) => {
+    const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
+    return profile ? img : toSrgb(img, meta);
+  };
   /** What a copy `w` wide is encoded from, ready to be opened once for each. */
   const pixels = async (w: number): Promise<() => Sharp> => {
     if (profile) return inProfile(sizedTo(w), profile);
-    // Only an 8-bit picture's raw pixels are shared (see `shared`), so these are in sRGB.
     const { data, info } = await sizedTo(w).raw().toBuffer({ resolveWithObject: true });
     return () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
   };
@@ -195,7 +199,7 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
       : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
         profile
         ? (await pixels(t.width))()
-        : await inSrgb(sizedTo(t.width), meta);
+        : sizedTo(t.width);
     if (t.mime === 'image/webp' || t.mime === 'image/avif') img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
     const made = () => tallied(tally, (n, ms) => ((n.encodes++), (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)), () => ENCODE[t.mime](img).toBuffer());
     const data = await (t.mime === 'image/avif' ? inAvifTurn(made) : made());
@@ -259,7 +263,7 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   };
   const profile = await keptProfile(meta);
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), async () => {
-    const img = profile ? (await inProfile(turnedAndSized(), profile))() : await inSrgb(turnedAndSized(), meta);
+    const img = profile ? (await inProfile(turnedAndSized(), profile))() : toSrgb(turnedAndSized(), meta);
     return (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
   });
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
@@ -303,7 +307,7 @@ export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tal
   if (edit.rotate) img = img.rotate(edit.rotate);
   if (c) img = img.extract({ left: c.x, top: c.y, width: c.width, height: c.height });
   const profile = await keptProfile(meta);
-  img = profile ? (await inProfile(img, profile))() : await inSrgb(img, meta);
+  img = profile ? (await inProfile(img, profile))() : toSrgb(img, meta);
   if (mime === 'image/webp' || mime === 'image/avif') img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)), () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true }));
   return { data, width: info.width, height: info.height, source };
@@ -373,10 +377,12 @@ export async function renderSiteIcons(buf: Buffer, mime: string, icons: IconSpec
     if (edge > 0) density = Math.min(2400, Math.max(72, Math.ceil((72 * largest) / edge)));
   }
   const clear = { r: 0, g: 0, b: 0, alpha: 0 };
-  // Converted before it is fitted and filled, so the background asked for is never taken for the picture's colours.
+  // A picture that needs converting (toSrgb) is converted before it is fitted and filled, so the background asked for
+  // is never taken for the picture's colours.
   if (mime !== 'image/svg+xml') {
     const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0 });
-    if (isDeepProfiled(await open().metadata())) buf = await eightBit(open().autoOrient());
+    const meta = await open().metadata();
+    if (needsConverting(meta)) buf = await toSrgb(open().autoOrient(), meta).png().toBuffer();
   }
   const square = (size: number, background?: string) => {
     const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0, ...(density ? { density } : {}) })
