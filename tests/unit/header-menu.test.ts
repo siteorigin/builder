@@ -655,7 +655,7 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await expect.poll(() => menuOpen(page)).toBe(true);
       expect(Object.values(await subShown(page))).toEqual(SUB_LABELS.map(() => true));
       // The buttons that would fold them away do nothing without scripts, so they are left out.
-      expect(await page.locator('.so-header__sub-toggle').evaluateAll((all) => all.map((b) => b.checkVisibility()))).toEqual([false, false]);
+      expect(await page.locator('.so-header__sub-toggle').evaluateAll((all) => all.map((b) => (b as unknown as { checkVisibility(): boolean }).checkVisibility()))).toEqual([false, false]);
     });
   }, 60_000);
 
@@ -683,7 +683,7 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       expect(await subShown(page)).toEqual({ 'Our team': true, History: true, 'Visit us': false, 'Write to us': false });
       await page.keyboard.press('Escape');
       await expect.poll(() => sub.isVisible()).toBe(false);
-      expect(await toggle.evaluate((el) => el.matches(':focus'))).toBe(true);
+      expect(await toggle.evaluate((el) => (el as unknown as { matches(selector: string): boolean }).matches(':focus'))).toBe(true);
       // Started, a pointer over a link no longer opens its pages: its button does.
       await page.locator('.so-header__group > .so-header__link', { hasText: 'Contact' }).hover();
       expect((await subShown(page))['Visit us']).toBe(false);
