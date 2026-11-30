@@ -1,0 +1,227 @@
+/**
+ * A website built as a server, built for each host with that host's own SvelteKit adapter (#2523,
+ * shared/deploy-target.ts): the starter's vite.config.js reads SITEORIGIN_ADAPTER for one build. One fixture site,
+ * installed from the starter's own lock as a new project is, is built for Vercel, Netlify and Cloudflare, then for
+ * Node.js again without the variable. Each output must hold the prerendered page as a static file and the endpoint,
+ * the server hook and the old address's redirect as server code; the Vercel and Netlify functions are called in Node,
+ * and the Cloudflare one is checked as a Worker with static assets (it runs only in workerd).
+ */
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { generateProject } from '@generator/index';
+import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+
+const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
+const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
+
+/** What only the fixture's own page, endpoint and server hook write, to find each in a build. */
+const PAGE = 'Harbour fixture page';
+const ENDPOINT = 'harbour-endpoint';
+const HOOK = 'x-harbour-hook';
+
+/** The generator's own files for a server site under /venue that keeps an old address: its paths.json and redirect. */
+function generated(): Map<string, string> {
+  const s = createStarterState('business', 'Harbour Lane', false);
+  const ops = [
+    { type: 'site.update', baseUrl: 'https://harbour.example/venue' },
+    { type: 'redirect.add', from: '/old/', to: '/contact/' },
+    { type: 'site.update', deployTarget: 'node' }
+  ] as const;
+  return generateProject(applyOperations(s, [...ops]).state) as Map<string, string>;
+}
+
+/** What the project's own commands are given of this process's environment, as the app gives its project processes. */
+const PASSED = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec'];
+
+/**
+ * The environment of the project's own commands, without this test runner's (Vitest's MODE and SSR, npm's settings
+ * from the command that started it) or any host's. npm runs without NODE_ENV, which would make it leave out the tools
+ * (the starter's devDependencies); a build is a production one.
+ */
+function projectEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of PASSED) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return { ...env, ...extra };
+}
+const buildEnv = (extra: Record<string, string> = {}) => projectEnv({ NODE_ENV: 'production', ...extra });
+
+/** Run `args` with this Node in `cwd`, and say how it ended with its output; it is stopped after `limitMs`. */
+function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, limitMs: number): Promise<{ code: number | null; out: string }> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    const timer = setTimeout(() => child.kill('SIGKILL'), limitMs);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done({ code, out });
+    });
+  });
+}
+
+/** Every file under `dir` (links are not followed), relative to it with forward slashes. */
+const filesIn = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'));
+
+/** The files under `dir` whose text holds `needle`. */
+const holding = (dir: string, needle: string) => filesIn(dir).filter((f) => /\.(m?js|json)$/.test(f) && readFileSync(join(dir, f), 'utf8').includes(needle));
+
+/** What a host's server function (a fetch handler) answers at the endpoint and the old address, called in Node. */
+async function answers(cwd: string, entry: string, call: string) {
+  const probe = `
+const m = await import(${JSON.stringify(pathToFileURL(entry).href)});
+const answer = ${call};
+const out = {};
+for (const path of ['/venue/api/hello?name=pier', '/venue/old/?from=probe']) {
+  const res = await answer(new Request('https://harbour.example' + path, { redirect: 'manual' }));
+  out[path] = { status: res.status, location: res.headers.get('location'), hook: res.headers.get(${JSON.stringify(HOOK)}), body: res.status === 200 ? await res.json() : null };
+}
+process.stdout.write('\\n' + JSON.stringify(out));
+process.exit(0);
+`;
+  const { code, out } = await run(['--input-type=module', '-e', probe], cwd, buildEnv(), 60_000);
+  expect(code, out).toBe(0);
+  return JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, { status: number; location: string | null; hook: string | null; body: unknown }>;
+}
+
+/** The endpoint answered through the server hook, and the old address redirected for good to where it leads now. */
+function expectServerCode(got: Awaited<ReturnType<typeof answers>>) {
+  expect(got['/venue/api/hello?name=pier']).toEqual({ status: 200, location: null, hook: 'on', body: { [ENDPOINT]: 'pier' } });
+  expect(got['/venue/old/?from=probe']).toMatchObject({ status: 301, location: '/venue/contact/?from=probe', hook: 'on' });
+}
+
+let site = '';
+/** Build the fixture for `host` (Node.js when none), after clearing every host's output, and say what it printed. */
+async function build(host?: ServerHost) {
+  for (const out of ['build', '.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) rmSync(join(site, out), { recursive: true, force: true });
+  const { code, out } = await run([join(site, 'node_modules/vite/bin/vite.js'), 'build'], site, buildEnv(host ? { [SERVER_HOST_VARIABLE]: host } : {}), 180_000);
+  expect(code, out).toBe(0);
+  return out;
+}
+
+beforeAll(async () => {
+  site = realpathSync(mkdtempSync(join(tmpdir(), 'so-host-build-')));
+  cpSync(STARTER, site, { recursive: true });
+  const files = generated();
+  const put = (rel: string, text: string) => {
+    mkdirSync(dirname(join(site, rel)), { recursive: true });
+    writeFileSync(join(site, rel), text);
+  };
+  put('src/lib/siteorigin/paths.json', files.get('src/lib/siteorigin/paths.json')!);
+  put('src/routes/old/+page.js', files.get('src/routes/old/+page.js')!);
+  put('src/app.html', '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8" />%sveltekit.head%</head>\n<body><div>%sveltekit.body%</div></body>\n</html>\n');
+  put('src/routes/+layout.js', "export const prerender = true;\nexport const trailingSlash = 'always';\n");
+  put('src/routes/+page.svelte', `<h1>${PAGE}</h1>\n`);
+  put('src/routes/api/hello/+server.js', `import { json } from '@sveltejs/kit';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport function GET({ url }) {\n\treturn json({ '${ENDPOINT}': url.searchParams.get('name') });\n}\n`);
+  put('src/hooks.server.js', `export async function handle({ event, resolve }) {\n\tconst response = await resolve(event);\n\tresponse.headers.set('${HOOK}', 'on');\n\treturn response;\n}\n`);
+  put('static/robots.txt', 'User-agent: *\n');
+  // As a new project's tools are set up: the starter's lock, without install scripts.
+  const { code, out } = await run([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 540_000);
+  expect(code, out).toBe(0);
+}, 600_000);
+
+afterAll(() => {
+  if (site) rmSync(site, { recursive: true, force: true });
+});
+
+describe('a website built as a server, for each host', () => {
+  it('builds for Vercel: the page as a static file, the server code as a function its routes lead to', async () => {
+    await build('vercel');
+    const output = join(site, '.vercel/output');
+    const config = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8'));
+    expect(config.version).toBe(3);
+    expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(existsSync(join(output, 'static/venue/old/index.html'))).toBe(false);
+    // The site's files answer first; an address none of them has goes by the first route it matches to a function,
+    // and each function is the one server, by a link (its own routes leave the sub-path out: the catch-all takes them).
+    const routes = config.routes as Array<{ src?: string; dest?: string; handle?: string }>;
+    const filesystem = routes.findIndex((r) => r.handle === 'filesystem');
+    expect(filesystem).toBeGreaterThan(-1);
+    const functionFor = (path: string) => {
+      const dest = routes.slice(filesystem).find((r) => r.src && r.dest && new RegExp(r.src).test(path))?.dest;
+      expect(dest, path).toBeDefined();
+      return realpathSync(join(output, 'functions', `${dest}.func`));
+    };
+    const fn = functionFor('/venue/api/hello');
+    expect(functionFor('/venue/old/')).toBe(fn);
+    expect(realpathSync(join(output, 'functions/api/hello.func'))).toBe(fn);
+    const vc = JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'));
+    expect(vc).toMatchObject({ launcherType: 'Nodejs', framework: { slug: 'sveltekit' } });
+    expect(vc.runtime).toMatch(/^nodejs\d+\.x$/);
+    expect(existsSync(join(fn, vc.handler))).toBe(true);
+    expect(holding(fn, HOOK).length).toBeGreaterThan(0);
+    expectServerCode(await answers(fn, join(fn, vc.handler), '(r) => m.default.fetch(r)'));
+  });
+
+  it('builds for Netlify: the page in the folder it publishes, the server code as a function', async () => {
+    await build('netlify');
+    expect(readFileSync(join(site, 'build/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(existsSync(join(site, 'build/venue/old/index.html'))).toBe(false);
+    // Not a Node.js server's folder.
+    expect(existsSync(join(site, 'build/index.js'))).toBe(false);
+    const v1 = join(site, '.netlify/v1');
+    const fn = join(v1, 'functions/sveltekit-render.mjs');
+    const source = readFileSync(fn, 'utf8');
+    // Every address goes to it, unless a file of the site answers first.
+    expect(source).toContain('"preferStatic": true');
+    expect(source).toMatch(/"path": \[\s*"\/\*"\s*\]/);
+    const manifest = readFileSync(join(v1, 'server/manifest.js'), 'utf8');
+    expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/old"');
+    expect(holding(join(v1, 'server'), HOOK).length).toBeGreaterThan(0);
+    expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
+  });
+
+  it('builds for Cloudflare: a Worker with static assets, which Wrangler is pointed at', async () => {
+    await build('cloudflare');
+    const out = join(site, '.svelte-kit/cloudflare');
+    // `wrangler deploy` finds the Worker through the deploy config the build leaves at the project's top.
+    const deploy = JSON.parse(readFileSync(join(site, '.wrangler/deploy/config.json'), 'utf8'));
+    const wranglerJson = resolve(site, '.wrangler/deploy', deploy.configPath);
+    expect(wranglerJson).toBe(join(out, 'worker/wrangler.json'));
+    const worker = JSON.parse(readFileSync(wranglerJson, 'utf8'));
+    // A Worker, not a Pages project.
+    expect(worker.pages_build_output_dir).toBeUndefined();
+    expect(worker.main).toBe('index.js');
+    expect(worker.name).toBe('siteorigin-site');
+    expect(worker.compatibility_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(worker.assets).toMatchObject({ binding: 'ASSETS' });
+    expect(resolve(out, 'worker', worker.assets.directory)).toBe(join(out, 'client'));
+    // The Worker serves the prerendered page from its assets and runs the rest.
+    const entry = readFileSync(join(out, 'worker/index.js'), 'utf8');
+    expect(entry).toContain("from 'cloudflare:workers'");
+    expect(entry).toContain('const base_path = "/venue"');
+    expect(entry).toMatch(/const prerendered = new Set\(\["\/venue\/"\]\)/);
+    expect(readFileSync(join(out, 'client/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(existsSync(join(out, 'client/venue/old/index.html'))).toBe(false);
+    const manifest = readFileSync(join(out, 'worker/server/manifest.js'), 'utf8');
+    expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/old"');
+    expect(holding(join(out, 'worker/server'), HOOK).length).toBeGreaterThan(0);
+    // The redirect is the Worker's to answer, with the query: no static rule stands in for it.
+    expect(existsSync(join(out, 'client/_redirects')) ? readFileSync(join(out, 'client/_redirects'), 'utf8') : '').not.toContain('/old');
+  });
+
+  it('builds a Node.js server again without the variable, with nothing of a host in it', async () => {
+    await build();
+    const out = join(site, 'build');
+    for (const f of ['index.js', 'handler.js']) expect(lstatSync(join(out, f)).isFile()).toBe(true);
+    expect(readFileSync(join(out, 'prerendered/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(existsSync(join(out, 'prerendered/venue/old/index.html'))).toBe(false);
+    const manifest = readFileSync(join(out, 'server/manifest.js'), 'utf8');
+    expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/old"');
+    expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
+    for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);
+  });
+});
