@@ -46,7 +46,6 @@ import {
   importSpecifiers,
   isGeneratedReadme,
   leaveOutDrafts,
-  libraryAssetFiles,
   missingAssetsStop,
   missingWebsiteAssets,
   ownNotFoundFileStop,
@@ -300,6 +299,18 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
   await fs.writeFile(path, `${JSON.stringify({ ...pkg, scripts: rest }, null, indent)}\n`.replace(/\n/g, text!.includes('\r\n') ? '\r\n' : '\n'));
 }
 
+/**
+ * Whether `rel` is a copy of a canonical document that is no document itself (`siteorigin/brief (1).json`, a page's
+ * document under another name), which may still say what a draft did. Other files of the author's own under
+ * siteorigin/ (data a component imports) stay.
+ */
+function strayDocumentCopy(rel: string): boolean {
+  const parts = rel.split('/');
+  if (parts[0] !== 'siteorigin' || snapshotPlace(rel).kind === 'tree') return false;
+  if (parts.length === 2) return /^(?:site|tokens|assets|theme-lock|brief|tasks|published)\b/i.test(parts[1]);
+  return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
+}
+
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 export type PublishedOnlyProjection = { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
 
@@ -344,7 +355,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   await pruneWebsiteAssets(dir, projected, keep);
   // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
   // carries one: the author changes that use first.
-  const shownFiles = new Set([...libraryAssetFiles(projected)].map((f) => f.toLowerCase()));
+  // Only a record the documents still name shows a file in its own right: an unused one is pruned with the rest.
+  const shownFiles = new Set([...keep].map((f) => f.toLowerCase()));
   for (const a of Object.values(projected.assets.assets)) {
     const source = a.edit?.source.file;
     if (typeof source !== 'string' || shownFiles.has(source.toLowerCase()) || !(await fs.lstat(join(dir, source)).then((st) => st.isFile(), () => false))) continue;
@@ -358,7 +370,7 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
-  for (const rel of await stagedFiles(dir)) if (rel.startsWith('siteorigin/') && snapshotPlace(rel).kind !== 'tree') await fs.rm(join(dir, rel), { force: true });
+  for (const rel of await stagedFiles(dir)) if (strayDocumentCopy(rel)) await fs.rm(join(dir, rel), { force: true });
   return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
 }
 
