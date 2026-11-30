@@ -166,6 +166,26 @@ describe('visitor text', () => {
   });
 });
 
+describe('Site search and Contact form as they are placed (#2325)', () => {
+  it('leave their own labels empty, so a page says the visitor text in its language', () => {
+    let s = fresh();
+    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'fr' });
+    const about = byTitle(s, 'About');
+    s = apply(
+      s,
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'site.search', props: {} },
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'contact.form', props: {} }
+    );
+    const placed = Object.values(s.pages[about.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance');
+    const search = placed.find((n) => s.components[n.definitionId].componentId === 'site.search')!;
+    const form = placed.find((n) => s.components[n.definitionId].componentId === 'contact.form')!;
+    expect([search.props.label, search.props.buttonLabel, search.props.clearLabel, form.props.submitLabel].map((v) => v ?? '')).toEqual(['', '', '', '']);
+    // Nor do the components fall back on English of their own.
+    for (const def of [search, form].map((n) => s.components[n.definitionId])) expect(def.source).not.toMatch(/'(Search for|Search|Clear search|Send message)'/);
+    expect(visitorTextFor(s.site, 'fr').searchClear).toBe('Effacer la recherche');
+  });
+});
+
 describe('the generated wording', () => {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'visitor-text-'));
@@ -250,8 +270,8 @@ function trilingualSite() {
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'he' });
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en' });
   const home = s.pages[s.site.homePageId];
-  // The author cleared the button's own label: it says the visitor text's.
-  const form = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'endpoint', endpoint: SERVICE, submitLabel: '' });
+  // A form placed and left with its own button label empty, as it is placed (#2325): it says the visitor text's.
+  const form = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'endpoint', endpoint: SERVICE });
   home.nodes[form.id] = form;
   home.rootIds.push(form.id);
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;

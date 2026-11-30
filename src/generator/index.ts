@@ -98,7 +98,7 @@ import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
 import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
-import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
+import { resolveVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
 import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -5871,9 +5871,16 @@ export function redirectFile(from: string): string {
  * document once the navigation starts, so a script in the head could leave a page with no body at all while the new
  * page was slow to come. The link it leaves behind already carries the query and the section.
  */
-export function generateRedirect(state: ProjectState, from: string, page: Pick<PageDoc, 'route'>): string {
+export function generateRedirect(state: ProjectState, from: string, page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>): string {
   const base = publicUrl(state.site);
   const canonical = base ? `\n\t<link rel="canonical" href={${js(base + routeUrl(page.route))}} />` : '';
+  // The link says where it leads in the language of the page it leads to. The address itself is the site's language's
+  // (it is no page), so the link is marked with its own language and direction when they differ from the site's.
+  const language = pageLanguage(state.site, page);
+  const { words, english } = resolveVisitorText(state.site, language);
+  const spoken = english.includes('redirect') ? 'en' : language;
+  const dir = spoken === language ? pageDirection(state.site, page) : languageDirection(spoken);
+  const marked = sameLanguage(spoken, siteLanguage(state.site)) ? '' : ` lang=${js(spoken)}${dir === siteDirection(state.site) ? '' : ` dir=${js(dir)}`}`;
   return (
     HEADER_NOTE('siteorigin/site.json') +
     `<script>
@@ -5900,7 +5907,7 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
 	${SEARCH_NOINDEX_META}${canonical}
 </svelte:head>
 
-<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
+<p><a bind:this={link} href={to}${marked}>{${js(words.redirect)}}</a>{@html go}</p>
 `
   );
 }
@@ -5935,7 +5942,7 @@ export function generateExternalRedirect(state: ProjectState, from: string, url:
 	${SEARCH_NOINDEX_META}
 </svelte:head>
 
-<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
+<p><a bind:this={link} href={to}${marked}>{${js(words.redirect)}}</a>{@html go}</p>
 `
   );
 }

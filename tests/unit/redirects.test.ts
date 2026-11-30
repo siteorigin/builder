@@ -23,6 +23,7 @@ import { heldAsMedia } from '../../src/main/project/versions';
 import { deliverVercelConfig, projectReadme, withheldRoutes } from '../../src/main/export';
 import { ProjectSession } from '../../src/main/project/session';
 import { withPublished } from '@shared/published';
+import { visitorTextFor } from '@shared/visitor-text';
 
 /** The project once the website has been exported as it is now: its pages' addresses are kept working when they move (#890). */
 const exported = (s: ProjectState): ProjectState => ({ ...s, published: withPublished(s.published, s) ?? s.published });
@@ -203,6 +204,31 @@ describe('following redirects', () => {
       ].join('\n')
     );
     expect([...files.keys()].filter((f) => /routes\/(sneak-peek|teaser|peek|plans)\//.test(f))).toEqual([]);
+  });
+});
+
+describe('the page at an old address (#2325)', () => {
+  const link = (html: string) => /<a bind:this=\{link\}[^>]*>\{[^}]*\}<\/a>/.exec(html)?.[0];
+
+  it('says where it leads in the language of the page it leads to, marked as that language', () => {
+    let s = run(
+      createStarterState('business', 'Riverside Studio', false),
+      { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' },
+      { type: 'page.update', pageId: 'pg_fr', language: 'fr' },
+      { type: 'page.create', pageId: 'pg_he', title: 'בית', route: '/he/' },
+      { type: 'page.update', pageId: 'pg_he', language: 'he' }
+    );
+    const words = (code: string) => JSON.stringify(visitorTextFor(s.site, code).redirect);
+    expect(link(generateRedirect(s, '/ancien/', s.pages.pg_fr))).toBe(`<a bind:this={link} href={to} lang="fr">{${words('fr')}}</a>`);
+    expect(link(generateRedirect(s, '/ishan/', s.pages.pg_he))).toBe(`<a bind:this={link} href={to} lang="he" dir="rtl">{${words('he')}}</a>`);
+    expect(link(generateRedirect(s, '/team/', pageAt(s, '/about/')))).toBe(`<a bind:this={link} href={to}>{${words('en')}}</a>`);
+    // The author's own French wording, and English marked as such where a language has none of its own.
+    s = run(s, { type: 'site.update', visitorText: { language: 'fr', text: { redirect: 'Cette page a déménagé.' } } }, { type: 'page.update', pageId: 'pg_he', language: 'sv' });
+    expect(link(generateRedirect(s, '/ancien/', s.pages.pg_fr))).toBe('<a bind:this={link} href={to} lang="fr">{"Cette page a déménagé."}</a>');
+    expect(link(generateRedirect(s, '/ishan/', s.pages.pg_he))).toBe(`<a bind:this={link} href={to}>{${words('en')}}</a>`);
+    // The whole website: a page's old address speaks its page's language.
+    s = run(s, { type: 'redirect.add', from: '/ancien/', pageId: 'pg_fr' });
+    expect(link(generateProject(s).get(redirectFile('/ancien/'))!)).toContain('lang="fr">{"Cette page a déménagé."}');
   });
 });
 
