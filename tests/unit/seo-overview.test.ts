@@ -105,7 +105,7 @@ describe('seoOverview', () => {
     expect(seoTextStatus('  café   🎉 ', 'title')).toEqual({ text: 'café 🎉', chars: 6, status: 'short' });
     expect(seoTextStatus('   ', 'title').status).toBe('missing');
     // A full-width letter takes the room of two, as the audit and the meters judge it (#2214).
-    expect([7, 8, 30, 31].map((n) => seoTextStatus('陶'.repeat(n), 'title').status)).toEqual(['short', 'good', 'good', 'long']);
+    expect([7, 8, 30, 31].map((n) => seoTextStatus('陶'.repeat(n), 'title'))).toEqual([7, 8, 30, 31].map((n, i) => ({ text: '陶'.repeat(n), chars: n, status: ['short', 'good', 'good', 'long'][i] })));
     expect([24, 25, 48, 81].map((n) => seoTextStatus('あ'.repeat(n), 'description'))).toEqual([24, 25, 48, 81].map((n, i) => ({ text: 'あ'.repeat(n), chars: n, status: ['short', 'good', 'good', 'long'][i] })));
   });
 

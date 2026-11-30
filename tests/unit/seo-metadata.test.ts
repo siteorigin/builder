@@ -202,7 +202,7 @@ describe('createSeoResolver', () => {
 });
 
 describe('seo text helpers', () => {
-  it('measures text as readers count it', () => {
+  it('normalizes text as search engines compare it', () => {
     expect(seoText('  Pottery \n classes ')).toBe('Pottery classes');
     expect(seoText(7)).toBe('');
     // Composed and decomposed accents are the same text.

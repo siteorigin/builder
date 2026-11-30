@@ -39,6 +39,9 @@ describe('serpLength', () => {
     // Half-width katakana take the room of one.
     expect(serpLength('ｶﾌｪ')).toEqual({ chars: 3, units: 3 });
     expect(serpLength('')).toEqual({ chars: 0, units: 0 });
+    // A letter with a mark no precomposed form has is still one character; a flag is one picture.
+    expect(serpLength('q\u0301')).toEqual({ chars: 1, units: 1 });
+    expect(serpLength('🇯🇵')).toEqual({ chars: 1, units: 2 });
   });
 
   it('states a Latin range in the text’s own characters, and judges it on the room it takes', () => {
@@ -49,6 +52,8 @@ describe('serpLength', () => {
     // Text of mixed widths gets the range in proportion, rounded inward and never off by a hair of floating point:
     // 11 full-width and 3 Latin letters are 25 units in 14 characters, and 50 × 14 ÷ 25 is exactly 28.
     expect(rangeFor({ min: 50, max: 160 }, serpLength('陶'.repeat(11) + 'abc'))).toEqual({ min: 28, max: 89 });
+    // The least is rounded up and the most down, so neither end falls outside the range: 15 × 5 ÷ 9 and 60 × 5 ÷ 9.
+    expect(rangeFor(range, serpLength('陶陶陶陶a'))).toEqual({ min: 9, max: 33 });
     // Every full-width title of the range's own lengths reads well, and none past either end.
     for (const n of [7, 8, 30, 31]) expect(lengthStatus(range, serpLength('陶'.repeat(n)))).toBe(n < 8 ? 'short' : n > 30 ? 'long' : 'good');
     // A full-width title that fits a computer's results line (600px at 20px) is never judged too long.

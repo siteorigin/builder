@@ -144,6 +144,12 @@ describe('baseline rules', () => {
     // 48 fill a phone's description whole and say enough; 24 say as little as 48 Latin letters.
     expect([24, 25, 48, 80, 81].map((n) => description(n).length)).toEqual([1, 0, 0, 0, 1]);
     expect(description(24)[0].message).toMatch(/ has a description of 24 characters; 25 to 80 reads best\.$/);
+    expect(description(24)[0].explanation).toMatch(/this short says little/);
+    expect(description(81)[0].explanation).toMatch(/cut a description this long short/);
+    // An entry's title, with the site's name after it, is judged the same way: 20 full-width letters and 40 others are
+    // 60 characters but 80 units.
+    const mixed = only(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: '陶'.repeat(20) + 'a'.repeat(21) }), 'SEO_TITLE_LENGTH');
+    expect(mixed).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, message: expect.stringMatching(/ has a browser title of 60 characters; 12 to 45 reads best\.$/) })]);
   });
 
   it('says when a description is missing, shared, or outside the range search results show', () => {

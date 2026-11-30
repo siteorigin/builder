@@ -200,6 +200,10 @@ describe('lengthMeter', () => {
     expect(meter('description', 'あ'.repeat(25)).tone).toBe('good');
     expect(meter('title', '日本'.repeat(3))).toMatchObject({ tone: 'short', label: '6 characters · aim for 8–30' });
     expect(meter('title', '日本'.repeat(5)).tone).toBe('good');
+    // Where a results page cuts it is said before whether it is short: 49 "@" are 49 units but wider than a phone gives.
+    expect(meter('description', '@'.repeat(49))).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
+    // Past the range in units but narrow enough to fit everywhere: the meter goes by the previews.
+    expect(meter('description', 'i'.repeat(161))).toMatchObject({ tone: 'good', cutOn: [] });
   });
 
   it('counts a date a dated result opens with against its description', () => {
