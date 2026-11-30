@@ -1700,6 +1700,27 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
     expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', cause: 'elsewhere' })]);
   });
 
+  it('holds opening hours typed for a local business when the author then chose Person, to copy', async () => {
+    const { session } = await setup([]);
+    await session.apply({ operations: [identity({ kind: 'LocalBusiness' })] }, { label: 'Choose kind', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    // Hours typed, then Person chosen before the hours' save is checked: a person has no hours to keep.
+    expect(await store.applyOps([identity({ kind: 'Person' })], 'Update site settings')).not.toBeNull();
+    await typeAndCommit(identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), 'Update site settings', 'Mo-Fr 09:00-17:00', base);
+    expect(identityOf(session)).toEqual({ kind: 'Person' });
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', text: 'Mo-Fr 09:00-17:00' })]);
+  });
+
+  it('saves opening hours typed just after choosing Local business', async () => {
+    const { session } = await setup([]);
+    const base = store.getState().snapshot;
+    const chosen = store.applyOps([identity({ kind: 'LocalBusiness' })], 'Update site settings');
+    await Promise.all([chosen, typeAndCommit(identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), 'Update site settings', 'Mo-Fr 09:00-17:00', base)]);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(identityOf(session)).toMatchObject({ kind: 'LocalBusiness', openingHours: ['Mo-Fr 09:00-17:00'] });
+  });
+
   it('still holds a field whose publisher was changed somewhere else', async () => {
     const { session } = await setup([]);
     const base = store.getState().snapshot;
