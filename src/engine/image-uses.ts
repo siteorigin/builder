@@ -91,7 +91,7 @@ export function schemaIconTokens(schema: PropSchema | undefined, visit: IconVisi
   if (!schema) return;
   valueIconTokens(schema, schema as unknown as Record<string, unknown>, 'default', visit);
   for (const f of iconFieldNames(schema)) {
-    const fs = (schema as { fields: Record<string, Record<string, unknown>> }).fields[f];
+    const fs = (schema as unknown as { fields: Record<string, Record<string, unknown>> }).fields[f];
     const id = parseAssetIcon(fs.default);
     if (id !== undefined) visit(id, fs, 'default');
   }
