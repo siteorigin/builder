@@ -14,7 +14,7 @@ export const STARTERS: Array<{ id: StarterId; name: string; description: string;
   { id: 'business', name: 'Business starter', description: 'Home, About and Contact pages with shared navigation, ready to make your own.' },
   { id: 'blank', name: 'Blank site', description: 'A single empty Home page with the shared header and footer, ready for its first section.' },
   // A site for trying every component the theme ships: development runs, unit tests and e2e scripts use it, and a packaged build neither offers nor makes it.
-  { id: 'showcase', name: 'Component showcase', description: 'Every component the theme ships, with its defaults: a page for each kind, linked from the shared header and footer.'', devOnly: true }
+  { id: 'showcase', name: 'Component showcase', description: 'Every component the theme ships, with its defaults: a page for each kind, linked from the shared header and footer.', devOnly: true }
 ];
 
 /** Whether a starter fills its images with the bundled sample photos, when the author asks for them. */
