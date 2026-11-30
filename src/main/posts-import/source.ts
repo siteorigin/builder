@@ -5,6 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { RichText } from '@shared/types';
+import type { SoSection } from './siteorigin';
 
 export type SourceKind = 'wordpress' | 'markdown';
 
@@ -106,6 +107,8 @@ export interface SourcePage {
   draftReason?: string;
   /** The text: a picture's assetId is a media key, and a link to another imported page goes to `page:<key>`. */
   body: RichText;
+  /** Its SiteOrigin Page Builder widgets that fill sections of the site's design (#2154), among its text. */
+  widgets?: SourceWidget[];
   /**
    * The pictures it may be shared on social media with, as media keys, most wanted first (#2230): its SEO plugin's own,
    * then its featured picture. The first found in the chosen folder is the one it is shared with.
@@ -119,6 +122,17 @@ export interface SourcePage {
   seo?: SourceSeo;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
+}
+
+/**
+ * A Page Builder widget of an imported page (#2154): the sections of the site's design it fills, in order, placed before
+ * block `at` of the page's text, and the same widget as text, which the page takes in its place when the design has no
+ * such sections or they can't hold what it says.
+ */
+export interface SourceWidget {
+  at: number;
+  sections: SoSection[];
+  fallback: RichText;
 }
 
 /**

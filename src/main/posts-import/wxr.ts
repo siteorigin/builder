@@ -10,10 +10,11 @@ import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture } from './html';
+import { autop, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
 import { MediaTable } from './media';
 import { readContained } from './files';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
+import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 
@@ -337,9 +338,10 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   };
   /**
    * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
-   * page's text links to a post's entry as a post's does (#2278).
+   * page's text links to a post's entry as a post's does (#2278). A page's Page Builder widgets fill sections of the
+   * site's design where they can (#2154); a post's go into its text.
    */
-  const readText = (item: XmlElement): { body: RichText; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement, asPage = false): { body: RichText; widgets?: SourceWidget[]; notes: string[] } | { failed: string } => {
     const report = emptyReport();
     // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
@@ -402,17 +404,76 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
-    const prose = blocks ? content : content.replace(/^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm, (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`));
+    const prose = (html: string) => (blocks ? html : html.replace(/^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm, (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`)));
+    const postId = childText(item, 'wp:post_id').trim();
+    const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
+    const opts: ReadHtmlOptions = { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes: footnotesOf(item) } };
+    const panels = metaValue(item, 'panels_data');
     let body: RichText;
+    let widgets: SourceWidget[] = [];
+    const layoutNotes: string[] = [];
     try {
-      const postId = childText(item, 'wp:post_id').trim();
-      const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
-      body = htmlToRichText(prose, { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes: footnotesOf(item) } }, report);
+      const parts = pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined);
+      if (!parts) body = htmlToRichText(prose(content), opts, report);
+      else {
+        // A Page Builder layout (#2154): its widgets read where they are among the text around them, the text written
+        // with its paragraphs, as the classic editor's is read.
+        const picture = (p: SoPicture) => {
+          const listed = p.id ? attachments.get(p.id) : undefined;
+          const src = listed?.src || p.url;
+          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
+        };
+        const html = (part: string) => (blocks ? part : autop(prose(part)));
+        const written = { ...opts, autop: false };
+        const asHtml = (w: Parameters<typeof widgetHtml>[0]) => widgetHtml(w, picture, autop);
+        if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map(asHtml).join('\n'))).join('\n'), written, report);
+        else {
+          // A page's widgets fill sections of the site's design where they can, between its text.
+          body = [];
+          let pending = '';
+          const flush = (last = false) => {
+            // Its footnotes are the page's own, shown once, under the last of its text.
+            if (pending.trim()) body.push(...htmlToRichText(pending, last ? written : { ...written, wordpress: { footnotes: [] } }, report));
+            pending = '';
+          };
+          const reader = {
+            image: (p: SoPicture | null) => {
+              const found = p ? picture(p) : null;
+              return found ? { assetId: media.key(found.src), alt: found.alt } : null;
+            },
+            link: (href: string, newTab: boolean) => link(href, newTab),
+            plain: (h: string) => htmlToPlain(h, { autop: true, shortcodes: true }).replace(/\s+/g, ' ').trim()
+          };
+          for (const p of parts) {
+            if ('html' in p) {
+              pending += html(p.html);
+              continue;
+            }
+            for (const w of p.widgets) {
+              const sections = widgetSections(w, reader);
+              if (!sections) {
+                pending += asHtml(w);
+                continue;
+              }
+              flush();
+              widgets.push({ at: body.length, sections, fallback: htmlToRichText(asHtml(w), { ...written, wordpress: { footnotes: [] } }, emptyReport()) });
+            }
+          }
+          flush(true);
+        }
+        const unsupported = unsupportedWidgets(parts).map((n) => `“${widgetName(n)}”`);
+        if (unsupported.length) layoutNotes.push(`${unsupported.length === 1 ? 'A Page Builder widget' : 'Page Builder widgets'} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`);
+        if (parts.some((p) => 'widgets' in p && p.damaged)) {
+          // A layout that can't be read, with nothing else to bring, is never brought as an empty page or post.
+          if (!body.length && !widgets.length) return { failed: 'its Page Builder layout is damaged.' };
+          layoutNotes.push('Part of its Page Builder layout was left out: it is damaged.');
+        }
+      }
     } catch (e) {
       return { failed: (e as Error).message };
     }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
-    return { body, notes: [...reportNotes(report), ...links.list()] };
+    return { body, ...(widgets.length ? { widgets } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
   };
 
   while (accepted.length) {
@@ -471,7 +532,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
     const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
-    const read = readText(item);
+    const read = readText(item, true);
     const failed = 'failed' in read;
     // The pictures it is shared with (#2230): its SEO plugin's, by the attachment the export lists or else the address
     // the plugin kept, then its featured picture. Each is looked for in the chosen folder with the text's pictures.
@@ -493,6 +554,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       draft: status.draft || failed,
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
+      ...(!failed && read.widgets ? { widgets: read.widgets } : {}),
       ...(socialImages.length ? { socialImages } : {}),
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),

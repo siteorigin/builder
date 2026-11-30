@@ -5,7 +5,7 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import type { AssetRecord, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, ProjectState, PropSchema, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
 import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
@@ -17,11 +17,11 @@ import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapR
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@engine/apply';
-import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
+import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RICH_CHARS, normalizeProp } from '@engine/values';
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -48,6 +48,21 @@ const PAGE_TEXT_SECTION = 'content.text';
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
 const MAX_PAGE_GALLERIES = 8;
+/** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
+const MAX_PAGE_WIDGETS = 24;
+/** The node an imported page's `i`th Page Builder section is (#2154). */
+const importedWidgetNodeId = (i: number) => `n_wpso${i + 1}`;
+
+/**
+ * A section of the site's design a Page Builder widget of a new page fills (#2154), placed before the page's text or
+ * gallery section `at` (after them all when it is their count). Its props are whole: each one the widget leaves out
+ * empty, so none of the design's sample words show. A picture's `assetId` is a media key until the import adds it.
+ */
+export interface PlannedWidget {
+  at: number;
+  componentId: string;
+  props: Record<string, unknown>;
+}
 
 export interface PlannedPost {
   key: string;
@@ -122,6 +137,8 @@ export interface PlannedPage {
    * pages, or, holding only pictures (their assetIds media keys), a gallery (see isGallerySection).
    */
   sections: RichText[];
+  /** A new page's Page Builder widgets, in the sections of the site's design they fill (#2154). */
+  widgets?: PlannedWidget[];
   /**
    * A page already here: for each of its sections (text alone), how many runs of pictures the source has before it, so
    * it takes the place of the text the import put between the same galleries (#2230).
@@ -732,17 +749,22 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageTexts = sourcePages.map((p) => {
     if (pagesHere.has(p.key) && p.unread) {
       if (opts.consume) (p as { body: RichText }).body = [];
-      return { sections: [], gaps: [], cut: false, notes: [], linked: [], linkedPosts: new Set<string>(), linkedEntries: new Set<string>() };
+      return { sections: [], gaps: [], cut: false, widgets: [], notes: [], linked: [], linkedPosts: new Set<string>(), linkedEntries: new Set<string>() };
     }
     const notes: string[] = [];
-    const linked = pageLinksOf(p.body);
+    // Its Page Builder sections' links too (#2154), whichever way each widget comes in.
+    const read = [...p.body, ...widgetLinkBlocks(p)];
+    const linked = pageLinksOf(read);
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here);
+    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing));
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
-    const { linkedPosts, linkedEntries } = entryLinksOf(p.body);
-    if (opts.consume) (p as { body: RichText }).body = [];
+    const { linkedPosts, linkedEntries } = entryLinksOf(read);
+    if (opts.consume) {
+      (p as { body: RichText }).body = [];
+      delete p.widgets;
+    }
     return { ...text, notes, linked, linkedPosts, linkedEntries };
   });
   const sourcePageAt = new Map(sourcePages.map((p, i) => [p.key, i]));
@@ -998,7 +1020,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
     const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
-    const { sections, cut } = pageTexts[i];
+    const { sections, cut, widgets } = pageTexts[i];
     notes.push(...pageTexts[i].notes);
     const socialImage = pageSocialImage(p, media, missing, notes);
     const draft = p.draft || cut;
@@ -1068,6 +1090,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,
+      ...(widgets.length ? { widgets } : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
       notes
@@ -1342,7 +1365,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
  * and as updating it leaves it, its title, status, search settings and text the source's. Only the text sections the
  * import made are its text: those the author added stay. The website's Home page stays published.
  */
-function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, text: { sections: RichText[]; gaps: number[]; cut: boolean; notes: string[]; linked: string[] }, draftPageNotes: (linked: Iterable<string>) => string[]): PlannedPage {
+function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, text: { sections: RichText[]; gaps: number[]; cut: boolean; widgets: PlannedWidget[]; notes: string[]; linked: string[] }, draftPageNotes: (linked: Iterable<string>) => string[]): PlannedPage {
   const here = state.pages[pageId];
   /** Whether top-level node `id` is a section of the theme's component `componentId`. */
   const sectionOf = (id: string, componentId: string) => {
@@ -1418,7 +1441,8 @@ function linksToOldSite(posts: PlannedPost[], pages: PlannedPage[], site: string
     }
   };
   for (const p of posts) count(p.body, 'posts');
-  for (const p of pages) count(p.sections.flat(), 'pages');
+  // A page's sections' links are counted as its text's are (#2154).
+  for (const p of pages) count([...p.sections.flat(), ...(p.widgets ?? []).map((w): RichBlock => ({ type: 'p', spans: propLinks(w.props).map((link) => ({ text: ' ', link })) }))], 'pages');
   return [...counts]
     .map(([url, n]): OldSiteLink => {
       const at = keptAddressOf(url, mount);
@@ -1709,12 +1733,151 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
   };
 }
 
+/**
+ * Fills the sections of the site's design a Page Builder widget of page `p` would (#2154), each with its props whole
+ * and checked as the engine checks them, or null when the design has no such section or can't hold what the widget
+ * says there: the widget then goes into the page's text. Its pictures not found in the chosen folder are left out
+ * (`record`: and named in `missing`, and the page's notes), a hero then showing none.
+ */
+interface WidgetPlacer {
+  place: (w: SourceWidget, record: boolean) => Array<Omit<PlannedWidget, 'at'>> | null;
+  /** Says in `notes` how many of their pictures were left out. */
+  noted: (notes: string[]) => void;
+}
+
+function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing']): WidgetPlacer {
+  let left = 0;
+  const definition = (componentId: string) => {
+    const def = catalogueComponent(state.site.themeId, componentId);
+    return def ? (state.components[def.id] ?? def) : undefined;
+  };
+  const place = (w: SourceWidget, record: boolean) => {
+    const out: Array<Omit<PlannedWidget, 'at'>> = [];
+    const lost: PostImportPlan['missing'] = [];
+    for (const section of w.sections) {
+      let componentId = section.componentId;
+      // Its pictures, each found in the chosen folder or left out.
+      let props = mapPropValues(section.props, {
+        image: (img) => {
+          const m = media.get(img.assetId);
+          if (m?.path) return { assetId: m.key, alt: clip(img.alt, TEXT_LIMITS.imageAlt).text };
+          lost.push({ post: p.title, key: p.key, ref: m?.ref ?? img.assetId, problem: m?.problem ?? 'it was not found' });
+          return { assetId: null, alt: '' };
+        }
+      }) as Record<string, unknown>;
+      // A hero beside a picture that was not found shows its words alone.
+      if (componentId === 'hero.split' && !(props.image as { assetId: string | null } | undefined)?.assetId) {
+        const { image: _image, ...rest } = props;
+        componentId = 'hero.centered';
+        props = rest;
+      }
+      const def = definition(componentId);
+      const whole = def ? completeProps(def.properties, props) : null;
+      if (!def || !whole) return null;
+      // Checked as the engine checks a section put on a page, before its pictures and the pages it links to exist.
+      const checked = mapPropValues(whole, { image: (img) => ({ assetId: null, alt: img.alt }), link: (l) => ((l.type === 'page' && l.target.startsWith(PAGE_LINK_PREFIX)) || (l.type === 'entry' && l.target.startsWith(POST_LINK_PREFIX)) ? { type: 'none', target: '' } : l) }) as Record<string, unknown>;
+      try {
+        for (const [k, v] of Object.entries(checked)) normalizeProp(def.properties[k], v, state, `${def.name} → ${def.properties[k].label}`);
+      } catch {
+        return null;
+      }
+      out.push({ componentId, props: whole });
+    }
+    if (record && out.length) {
+      missing.push(...lost);
+      left += lost.length;
+    }
+    return out.length ? out : null;
+  };
+  const noted = (notes: string[]) => {
+    if (left) notes.push(`${left === 1 ? 'A picture of its Page Builder sections was' : `${left} pictures of its Page Builder sections were`} left out: ${left === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
+  };
+  return { place, noted };
+}
+
+/** A prop no widget fills, empty: never the design's sample words, picture or link. Undefined leaves the design's own. */
+function emptyProp(schema: PropSchema): unknown {
+  switch (schema.type) {
+    case 'string':
+      return '';
+    case 'richtext':
+      return [];
+    case 'link':
+      return { type: 'none', target: '' };
+    case 'image':
+      return { assetId: null, alt: '' };
+    case 'video':
+      return { url: '' };
+    case 'list':
+      return schema.feed ? undefined : [];
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A section's (or a list item's) props, every one the design has: those `given` within their limits (text cut to fit),
+ * the rest empty. Null when `given` names a prop the design doesn't have, or a list longer than it holds.
+ */
+function completeProps(schemas: Record<string, PropSchema>, given: Record<string, unknown>): Record<string, unknown> | null {
+  if (Object.keys(given).some((k) => !Object.hasOwn(schemas, k))) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, schema] of Object.entries(schemas)) {
+    const v = Object.hasOwn(given, k) ? given[k] : emptyProp(schema);
+    if (v === undefined) continue;
+    if (schema.type === 'string' && typeof v === 'string') out[k] = clip(v, schema.maxLength ?? DEFAULT_TEXT_MAX).text;
+    else if (schema.type === 'list' && Object.hasOwn(given, k)) {
+      if (!Array.isArray(v) || (schema.max !== undefined && v.length > schema.max)) return null;
+      const items = v.map((item) => (item && typeof item === 'object' ? completeProps(schema.fields, item as Record<string, unknown>) : null));
+      if (items.some((item) => !item)) return null;
+      out[k] = items;
+    } else out[k] = v;
+  }
+  return out;
+}
+
+type ImageProp = { assetId: string; alt: string };
+
+/** A section's props with each picture (a media key) and link in them, nested in lists and text too, replaced. */
+function mapPropValues(v: unknown, map: { image?: (img: ImageProp) => unknown; link?: (l: LinkValue) => unknown }): unknown {
+  if (Array.isArray(v)) return v.map((x) => mapPropValues(x, map));
+  if (!v || typeof v !== 'object') return v;
+  const o = v as Record<string, unknown>;
+  if (map.image && typeof o.assetId === 'string' && typeof o.alt === 'string') return map.image(o as ImageProp);
+  if (typeof o.type === 'string' && typeof o.target === 'string' && !Array.isArray(o.spans) && !Array.isArray(o.items)) return map.link ? map.link(o as unknown as LinkValue) : v;
+  return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, mapPropValues(x, map)]));
+}
+
+/** Every link a section's props hold. */
+function propLinks(props: Record<string, unknown>): LinkValue[] {
+  const out: LinkValue[] = [];
+  mapPropValues(props, { link: (l) => (out.push(l), l) });
+  return out;
+}
+
+/** A section's links to pages of the import pointed at their pages, as a page's text's are (see pageRelinker). */
+function relinkProps(props: Record<string, unknown>, relink: (spans: RichSpan[]) => RichSpan[]): Record<string, unknown> {
+  return mapPropValues(props, { link: (l) => relink([{ text: ' ', link: l }])[0].link ?? { type: 'none', target: '' } }) as Record<string, unknown>;
+}
+
+/** Page `p`'s Page Builder widgets' links, as text (#2154): each widget's as text, and its sections' links. */
+function widgetLinkBlocks(p: SourcePage): RichText {
+  return (p.widgets ?? []).flatMap((w) => [...w.fallback, ...w.sections.map((x): RichBlock => ({ type: 'p', spans: propLinks(x.props).map((link) => ({ text: ' ', link })) }))]);
+}
+
+/** The pictures page `p`'s Page Builder sections show, as media keys (#2154). */
+export function widgetPictures(p: PlannedPage): string[] {
+  const out: string[] = [];
+  for (const w of p.widgets ?? []) mapPropValues(w.props, { image: (img) => (out.push(img.assetId), img) });
+  return out;
+}
+
 /** Whether a planned page's section is a gallery: one holding only pictures (a text section holds none). */
 export const isGallerySection = (section: RichText): boolean => section.length > 0 && section.every(isImageBlock);
 
 /** The pictures the new pages of `pages` bring, as media keys: their galleries' and the ones they are shared with. */
 function pagePictures(pages: PlannedPage[]): string[] {
-  return pages.flatMap((p) => (p.existing ? [] : [...p.sections.flatMap((x) => x.flatMap((b) => (isImageBlock(b) ? [b.assetId] : []))), ...(p.socialImage ? [p.socialImage] : [])]));
+  return pages.flatMap((p) => (p.existing ? [] : [...p.sections.flatMap((x) => x.flatMap((b) => (isImageBlock(b) ? [b.assetId] : []))), ...widgetPictures(p), ...(p.socialImage ? [p.socialImage] : [])]));
 }
 
 /**
@@ -1750,8 +1913,9 @@ function planPageText(
   entryIds: Map<string, string>,
   notes: string[],
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
-  updating = false
-): { sections: RichText[]; gaps: number[]; cut: boolean } {
+  updating = false,
+  place: WidgetPlacer | null = null
+): { sections: RichText[]; gaps: number[]; cut: boolean; widgets: PlannedWidget[] } {
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
   const relink = (spans: RichSpan[]): RichSpan[] => relinkPages(spans).map((s) => relinkPost(s, entryIds));
@@ -1761,35 +1925,68 @@ function planPageText(
   let code = 0;
   let nested = 0;
   let rules = 0;
-  // Its text between its pictures, and the pictures found: pictures one after another go in one gallery.
-  const runs: Array<{ pictures: ImageBlock[] } | { text: RichBlock[] }> = [];
-  for (const b of p.body) {
+  // Page Builder widgets left as they are on a page already here, and those that went into its text instead (#2154).
+  let leftAsIs = 0;
+  let asText = 0;
+  // Its text between its pictures and its widgets' sections, and the pictures found: pictures one after another go in
+  // one gallery.
+  const runs: Array<{ pictures: ImageBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  const take = (b: RichBlock) => {
     const last = runs[runs.length - 1];
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
       const kept = pictures?.keep(b);
-      if (!kept) continue;
+      if (!kept) return;
       if (last && 'pictures' in last) last.pictures.push(kept);
       else runs.push({ pictures: [kept] });
-      continue;
+      return;
     }
     if (isRuleBlock(b)) {
       rules++;
-      continue;
+      return;
     }
     if (isTableBlock(b)) tables++;
     else if (b.type === 'pre') code++;
     else if (isListBlock(b) && b.depth) nested++;
     if (last && 'text' in last) last.text.push(b);
     else runs.push({ text: [b] });
-  }
+  };
+  // Each widget where it is among the text: in the sections it fills, or as text when the design can't hold it there.
+  // Updating a page already here, the sections the import made are left as they are, and its text alone is put over.
+  const widgets = [...(p.widgets ?? [])].sort((a, b) => a.at - b.at);
+  let next = 0;
+  const widgetsBefore = (at: number) => {
+    for (; next < widgets.length && widgets[next].at <= at; next++) {
+      const w = widgets[next];
+      const filled = place ? place.place(w, !updating) : null;
+      if (!filled) {
+        asText++;
+        w.fallback.forEach(take);
+      } else if (updating) {
+        // Still where the text parts, as it was when the page was made, so each text section takes its own text.
+        leftAsIs++;
+        runs.push({ widgets: [] });
+      }
+      else runs.push({ widgets: filled });
+    }
+  };
+  p.body.forEach((b, i) => {
+    widgetsBefore(i);
+    take(b);
+  });
+  widgetsBefore(Infinity);
+  place?.noted(notes);
+  if (leftAsIs) notes.push(`${leftAsIs === 1 ? 'Its Page Builder section was' : 'Its Page Builder sections were'} left as ${leftAsIs === 1 ? 'it is' : 'they are'}: updating a page already here changes only its text.`);
+  if (asText && !updating && place) notes.push(`${asText === 1 ? 'A Page Builder widget' : `${asText} Page Builder widgets`} went into its text: the site’s design has no section to show ${asText === 1 ? 'it' : 'them'} as ${asText === 1 ? 'it was' : 'they were'}.`);
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
   let parted = 0;
   let renumbered = 0;
-  const parts = runs.map((r) =>
+  const parts = runs.map((r): (typeof runs)[number] =>
     'pictures' in r
       ? r
-      : {
+      : 'widgets' in r
+        ? { widgets: r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) })) }
+        : {
           text: withoutArticleForms(r.text.map((b) => mapRuns(b, relink))).flatMap((b) => {
             const split = fitBlock(b);
             if (split.length > 1 && b.type === 'ol') renumbered++;
@@ -1838,12 +2035,13 @@ function planPageText(
   if (captioned && !updating) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
   // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
   // on as one.
-  const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] }> = [];
+  const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
   let placed = 0;
   let over = 0;
   for (const [at, r] of parts.entries()) {
     const last = laid[laid.length - 1];
-    if ('pictures' in r) {
+    if ('widgets' in r) laid.push(r);
+    else if ('pictures' in r) {
       const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
       over += shares[at].slice(fit.length).flat().length;
       placed += fit.length;
@@ -1854,6 +2052,8 @@ function planPageText(
   const sections: RichText[] = [];
   /** For each text section, how many runs of pictures come before it. */
   const gaps: number[] = [];
+  const filled: PlannedWidget[] = [];
+  let unfilled = 0;
   let gap = 0;
   let texts = 0;
   let kept = 0;
@@ -1864,6 +2064,13 @@ function planPageText(
     texts++;
   };
   run: for (const r of laid) {
+    if ('widgets' in r) {
+      for (const w of r.widgets) {
+        if (filled.length < MAX_PAGE_WIDGETS) filled.push({ at: sections.length, ...w });
+        else unfilled++;
+      }
+      continue;
+    }
     if ('galleries' in r) {
       sections.push(...r.galleries);
       gap++;
@@ -1910,7 +2117,8 @@ function planPageText(
   }
   if (over && !updating) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
-  return { sections, gaps, cut };
+  if (unfilled) notes.push(`${unfilled === 1 ? 'A Page Builder section' : `${unfilled} Page Builder sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`);
+  return { sections, gaps, cut: cut || unfilled > 0, widgets: filled };
 }
 
 /** The characters a block of text holds, as the engine counts them against MAX_RICH_CHARS. */
@@ -2059,7 +2267,17 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     const owner = { kind: 'page', id: p.pageId };
     let texts = 0;
     let galleries = 0;
-    for (const body of p.sections) {
+    // Its Page Builder sections (#2154) where they are among them, each picture the library's, or none when it could not be added.
+    let filled = 0;
+    const widgetsAt = (at: number) => {
+      for (const w of p.widgets ?? []) {
+        if (w.at !== at) continue;
+        const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }) });
+        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props } as EditOperation);
+      }
+    };
+    for (const [at, body] of p.sections.entries()) {
+      widgetsAt(at);
       if (!isGallerySection(body)) {
         ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
         continue;
@@ -2072,6 +2290,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       });
       if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', newNodeId: importedGalleryNodeId(galleries++), owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
     }
+    widgetsAt(p.sections.length);
   }
   // Each text section the import made takes the source's text in turn, between the same runs of galleries the import
   // made (#2230): more go after the last of them there, under names none of them has, and those left over go.

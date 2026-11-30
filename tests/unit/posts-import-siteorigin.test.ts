@@ -1,0 +1,268 @@
+/**
+ * SiteOrigin Page Builder layouts in a WordPress export (#2154): `panels_data` meta, the block editor's layout block and
+ * `[siteorigin_widget]` shortcodes read into a post's text, and into sections of the site's design on a page.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { ProjectState, RichText } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { validateOperation, type EditOperation } from '@shared/ops';
+import { validateState } from '@engine/validate';
+import { readWordPress } from '../../src/main/posts-import/wxr';
+import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { layoutBlockParts, layoutWidgets, pageBuilderParts, phpUnserialize, shortcodeParts } from '../../src/main/posts-import/siteorigin';
+import type { ParsedSource } from '../../src/main/posts-import/source';
+
+const scratch = mkdtempSync(join(tmpdir(), 'posts-import-so-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** A value as PHP's serialize() writes it: lengths in bytes. */
+function ser(v: unknown): string {
+  if (v === null || v === undefined) return 'N;';
+  if (typeof v === 'boolean') return `b:${v ? 1 : 0};`;
+  if (typeof v === 'number') return Number.isInteger(v) ? `i:${v};` : `d:${v};`;
+  if (typeof v === 'string') return `s:${Buffer.byteLength(v, 'utf8')}:"${v}";`;
+  const entries = Array.isArray(v) ? v.map((x, i) => [i, x] as const) : Object.entries(v as Record<string, unknown>);
+  return `a:${entries.length}:{${entries.map(([k, x]) => `${typeof k === 'number' ? `i:${k};` : ser(k)}${ser(x)}`).join('')}}`;
+}
+
+const at = (grid: number, cell: number, cls: string, i: number) => ({ panels_info: { class: cls, grid, cell, id: i, widget_index: i } });
+
+/** A layout of widgets, each `[class, settings]`, all in one row and column. */
+const layout = (...widgets: Array<[string, Record<string, unknown>]>) => ({ widgets: widgets.map(([cls, w], i) => ({ ...w, ...at(0, 0, cls, i) })), grids: [{ cells: 1 }], grid_cells: [{ grid: 0, weight: 1 }] });
+
+/** A WordPress export of `items`, in a folder of its own, with `files` beside it in its uploads folder. */
+function wxr(items: string[], files: string[] = []): string {
+  const dir = mkdtempSync(join(scratch, 'wxr-'));
+  for (const f of files) {
+    mkdirSync(dirname(join(dir, 'uploads', f)), { recursive: true });
+    writeFileSync(join(dir, 'uploads', f), `picture ${f}`);
+  }
+  writeFileSync(
+    join(dir, 'export.xml'),
+    `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.map((i) => `<item>${i}</item>`).join('')}</channel></rss>`
+  );
+  return join(dir, 'export.xml');
+}
+const entry = (type: string, id: number, title: string, slug: string, body: string, extra = '') =>
+  `<wp:post_id>${id}</wp:post_id><wp:post_type>${type}</wp:post_type><title><![CDATA[${title}]]></title><wp:post_name>${slug}</wp:post_name><link>https://old.example/${slug}/</link><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>${extra}`;
+const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
+const attachment = (id: number, file: string, alt: string) => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url>https://old.example/wp-content/uploads/${file}</wp:attachment_url>${meta('_wp_attachment_image_alt', alt)}`;
+const layoutBlock = (data: unknown) => `<!-- wp:siteorigin-panels/layout-block ${JSON.stringify({ panelsData: data }).replace(/--/g, '\\u002d\\u002d')} /-->`;
+
+const site = (): ProjectState => createStarterState('business', 'Riverside Bakery', false);
+const pagesOf = (s: ProjectState) => Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+const read = (file: string, s: ProjectState) => readWordPress(file, pagesOf(s), undefined, knownPosts(s), true);
+const text = (body: RichText) => body.map((b) => ('spans' in b ? `${b.type}:${b.spans.map((x) => x.text).join('')}` : 'items' in b ? `${b.type}:${b.items.map((i) => i.map((x) => x.text).join('')).join(' | ')}` : 'assetId' in b ? `[${b.assetId}]` : '---'));
+
+let pictures = 0;
+function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
+  const plan = selectPlan(planPostImport(state, source, '2026-11-24'), existing);
+  expect(plan.problems).toEqual([]);
+  const assets = plan.media.filter((m) => m.path).map((m) => ({ id: `a_so${pictures}`, name: m.key, file: `static/assets/so${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `so${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
+  const ids = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
+  const ops = planOperations(plan, ids, assets).map((op) => {
+    const v = validateOperation(op);
+    expect(v).toMatchObject({ ok: true });
+    return (v as { op: EditOperation }).op;
+  });
+  const { state: after } = applyOperations(state, ops);
+  return { plan, after };
+}
+const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route)!;
+/** A page's sections, top to bottom: each its component and props. */
+const sections = (s: ProjectState, route: string) => {
+  const p = pageAt(s, route);
+  return p.rootIds.map((id) => p.nodes[id]).map((n) => (n.kind === 'instance' ? { id: n.id, componentId: s.components[n.definitionId].componentId, props: n.props } : { id: n.id, componentId: n.kind, props: {} }));
+};
+
+describe('reading Page Builder’s serialized layouts', () => {
+  it('reads PHP’s serialized arrays, counting a string’s length in bytes', () => {
+    const value = { title: 'Café ☕ 🍰', list: ['a', 'b'], n: 3, f: 1.5, yes: true, none: null };
+    expect(phpUnserialize(ser(value))).toEqual(value);
+    // Keys that aren't 0, 1, 2... stay an object's.
+    expect(phpUnserialize('a:2:{i:3;s:1:"x";i:7;s:1:"y";}')).toEqual({ 3: 'x', 7: 'y' });
+  });
+
+  it('reads a string whose line breaks lost their carriage returns, as an export can', () => {
+    const written = 'a:1:{s:4:"text";s:8:"one\r\ntwo";}'.replace(/\r\n/g, '\n');
+    expect(phpUnserialize(written)).toEqual({ text: 'one\ntwo' });
+  });
+
+  it('reads an object’s properties as an array’s, and never makes a PHP object or touches a prototype', () => {
+    const v = phpUnserialize('a:2:{s:5:"style";O:8:"stdClass":1:{s:5:"color";s:3:"red";}s:9:"__proto__";a:1:{s:6:"polled";b:1;}}') as Record<string, unknown>;
+    expect(v.style).toEqual({ color: 'red' });
+    expect(({} as Record<string, unknown>).polled).toBeUndefined();
+  });
+
+  it('refuses what it can’t read whole: damage, references, trailing data and endless nesting', () => {
+    for (const bad of ['a:1:{s:3:"abc";}', 'a:1:{i:0;r:1;}', 's:3:"abc";junk', 'a:2:{i:0;s:1:"a";}', 'C:3:"Foo":0:{}', `${'a:1:{i:0;'.repeat(100)}N;${'}'.repeat(100)}`]) expect(phpUnserialize(bad)).toBeUndefined();
+  });
+
+  it('puts a layout’s widgets in the order it shows them: row by row, column by column, and layouts inside it in their place', () => {
+    const data = {
+      widgets: [
+        { text: 'second column', ...at(0, 1, 'SiteOrigin_Widget_Editor_Widget', 0) },
+        { text: 'second row', ...at(1, 0, 'SiteOrigin_Widget_Editor_Widget', 1) },
+        { text: 'first', ...at(0, 0, 'SiteOrigin_Widget_Editor_Widget', 2) },
+        { panels_data: layout(['SiteOrigin_Widget_Editor_Widget', { text: 'nested' }]), ...at(0, 1, 'SiteOrigin_Panels_Widgets_Layout', 3) },
+        { ...at(1, 0, 'Jetpack_Contact_Form_Widget', 4) }
+      ]
+    };
+    expect(layoutWidgets(data).map((w) => (w.kind === 'text' ? w.html : w.kind === 'unsupported' ? w.name : w.kind))).toEqual(['first', 'second column', 'nested', 'second row', 'Jetpack_Contact_Form_Widget']);
+  });
+
+  it('reads layout blocks where they are among a block-editor post’s other blocks, and a damaged one as damaged', () => {
+    const content = `<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->${layoutBlock(layout(['SiteOrigin_Widget_Button_Widget', { text: 'Book -- now', url: 'https://shop.example/' }]))}<!-- wp:paragraph --><p>After</p><!-- /wp:paragraph --><!-- wp:siteorigin-panels/layout-block {"panelsData":{bad} /-->`;
+    const parts = layoutBlockParts(content)!;
+    expect(parts.map((p) => ('html' in p ? p.html.replace(/<!--.*?-->/g, '') : p.widgets.map((w) => (w.kind === 'button' ? w.button.label : w.kind)).join() + (p.damaged ? ' (damaged)' : '')))).toEqual(['<p>Before</p>', 'Book -- now', '<p>After</p>', ' (damaged)']);
+    // A layout block's settings win over the meta a classic page would have.
+    expect(pageBuilderParts(content, ser(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'meta' }])))).toEqual(parts);
+  });
+
+  it('reads a [siteorigin_widget] shortcode from the settings it holds, the text around it as it is', () => {
+    const settings = JSON.stringify({ instance: { title: 'Ready?', sub_title: 'Ovens open at six', button: { text: 'Order "bread"', url: 'post: 12' } }, args: { before_widget: '<div>' } });
+    const content = `<p>Hello</p>[siteorigin_widget class="SiteOrigin_Widget_Cta_Widget"]<input type="hidden" value="${settings.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" />[/siteorigin_widget]<p>Bye</p>`;
+    expect(shortcodeParts(content)).toEqual([{ html: '<p>Hello</p>' }, { widgets: [{ kind: 'cta', title: 'Ready?', sub: 'Ovens open at six', button: { label: 'Order "bread"', href: '/?p=12', newTab: false } }] }, { html: '<p>Bye</p>' }]);
+  });
+});
+
+/** Every common widget, as Page Builder keeps them. */
+const everyWidget = (): Array<[string, Record<string, unknown>]> => [
+  ['SiteOrigin_Widget_Headline_Widget', { headline: { text: 'Baked daily' }, sub_headline: { text: 'Since 1952' } }],
+  ['SiteOrigin_Widget_Editor_Widget', { title: '', text: 'Our sourdough rests for two days.\n\nIt is worth it.', autop: true }],
+  ['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h2>Fresh from the oven</h2><p>Every morning.</p>[buttons]', buttons: [{ button: { text: 'Visit us', url: 'post: 21' } }, { button: { text: 'Call', url: 'tel:123' } }], background: { image: 50 } }] }],
+  ['SiteOrigin_Widget_Features_Widget', { features: [{ title: 'Organic', text: 'Flour from <b>local</b> mills.', more_text: 'Our mills', more_url: 'https://mills.example/' }, { title: 'Slow', text: 'Long rests.' }] }],
+  ['SiteOrigin_Widget_Accordion_Widget', { title: 'Questions', panels: [{ title: 'Do you deliver?', content_text: '<p>Within five miles.</p>' }] }],
+  ['SiteOrigin_Widgets_Testimonials_Widget', { testimonials: [{ name: 'Ada', location: 'Neighbour', text: 'Best rye in town.', image: 51 }] }],
+  ['SiteOrigin_Widget_PriceTable_Widget', { columns: [{ title: 'Weekly loaf', price: '$5', per: 'per week', features: [{ text: 'One loaf' }, { text: 'Free delivery' }], button: 'Subscribe', url: 'https://shop.example/' }] }],
+  ['SiteOrigin_Widget_Cta_Widget', { title: 'Hungry?', sub_title: 'Order ahead.', button: { text: 'Order', url: 'https://shop.example/order' } }],
+  ['SiteOrigin_Widget_Video_Widget', { title: 'Tour', host_type: 'external', video: { external_video: 'https://www.youtube.com/watch?v=abc123def45' } }],
+  ['SiteOrigin_Widget_Button_Widget', { text: 'See the menu', url: 'https://old.example/menu/' }],
+  ['SiteOrigin_Widget_Image_Widget', { image: 50, title: '' }],
+  ['Jetpack_Contact_Form_Widget', { title: 'Write to us' }]
+];
+
+describe('importing Page Builder layouts from a WordPress export (#2154)', () => {
+  it('brings a classic post’s panels_data as its text, never its content’s copy of it, and names the widget it can’t bring', async () => {
+    const s = site();
+    const source = await read(
+      wxr([entry('post', 1, 'Our story', 'our-story', '<p>Copy that Page Builder writes</p>[siteorigin_widget class="SiteOrigin_Widget_Cta_Widget"]<input type="hidden" value="{}" />[/siteorigin_widget]', meta('panels_data', ser(layout(...everyWidget())))), entry('page', 21, 'Visit', 'visit', '<p>Find us.</p>'), attachment(50, '2020/01/oven.jpg', 'The oven'), attachment(51, '2020/01/ada.jpg', 'Ada')], ['2020/01/oven.jpg', '2020/01/ada.jpg']),
+      s
+    );
+    const post = source.posts[0];
+    expect(text(post.body)).toEqual([
+      'h2:Baked daily',
+      'p:Since 1952',
+      'p:Our sourdough rests for two days.',
+      'p:It is worth it.',
+      expect.stringMatching(/^\[/),
+      'h2:Fresh from the oven',
+      'p:Every morning.',
+      'p:Visit us Call',
+      'h3:Organic',
+      'p:Flour from local mills.',
+      'p:Our mills',
+      'h3:Slow',
+      'p:Long rests.',
+      'h2:Questions',
+      'h3:Do you deliver?',
+      'p:Within five miles.',
+      'blockquote:Best rye in town.',
+      'p:Ada, Neighbour',
+      'h3:Weekly loaf',
+      'p:$5 per week',
+      'ul:One loaf | Free delivery',
+      'p:Subscribe',
+      'h2:Hungry?',
+      'p:Order ahead.',
+      'p:Order',
+      'p:Tour',
+      'p:See the menu',
+      expect.stringMatching(/^\[/)
+    ]);
+    expect(JSON.stringify(post.body)).not.toContain('Copy that Page Builder writes');
+    expect(post.notes).toContain('A Page Builder widget the import can’t bring was left out: “Jetpack Contact Form”.');
+    // Its button to the page by its ID goes to the imported page.
+    const { after } = commit(s, source);
+    const visit = pageAt(after, '/visit/');
+    const story = Object.values(after.collections.posts.entries).find((e) => e.title === 'Our story')!;
+    expect(JSON.stringify(story.body)).toContain(`{"type":"page","target":"${visit.id}"}`);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('fills a block-editor page’s layout block with the site’s own sections, between its text, with no sample words', async () => {
+    const s = site();
+    const body = `<!-- wp:paragraph --><p>Welcome in.</p><!-- /wp:paragraph -->${layoutBlock(layout(...everyWidget()))}<!-- wp:paragraph --><p>See you soon.</p><!-- /wp:paragraph -->`;
+    const source = await read(wxr([entry('page', 20, 'Home bakery', 'home-bakery', body), entry('page', 21, 'Visit', 'visit', '<p>Find us.</p>'), attachment(50, '2020/01/oven.jpg', 'The oven'), attachment(51, '2020/01/ada.jpg', 'Ada')], ['2020/01/oven.jpg', '2020/01/ada.jpg']), s);
+    const { plan, after } = commit(s, source);
+    const visit = pageAt(after, '/visit/');
+    const shown = sections(after, '/home-bakery/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'pricing.plans', 'cta.banner', 'media.video', 'content.text', 'media.gallery', 'content.text']);
+    const [, before, hero, features, faq, testimonials, prices, cta, video, button, picture, last] = shown;
+    expect(text(before.props.body as RichText)).toEqual(['p:Welcome in.', 'h3:Baked daily', 'p:Since 1952', 'p:Our sourdough rests for two days.', 'p:It is worth it.']);
+    expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, secondaryLabel: 'Call', secondaryLink: { type: 'tel', target: '123' }, image: { assetId: expect.stringMatching(/^a_so/), alt: 'The oven' } });
+    expect(hero.props.eyebrow).toBe('');
+    expect(features.props).toMatchObject({ heading: '', eyebrow: '', lead: '', items: [{ title: 'Organic', description: 'Flour from local mills.', linkLabel: 'Our mills', link: { type: 'url', target: 'https://mills.example/' } }, { title: 'Slow', description: 'Long rests.', linkLabel: '', link: { type: 'none' } }] });
+    expect(faq.props).toMatchObject({ heading: 'Questions', items: [{ question: 'Do you deliver?', answer: 'Within five miles.' }], structuredData: false });
+    expect(testimonials.props).toMatchObject({ items: [{ quote: 'Best rye in town.', name: 'Ada', role: 'Neighbour', source: '', portrait: { assetId: expect.stringMatching(/^a_so/), alt: 'Ada' } }] });
+    expect(prices.props).toMatchObject({ plans: [{ name: 'Weekly loaf', price: '$5', period: 'per week', badge: '', actionLabel: 'Subscribe', actionLink: { type: 'url', target: 'https://shop.example/' } }] });
+    expect(text((prices.props.plans as Array<{ features: RichText }>)[0].features)).toEqual(['ul:One loaf | Free delivery']);
+    expect(cta.props).toMatchObject({ heading: 'Hungry?', lead: 'Order ahead.', primaryLabel: 'Order', secondaryLabel: '', secondaryLink: { type: 'none' } });
+    expect(video.props).toMatchObject({ title: 'Tour', url: { url: 'https://www.youtube.com/watch?v=abc123def45' }, heading: '' });
+    expect(text(button.props.body as RichText)).toEqual(['p:See the menu']);
+    expect(picture.props.images).toMatchObject([{ image: { assetId: hero.props.image && (hero.props.image as { assetId: string }).assetId, alt: 'The oven' } }]);
+    expect(text(last.props.body as RichText)).toEqual(['p:See you soon.']);
+    expect(shown.slice(2, 9).map((x) => x.id)).toEqual(['n_wpso1', 'n_wpso2', 'n_wpso3', 'n_wpso4', 'n_wpso5', 'n_wpso6', 'n_wpso7']);
+    expect(plan.pages[0].notes).toContain('A Page Builder widget the import can’t bring was left out: “Jetpack Contact Form”.');
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('puts a widget a section can’t hold into the page’s text, and a hero whose picture is missing shows its words alone', async () => {
+    const s = site();
+    const data = layout(
+      // A question with no answer is no list of questions.
+      ['SiteOrigin_Widget_Accordion_Widget', { panels: [{ title: 'Open on Sundays?', content_text: '' }, { title: 'Parking', content_text: 'Behind the shop.' }] }],
+      ['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h3>Bread club</h3>', buttons: [], background: { image: 50 } }] }]
+    );
+    const source = await read(wxr([entry('page', 20, 'Club', 'club', '', meta('panels_data', ser(data))), attachment(50, '2020/01/gone.jpg', 'Gone')]), s);
+    const { plan, after } = commit(s, source);
+    const shown = sections(after, '/club/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'hero.centered']);
+    expect(text(shown[1].props.body as RichText)).toEqual(['h3:Open on Sundays?', 'h3:Parking', 'p:Behind the shop.']);
+    expect(shown[2].props).toMatchObject({ heading: 'Bread club', lead: '' });
+    expect(plan.pages[0].notes).toEqual(['A picture of its Page Builder sections was left out: it was not found in the chosen folder.']);
+    expect(plan.missing).toEqual([expect.objectContaining({ post: 'Club', ref: 'https://old.example/wp-content/uploads/2020/01/gone.jpg' })]);
+  });
+
+  it('updating a page brought before leaves its Page Builder sections as they are and puts its text over its own', async () => {
+    const s = site();
+    const build = (words: string) => `<!-- wp:paragraph --><p>${words}</p><!-- /wp:paragraph -->${layoutBlock(layout(['SiteOrigin_Widget_Cta_Widget', { title: words, button: { text: 'Go', url: 'https://shop.example/' } }]))}<!-- wp:paragraph --><p>End.</p><!-- /wp:paragraph -->`;
+    const { after: first } = commit(s, await read(wxr([entry('page', 20, 'Offers', 'offers', build('First'))]), s));
+    const edited = structuredClone(first);
+    const page = pageAt(edited, '/offers/');
+    (page.nodes.n_wpso1 as { props: Record<string, unknown> }).props.heading = 'Edited by hand';
+    const { plan, after } = commit(edited, await read(wxr([entry('page', 20, 'Offers', 'offers', build('Second'))]), edited), 'update');
+    const shown = sections(after, '/offers/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'cta.banner', 'content.text']);
+    expect(text(shown[1].props.body as RichText)).toEqual(['p:Second']);
+    expect(text(shown[3].props.body as RichText)).toEqual(['p:End.']);
+    expect(shown[2].props.heading).toBe('Edited by hand');
+    expect(plan.pages[0].notes).toContain('Its Page Builder section was left as it is: updating a page already here changes only its text.');
+  });
+
+  it('never brings a page whose only layout is damaged as an empty page', async () => {
+    const s = site();
+    const source = await read(wxr([entry('page', 20, 'Broken', 'broken', '<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":[}} /-->')]), s);
+    expect(source.pages![0]).toMatchObject({ unread: true, draft: true, notes: ['Its text could not be read: its Page Builder layout is damaged.'] });
+  });
+
+  it('reads a classic post with only [siteorigin_widget] shortcodes, its other text given its paragraphs', async () => {
+    const settings = JSON.stringify({ instance: { headline: { text: 'Hours' }, sub_headline: { text: 'Seven to two' } } }).replace(/"/g, '&quot;');
+    const source = await read(wxr([entry('post', 1, 'Hours', 'hours', `Line one\n\nLine two\n[siteorigin_widget class="SiteOrigin_Widget_Headline_Widget"]<input type="hidden" value="${settings}" />[/siteorigin_widget]`)]), site());
+    expect(text(source.posts[0].body)).toEqual(['p:Line one', 'p:Line two', 'h2:Hours', 'p:Seven to two']);
+  });
+});
