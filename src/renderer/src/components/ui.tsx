@@ -8,7 +8,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
 import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, discardUnsent, dismissToast, editRunStatus, markDraft, saveHeldNow, StoreViewContext, toast, undoAvailable, useStore, type HeldEdit, type PendingEdit, type UnsentCard } from '../store';
 import { useTransitionAnnouncement } from '../lib/announce';
-import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
+import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, trackApply, type ApplyOutcome, type Refocusable } from '../lib/pending';
 import { fieldLabel } from '../lib/edit-label';
 import { heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
@@ -1479,22 +1479,38 @@ function DraftField({
   const commit = (text: string, refused?: () => void): unknown => {
     const from = startedAt.current;
     if (!from || text === from.value) return forget();
-    // Newer text than a save still on its way as the author paused: sent once that one is back, built on the project it
-    // left (the post holds the paused text by then, so text typed back to what it held before is a change again).
-    const before = inflight.current;
-    if (before && before.text !== text) {
-      inflight.current = null;
-      forget();
-      return before.settled.then(() => commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, refused, coalesce: coalesce() }));
-    }
+    // Newer text than a save still on its way as the author paused: this one says what the field holds (see below).
+    const before = inflight.current?.text !== text ? inflight.current : null;
+    if (before) inflight.current = null;
     if (limit !== undefined && text.length > limit) return TOO_LONG;
     // Text refused for being too long is corrected in the field as it is shown now (the AI chose another picture
     // meanwhile, say): once the AI is idle the edit is built from that, and still checked against where typing began.
     // While it still runs, stopping it takes the project back there, so the edit is built from that instead.
     const build = tooLongRef.current && !useStore.getState().snapshot?.aiBusy ? onCommit : from.commit;
     const result = aiRan(from) ? commitDraft(from.base, () => build(text), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text), text, { control: owner.current, refused, coalesce: coalesce() });
+    // Nothing to write, because the project still holds this very text while a save of other text, sent as the author
+    // paused, is on its way (the text was typed back): sent again once the project holds that save, followed meanwhile
+    // so saving and leaving wait for it.
+    if (result === undefined && before) trackApply(sendAfter(before, text, from, refused));
     if (result !== false) forget();
     return result;
+  };
+  /** Commit `text` once the save `before` has come back and this window holds the project it left. */
+  const sendAfter = async (before: { settled: Promise<unknown>; revision?: number }, text: string, from: DraftStart, refused?: () => void): Promise<ApplyOutcome> => {
+    await before.settled;
+    const revision = before.revision;
+    if (revision !== undefined && from.base)
+      await new Promise<void>((done) => {
+        const caught = () => (useStore.getState().snapshot?.revision ?? Infinity) >= revision || useStore.getState().snapshot?.workspaceKey !== from.base!.workspaceKey;
+        if (caught()) return done();
+        const stop = useStore.subscribe(() => caught() && (stop(), done()));
+      });
+    // The edit is built from the post as the field now shows it.
+    await new Promise((r) => setTimeout(r, 0));
+    // The project closed, or the author is typing in the field again: what they type next says what it holds.
+    if (useStore.getState().snapshot?.workspaceKey !== from.base?.workspaceKey || (focused.current && startedAt.current)) return { ok: true };
+    const result = await commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, refused, coalesce: coalesce() });
+    return result === false || result === null ? { ok: false, message: refusedReport(nameRef.current) } : { ok: true };
   };
   // Saving as the author pauses (AutosaveFields): one wait restarted by each keystroke, and one that is not, so text typed
   // without a pause is saved too. The saves of one visit to the field are one undo step, with its saving as it is left.
@@ -1511,7 +1527,7 @@ function DraftField({
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
   /** The save sent as the author paused that has not come back yet: one at a time, the next waits for it. */
-  const inflight = useRef<{ text: string; settled: Promise<unknown> } | null>(null);
+  const inflight = useRef<{ text: string; settled: Promise<unknown>; revision?: number } | null>(null);
   /** Save what is typed now, the caret still in the field: built as leaving the field would build it, and sent only when
    *  leaving would send it without a word (tentative: a conflict or a refusal is dropped, for leaving to answer). */
   const saveIdle = () => {
@@ -1530,7 +1546,7 @@ function DraftField({
     const sent: DraftStart = { ...from, value: text, acked: undefined };
     startedAt.current = sent;
     let settledNow!: () => void;
-    const token = { text, settled: new Promise<void>((r) => (settledNow = r)) };
+    const token: { text: string; settled: Promise<unknown>; revision?: number } = { text, settled: new Promise<void>((r) => (settledNow = r)) };
     inflight.current = token;
     /** Nothing more to send for this text (written, or the project already held it): the field is clean. */
     const clean = () => {
@@ -1547,6 +1563,7 @@ function DraftField({
       if (focused.current && startedAt.current && draftRef.current !== text && draftRef.current !== startedAt.current.value) scheduleAutosave();
     };
     const saved = (revision: number) => {
+      token.revision = revision;
       // Once this window holds the project as the save left it, typing on is checked against that: the field's own save
       // is not a change made somewhere else, and the edit is built from the entry as it is now. The text stays as typed
       // (a space at its end the project trims) until the field is left.
@@ -1576,10 +1593,14 @@ function DraftField({
     };
     const refused = () => {
       if (inflight.current !== token) return;
-      // Still being typed in: it is sent again as it is left (or as the author pauses again).
-      if (mounted.current && focused.current && startedAt.current === sent) return void (startedAt.current = from);
+      // Still being typed in (or back in it): not saved, and sent again as it is left.
+      if (mounted.current && focused.current) {
+        if (startedAt.current === sent || !startedAt.current) startedAt.current = from;
+        mark(true);
+        return;
+      }
       // Left with this very text while it was on its way, which sent nothing: sent now, answered as leaving answers it.
-      commitDraft(sent.base, () => onCommitRef.current(text), text, { control: owner.current });
+      commitDraft(sent.base, () => onCommitRef.current(text), text, { control: owner.current, refused: mounted.current ? whenRefused(text, from) : undefined });
     };
     const result = commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, coalesce: coalesce(), saved, refused, tentative: true });
     if (result instanceof Promise) void result.finally(done);
@@ -1587,7 +1608,11 @@ function DraftField({
       // Refused by the field's own rule: it waits for the field to be left. Nothing to write (the project holds this text
       // already, as it keeps it): clean.
       if (result === false) startedAt.current = from;
-      else clean();
+      else {
+        // The project holds it already: as good as a save of it, so a change made after this follows into the field.
+        startedAt.current = { ...sent, acked: useStore.getState().snapshot?.revision ?? 0 };
+        clean();
+      }
       done();
     }
   };

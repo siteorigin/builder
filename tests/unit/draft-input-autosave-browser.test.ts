@@ -35,7 +35,7 @@ const ENTRY = [
   'function App() {',
   '  const snap = useStore((s) => s.snapshot);',
   '  const value = (name) => snap.state.tokens.custom.find((t) => t.id === name).value;',
-  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: value(name), onCommit: (v) => (v.trim() === value(name) ? undefined : applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name)), ...props });",
+  "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: value(name), onCommit: (v) => (name === 'title' && !v.trim() ? false : v.trim() === value(name) ? undefined : applyOps([{ type: 'token.set', tokenId: name, value: v.trim() }], 'Change ' + name)), ...props });",
   "  return h(AutosaveFields, { value: fields }, field('excerpt', { autosave: true, multiline: true }), field('title', { autosave: (v) => !!v.trim(), limit: 20 }), field('plain', {}));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -64,6 +64,15 @@ const BRIDGE = `
     window.values = { ...window.values, [op.tokenId]: op.value };
     window.revision++;
     window.project();
+    s.resolve({ ok: true, revision: window.revision, results: [{}] });
+  };
+  /** Let the oldest save through with its answer ahead of the project's copy (a feed catching up): \`deliver\` sends it. */
+  window.answerFirst = () => {
+    const s = window.saves.shift();
+    const op = s.batch.operations[0];
+    window.values = { ...window.values, [op.tokenId]: op.value };
+    window.revision++;
+    window.deliver = () => window.project();
     s.resolve({ ok: true, revision: window.revision, results: [{}] });
   };
   window.refuse = () => window.saves.shift().resolve({ ok: false, error: { code: 'INVALID', message: 'That cannot be saved.' } });
@@ -303,5 +312,70 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await land();
     await page.clock.runFor(100);
     expect(await field('title').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('typing back what was saved before is saved even when the answer to the save of the change comes ahead of the project it made', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Spring');
+    await page.keyboard.press('Tab');
+    await page.evaluate('window.answerFirst()');
+    await page.clock.runFor(500);
+    expect(await sent()).toEqual([]);
+    await page.evaluate('window.deliver()');
+    await page.clock.runFor(100);
+    await landAll();
+    expect(await saved('excerpt')).toBe('Spring');
+  });
+
+  it('text the project already holds as typed (a space it trims) counts as saved, and the field follows a change made after it', async () => {
+    await field('excerpt').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' ');
+    await page.clock.runFor(700);
+    expect(await sent()).toEqual([]);
+    expect(await page.evaluate<number>('window.savedCalls')).toBe(1);
+    await page.evaluate(`window.elsewhere('excerpt', 'Archive')`);
+    expect(await field('excerpt').inputValue()).toBe('Archive');
+  });
+
+  it('a title emptied while the save of its last text is on its way is refused as it is left, never sent', async () => {
+    await typeInto('title', 'Opening');
+    await page.clock.runFor(700);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    await landAll();
+    await page.clock.runFor(1_000);
+    expect(await saved('title')).toBe('Opening');
+    expect(await sent()).toEqual([]);
+  });
+
+  it('left with the text a save made as the author paused is sending, a refusal of that save sends it again as leaving would', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    await page.keyboard.press('Tab');
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
+    await page.evaluate('window.refuse()');
+    await expect.poll(async () => (await sent()).map((s) => s.value)).toEqual(['Winter']);
+    await land();
+    expect(await saved('excerpt')).toBe('Winter');
+  });
+
+  it('each visit to the field is its own undo step', async () => {
+    await typeInto('excerpt', 'Winter');
+    await page.clock.runFor(700);
+    const [first] = await sent();
+    await land();
+    await page.keyboard.press('Tab');
+    await field('excerpt').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' hours');
+    await page.clock.runFor(700);
+    const [second] = await sent();
+    expect(second.value).toBe('Winter hours');
+    expect(second.key).toBeTruthy();
+    expect(second.key).not.toBe(first.key);
   });
 });
