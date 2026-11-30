@@ -124,21 +124,31 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     return { page, close: () => context.close() };
   }
 
-  for (const [width, narrow] of [[260, false], [232, true]] as const) {
+  for (const [width, narrow] of [[260, false], [232, true], [200, true]] as const) {
     it(`keeps every tab whole inside a ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
         const panel = (await page.locator('.side-panel').boundingBox())!;
+        const bar = (await page.locator('.asset-sections').boundingBox())!;
+        let last = bar.x;
         for (const kind of ['images', 'videos', 'fonts', 'documents', 'audio']) {
           const tab = page.locator(`#asset-section-tab-${kind}`);
           const box = (await tab.boundingBox())!;
-          expect(box.x + box.width, kind).toBeLessThanOrEqual(panel.x + panel.width);
+          // Tabs never overlap one another; whatever does not fit the bar is reached by scrolling it, never clipped or hidden.
+          expect(box.x, `${kind} overlaps the tab before it`).toBeGreaterThanOrEqual(last - 0.5);
+          last = box.x + box.width;
+          if (width >= 232) expect(box.x + box.width, kind).toBeLessThanOrEqual(panel.x + panel.width);
           expect(await tab.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), `${kind} is clipped`).toBe(true);
           await tab.click({ timeout: 2_000 });
+          const after = (await tab.boundingBox())!;
+          expect(after.x + after.width, `${kind} is outside the sidebar once chosen`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+          expect(after.x, kind).toBeGreaterThanOrEqual(panel.x - 0.5);
           expect(await tab.getAttribute('aria-selected')).toBe('true');
         }
         // The tabs keep a full name for assistive technology, whichever form is drawn.
-        expect(await page.getByRole('tab', { name: /^Documents/ }).count()).toBe(1);
+        expect(await page.getByRole('tab', { name: 'Documents', exact: true }).count()).toBe(1);
+        expect(await page.locator('#asset-section-tab-documents .asset-tab-short[aria-hidden]').isVisible()).toBe(true);
+        expect(await page.locator('#asset-section-tab-documents .asset-tab-long').isVisible()).toBe(false);
       } finally {
         await close();
       }
