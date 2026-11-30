@@ -1495,9 +1495,14 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // A place pasted or typed into a map's place field (a map link, an embed snippet, “latitude, longitude”) sets the
   // fields it gives together, as one edit (#2124). A pasted link that says no place says why; null leaves the text to
   // the field.
+  const mapPlaceField = (key: string) => isMapContract(def.componentId) && (MAP_PLACE_PROPS as readonly string[]).includes(key) && !bound(key);
+  const mapPlaceProps = (key: string, text: unknown) => {
+    const props = mapPlaceField(key) ? pastedMapProps(text, node.props, key as MapPlaceProp) : null;
+    // A field bound to data is not the author's to set here.
+    return props && ('problem' in props || !Object.keys(props).some((k) => bound(k))) ? props : null;
+  };
   const mapPlace = (key: string, text: unknown, edit: PendingEdit | undefined, pasted: boolean) => {
-    if (!map || !(MAP_PLACE_PROPS as readonly string[]).includes(key)) return null;
-    const props = pastedMapProps(text, node.props, key as MapPlaceProp);
+    const props = mapPlaceProps(key, text);
     if (!props) return null;
     if ('problem' in props) {
       if (!pasted) return null;
@@ -1505,7 +1510,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       return Promise.resolve();
     }
     const ops = Object.entries(props).map(([prop, value]) => ({ type: 'instance.setProp' as const, owner, nodeId: node.id, prop, value }));
-    return applyWith(edit, ops, `Set the place of ${subjectWords(state, here)}`, `${node.id}:place`);
+    // Each paste its own step in History: two places pasted in a row undo one at a time.
+    return applyWith(edit, ops, `Set the place of ${subjectWords(state, here)}`);
   };
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
@@ -1637,7 +1643,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // fills itself (a post feed, a news list) has no items of its own to switch from.
               if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
               // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
-              if (map && (MAP_PLACE_PROPS as readonly string[]).includes(key))
+              if (mapPlaceField(key))
                 return (
                   <div
                     key={key}
@@ -1646,17 +1652,14 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                       const input = e.target as HTMLInputElement;
                       if (readOnly || input.readOnly) return;
                       const text = e.clipboardData.getData('text');
-                      const props = pastedMapProps(text, node.props, key as MapPlaceProp);
-                      if (!props || !claim(key, {}, () => mapPlace(key, text, undefined, true))) return;
+                      const props = mapPlaceProps(key, text);
+                      if (!props) return;
                       e.preventDefault();
                       e.stopPropagation();
-                      // Text typed here and not saved yet gives way to what the paste saved, so leaving the field
-                      // never saves it over the pasted place.
-                      const saved = 'problem' in props ? null : (props[key as MapPlaceProp] ?? String(node.props[key] ?? ''));
-                      if (saved !== null && input.value !== String(node.props[key] ?? '') && typeof input.select === 'function') {
-                        input.select();
-                        document.execCommand('insertText', false, saved);
-                      }
+                      // Text typed here and not saved yet gives way to the pasted place: put back as Escape puts it
+                      // back, so neither leaving the field nor its autosave saves it over the paste.
+                      if (!('problem' in props) && input.value !== String(node.props[key] ?? '')) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                      void claim(key, {}, () => mapPlace(key, text, undefined, true));
                     }}
                   >
                     {field}

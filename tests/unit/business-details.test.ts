@@ -516,6 +516,32 @@ describe('maps that show the site’s place (#2124)', () => {
     expect(place(map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
   });
 
+  it('leaves every map where it is when part of the site’s place is cleared, even as the rest changes', () => {
+    const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    const s = apply(placedMap, identity({ address: '9 Long Street, Cape Town', geo: null }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+  });
+
+  it('moves a map to an address alone when the site’s position is past the edge of a web map', () => {
+    const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    const s = apply(placedMap, identity({ address: '1 Pole Road', geo: { latitude: 86, longitude: 18 } }));
+    expect(place(map(s))).toEqual(['1 Pole Road', '-33.9205', '18.4185']);
+    const fresh = insertMap(apply(business(), identity({ ...PLACE, geo: { latitude: 86, longitude: 18 } })), 'block.map');
+    expect(place(fresh.map(fresh.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
+  });
+
+  it('keeps both a map’s own place and a text of its own that the site’s new address comes to match', () => {
+    const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'block.map');
+    const page = contactPage(shop).id;
+    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    const B = '1 Dock Road, Cape Town';
+    let s = apply(shop, set('address', B), set('latitude', '-33.9'), set('longitude', '18.43'), set('caption', B));
+    s = apply(s, identity({ address: B, geo: { latitude: -33.9, longitude: 18.43 } }));
+    expect([...(map(s).keepsText ?? [])].sort()).toEqual(['detail:address:address', 'detail:address:caption', 'detail:address:latitude', 'detail:address:longitude']);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect([...place(map(s)), map(s).props.caption]).toEqual([B, '-33.9', '18.43', B]);
+  });
+
   it('names the map with the address’s places, and counts a position change in what a preview reaches', () => {
     const { s, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
     expect(detailPlaces(s, { owner: { kind: 'page', id: contactPage(s).id }, node: map(s) }).map((p) => [p.prop, p.detail, p.shows])).toEqual([['address', 'address', 'site']]);

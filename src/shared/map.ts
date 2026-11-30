@@ -38,7 +38,7 @@ const MAX_ADDRESS = 300;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const DECIMAL = /^[+-]?(?:\d{1,3}(?:\.\d{1,12})?|\.\d{1,12})$/;
 /** How far north or south a web map is drawn: the poles themselves are off the map. */
-const MAX_LAT = 85.05;
+export const MAX_LAT = 85.05;
 const MAX_LON = 180;
 /** Half the map's height and width in degrees around the place: a few streets each way. */
 const SPAN_LAT = 0.004;
@@ -178,15 +178,19 @@ export type PastedPlaceRead = { status: 'place'; place: PastedPlace } | { status
 const NUMBER = String.raw`[+-]?(?:\d{1,3}(?:\.\d+)?|\.\d+)`;
 /** Two numbers, as a link or an author writes a position: “-33.9285,18.4112”, “51.45 -2.58”, “(51.45, -2.58)”. */
 const PAIR = new RegExp(String.raw`^\(?\s*(${NUMBER})\s*(?:[,;]\s*|\s+)(${NUMBER})\s*\)?$`);
-const SHORT_LINK = /^(?:maps\.app\.goo\.gl|goo\.gl|g\.co|osm\.org)$/;
+const SHORT_LINK = 'A short map link does not say where the place is. Open it in a browser and copy the address from the address bar, or paste the latitude and longitude.';
 
-const finite = (s: string): number | undefined => {
+/** A number written out, or undefined: never the zero an empty text would read as. */
+const finite = (s: string | undefined): number | undefined => {
+  if (s === undefined || !s.trim()) return undefined;
   const n = Number(s);
   return Number.isFinite(n) ? n : undefined;
 };
 
+type Position = { latitude: number; longitude: number };
+
 /** A position written as two numbers, or undefined. */
-function pairOf(text: string | null | undefined): { latitude: number; longitude: number } | undefined {
+function pairOf(text: string | null | undefined): Position | undefined {
   const m = text ? PAIR.exec(text.trim()) : null;
   if (!m) return undefined;
   const latitude = finite(m[1]);
@@ -194,18 +198,26 @@ function pairOf(text: string | null | undefined): { latitude: number; longitude:
   return latitude !== undefined && longitude !== undefined ? { latitude, longitude } : undefined;
 }
 
-/** The characters an HTML attribute escapes, read back. */
+/** Character references in an HTML attribute, read back once. */
 const unescapeHtml = (s: string) =>
-  s.replace(/&(?:amp|#0*38|#x0*26);/gi, '&').replace(/&(?:quot|#0*34|#x0*22);/gi, '"').replace(/&(?:#0*39|#x0*27|apos);/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+  s.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt);/gi, (all, ref: string) => {
+    const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+    if (ref[0] !== '#') return named[ref.toLowerCase()] ?? all;
+    const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
 
-/** Path text a link carries as a name: “Table+Mountain” as “Table Mountain”. */
-function pathText(segment: string): string {
+/** Percent-escaped text read back, or the text as it is when it is not escaped cleanly. */
+function decoded(text: string): string {
   try {
-    return cleanAddress(decodeURIComponent(segment.replace(/\+/g, ' ')));
+    return decodeURIComponent(text);
   } catch {
-    return cleanAddress(segment.replace(/\+/g, ' '));
+    return text;
   }
 }
+
+/** Path text a link carries as a name: “Table+Mountain” as “Table Mountain”. */
+const pathText = (segment: string) => cleanAddress(decoded(segment.replace(/\+/g, ' ')));
 
 /** A place from a search a link carries: its position when it is two numbers, else its words. */
 const searched = (q: string | null | undefined): PastedPlace | undefined => {
@@ -216,71 +228,85 @@ const searched = (q: string | null | undefined): PastedPlace | undefined => {
   return address ? { address } : undefined;
 };
 
+const positionOf = (p: PastedPlace | undefined): Position | undefined => (p?.latitude !== undefined && p.longitude !== undefined ? { latitude: p.latitude, longitude: p.longitude } : undefined);
+const placeOf = (pos: Position | undefined, address: string | undefined): PastedPlace | undefined => (pos || address ? { ...pos, ...(address ? { address } : {}) } : undefined);
+
+/**
+ * A Google Maps link. Where the place is, most sure first: the pin in the `data=` a shared place carries
+ * (`!3d<lat>!4d<lon>`), a position searched for or routed to, the middle of an embed's map (`pb`, `!2d<lon>!3d<lat>`),
+ * and last the view (`/@lat,lon,zoom`).
+ */
 function googlePlace(u: URL): PastedPlace | undefined {
-  const parts = u.pathname.split('/').filter(Boolean);
+  const parts = u.pathname.split('/').filter(Boolean).map(decoded);
+  const data = parts.find((p) => p.startsWith('data='));
+  const pin = data ? /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(data) : null;
+  let pos: Position | undefined = pin ? pairOf(`${pin[1]},${pin[2]}`) : undefined;
   let address: string | undefined;
-  let pos: { latitude: number; longitude: number } | undefined;
-  // The place's own pin (`!3d…!4d…` in the data a shared link carries) is where it is; `@…` is where the view is.
-  const pin = /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(u.pathname + u.search);
-  if (pin) pos = pairOf(`${pin[1]},${pin[2]}`);
-  // An embed snippet's `pb` data gives the middle of its map as `!2d<longitude>!3d<latitude>`.
-  const centre = pos ? null : /!2d([+-]?\d+(?:\.\d+)?)!3d([+-]?\d+(?:\.\d+)?)/.exec(u.searchParams.get('pb') ?? '');
-  if (centre) pos = pairOf(`${centre[2]},${centre[1]}`);
-  const at = parts.find((p) => p.startsWith('@'));
-  if (!pos && at) pos = pairOf(at.slice(1).split(',').slice(0, 2).join(','));
-  const i = parts.findIndex((p) => p === 'place' || p === 'search' || p === 'dir');
-  if (i >= 0 && parts[i] !== 'dir' && parts[i + 1] && !parts[i + 1].startsWith('@') && !parts[i + 1].startsWith('data=')) {
-    const named = searched(pathText(parts[i + 1]));
-    if (named?.address) address = named.address;
-    else if (!pos && named?.latitude !== undefined) pos = { latitude: named.latitude, longitude: named.longitude! };
-  }
-  for (const key of ['q', 'query', 'destination', 'daddr', 'll', 'center', 'sll']) {
+  const i = parts.findIndex((p) => p === 'place' || p === 'search');
+  const named = i >= 0 && parts[i + 1] && !parts[i + 1].startsWith('@') && !parts[i + 1].startsWith('data=') ? searched(pathText(parts[i + 1])) : undefined;
+  address = named?.address;
+  pos ??= positionOf(named);
+  for (const key of ['q', 'query', 'destination', 'daddr']) {
     const found = searched(u.searchParams.get(key));
-    if (!found) continue;
-    if (found.address) address ??= key === 'll' || key === 'center' || key === 'sll' ? undefined : found.address;
-    else pos ??= { latitude: found.latitude!, longitude: found.longitude! };
+    address ??= found?.address;
+    pos ??= positionOf(found);
   }
-  return pos || address ? { ...pos, ...(address ? { address } : {}) } : undefined;
+  const centre = /!2d([+-]?\d+(?:\.\d+)?)!3d([+-]?\d+(?:\.\d+)?)/.exec(u.searchParams.get('pb') ?? '');
+  if (centre) pos ??= pairOf(`${centre[2]},${centre[1]}`);
+  for (const key of ['ll', 'center', 'sll']) pos ??= pairOf(u.searchParams.get(key));
+  const at = parts.find((p) => p.startsWith('@'));
+  if (at) pos ??= pairOf(at.slice(1).split(',').slice(0, 2).join(','));
+  return placeOf(pos, address);
 }
 
+/** An OpenStreetMap link: its marker, a route's end or a position searched for, else the view or an embed's box. */
 function osmPlace(u: URL): PastedPlace | undefined {
   const p = u.searchParams;
   let pos = pairOf(p.get('mlat') !== null && p.get('mlon') !== null ? `${p.get('mlat')},${p.get('mlon')}` : null) ?? pairOf(p.get('marker'));
+  const route = p.get('route');
+  if (route) pos ??= pairOf(route.split(';').pop());
+  const query = searched(p.get('query'));
+  pos ??= positionOf(query);
   // `#map=zoom/lat/lon`: where the view is, the place when nothing marks it.
   const view = /(?:^|[#&])map=\d+(?:\.\d+)?\/([^/&]+)\/([^/&]+)/.exec(u.hash);
-  if (!pos && view) pos = pairOf(`${view[1]},${view[2]}`);
-  // An embedded map with no marker shows the middle of its box.
-  const bbox = (p.get('bbox') ?? '').split(',').map((v) => finite(v.trim()));
+  if (view) pos ??= pairOf(`${view[1]},${view[2]}`);
+  // An embedded map with no marker shows the middle of its box: west, south, east and north, each given.
+  const bbox = (p.get('bbox') ?? '').split(',').map((v) => finite(v));
   if (!pos && bbox.length === 4 && bbox.every((v) => v !== undefined)) {
     const [west, south, east, north] = bbox as number[];
-    pos = { latitude: Number(((south + north) / 2).toFixed(6)), longitude: Number(((west + east) / 2).toFixed(6)) };
+    if (south <= north && west <= east) pos = { latitude: Number(((south + north) / 2).toFixed(6)), longitude: Number(((west + east) / 2).toFixed(6)) };
   }
-  if (!pos) {
-    const route = p.get('route');
-    const to = route ? route.split(';').pop() : undefined;
-    pos = pairOf(to);
-  }
-  const query = searched(p.get('query'));
-  if (!pos && query?.latitude !== undefined) pos = { latitude: query.latitude, longitude: query.longitude! };
-  const address = query?.address;
-  return pos || address ? { ...pos, ...(address ? { address } : {}) } : undefined;
+  return placeOf(pos, query?.address);
 }
 
-function appleOrBingPlace(u: URL): PastedPlace | undefined {
+/** An Apple Maps link: `coordinate=`, `ll=` or a position searched for, and its address or search. */
+function applePlace(u: URL): PastedPlace | undefined {
   const p = u.searchParams;
-  const pos = pairOf(p.get('ll')) ?? pairOf(p.get('cp')?.replace('~', ',')) ?? pairOf(p.get('sll')) ?? pairOf(p.get('daddr'));
-  const words = searched(p.get('address') ?? p.get('q') ?? p.get('daddr') ?? p.get('where1'));
-  const address = words?.address;
-  const at = pos ?? (words?.latitude !== undefined ? { latitude: words.latitude, longitude: words.longitude! } : undefined);
-  return at || address ? { ...at, ...(address ? { address } : {}) } : undefined;
+  const words = searched(p.get('address') ?? p.get('q') ?? p.get('daddr'));
+  const pos = pairOf(p.get('coordinate')) ?? pairOf(p.get('ll')) ?? positionOf(words) ?? pairOf(p.get('daddr')) ?? pairOf(p.get('sll'));
+  return placeOf(pos, words?.address);
 }
 
-/** The link in a pasted `<iframe>` snippet, or the text as it is. */
-function frameSource(text: string): string {
-  if (!/^<iframe[\s>]/i.test(text)) return text;
-  const m = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(text);
-  return m ? unescapeHtml((m[1] ?? m[2] ?? m[3] ?? '').trim()) : '';
+/** A Bing Maps link: a pushpin (`sp=point.lat_lon_name`), else the centre (`cp=lat~lon`), and its search. */
+function bingPlace(u: URL): PastedPlace | undefined {
+  const p = u.searchParams;
+  const point = /(?:^|~)point\.([+-]?[\d.]+)_([+-]?[\d.]+)/.exec(p.get('sp') ?? '');
+  const words = searched(p.get('q') ?? p.get('where1'));
+  const pos = (point ? pairOf(`${point[1]},${point[2]}`) : undefined) ?? positionOf(words) ?? pairOf(p.get('cp')?.replace('~', ','));
+  return placeOf(pos, words?.address);
 }
+
+/** The `src` of a pasted `<iframe>` snippet's opening tag (an attribute named so, never text inside another), or ''. */
+function frameSource(text: string): string {
+  const tag = /^<iframe\b([^>]*)>?/i.exec(text)?.[1] ?? '';
+  for (const m of tag.matchAll(/([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g)) {
+    if (m[1].toLowerCase() === 'src') return unescapeHtml((m[2] ?? m[3] ?? m[4] ?? '').trim());
+  }
+  return '';
+}
+
+/** Google's own hosts: google.com, google.co.uk, google.com.au, google.de, and maps.google on any of them. */
+const GOOGLE_HOST = /^(?:maps\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
 
 /** Reads a pasted map link, embed snippet or coordinate pair (see `PastedPlace`). */
 export function readPastedPlace(raw: unknown): PastedPlaceRead {
@@ -294,8 +320,11 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
     const pos = pairOf(geo[1]);
     return pos ? { status: 'place', place: pos } : { status: 'none' };
   }
-  const frame = /^<iframe[\s>]/i.test(text);
-  const src = frameSource(text);
+  const frame = /^<iframe\b/i.test(text);
+  const src = frame ? frameSource(text) : text;
+  // A link written without its scheme counts only when it names a map's own host.
+  const schemed = /^https?:\/\//i.test(src) || src.startsWith('//');
+  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo)\.[a-z.]+\//i.test(src)) return { status: 'none' };
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(src) ? src : src.startsWith('//') ? `https:${src}` : `https://${src}`);
@@ -303,14 +332,12 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
     return frame ? { status: 'refused', message: 'This embed snippet has no map address in it.' } : { status: 'none' };
   }
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || (!frame && !/^https?:\/\//i.test(src) && !/^(?:www\.)?(?:[a-z0-9-]+\.)*(?:google|openstreetmap|osm|apple|bing|goo)\./i.test(src))) return { status: 'none' };
-  if (SHORT_LINK.test(host) || (host === 'goo.gl' && u.pathname.startsWith('/maps'))) {
-    return { status: 'refused', message: 'A short map link does not say where the place is. Open it in a browser and copy the address from the address bar, or paste the latitude and longitude.' };
-  }
+  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && u.pathname.startsWith('/maps')) || (host === 'osm.org' && u.pathname.startsWith('/go/'))) return { status: 'refused', message: SHORT_LINK };
   let place: PastedPlace | undefined;
-  if (/^(?:maps\.)?google\.[a-z.]+$/.test(host) && (host.startsWith('maps.') || u.pathname.startsWith('/maps'))) place = googlePlace(u);
-  else if (host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org')) place = osmPlace(u);
-  else if (host === 'maps.apple.com' || (host === 'bing.com' && u.pathname.startsWith('/maps'))) place = appleOrBingPlace(u);
+  if (GOOGLE_HOST.test(host) && (host.startsWith('maps.') || u.pathname === '/maps' || u.pathname.startsWith('/maps/'))) place = googlePlace(u);
+  else if (host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org') || host === 'osm.org') place = osmPlace(u);
+  else if (host === 'maps.apple.com' || host === 'maps.apple') place = applePlace(u);
+  else if (host === 'bing.com' && (u.pathname === '/maps' || u.pathname.startsWith('/maps/'))) place = bingPlace(u);
   else return frame ? { status: 'refused', message: 'This embed snippet is not a Google Maps or OpenStreetMap map.' } : { status: 'none' };
   return place ? { status: 'place', place } : { status: 'refused', message: 'This map link does not say where the place is. Copy the link while the map shows the place, or paste its latitude and longitude.' };
 }
@@ -332,8 +359,11 @@ export function pastedMapProps(text: unknown, props: Record<string, unknown>, in
   if (read.status === 'none') return null;
   if (read.status === 'refused') return { problem: read.message };
   const { latitude, longitude, address } = read.place;
+  // Two whole numbers typed into the address (“021 123”) are more likely part of one than a position.
+  if (into === 'address' && typeof text === 'string' && !address && !/\./.test(text) && !/^(?:<|geo:|https?:|\/\/|www\.)/i.test(text.trim())) return null;
   const out: Partial<Record<MapPlaceProp, string>> = {};
   const coords = latitude !== undefined && longitude !== undefined;
+  if (coords && (Math.abs(latitude) > MAX_LAT || Math.abs(longitude) > MAX_LON)) return { problem: `That place is off the map: a map shows latitudes from -${MAX_LAT} to ${MAX_LAT} and longitudes from -${MAX_LON} to ${MAX_LON}.` };
   if (coords) {
     out.latitude = coordinateText(latitude);
     out.longitude = coordinateText(longitude);

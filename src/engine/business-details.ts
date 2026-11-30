@@ -25,7 +25,7 @@ import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
-import { MAP_PLACE_PROPS, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
+import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
 import { allTrees, displayName } from './tree';
 import { clone } from './install';
@@ -331,15 +331,25 @@ const hasPlace = (t: Texts) => !!(t.address || t.latitude);
 /** Whether the site's place differs between `a` and `b`: its address or its map position. */
 const placeChanged = (a: Texts, b: Texts) => (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
 
+/** Whether the design's place field takes `value`: a text field that holds it. */
+const takes = (def: ComponentDefinition, prop: MapPlaceProp, value: string) => {
+  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  return schema?.type === 'string' && value.length <= (schema.maxLength ?? DEFAULT_TEXT_MAX);
+};
+
 /**
  * The writes that give a map placement following the site's place the site's `after`: its address on one line and its
- * coordinates, each that the site has. One the site no longer has is left as the map shows it.
+ * coordinates, each that the site has and the design's field takes. One the site no longer has is left as the map
+ * shows it, and so is a position past the north or south edge of a web map, which no map can show.
  */
-function mapWrites(owner: OwnerRef, node: InstanceNode, shown: Record<MapPlaceProp, unknown>, after: Texts): Write[] {
+function mapWrites(def: ComponentDefinition, owner: OwnerRef, node: InstanceNode, shown: Record<MapPlaceProp, unknown>, after: Texts): Write[] {
   const out: Write[] = [];
-  if (after.address && !(typeof shown.address === 'string' && oneLine(shown.address) === oneLine(after.address))) out.push({ owner, node, prop: 'address', value: oneLine(after.address) });
-  if (after.latitude && after.longitude && (coordOf(shown.latitude) !== after.latitude || coordOf(shown.longitude) !== after.longitude)) {
-    out.push({ owner, node, prop: 'latitude', value: after.latitude }, { owner, node, prop: 'longitude', value: after.longitude });
+  const address = after.address ? oneLine(after.address) : '';
+  if (address && takes(def, 'address', address) && !(typeof shown.address === 'string' && oneLine(shown.address) === address)) out.push({ owner, node, prop: 'address', value: address });
+  const { latitude, longitude } = after;
+  const onMap = !!latitude && !!longitude && Math.abs(Number(latitude)) <= MAX_LAT && takes(def, 'latitude', latitude) && takes(def, 'longitude', longitude);
+  if (onMap && (coordOf(shown.latitude) !== latitude || coordOf(shown.longitude) !== longitude)) {
+    out.push({ owner, node, prop: 'latitude', value: latitude }, { owner, node, prop: 'longitude', value: longitude });
   }
   return out;
 }
@@ -442,29 +452,35 @@ function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { o
   const moved = !!place && placeChanged(place.before, place.after);
   if (!swaps.length && !moved) return plan;
   const routing = formDestinationLookup(state);
+  // A part of the site's place cleared (its address, or its position) leaves every map where it is, as with any
+  // detail cleared: each keeps the place it shows, as its own from then on.
+  const cleared = !!place && ((!!place.before.address && !place.after.address) || (!!place.before.latitude && !place.after.latitude));
   for (const { owner, where, node } of nodesOf(state, only)) {
+    // One set of kept values per placement, which the map's place and its texts both change.
+    const kept = keptOf(node);
+    let keepsChanged = false;
     // A map showing the site's place moves with it (#2124).
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-    if (moved && def && isMap(def)) {
+    if (moved && !cleared && def && isMap(def)) {
       const shown = mapShown(def, node);
-      const kept = keptOf(node);
       const blank = MAP_PLACE_PROPS.every((k) => blankText(shown[k]));
       if (keepsPlace(kept)) {
         // Its own place, the site's until now: kept, and the site's again only while they still match.
         if (!mapFollows(shown, place!.after)) {
           for (const k of MAP_KEEPS) kept.delete(k);
-          plan.keeps.push({ node, keys: kept });
+          keepsChanged = true;
         }
-      } else if (mapFollows(shown, place!.before)) plan.writes.push(...mapWrites(owner, node, shown, place!.after));
+      } else if (mapFollows(shown, place!.before)) plan.writes.push(...mapWrites(def, owner, node, shown, place!.after));
       else if (!blank && hasPlace(place!.before) && mapFollows(shown, place!.after)) {
         // A place of the author's own that the site's new one happens to match stays the author's.
         for (const k of MAP_KEEPS) kept.add(k);
-        plan.keeps.push({ node, keys: kept });
+        keepsChanged = true;
       }
     }
-    if (!swaps.length) continue;
-    const kept = keptOf(node);
-    let keepsChanged = false;
+    if (!swaps.length) {
+      if (keepsChanged) plan.keeps.push({ node, keys: kept });
+      continue;
+    }
     const refused: { problem?: string } = {};
     const writes = visitNode(state, owner, node, (spot) => {
       if (refused.problem) return undefined;
@@ -572,7 +588,7 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   if (def && isMap(def) && !MAP_PLACE_PROPS.some((k) => Object.hasOwn(given, k))) {
     const shown = mapShown(def, node);
-    if (mapFollows(shown, {})) commit({ writes: mapWrites(owner, node, shown, site), keeps: [] });
+    if (mapFollows(shown, {})) commit({ writes: mapWrites(def, owner, node, shown, site), keeps: [] });
   }
   const all = BUSINESS_DETAILS.filter((d) => site[d]).map((d): DetailSwap => ({ detail: d, from: [SAMPLES[d]], to: site[d]!, keepOwn: false }));
   if (!all.length) return;
