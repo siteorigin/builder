@@ -12,9 +12,9 @@
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { iconTokenPlaces, iconTokens } from './image-uses';
 import type { AssetRecord, ComponentDefinition, GraphNode, OwnerRef, ProjectState, TextStyleValue, TokenDef, TokenGroup, TokenValue } from '@shared/types';
-import { COMPONENT_CATEGORIES, SCHEMA_VERSION } from '@shared/types';
-import { COMPONENT_PACKAGE_FORMAT, COMPONENT_PACKAGE_VERSION, MAX_PACKAGE_DEFINITIONS, MAX_PACKAGE_FONTS, PACKAGE_IMAGE_MIMES, PackageError, type ComponentPackage, type PackageToken } from '@shared/component-package';
-import { LATEST_SCHEMA_VERSION, definitionHash, migrateProject, newestDocumentVersion } from '@shared/migrations';
+import { COMPONENT_CATEGORIES } from '@shared/types';
+import { COMPONENT_PACKAGE_FORMAT, COMPONENT_PACKAGE_VERSION, MAX_PACKAGE_DEFINITIONS, MAX_PACKAGE_FONTS, PACKAGE_IMAGE_MIMES, type ComponentPackage, type PackageToken } from '@shared/component-package';
+import { definitionHash } from '@shared/definition-hash';
 import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
 import { darkValue, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { normalizeColorText } from '@shared/color-names';
@@ -419,33 +419,6 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
 // Reading a package
 // ---------------------------------------------------------------------------
 
-/**
- * A package's definitions in the current document format, migrated together (a migration of one may read another).
- * Throws a PackageError for one saved by a newer version, or one that can't be brought up to date.
- */
-export function migratePackage(pkg: ComponentPackage): ComponentPackage {
-  const v = LATEST_SCHEMA_VERSION;
-  // Only the definitions are older documents: everything around them is current, so no migration touches it.
-  const work = {
-    manifest: { schemaVersion: v },
-    site: { schemaVersion: v },
-    pages: {},
-    components: Object.fromEntries(pkg.definitions.map((d) => [d.id, clone(d)])),
-    tokens: { schemaVersion: v, overrides: {}, custom: [] },
-    assets: { schemaVersion: v, assets: {} },
-    themeLock: { schemaVersion: v, theme: { id: '', version: '' }, components: {} },
-    collections: {}
-  } as unknown as ProjectState;
-  if (newestDocumentVersion(work) > v) throw new PackageError('This component package can’t be imported: it was made by a newer version of SiteOrigin Builder. Update the app to import it.');
-  let migrated: ProjectState;
-  try {
-    migrated = migrateProject(work)?.state ?? work;
-  } catch (e) {
-    throw new PackageError(`This component package can’t be imported: its components could not be brought up to date (${(e as Error).message}).`);
-  }
-  return { ...pkg, definitions: pkg.definitions.map((d) => migrated.components[d.id]) };
-}
-
 // ---------------------------------------------------------------------------
 // Import
 // ---------------------------------------------------------------------------
@@ -454,7 +427,7 @@ export function migratePackage(pkg: ComponentPackage): ComponentPackage {
 export interface ComponentImport {
   /** Names this import in its `component.import` operation. */
   id: string;
-  /** The package, in the current document format (see migratePackage). */
+  /** The package, as decodeComponentPackage read it. */
   pkg: ComponentPackage;
   /** The library asset each of the package's images is now, by the package's image ID. */
   images: Record<string, string>;
@@ -1057,7 +1030,6 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     // An update keeps the name the component has here, which may be one its author chose.
     if (target && id === target.id) def.name = target.name;
     def.owner = 'project';
-    def.schemaVersion = SCHEMA_VERSION;
     if (!(COMPONENT_CATEGORIES as readonly string[]).includes(def.category)) def.category = 'custom';
     landed.push(def);
   }

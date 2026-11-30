@@ -64,7 +64,7 @@ const { copyProjectSource } = await import('../../src/main/export');
 const { HERO, SECTION, heroDesign, sectionDesign } = await import('./fixtures/live-copy-editor-designs');
 const { installComponent } = await import('@engine/install');
 const { catalogueComponent } = await import('@catalogue/index');
-const { definitionHash } = await import('@shared/migrations');
+const { definitionHash } = await import('@shared/definition-hash');
 
 let relay: Relay;
 let vite: Server;

@@ -8,7 +8,7 @@ import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';
 import { SCHEMA_VERSION } from '@shared/types';
-import { migrateProject, newestDocumentVersion, type MigrationResult } from '@shared/migrations';
+import { formatRefusal, isOtherFormat } from '@shared/format';
 import { inBatches, readIfExists, safeJoin, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
@@ -256,7 +256,7 @@ export interface DamagedFile {
 }
 
 export class ProjectFormatError extends Error {
-  constructor(message: string, public readonly readOnly = false, public readonly damaged?: DamagedFile) {
+  constructor(message: string, public readonly damaged?: DamagedFile) {
     super(message);
   }
 }
@@ -269,7 +269,7 @@ export const couldNotRead = (rel: string, why: string) => `Could not read ${rel}
 
 /** A stop at one file: `message` is that sentence unless the file's own check words it. */
 function damagedFile(file: string, message: string, reason = message): ProjectFormatError {
-  return new ProjectFormatError(message, false, { file, reason });
+  return new ProjectFormatError(message, { file, reason });
 }
 
 /** A file that cannot be read, for the reason `why`. */
@@ -284,11 +284,11 @@ const isDocument = (doc: unknown) => !!doc && typeof doc === 'object' && !Array.
 export type DocReader = (abs: string, rel: string) => Promise<string | null>;
 
 /**
- * The newest format any canonical document on disk declares, skipping documents that cannot be read. Reading the
- * project stops at its first broken document, so a newer one later in the folder needs this to be seen at all. `read`
- * reads each document (the session keeps what it reads for the open that follows).
+ * The first canonical document on disk declaring a format this app does not read, skipping documents that cannot be
+ * read. Reading the project stops at its first broken document, so one of another format later in the folder needs
+ * this to be seen at all. `read` reads each document (the session keeps what it reads for the open that follows).
  */
-export async function newestStoredVersion(dir: string, read: DocReader = readDoc): Promise<number> {
+export async function foreignDocument(dir: string, read: DocReader = readDoc): Promise<{ path: string; version: number } | null> {
   const paths = [MANIFEST_FILE, ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover'].map((d) => `${DOC_DIR}/${d}.json`)];
   const names = async (rel: string) => (existsSync(join(dir, rel)) ? (await fs.readdir(join(dir, rel)).catch(() => [])).sort() : []);
   for (const f of await names(`${DOC_DIR}/pages`)) if (f.endsWith('.json')) paths.push(`${DOC_DIR}/pages/${f}`);
@@ -299,20 +299,29 @@ export async function newestStoredVersion(dir: string, read: DocReader = readDoc
     for (const f of await names(`${DOC_DIR}/collections/${c}/entries`)) if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
   }
   for (const d of await names(`${DOC_DIR}/sources`)) if (isSourceId(d)) paths.push(sourceDocPath(d));
-  // Each document is judged on its own, so they are read a few at a time, in any order.
-  const versions = await inBatches(paths, async (rel) => {
+  // Each document is judged on its own, so they are read a few at a time.
+  const found = await inBatches(paths, async (rel) => {
     try {
       const v = (JSON.parse((await read(safeJoin(dir, rel), rel)) ?? 'null') as { schemaVersion?: unknown } | null)?.schemaVersion;
-      // As the read judges them: the manifest by any number it gives (a fraction too), every other document by a
-      // whole one (anything else counts as the first format, see migrations' versionOf).
-      const counts = rel === MANIFEST_FILE ? typeof v === 'number' : Number.isInteger(v);
-      return counts ? (v as number) : 0;
+      return isOtherFormat(v) ? { path: rel, version: v } : null;
     } catch {
       // Unreadable or not a document: the normal read reports it.
-      return 0;
+      return null;
     }
   });
-  return versions.reduce((a, b) => (b > a ? b : a), 0);
+  return found.find((f) => f !== null) ?? null;
+}
+
+/** A document of another format is refused, never read as this one. */
+function refuseOtherFormat(rel: string, doc: unknown): void {
+  const v = (doc as { schemaVersion?: unknown } | null)?.schemaVersion;
+  if (isOtherFormat(v)) throw new ProjectFormatError(formatRefusal(rel, v));
+}
+
+/** As refuseOtherFormat, for a document that must also name its format: one that names none is damaged. */
+function checkFormat(rel: string, doc: unknown): void {
+  refuseOtherFormat(rel, doc);
+  if (typeof (doc as { schemaVersion?: unknown }).schemaVersion !== 'number') throw damagedFile(rel, `${rel} has no schema version.`);
 }
 
 /** A canonical document's text from the project folder, counted (src/shared/perf.ts) when it was there to read. */
@@ -332,8 +341,6 @@ export interface ReadOptions {
    * version SiteOrigin Builder holds, while the external version stays untouched on disk.
    */
   overlay?: Map<string, string | null>;
-  /** Read a project written by a newer version (for read-only inspection only). */
-  allowNewer?: boolean;
   /** Read these documents and nothing from the folder (a saved version): a document not here is absent. */
   only?: Map<string, string>;
   /**
@@ -344,36 +351,20 @@ export interface ReadOptions {
   known?: Map<string, string>;
 }
 
-/** The project in the current format. Reading never writes: a session publishes a migration itself. */
 export async function readState(dir: string, opts: ReadOptions = {}): Promise<ProjectState> {
   return (await readProject(dir, opts)).state;
 }
 
 export interface ReadProject {
   state: ProjectState;
-  /** The documents as stored, before any migration. */
-  stored: ProjectState;
-  /** The exact text each stored document was parsed from, by project-relative path. */
+  /** The exact text each document was parsed from, by project-relative path. */
   raw: Map<string, string>;
-  /** Set when the stored documents are in an older format than `state`. */
-  migration: MigrationResult | null;
 }
 
+/** The project's documents. A document of any other format stops the read: none is converted. */
 export async function readProject(dir: string, opts: ReadOptions = {}): Promise<ReadProject> {
   const raw = new Map<string, string>();
-  const stored = await readStoredState(dir, opts, raw);
-  const newest = newestDocumentVersion(stored);
-  if (newest > SCHEMA_VERSION) {
-    if (!opts.allowNewer) throw new ProjectFormatError(`This project was created by a newer version of SiteOrigin Builder (format ${newest}). Update the app to edit it.`, true);
-    return { state: stored, stored, raw, migration: null };
-  }
-  let migration: MigrationResult | null;
-  try {
-    migration = migrateProject(stored);
-  } catch (e) {
-    throw new ProjectFormatError(`This project could not be updated to the current format, so it was not changed: ${(e as Error).message}`);
-  }
-  return { state: migration?.state ?? stored, stored, raw, migration };
+  return { state: await readStoredState(dir, opts, raw), raw };
 }
 
 async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, string>): Promise<ProjectState> {
@@ -406,9 +397,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json is not valid JSON, so the project was not opened. If it was copied or downloaded, it may be incomplete: replace it with a complete copy, or choose another project. The folder was not changed.', couldNotRead(MANIFEST_FILE, NOT_JSON));
   }
   if (!isDocument(manifest)) throw unreadable(MANIFEST_FILE, NOT_A_DOCUMENT);
-  if (typeof manifest.schemaVersion !== 'number') throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json has no schema version.');
-  if (manifest.schemaVersion > SCHEMA_VERSION && !opts.allowNewer)
-    throw new ProjectFormatError(`This project was created by a newer version of SiteOrigin Builder (format ${manifest.schemaVersion}). Update the app to edit it.`, true);
+  checkFormat(MANIFEST_FILE, manifest);
   if (!isSafeId(manifest.projectId)) throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json has an invalid project ID.');
   // `unchecked`: whatever the file holds, for a document whose own check says what is wrong with it.
   const load = async <T>(rel: string, unchecked = false): Promise<T> => {
@@ -426,6 +415,9 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       throw unreadable(rel, NOT_JSON);
     }
     if (!unchecked && !isDocument(doc)) throw unreadable(rel, NOT_A_DOCUMENT);
+    // Judged before anything reads its shape, which another format may not share.
+    if (!unchecked) checkFormat(rel, doc);
+    else refuseOtherFormat(rel, doc);
     return doc as T;
   };
   const site = await load<SiteDoc>(`${DOC_DIR}/site.json`);
@@ -508,7 +500,9 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     // A folder left behind by an interrupted delete holds no settings.
     if (!exists(path)) continue;
     if (!isSourceId(d)) throw new ProjectFormatError(`${DOC_DIR}/sources/${d} is not a valid source folder name (use lowercase letters, numbers and single hyphens).`);
-    const doc = sourceDoc(await loadQuiet(text, path), path, d);
+    const stored = await loadQuiet(text, path);
+    refuseOtherFormat(path, stored);
+    const doc = sourceDoc(stored, path, d);
     if (doc.converter?.code !== undefined) throw damagedFile(path, `${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
     if (doc.converter) {
       const code = await text(converterDocPath(d)).catch(() => {
@@ -555,6 +549,7 @@ function tasksDoc(doc: unknown): ProjectTasksDoc {
 /** A stored handover note (#2406), checked: its note is text, or the project is not read. Kept as stored. */
 function handoverDoc(doc: unknown): ProjectHandoverDoc {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc) || typeof (doc as { note?: unknown }).note !== 'string') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} is not a handover note. Restore it from a copy, or remove it.`);
+  if (typeof (doc as { schemaVersion?: unknown }).schemaVersion !== 'number') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} has no schema version. Restore it from a copy, or remove it.`);
   return doc as ProjectHandoverDoc;
 }
 
@@ -579,6 +574,7 @@ function sourceDoc(doc: unknown, path: string, folder: string): SourceDoc {
 function briefDoc(doc: unknown): ProjectBriefDoc {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} is not a project brief. Restore it from a copy, or remove it to start the brief afresh.`);
   const d = doc as Record<string, unknown>;
+  if (typeof d.schemaVersion !== 'number') throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has no schema version. Restore it from a copy, or remove it to start the brief afresh.`);
   for (const f of BRIEF_FIELDS) if (d[f] !== undefined && typeof d[f] !== 'string') throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
   return d as unknown as ProjectBriefDoc;
 }

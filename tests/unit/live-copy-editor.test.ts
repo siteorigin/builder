@@ -18,7 +18,7 @@ import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
 import { SHIPPED_COPY, shippedHashes } from '@engine/shipped-copy';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { normalizePropSchema } from '@engine/schema';
 import { FOUNDATION_AUTHOR, ROOT, restorePacks } from './fixtures/packs';
 import { HERO, SECTION, heroDesign, sectionDesign } from './fixtures/live-copy-editor-designs';

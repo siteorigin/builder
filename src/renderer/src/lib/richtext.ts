@@ -6,10 +6,10 @@
  * RichDomNode), and this module turns it back into blocks. Marks are independent, so text can be bold and italic
  * at once, and an asterisk is just a character. Links are read back by destination, so a page link keeps its ID.
  */
-import type { ComponentDefinition, GraphNode, LinkValue, ProjectState, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
+import type { ComponentDefinition, LinkValue, ProjectState, PropSchema, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { codeTakesBlocks, designCalled } from '@generator/index';
-import { asParagraphList, isImageBlock, isListBlock, isTextBlock, mapRuns, sameRichText, spanRuns, toRichText } from '@shared/richtext';
+import { isImageBlock, mapRuns, spanRuns, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
@@ -85,31 +85,6 @@ export function richDom(v: unknown): RichDomNode[] | null {
   return list(v, 0) ? (v as RichDomNode[]) : null;
 }
 
-/**
- * For each edited item, the unchanged item it is (the longest run of items kept in order), or -1 for one that changed
- * or is new. An edit is at most a few hundred items, so the table stays small.
- */
-function alignItems(before: string[], after: string[]): number[] {
-  const n = before.length;
-  const m = after.length;
-  const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = before[i] === after[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const out = new Array<number>(m).fill(-1);
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (before[i] === after[j]) out[j++] = i++;
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
-    else j++;
-  }
-  return out;
-}
-
-/**
- * What an inline edit of rich text stores. A node that lists paragraphs it shares with places showing them as
- * paragraphs (`paragraphList`) is edited as that list; when the text held paragraphs, each item goes back to what it
- * was (a paragraph, or an item of its list), so neither those places nor an edit that changes nothing see a
- * different kind of block. Unchanged items are found by their words, in order; a changed one takes the kind of the
- * item in its place while the edit keeps the number of items, and is a paragraph otherwise.
- */
 /**
  * `next`, text edited on the page, with the links of `before` (the text as stored) that the page shows as words alone
  * put back on those words (#2278): a link to an entry with no page of its own, or to a term's archive while no
@@ -225,45 +200,4 @@ export function keepUnshownLinks(before: unknown, next: RichText, shown: (link: 
           });
         })
   );
-}
-
-export function storedEdit(node: GraphNode | undefined, current: unknown, next: string | RichText): string | RichText {
-  const kind = node?.kind === 'text' && node.rich ? node.paragraphList : undefined;
-  if (!kind || !Array.isArray(next)) return next;
-  const shown = toRichText(current);
-  // Shown as written: what was edited is what is stored.
-  if (sameRichText(asParagraphList(shown, kind), shown)) return next;
-  if (!next.length || !next.every((b) => b.type === kind && isListBlock(b))) return next;
-  const items = next.flatMap((b) => (b as RichListBlock).items);
-  const before = shown.flatMap((b) => (isListBlock(b) ? b.items.map((spans) => ({ spans, item: true })) : isTextBlock(b) ? [{ spans: b.spans, item: false }] : []));
-  const keys = before.map((b) => JSON.stringify(b.spans));
-  const itemKeys = items.map((spans) => JSON.stringify(spans));
-  const matched = alignItems(keys, itemKeys);
-  // An item moved past others (Move item up or down) is still the item it was: what the run in order left
-  // unmatched is matched by its words before anything falls back to the kind of the item in its place.
-  const used = new Set(matched.filter((m) => m >= 0));
-  const byWords = (sp: RichSpan[]) => sp.map((x) => x.text).join('');
-  // First by their spans, then by their words alone (an item moved and then linked or made bold keeps its words).
-  for (const same of [(i: number, j: number) => keys[i] === itemKeys[j], (i: number, j: number) => byWords(before[i].spans) === byWords(items[j])])
-    matched.forEach((m, j) => {
-      if (m >= 0) return;
-      const k = keys.findIndex((_, i) => !used.has(i) && same(i, j));
-      if (k < 0) return;
-      matched[j] = k;
-      used.add(k);
-    });
-  // While the edit keeps the number of items, a changed one is the item it replaced: the items still unmatched on
-  // each side are paired in order (one moved and then changed is still the item that moved).
-  const spare = before.flatMap((b, i) => (used.has(i) ? [] : [b.item]));
-  let nextSpare = 0;
-  const out: RichBlock[] = [];
-  items.forEach((spans, i) => {
-    const found = matched[i];
-    const item = found >= 0 ? before[found].item : before.length === items.length && !!spare[nextSpare++];
-    const last = out[out.length - 1];
-    if (!item) out.push({ type: 'p', spans });
-    else if (last && last.type === kind && isListBlock(last)) last.items.push(spans);
-    else out.push({ type: kind, items: [spans] });
-  });
-  return out;
 }

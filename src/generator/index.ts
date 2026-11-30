@@ -103,9 +103,9 @@ import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorT
 import { stableHash } from '@shared/ids';
 import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { linkQuery, isImageBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan } from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
-import { linkRels, relAttribute, withAuthoredRel } from '@shared/link-rel';
+import { linkRels, relAttribute } from '@shared/link-rel';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -258,7 +258,7 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
+const INTERNAL_LOCALS = new Set(['className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
@@ -1366,32 +1366,6 @@ export function nodeAxes(def: ComponentDefinition, nodeId: string): string[] {
   if (nodeId === def.tree?.rootIds[0]) return [];
   return axesOf(def).flatMap(([axis, a]) => (Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId)) ? [axis] : []));
 }
-/**
- * Code converted before conversions carried their own CSS still uses the definition's one-class-per-variant names.
- * In a cached run it is worked out once for the project's own definitions, so editing a code component reaches only
- * the definitions whose answer changes; otherwise, and for a definition made from outside the project (a converted
- * copy), each definition is looked up on its own.
- */
-function usesLegacyVariantClass(state: ProjectState, def: ComponentDefinition): boolean {
-  if (isTracked(state) && state.components[def.id] === def) return derived(state, 'legacyVariantClass', legacyVariantClassUsers).includes(def.id);
-  return legacyVariantClassUser(state, def);
-}
-const legacyVariantClassUsers = (state: ProjectState) => sortedDefs(state).flatMap((def) => (legacyVariantClassUser(state, def) ? [def.id] : []));
-function legacyVariantClassUser(state: ProjectState, def: ComponentDefinition): boolean {
-  const prefix = `so-${defKey(def.id)}--`;
-  // A design's own file converted to code (`generatedFrom`) names the classes of today's format, as the design does.
-  return Object.values(state.components).some((d) => d.id !== def.id && d.kind === 'code' && !d.generatedFrom && !!d.source?.includes(prefix));
-}
-/** Code converted in the first format still places this component with a single `variant` attribute. */
-function hasLegacyVariantCaller(state: ProjectState, def: ComponentDefinition): boolean {
-  if (isTracked(state) && state.components[def.id] === def) return derived(state, 'legacyVariantCaller', legacyVariantCallees).includes(def.id);
-  return legacyVariantCallee(state, def);
-}
-const legacyVariantCallees = (state: ProjectState) => sortedDefs(state).flatMap((def) => (legacyVariantCallee(state, def) ? [def.id] : []));
-function legacyVariantCallee(state: ProjectState, def: ComponentDefinition): boolean {
-  const file = `/${defFile(def).split('/').pop()}`;
-  return Object.values(state.components).some((d) => d.id !== def.id && d.kind === 'code' && !d.generatedFrom && !!d.source?.includes(file) && /\bvariant=/.test(d.source));
-}
 /** The prop a design's generated file receives an axis's selected option through. */
 export const variantProp = (axis: string) => `variant_${safeIdent(axis)}`;
 export function overrideClass(instanceId: string, partId: string): string {
@@ -1536,18 +1510,15 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
     if (n.kind === 'instance' && n.overrides) addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
   }
   const axes = axesOf(def);
-  const legacy = usesLegacyVariantClass(state, def);
   axes.forEach(([axis, a], index) => {
     for (const vid of Object.keys(a.options).sort()) {
       const v = a.options[vid];
-      const vc = legacy ? `:is(.${variantClass(def, axis, vid)}, .so-${defKey(def.id)}--${vid})` : `.${variantClass(def, axis, vid)}`;
+      const vc = `.${variantClass(def, axis, vid)}`;
       for (const nid of Object.keys(v.styles ?? {}).sort()) {
         // Styles for a node the tree no longer has match nothing, and a stray key must never reach a selector.
         if (!Object.hasOwn(def.tree!.nodes, nid)) continue;
-        const rootId = def.tree!.rootIds[0];
         // The option's class and the node's, on the node itself: variant rules beat node rules and lose to overrides.
-        // First-format code's one-class names are only ever on a root.
-        const sel = nid === rootId ? `${vc}.${nodeClass(def, nid)}` : `.${variantClass(def, axis, vid)}.${nodeClass(def, nid)}`;
+        const sel = `${vc}.${nodeClass(def, nid)}`;
         // An axis earlier in the cascade may be what hides this node, so showing it again has to undo that too.
         const earlier = axes.slice(0, index).flatMap(([, x]) => Object.values(x.options).flatMap((o) => (o.styles?.[nid] ? [o.styles[nid]] : [])));
         // No container layout is restored for an option's show (see restoreContainerLayouts): its options and the other
@@ -1555,13 +1526,6 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
         const opts = { link: def.tree!.nodes[nid]?.kind === 'link', wideColumns: true, unhide: unhider(def, nid, null, v.styles![nid], earlier), wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, nid), files), grouped: group(nid) !== null };
         const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
         addRules(rules, sel, styles, opts);
-        // First-format converted code marks only its root with the option, so its nodes are still matched through
-        // the root, except a node that carries option classes of its own: one of a placement inside it.
-        // Its state rules stay on the node's own classes: through the root they would also reach a copy nested inside.
-        if (legacy && nid !== rootId) {
-          const own = Object.keys(a.options).sort().map((o) => `.${variantClass(def, axis, o)}`).join(', ');
-          addRules(rules, `${vc} .${nodeClass(def, nid)}:not(:where(${own}))`, styles, { ...opts, stateSelector: null });
-        }
       }
     }
   });
@@ -3671,12 +3635,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
     case 'text': {
       if (node.rich) {
         useImport(ctx, 'SoRichText', `${RUNTIME_DIR}/RichText.svelte`);
-        const listed = node.paragraphList === 'check' || node.paragraphList === 'ul' ? node.paragraphList : undefined;
-        let val = isBinding(node.text) ? bindExpr(ctx, node.text) : js(listed ? asParagraphList(resolveRichText(node.text, ctx.rctx) as unknown as RichText, listed) : resolveRichText(node.text, ctx.rctx));
-        if (listed && isBinding(node.text)) {
-          useImport(ctx, '{ richList }', `${RUNTIME_DIR}/util.js`);
-          val = `richList(${val}, ${js(listed)})`;
-        }
+        const val = isBinding(node.text) ? bindExpr(ctx, node.text) : js(resolveRichText(node.text, ctx.rctx));
         // An entry's own text (its layout's `{ $entry: 'body' }`) is marked, so the article's rules reach it alone.
         const body = ctx.articleBody?.has(node.id) ? [js(ARTICLE_BODY_CLASS)] : [];
         return `${p}<SoRichText value={${val}} class=${classExpr(ctx, node, body)}${anchorAttr(ctx, node)}${ids} />`;
@@ -4675,14 +4634,7 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
       const head = key === local ? local : `${/^[a-zA-Z_$][\w$]*$/.test(key) ? key : js(key)}: ${local}`;
       return `\t\t${head} = ${propDefaultExpr(name, schema, ctx.rctx)},`;
     });
-  const legacyCaller = hasLegacyVariantCaller(state, def);
-  if (legacyCaller) propDecls.push(`\t\tvariant = undefined,`);
-  for (const [axis, a] of axesOf(def)) {
-    // A single first-format value selects its own axis and the plain option of the others.
-    const plain = Object.hasOwn(a.options, 'default') ? 'default' : a.default;
-    const fallback = legacyCaller ? `${js(Object.keys(a.options))}.includes(variant) ? variant : variant === undefined ? ${js(a.default)} : ${js(plain)}` : js(a.default);
-    propDecls.push(`\t\t${variantProp(axis)} = ${fallback},`);
-  }
+  for (const [axis, a] of axesOf(def)) propDecls.push(`\t\t${variantProp(axis)} = ${js(a.default)},`);
   for (const slotName of Object.keys(def.slots ?? {}).sort()) {
     const local = slotLocal(state, def, slotName);
     propDecls.push(local === slotIdent(slotName) ? `\t\t${local} = undefined,` : `\t\t${slotIdent(slotName)}: ${local} = undefined,`);
@@ -7054,13 +7006,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${STYLES_DIR}/${GLOBAL_CSS_FILE}`, () => file(GLOBAL_CSS_FILE, generateGlobalCss));
   for (const def of sortedDefs(state)) {
     if (def.kind === 'managed' && def.tree) put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
-    // A theme component installed before links had relationships renders them too (see withAuthoredRel).
-    else if (def.kind === 'code' && def.source) {
-      put(defFile(def), () => {
-        const source = def.owner === 'theme' ? withAuthoredRel(def.source!) : def.source!;
-        return opts.instrument ? withEmptyListCue(def, source) : source;
-      });
-    }
+    else if (def.kind === 'code' && def.source) put(defFile(def), () => (opts.instrument ? withEmptyListCue(def, def.source!) : def.source!));
   }
   // While the site declares WebMCP tools, each contact form's code that can declare one has a copy that does, which the
   // visitor's website places (see generator/webmcp.ts). Never in the editor's preview, and never with WebMCP off.

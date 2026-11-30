@@ -868,8 +868,8 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
 }
 
 /**
- * Any stored value as blocks, without failing: canonical blocks stay as they are, and strings from a document
- * written before structured rich text are read for their ** and * marks only.
+ * Any value as blocks, without failing: canonical blocks stay as they are, and strings (a default written as plain
+ * text, a hand edit) are read for their ** and * marks.
  */
 export function toRichText(v: unknown, plainAs?: RichListType): RichText {
   if (typeof v === 'string') return parseRichText(v.split(/\n{2,}/), { plainAs });
@@ -880,22 +880,6 @@ export function toRichText(v: unknown, plainAs?: RichListType): RichText {
     else if (typeof x === 'string') blocks.push(...parseRichText(x, { plainAs }));
   }
   return mergeLists(cleanBlocks(blocks));
-}
-
-/**
- * Rich text as a node with `paragraphList` shows it: one list of `kind`, whose items are the paragraphs and the
- * items of lists of that kind. Text holding anything else (a heading, a quote, another kind of list) is unchanged.
- */
-export function asParagraphList(blocks: RichText, kind: RichListType): RichText {
-  const items: RichSpan[][] = [];
-  // Lists inside list items (an article's) show as written: one list of items would lose who holds them.
-  if (blocks.some((b) => isListBlock(b) && b.depth)) return blocks;
-  for (const b of blocks) {
-    if (b.type === 'p') items.push(b.spans);
-    else if (b.type === kind && isListBlock(b)) items.push(...b.items);
-    else return blocks;
-  }
-  return items.length ? [{ type: kind, items }] : blocks;
 }
 
 /** Neighbouring lists of the same kind, at the same depth, are one list. */

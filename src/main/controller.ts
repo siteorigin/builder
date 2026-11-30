@@ -189,7 +189,7 @@ import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
 import { readRegularFile } from './packs/files';
-import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
@@ -450,7 +450,7 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
     await Promise.all([lock.discard(), pkg.discard()]);
   }
 }
-const PREVIEW_UNAVAILABLE = 'This project was made with a newer version of SiteOrigin Builder, which is needed to show its preview. Update the app to see and edit the site.';
+const PREVIEW_UNAVAILABLE = 'This project has no preview here.';
 
 /**
  * How often the open project's folder is looked for. A folder moved with a parent of it, or renamed as a whole, may tell
@@ -458,7 +458,7 @@ const PREVIEW_UNAVAILABLE = 'This project was made with a newer version of SiteO
  */
 export const FOLDER_POLL_MS = 1000;
 
-/** A project only a newer version can generate has no preview here (spec 16.6): its kind of read-only cannot be unlocked. */
+/** A project this app cannot generate (its theme is not here) has no preview: its kind of read-only cannot be unlocked. */
 function previewUnavailable(s: ProjectSession): boolean {
   return !!s.readOnly && !s.readOnly.canUnlock;
 }
@@ -552,7 +552,7 @@ export async function suggestedProjectsFolder(): Promise<string> {
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
 class AssetChanged extends Error {}
 
-/** Project health's missing-file entries; a project from a newer version may not follow this version's shapes. */
+/** Project health's missing-file entries; a hand-edited project may not follow the shapes they are worked out from. */
 function safeMissingDiagnostics(s: ProjectSession) {
   try {
     // The uses the snapshot shows, worked out once per state.
@@ -1657,7 +1657,7 @@ export class Controller {
     this.live.notesChanged();
   }
 
-  /** What the preview is doing; a project only a newer version can generate never has one. */
+  /** What the preview is doing; a project this app cannot generate never has one. */
   private runtimeStatus(): RuntimeState {
     const s = this.session;
     if (s && previewUnavailable(s)) return { state: 'unavailable', message: s.readOnly?.preview ?? PREVIEW_UNAVAILABLE };
@@ -2226,9 +2226,9 @@ export class Controller {
       }
     } catch (e) {
       trace('open', `could not be read after ${Date.now() - began}ms: ${(e as Error)?.constructor?.name ?? 'Error'}: ${traced(e)}`);
-      // A newer format, or a project another app is editing, opens for inspection instead (spec 16.6, 18.1).
+      // A project another app is editing, or whose theme is not here, opens for inspection instead (spec 16.6, 18.1).
       const locked = e instanceof ProjectLockedError;
-      if (locked || (e instanceof ProjectFormatError && e.readOnly)) {
+      if (locked || e instanceof ThemeUnavailableError) {
         try {
           session = await ProjectSession.openReadOnly(dir, {
             reason: locked
@@ -2239,8 +2239,7 @@ export class Controller {
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
           });
         } catch (again) {
-          // Behind another app's lock, a damaged file is what really stops the project opening. A newer version's project
-          // keeps its own reason: a file this version cannot read may be sound to that one.
+          // Behind another app's lock, a damaged file is what really stops the project opening.
           if (locked && again instanceof ProjectFormatError && again.damaged) return this.damagedProject(dir, again.damaged, inFolder(again.message, dir));
           return { ok: false, message: inFolder(e.message, dir) };
         }
@@ -2733,7 +2732,7 @@ export class Controller {
    * Welcome's pointer or keyboard focus came to rest on a recent project's card (#1767), or (null) left the cards: that
    * project's preview starts now, so that opening it takes over a server already starting or ready. One at a time: a
    * project pointed at next replaces it. Only a project whose open would start its preview without asking anything:
-   * trusted, its website tools set up, its folder there and servable, not from a newer version, nothing to recover, and
+   * trusted, its website tools set up, its folder there and servable, of the current format, nothing to recover, and
    * no lock on it. Nothing of the project is changed for it (no recovery, publication or install); its lock is taken
    * only while the server runs, and let go once the server's process has exited.
    */
@@ -5345,9 +5344,6 @@ export class Controller {
     if (!def || def.owner !== 'project' || def.category === 'shell') return { ok: false, message: 'That component is no longer in this project.' };
     try {
       const { text, notes, pkg } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
-      // Only a package this app can bring up to date and import is kept (a project from a newer app, opened read-only,
-      // could make one it can't), so a saved copy never replaces a working one with one that won't insert.
-      migratePackage(pkg);
       // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
       // nothing: the copy saved before stays.
       const wanted = stillWanted ? () => stillWanted() && !!this.openedAs(opening) : undefined;
@@ -9884,7 +9880,7 @@ export function isInside(dir: string, path: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** Asset usage counts; a project from a newer version (read-only) may not have shapes this version can count. */
+/** Asset usage counts; a project open read-only may hold shapes that cannot be counted. */
 function safeUsages(s: ProjectSession): Record<string, number> {
   try {
     return s.assetUsages();

@@ -42,7 +42,7 @@ vi.mock('@engine/theme-updates', async (load) => {
 
 const { createStarterState } = await import('@catalogue/starters');
 const { getTheme } = await import('@catalogue/index');
-const { definitionHash } = await import('@shared/migrations');
+const { definitionHash } = await import('@shared/definition-hash');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { adviceValidation, validateState } = await import('@engine/validate');
 const { applyOperations } = await import('@engine/apply');

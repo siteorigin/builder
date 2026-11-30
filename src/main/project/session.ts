@@ -19,7 +19,7 @@ import type { ApplyResult, EditBatch, EditOperation, ToolError, ToolErrorCode } 
 import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
 import { axesOf, choicesLost } from '@shared/variants';
-import { AXES_FORMAT, formatOf } from '@shared/migrations';
+import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, assetUsages, captureClipboard, convertEditedDesign, walkOperations, type Clipboard } from '@engine/apply';
 import { frozen } from '@engine/draft';
 import { clone } from '@engine/install';
@@ -71,7 +71,7 @@ import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } fro
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
+import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
@@ -470,13 +470,13 @@ export interface LockOwner {
 /** The project's theme pack is not available here, so it opens read-only (see themePinProblem). */
 export class ThemeUnavailableError extends ProjectFormatError {
   constructor(message: string) {
-    super(message, true);
+    super(message);
   }
 }
 
 export interface ReadOnlyInfo {
   reason: string;
-  /** Why there is no preview, when it is not that a newer app made the project. */
+  /** Why there is no preview, when the project cannot be unlocked and so has none. */
   preview?: string;
   /** The lock may belong to a crashed or unreachable app; the user can take it over. */
   canUnlock: boolean;
@@ -543,8 +543,8 @@ export interface PendingNotes {
 }
 
 interface HistoryFile {
-  /** The document format of the versions these entries restore. Absent in the first format. */
-  schemaVersion?: number;
+  /** The document format of the versions these entries restore. */
+  schemaVersion: number;
   entries: HistoryEntry[];
   /** Number of entries currently applied (entries beyond this are redoable). */
   cursor: number;
@@ -1127,22 +1127,18 @@ export class ProjectSession extends EventEmitter {
   private idempotency = new Map<string, { fingerprint: string; result: ApplyResult }>();
   /** What the user allowed of AI batches that change where a contact form sends, and what they may yet be asked (#1129). */
   private routingGrants = new FormRoutingGrants();
-  /** The documents were read in an older format and the update has not been stored yet. */
-  private migrationDue = false;
   /**
    * Whether the project as the app holds it is the project as its files are on disk: no document held in a conflict
-   * with its file, no format update still to store, nothing an interrupted write or restore left to tell of. A picture
+   * with its file, nothing an interrupted write or restore left to tell of. A picture
    * of its page taken now says what files it was made from, and one kept from its last opening may stand for it (#1766).
    */
   get heldAsOnDisk(): boolean {
-    return this.pending.size === 0 && !this.migrationDue && !this.migrationFailed && this.recoveryNotes.length === 0;
+    return this.pending.size === 0 && this.recoveryNotes.length === 0;
   }
   /** The project's documents as the app holds them, by project path, each as the app writes its file (#1766). */
   get heldDocs(): ReadonlyMap<string, string> {
     return this.docs;
   }
-  /** Publishing an update failed and may have left its journal, which only reopening the project can finish. */
-  private migrationFailed = false;
   /** What the editor copied most recently, newest last. Held only while this project is open; never saved. A
    *  few are kept so a paste pressed before a later copy finished still finds the copy it followed. */
   private clipboards: Clipboard[] = [];
@@ -1330,7 +1326,7 @@ export class ProjectSession extends EventEmitter {
     try {
       await assertKnownFormat(dir);
     } catch (e) {
-      return e instanceof ProjectFormatError ? 'it is from a newer version of SiteOrigin Builder' : 'its documents could not be read';
+      return e instanceof ProjectFormatError ? 'it is in another project format' : 'its documents could not be read';
     }
     return null;
   }
@@ -1346,13 +1342,13 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Open a project for inspection only (a newer format, or another app holds its lock). No lock is taken,
+   * Open a project for inspection only (another app holds its lock, or its theme is not here). No lock is taken,
    * nothing is recovered or generated, and every command that would write is refused.
    */
   static async openReadOnly(dir: string, info: ReadOnlyInfo): Promise<ProjectSession> {
     const s = new ProjectSession(dir);
     s.readOnly = info;
-    const read = await readProject(dir, { allowNewer: true });
+    const read = await readProject(dir);
     s.state = read.state;
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
@@ -1425,7 +1421,6 @@ export class ProjectSession extends EventEmitter {
     const read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() });
     s.state = read.state;
     s.noteAbsentSources(read.state, read.raw);
-    s.migrationDue = !!read.migration;
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
@@ -1474,9 +1469,7 @@ export class ProjectSession extends EventEmitter {
     const kept = keptDraftAssetsNote(await restoreDraftAssets(dir, s.state.assets.assets));
     if (kept) s.recoveryNotes.push(kept);
     startPreview?.(s);
-    // With a file in conflict the update waits: its stored version is the user's to choose first.
-    if (s.migrationDue && !s.pending.size) await s.publishMigration();
-    else if (!shown) await s.publishGenerated(false);
+    if (!shown) await s.publishGenerated(false);
     else await s.publishShown(shown);
     if (sweepLater) return;
     const sweeping = perf.span('session.open.sweep');
@@ -1502,63 +1495,6 @@ export class ProjectSession extends EventEmitter {
     } finally {
       this.conflictsBeforeOpen = null;
     }
-  }
-
-  /**
-   * Store a project read in an older format in the current one. A copy of the old documents goes to the recovery
-   * folder, then the update is published through the journal, so a crash leaves the old or new project, never a mix.
-   */
-  private async publishMigration(attempts = 3, approved?: ProjectState): Promise<void> {
-    if (this.migrationFailed) return;
-    const read = await readProject(this.dir);
-    // After a reload, only the project that reload checked is published. A file changed since is loaded, and checked,
-    // by the next reload, which updates the format then. The manifest is left out: the watcher never reloads it.
-    if (approved && !sameDocs(stateToDocs(read.state), stateToDocs(approved), MANIFEST)) return;
-    if (!read.migration) {
-      this.migrationDue = false;
-      return;
-    }
-    // The files may have changed since they were last validated.
-    const fatal = validateState(read.state).filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-    if (fatal.length) throw new ProjectFormatError(`This project's documents are inconsistent, so it was not updated to protect your site: ${fatal.slice(0, 4).map((d) => d.message).join(' ')}`);
-    const { from, to } = read.migration;
-    const backup = `migration-v${from}-to-v${to}-${Date.now()}`;
-    // The journal describes the exact bytes that were validated, however they are formatted. Saving compares them
-    // with the disk again, so a file edited since then is a conflict rather than something to overwrite.
-    const before = new Map<string, string>();
-    for (const path of stateToDocs(read.stored).keys()) {
-      const stored = read.raw.get(path);
-      if (stored !== undefined) before.set(path, stored);
-    }
-    const held = this.docs;
-    // The update is worked out from one reading of every document, and a step can read documents it does not rewrite
-    // (a page's values by its component's schema). A file changed or added while they were read (an edit the watcher
-    // has not delivered yet) would leave that reading inconsistent, so it is read again instead of published.
-    this.docs = before;
-    const unloaded = await this.unloadedEdit(new Set()).finally(() => (this.docs = held));
-    if (unloaded) {
-      if (attempts > 1) return this.publishMigration(attempts - 1, approved);
-      // After a reload, the files still changing bring another reload, which updates the format once they settle.
-      if (approved) return;
-      throw new DiskConflictError(unloaded);
-    }
-    for (const [path, stored] of before) await atomicWrite(this.local('recovery', backup, path), stored);
-    this.docs = before;
-    try {
-      await this.persist(read.state, { label: 'Update project format', history: false, source: 'system', wholeProject: true });
-    } catch (e) {
-      this.docs = held;
-      // A file changed outside the app is found before anything is written. After a reload, the change it made brings
-      // the next reload, which updates the format then; nothing is lost, so the session is not held back for it.
-      if (e instanceof DiskConflictError && approved) return;
-      this.migrationFailed = !(e instanceof DiskConflictError);
-      // Nothing more is written until the project is reopened: the save indicator says so, not that it can be retried.
-      if (this.migrationFailed) this.emit('save-failed');
-      throw e;
-    }
-    this.migrationDue = false;
-    await atomicWrite(this.local('history', 'history.json'), toJson(this.history));
-    this.recoveryNotes.push(`Updated this project to the current format. A copy of the previous version is in .siteorigin/recovery/${backup}.`);
   }
 
   private async ensureLocalDirs() {
@@ -1931,7 +1867,6 @@ export class ProjectSession extends EventEmitter {
     return this.serialize(() => this.publishing(async () => {
       if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
       if (this.activeRun) return { ok: false, message: 'Stop the AI before resolving conflicts.' };
-      if (this.migrationFailed) return { ok: false, message: 'This project could not be updated to the current format. Close and reopen it.' };
       if (this.unsettled) return { ok: false, message: UNSETTLED };
       const conflict = this.conflicts.find((c) => c.path === path);
       // A file not in conflict (settled meanwhile, by a second click or a reload, or never listed) is refused, never
@@ -1978,12 +1913,10 @@ export class ProjectSession extends EventEmitter {
         const overlay = new Map(this.pending);
         overlay.delete(path);
         let next: ProjectState;
-        let migrated: boolean;
         let raw: Map<string, string>;
         try {
           const read = await readProject(this.dir, { overlay });
           next = read.state;
-          migrated = !!read.migration;
           raw = read.raw;
         } catch (e) {
           return { ok: false, message: `The external version of ${path} could not be read, so it was not kept: ${(e as Error).message}` };
@@ -2012,12 +1945,10 @@ export class ProjectSession extends EventEmitter {
         changed = await this.diffDocs(this.docs, nextDocs);
         this.state = shareUnchanged(this.state, this.docs, next, nextDocs);
         this.docs = nextDocs;
-        this.migrationDue ||= migrated;
         this.releaseConflict(path);
         this.noteAbsentSources(next, raw);
       }
       await this.saveConflicts();
-      if (this.migrationDue && !this.pending.size) await this.publishMigration();
       // Kept, the external version is a state installed from disk; put back, SiteOrigin Builder's is the one it had.
       const changedFiles = choice === 'restore' ? await this.publishGenerated(false) : await this.publishInstalled();
       this.revision++;
@@ -2411,7 +2342,7 @@ export class ProjectSession extends EventEmitter {
     const named = paths ? [...new Set(paths)] : null;
     return this.serialize(async () => {
       if (this.activeRun) return 'busy';
-      if (this.readOnly || this.unsettled || this.migrationDue || this.migrationFailed) return 'checked';
+      if (this.readOnly || this.unsettled) return 'checked';
       const prev = this.generated.files;
       const inflight = this.generated.pending ?? {};
       const held = new Set(this.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
@@ -2530,10 +2461,9 @@ export class ProjectSession extends EventEmitter {
       return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
     }
     // Only well-formed journals for canonical documents, with verified blobs, are ever replayed.
-    if (!journal || !Array.isArray(journal.writes) || !Array.isArray(journal.deletes)) return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
-    // Checked again under the lock: a newer app may have written this journal after the check before it.
-    if (typeof journal.schemaVersion === 'number' && journal.schemaVersion > SCHEMA_VERSION)
-      throw new ProjectFormatError(`This project has an unfinished save from a newer version of SiteOrigin Builder (format ${journal.schemaVersion}). Update the app to edit it.`, true);
+    if (!journal || journal.schemaVersion !== SCHEMA_VERSION || !Array.isArray(journal.writes) || !Array.isArray(journal.deletes)) return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
+    // Checked again under the lock: another app may have written this journal after the check before it.
+    if (isOtherFormat(journal.schemaVersion)) throw foreignJournal(journal.schemaVersion);
     const allPaths = [...journal.writes, ...journal.deletes].map((e) => e?.path);
     const bad = allPaths.some((p) => typeof p !== 'string' || !isCanonicalPath(p)) || new Set(allPaths).size !== allPaths.length;
     if (bad) return keepAside('An interrupted save referred to files it should not touch, so it was set aside.');
@@ -2572,10 +2502,7 @@ export class ProjectSession extends EventEmitter {
       } catch {
         readable = false;
       }
-      // The step is evidence of the finish in any format this app reads, so one saved just before an update counts;
-      // an older one only for a completion that changes no files itself, as every completion is written.
-      const older = readableJournalHistory(journal.history) && !journal.writes.length && !journal.deletes.length;
-      const h = usableJournalHistory(journal.history) || older ? journal.history : null;
+      const h = usableJournalHistory(journal.history) ? journal.history : null;
       const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
       const docs = at >= 0 ? h!.entries[at].docs : null;
       // A step may change project files besides documents (#1974), which only an AI request's own may.
@@ -2708,20 +2635,8 @@ export class ProjectSession extends EventEmitter {
     if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
     // Held versions are recorded before the journal goes, so a second crash cannot lose them.
     await this.saveConflicts();
-    // The undo position and revision the change left, then the run it finished: all before the journal goes. Steps
-    // saved in an older format are not installed. When the saved History is of that format too, and so is dropped on
-    // reading, where the change leaves each AI step is kept in its place, not where it stood before (issue 276).
-    const historyPath = this.local('history', 'history.json');
-    if (usableJournalHistory(journal.history)) await atomicWrite(historyPath, toJson(journal.history));
-    else if (readableJournalHistory(journal.history) && olderFormat((journal.history as HistoryFile).schemaVersion)) {
-      // Only History that is surely gone or surely older is replaced: one that cannot be read is left as it is.
-      const saved = await fs.readFile(historyPath, 'utf8').then(
-        (t) => ({ absent: false, file: JSON.parse(t) as unknown }),
-        (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? { absent: true, file: null } : null)
-      ).catch(() => null);
-      const older = (f: unknown) => !!f && typeof f === 'object' && !Array.isArray(f) && Array.isArray((f as HistoryFile).entries) && olderFormat((f as HistoryFile).schemaVersion);
-      if (saved && (saved.absent || older(saved.file))) await atomicWrite(historyPath, toJson(usableHistory(journal.history)));
-    }
+    // The undo position and revision the change left, then the run it finished: all before the journal goes.
+    if (usableJournalHistory(journal.history)) await atomicWrite(this.local('history', 'history.json'), toJson(journal.history));
     if (Number.isInteger(journal.revision)) await this.writeRevision(journal.revision!);
     const finished = typeof journal.finishRun === 'string';
     if (finished) await removeDurable(marker);
@@ -2733,9 +2648,7 @@ export class ProjectSession extends EventEmitter {
       conflicts
         ? `Finished an interrupted save. ${conflicts} file(s) had been changed outside the app and were kept as they are; choose which version to keep in Project health.`
         : finished && !journal.writes.length && !journal.deletes.length
-          ? usableJournalHistory(journal.history)
-            ? 'Finished saving an AI change that was interrupted. It can be undone in one step.'
-            : 'Finished saving an AI change that was interrupted. It was saved before the app was updated, so it cannot be undone.'
+          ? 'Finished saving an AI change that was interrupted. It can be undone in one step.'
           : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
     );
   }
@@ -3928,7 +3841,6 @@ export class ProjectSession extends EventEmitter {
     }
     if (this.pending.size) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false } };
     // A new save would replace the journal the failed update left.
-    if (this.migrationFailed) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'This project could not be updated to the current format. Close and reopen it.', recoverable: false } };
     // Nothing of this change is written, and reopening the project finishes only the earlier save: the editor keeps the
     // typed text to make again (#1435).
     if (this.unsettled) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: UNSETTLED, recoverable: false, details: { save: 'blocked' } } };
@@ -4074,7 +3986,7 @@ export class ProjectSession extends EventEmitter {
 
   /** A save that failed, for the editor's save indicator: an unfinished one until reopening, a failed one until a later save succeeds. */
   get saveFailure(): SaveFailure | null {
-    if (this.unsettled || this.migrationFailed) return { kind: 'unfinished', ...(this.failedSave ? { label: this.failedSave.label } : {}), message: UNSETTLED };
+    if (this.unsettled) return { kind: 'unfinished', ...(this.failedSave ? { label: this.failedSave.label } : {}), message: UNSETTLED };
     return this.failedSave ? { kind: 'failed', ...this.failedSave } : null;
   }
 
@@ -5278,7 +5190,7 @@ export class ProjectSession extends EventEmitter {
   /** Why space cannot be freed now, if so. */
   private reclaimBlocked(): string | undefined {
     if (this.readOnly) return this.readOnly.reason;
-    if (this.unsettled || this.migrationFailed) return UNSETTLED;
+    if (this.unsettled) return UNSETTLED;
     if (this.activeRun) return 'Wait for the AI to finish, then try again.';
     if (this.pending.size) return 'Resolve the file conflicts in Project health first.';
     return undefined;
@@ -5779,7 +5691,7 @@ export class ProjectSession extends EventEmitter {
       let handover = false;
       // Only a project in a settled state, as an edit would find it: never one waiting for a format update, a save to
       // finish on reopening, or a choice between versions of a file.
-      if (this.unsettled || this.migrationDue || this.migrationFailed || this.pending.size || this.conflicts.length || this.activeRun) return false;
+      if (this.unsettled || this.pending.size || this.conflicts.length || this.activeRun) return false;
       if (await this.writeBlocked()) return false;
       try {
         // A change outside the app not loaded yet: the next opening saves it, loaded.
@@ -5842,13 +5754,13 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * What restoring `v` leaves: the project it holds, brought up to the current format if it is older, with this
+   * What restoring `v` leaves: the project it holds, with this
    * project's own manifest (its identity stays, whichever version of the site it holds), and the files to put back.
    * Every object it needs is read and checked, and the project it leaves validated, before anything is written.
    */
   private async restorePlan(v: SavedVersion): Promise<{ ok: false; message: string } | { ok: true; state: ProjectState; docs: Map<string, string>; files: Array<{ path: string; hash: string; replaces: boolean }>; left: string[]; others: string[] }> {
     const refuse = (message: string) => ({ ok: false as const, message });
-    if (v.schemaVersion > SCHEMA_VERSION) return refuse(`“${v.name}” was saved by a newer version of SiteOrigin Builder. Update the app to restore it.`);
+    if (isOtherFormat(v.schemaVersion)) return refuse(formatRefusal(`“${v.name}”`, v.schemaVersion));
     const stored = new Map<string, string>();
     try {
       // A version never holds the brief; one that does (saved before that was so) is restored without it.
@@ -7613,7 +7525,7 @@ export class ProjectSession extends EventEmitter {
    */
   private async ownSave(paths: string[]): Promise<boolean> {
     // A refused outside edit is looked at again by the full read, whatever the watch named: only it can tell it settled.
-    if (!paths.length || this.activeRun || this.readOnly || this.unsettled || this.migrationDue || this.migrationFailed || this.pending.size || this.refusedSources.size) return false;
+    if (!paths.length || this.activeRun || this.readOnly || this.unsettled || this.pending.size || this.refusedSources.size) return false;
     // A code component's file put back after it was missing (even empty) is read, so the project stops saying so.
     if (paths.some((p) => this.absentSources.has(p))) return false;
     // A lock taken over is noticed now, as any reload notices it.
@@ -7672,16 +7584,12 @@ export class ProjectSession extends EventEmitter {
     if (settled || reheld) await this.saveConflicts();
     if (reheld) this.emit('history');
     let next: ProjectState;
-    let migrated: boolean;
-    let stored: ProjectState;
     let raw: Map<string, string>;
     try {
       // Files still in conflict are read as SiteOrigin Builder's version until the user chooses.
       const read = await readProject(this.dir, { overlay: this.pending });
       next = read.state;
-      stored = read.stored;
       raw = read.raw;
-      migrated = !!read.migration;
     } catch (e) {
       if (settled) this.emit('history');
       return { ok: false, message: (e as Error).message };
@@ -7704,14 +7612,8 @@ export class ProjectSession extends EventEmitter {
     if (pin) return this.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${pin}` });
     // A component put back from an older copy (or one from before a theme update) can lack an option placements
     // chose since: loading it would quietly show them its default instead.
-    // Documents put back from before variant axes come with their own choices, converted (and checked) by that step.
-    const older = (doc: { schemaVersion?: unknown } | undefined) => !!doc && formatOf(doc) < AXES_FORMAT;
-    const lost = choicesLost(this.state, next, (owner) => {
-      const [kind, id] = owner.split(/:(.*)/s);
-      return older(kind === 'shell' ? stored.site : kind === 'page' ? stored.pages[id] : stored.components[id]);
-    });
+    const lost = choicesLost(this.state, next);
     if (lost.length) return this.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${lost[0]} Put back the matching page files too, or choose another option first.` });
-    this.migrationDue = migrated;
     // Frozen as it will be once it is the project, so its documents' texts are kept from here.
     const nextDocs = stateToDocs(frozen(next));
     let same = nextDocs.size === this.docs.size;
@@ -7726,12 +7628,10 @@ export class ProjectSession extends EventEmitter {
     if (dropped || [...this.absentSources].sort().join('\n') !== absentBefore) this.emit('history');
     if (same && srcSame) {
       // Every document read to find nothing changed: what a reload set off by the app's own save costs.
-      if (!this.migrationDue && !settled) {
+      if (!settled) {
         perf.count('session.reloadUnchanged');
         perf.mark('session.reloadUnchanged');
       }
-      // Only the stored format differs (a file put back from an older copy): store it in the current one.
-      if (this.migrationDue && !this.pending.size) await this.publishMigration(3, this.state);
       // Nothing changed: a refused file was put back as it was loaded. Cleared before a settled conflict tells of it.
       this.setRefusedSources(new Map(), { quiet: settled });
       if (settled) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [], label: 'Conflict resolved', source: 'system' } satisfies SessionEvent);
@@ -7756,7 +7656,6 @@ export class ProjectSession extends EventEmitter {
     this.revision++;
     if (Object.keys(changed).length) await this.recordHistory(changed, { label: 'External change', source: 'system' });
     await this.saveLocalState();
-    if (this.migrationDue && !this.pending.size) await this.publishMigration(3, this.state);
     // The edited code is loaded: its notices go with the change that brings it, never in a snapshot of their own. Kept
     // until then, so a step above that fails leaves them for the next read to clear, and tell of.
     this.setRefusedSources(new Map(), { quiet: true });
@@ -7870,7 +7769,7 @@ export class ProjectSession extends EventEmitter {
     let next: ProjectState;
     let raw: Map<string, string>;
     try {
-      ({ state: next, raw } = await readProject(this.dir, { allowNewer: true }));
+      ({ state: next, raw } = await readProject(this.dir));
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
@@ -8111,15 +8010,45 @@ function settledOnDisk(path: string, disk: string | null, builder: string | null
   return (disk === null) === (builder === null) && sameContent(path, disk, builder);
 }
 
-/** Refuse to open a project written by a newer version for editing (it can still be opened read-only). */
+/** The refusal of an interrupted save another format made: replaying it here would write that format. */
+const foreignJournal = (version: number) => new ProjectFormatError(`${formatRefusal('This project’s unfinished save', version)} Nothing was changed.`);
+
+/**
+ * Refuse an interrupted AI run whose rollback would write a document of another format: the project's files can have
+ * been put back from elsewhere since the run stopped, and read as current while the versions it saved are not.
+ */
+async function assertKnownRollback(dir: string) {
+  const marker = await readIfExists(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'));
+  let paths: unknown;
+  try {
+    paths = marker ? (JSON.parse(marker) as { paths?: unknown } | null)?.paths : undefined;
+  } catch {
+    return; // recovery discards an unreadable marker
+  }
+  if (!paths || typeof paths !== 'object') return;
+  for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
+    const blob = d?.before;
+    if (!isCanonicalPath(path) || !path.endsWith('.json') || typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
+    const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));
+    let version: unknown;
+    try {
+      version = (JSON.parse(text ?? 'null') as { schemaVersion?: unknown } | null)?.schemaVersion;
+    } catch {
+      continue; // recovery holds what it cannot restore
+    }
+    if (isOtherFormat(version)) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
+  }
+}
+
+/** Refuse a project of another format, before anything of it is recovered or written. */
 async function assertKnownFormat(dir: string, read?: DocReader) {
   // Every document file is scanned on its own: the full read stops at the first broken document, which may sort before
-  // a newer one, and it keys documents by id, which a crafted id can hide. The scan looks at every document the read
-  // takes, and judges each one's format as the read does, so the read finds nothing newer that the scan let through.
+  // one of another format, and it keys documents by id, which a crafted id can hide. The scan looks at every document
+  // the read takes, so the read finds no other format that the scan let through.
   // Anything else wrong with the documents is reported by the normal open, after recovery has had its chance.
-  const newest = await newestStoredVersion(dir, read);
-  if (newest > SCHEMA_VERSION) throw new ProjectFormatError(`This project was created by a newer version of SiteOrigin Builder (format ${newest}). Update the app to edit it.`, true);
-  // An interrupted save from a newer version is that version's to finish: replaying it here would write its format.
+  const other = await foreignDocument(dir, read);
+  if (other) throw new ProjectFormatError(`${formatRefusal(other.path, other.version)} Nothing was changed.`);
+  await assertKnownRollback(dir);
   const journal = await readIfExists(join(dir, LOCAL_DIR, 'journal.json'));
   let version: unknown;
   try {
@@ -8127,22 +8056,16 @@ async function assertKnownFormat(dir: string, read?: DocReader) {
   } catch {
     return; // recovery sets an unreadable journal aside
   }
-  if (typeof version === 'number' && version > SCHEMA_VERSION)
-    throw new ProjectFormatError(`This project has an unfinished save from a newer version of SiteOrigin Builder (format ${version}). Update the app to edit it.`, true);
+  if (isOtherFormat(version)) throw foreignJournal(version);
 }
 
 const COMPONENT_DOC_RE = /^siteorigin\/components\/[^/]+\/component\.json$/;
 
-/** A history file from a journal that is well formed and in a format no newer than this app's. */
-function readableJournalHistory(h: unknown): h is HistoryFile {
-  if (!h || typeof h !== 'object') return false;
-  const { entries, cursor, schemaVersion } = h as Partial<HistoryFile>;
-  return typeof schemaVersion === 'number' && schemaVersion <= SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
-}
-
 /** A history file from a journal is installed only when it is well formed and in this format: undo steps hold whole documents. */
 function usableJournalHistory(h: unknown): h is HistoryFile {
-  return readableJournalHistory(h) && h.schemaVersion === SCHEMA_VERSION;
+  if (!h || typeof h !== 'object') return false;
+  const { entries, cursor, schemaVersion } = h as Partial<HistoryFile>;
+  return schemaVersion === SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
 }
 
 /**
@@ -8164,10 +8087,6 @@ function emptyHistory(): HistoryFile {
   return { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
 }
 
-/**
- * Undo steps hold whole documents, so they are only usable in the format they were written in. History from an
- * older format is dropped when it is read, which also covers a crash partway through updating the project.
- */
 /** A pending note move's ID. */
 const pendingId = () => `n${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
 
@@ -8187,30 +8106,14 @@ function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): 
   return pending?.length ? { ...h, notesPending: [...(Array.isArray(h.notesPending) ? h.notesPending : []), ...pending] } : h;
 }
 
+/** Undo steps hold whole documents, so they are only usable in the format they were written in. */
 function usableHistory(file: HistoryFile | null): HistoryFile {
-  if (file && file.schemaVersion === SCHEMA_VERSION) return file;
-  const h = emptyHistory();
-  // An older format's steps go, but where each AI step stood when they went is still true of the site, so its chat
-  // turn keeps it (issue 276). A newer format, or an undo position that does not fit its steps, says nothing sure.
-  const older = !!file && typeof file === 'object' && olderFormat(file.schemaVersion);
-  if (older && Array.isArray(file.entries) && Number.isInteger(file.cursor) && file.cursor >= 0 && file.cursor <= file.entries.length) {
-    const before = file.droppedRuns && typeof file.droppedRuns === 'object' && !Array.isArray(file.droppedRuns) ? Object.entries(file.droppedRuns) : [];
-    for (const [runId, status] of before) if (status === 'applied' || status === 'undone') noteDropped(h, [{ runId } as HistoryEntry], status);
-    // By each step's own place: a malformed one is skipped where it stands, never moving another across the cursor.
-    noteDropped(h, file.entries.slice(0, file.cursor), 'applied');
-    noteDropped(h, file.entries.slice(file.cursor), 'undone');
-  }
-  return h;
+  return file && file.schemaVersion === SCHEMA_VERSION ? file : emptyHistory();
 }
 
 /** History as it stands, as a review is worked out at: its steps and where it is among them. */
 function historyKey(h: HistoryFile): string {
   return `${h.cursor}:${h.entries.map((e) => e.id).join(',')}`;
-}
-
-/** A format version before this one: the first format had none. */
-function olderFormat(v: unknown): boolean {
-  return v === undefined || (Number.isInteger(v) && (v as number) > 0 && (v as number) < SCHEMA_VERSION);
 }
 
 /**
@@ -8321,11 +8224,6 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
     each(a?.entries, b.entries, one);
   });
   return n;
-}
-
-function sameDocs(a: Map<string, string>, b: Map<string, string>, except?: string): boolean {
-  for (const p of new Set([...a.keys(), ...b.keys()])) if (p !== except && a.get(p) !== b.get(p)) return false;
-  return true;
 }
 
 /** `state` with `published` as its record of exported addresses (none when it is undefined). */

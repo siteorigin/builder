@@ -4,7 +4,6 @@
  * These are the authoritative, versioned authoring documents stored under `siteorigin/`.
  * Svelte routes, components and stylesheets are derived from them by the generator.
  */
-import { LATEST_SCHEMA_VERSION } from './migrations';
 import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
@@ -12,8 +11,8 @@ import type { ImageEdit } from './image-edit';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
-/** The current document format: one more than the number of migrations (see `./migrations`). */
-export const SCHEMA_VERSION = LATEST_SCHEMA_VERSION;
+/** The document format every canonical document carries. Any other is refused (see `./format`). */
+export const SCHEMA_VERSION = 19;
 export const GENERATOR_VERSION = '0.1.0';
 
 export type ResponsiveScope = 'base' | 'phone' | 'tablet' | 'desktop';
@@ -615,12 +614,6 @@ export interface TextNode extends NodeBase {
    * this as its machine-readable `datetime`, while it is set.
    */
   datetime?: Bindable<string>;
-  /**
-   * Rich text only: shows paragraphs, and the items of this kind of list, as one list of this kind, as rich text
-   * marked as a list showed them before structured rich text. Text holding anything else shows as written. Set by
-   * the migration where one property's value is shown both as a list and as paragraphs.
-   */
-  paragraphList?: Extract<RichListType, 'ul' | 'check'>;
 }
 export interface ImageNode extends NodeBase {
   kind: 'image';

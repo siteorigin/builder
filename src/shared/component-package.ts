@@ -7,6 +7,7 @@
  * check of a file someone else wrote. What the package holds is checked again, as it will land, when it is imported.
  */
 import { z } from 'zod';
+import { formatRefusal, isOtherFormat } from './format';
 import type { ComponentDefinition, TextStyleValue, TokenGroup, TokenValue } from './types';
 import { FONT_FAMILY_RE } from './fonts';
 import { MAX_CODE_FILE_BYTES, codePathProblem } from './code-workspace';
@@ -112,7 +113,7 @@ export interface ComponentPackage {
   exportedAt?: string;
   /** The component the package is for; the other definitions are what it needs. */
   rootId: string;
-  /** Each in the document format it was saved in (its own `schemaVersion`). */
+  /** Each in the current document format: a package holding any other is refused (see decodeComponentPackage). */
   definitions: ComponentDefinition[];
   tokens: PackageToken[];
   images: PackageImage[];
@@ -152,8 +153,7 @@ const ID = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/);
 const TOKEN_ID = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/).max(120);
 
 /**
- * The parts of a definition reading a package relies on. Older documents may be shaped differently elsewhere: they are
- * brought to the current format first, and what they hold is checked when they are imported.
+ * The parts of a definition reading a package relies on. What else they hold is checked when they are imported.
  */
 const definition = z
   .object({
@@ -245,6 +245,12 @@ export function decodeComponentPackage(text: string): ComponentPackage {
   if (typeof version === 'number' && version > COMPONENT_PACKAGE_VERSION) refuse('it was made by a newer version of SiteOrigin Builder. Update the app to import it.');
   const shape = shapeProblem(raw);
   if (shape) refuse(`${shape}.`);
+  // Judged before the rest of its shape, which another format may not share: the refusal says which format it is.
+  const definitions = (raw as { definitions?: unknown }).definitions;
+  for (const d of Array.isArray(definitions) ? (definitions as Array<{ schemaVersion?: unknown; name?: unknown } | null>) : []) {
+    const found = d?.schemaVersion;
+    if (isOtherFormat(found)) refuse(formatRefusal(typeof d!.name === 'string' && d!.name ? `its component “${d!.name.slice(0, 80)}”` : 'one of its components', found));
+  }
   const parsed = packageSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

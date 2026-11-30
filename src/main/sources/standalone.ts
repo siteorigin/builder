@@ -25,7 +25,7 @@ import { VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { droppedLinksText, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
-import { readState, stateToDocs } from '../project/documents';
+import { foreignDocument, readState, stateToDocs } from '../project/documents';
 import { DRAFT_ASSETS_DIR } from '../project/draft-assets';
 import { imageProblem, imageInfo } from '../project/media';
 import { ownRouteFiles } from '../project/page-module';
@@ -35,6 +35,7 @@ import { createSyncRunner, SyncError, type SyncHandle, type SyncRunner } from '.
 import { droppedLinksOf, holdsSecret, pictureHoldsSecret, pictureName, SECRET_IN_RECORDS, sourceRequest, syncPreflight } from './sync';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from './reconcile';
 import { redactSecrets } from './redact';
+import { formatRefusal } from '@shared/format';
 import type { SyncImage, SyncReply, SyncRequest } from './protocol';
 import { runSync } from './run';
 import { ADAPTERS } from './adapters';
@@ -349,6 +350,9 @@ export async function syncProject(dir: string, opts: SyncCliOptions): Promise<Ar
   // Said once every file is in place: a later source that fails leaves nothing written, and nothing said of it.
   const lines: string[] = [];
   const kept: string[] = [];
+  // Before a sync that was cut short is finished: its files never go into a project of another format.
+  const other = await foreignDocument(dir);
+  if (other) throw new SyncCliError(formatRefusal(other.path, other.version));
   if (await finishPending(dir, (rel) => kept.push(rel))) opts.log?.('Finished the files of a sync that was cut short.');
   for (const rel of kept) opts.log?.(keptNote(rel));
   const start = await readState(dir);

@@ -18,7 +18,6 @@ import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { axesOf, codeAxisProblems, findVariant, variantOptions } from '@shared/variants';
-import { defKey } from '@generator/index';
 import { EngineError, fail, findParent, getNode, getTree, instancesOf, subtreeIds } from './tree';
 import { clone, placedDefaultItems, placedItemId } from './install';
 import { bindingSource, requiredValueProblems } from './required';
@@ -73,8 +72,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // ---------------------------------------------------------------------------
 
 /**
- * Code components whose source still needs `defId`: declared dependencies, an import of its file, and code
- * converted before conversions carried their own CSS. (Managed trees are covered by `instancesOf`.)
+ * Code components whose source still needs `defId`: declared dependencies and an import of its file. (Managed trees
+ * are covered by `instancesOf`.)
  */
 export function dependentsOf(state: ProjectState, defId: string): ComponentDefinition[] {
   return Object.values(state.components).filter((d) => codeNeeds(state, d, defId));
@@ -84,9 +83,8 @@ export function dependentsOf(state: ProjectState, defId: string): ComponentDefin
 export function codeNeeds(state: ProjectState, d: ComponentDefinition, defId: string): boolean {
   if (d.id === defId || d.kind !== 'code') return false;
   const target = own(state.components, defId);
-  const legacyClass = `so-${defKey(defId)}__`;
   const file = target ? `/${defFile(target).split('/').pop()}` : null;
-  return (d.dependencies ?? []).includes(defId) || (d.provenance?.forkedFrom === defId && !!d.source?.includes(legacyClass)) || (!!file && !!d.source?.includes(file));
+  return (d.dependencies ?? []).includes(defId) || (!!file && !!d.source?.includes(file));
 }
 
 /** Overrides of a part that no longer exists style nothing; drop them, shared and per item, from every placement. */

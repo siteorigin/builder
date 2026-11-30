@@ -12,7 +12,7 @@
  * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
 
 /** The packs these grants are for: Foundation, and its development fixture, which ships the same sections. */

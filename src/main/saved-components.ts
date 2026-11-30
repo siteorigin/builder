@@ -22,7 +22,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { SavedInsertPlace } from '@shared/api';
 import { validateOperation } from '@shared/ops';
-import { migratePackage, packagedDefinitions, type PackagedDefinition } from '@engine/component-package';
+import { packagedDefinitions, type PackagedDefinition } from '@engine/component-package';
 import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, decodeComponentPackage } from '@shared/component-package';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, removeDurable, sha } from './project/fsutil';
@@ -228,7 +228,7 @@ export function renamePackageText(text: string, name: string): string {
   root.name = name;
   const out = `${JSON.stringify(raw, null, 2)}\n`;
   if (Buffer.byteLength(out) > MAX_PACKAGE_BYTES) throw new Error('its package is too large.');
-  migratePackage(decodeComponentPackage(out));
+  decodeComponentPackage(out);
   return out;
 }
 
@@ -325,7 +325,7 @@ export function renameSaved(root: string, id: string, digest: string, name: stri
     // Only the package the card describes is renamed: one changed on disk since is never taken on as the saved copy.
     if (sha(stored).slice(0, 24) !== card.digest) throw new Error('its saved copy has changed on disk. Save it to your library again.');
     const text = renamePackageText(stored.toString('utf8'), n);
-    const pkg = migratePackage(decodeComponentPackage(text));
+    const pkg = decodeComponentPackage(text);
     const next: Card = { ...card, digest: sha(text).slice(0, 24), name: n, definitions: packagedDefinitions(pkg.definitions), renamed: true };
     const cardText = `${JSON.stringify(next, null, 2)}\n`;
     if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('its card could not be written.');

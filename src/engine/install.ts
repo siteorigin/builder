@@ -1,7 +1,7 @@
 import type { ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { findVariant } from '@shared/variants';
 
 export { definitionHash };

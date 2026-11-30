@@ -9,7 +9,7 @@
  * code, and `registerManaged` in the catalogue, for a test that installs or inserts one by component ID.
  */
 import type { ComponentDefinition, ProjectState, ResponsiveStyles, ScalarPropSchema, VariantAxis, VariantDef } from '@shared/types';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
 import { P, item, tok, type TreeBuilder } from '@catalogue/dsl';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';

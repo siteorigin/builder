@@ -18,7 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { P, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';

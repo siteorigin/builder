@@ -18,7 +18,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { asParagraphList, fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
@@ -302,9 +302,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     if (level && to.kind === 'item') return void to.blocks.push(`**${text}**`);
     to.blocks.push(level ? `${headingMark(level, SHIFT)} ${text}` : text);
   };
-  const addRich = (value: unknown, paragraphList?: unknown, plainAs?: RichListType) => {
-    let blocks = toRichText(value, plainAs);
-    if (paragraphList === 'ul' || paragraphList === 'check') blocks = asParagraphList(blocks, paragraphList);
+  const addRich = (value: unknown, plainAs?: RichListType) => {
+    const blocks = toRichText(value, plainAs);
     const columns: ListColumns = [];
     for (const b of blocks) {
       const md = richBlockMarkdown(ctx, b, columns);
@@ -524,7 +523,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     },
     text: (n, scope, _reportId, _inDef, def) => {
       const value = evaluate(n.text, scope);
-      if (n.rich) return addRich(value, n.paragraphList, plainAsOf(n.text, scope, def));
+      if (n.rich) return addRich(value, plainAsOf(n.text, scope, def));
       const tag = tagOf(n.tag, scope);
       if (tag === 'blockquote') {
         const paras = paragraphs(typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
