@@ -87,7 +87,7 @@ function moduleSpecifiers(file: string, text: string): string[] {
       const before = toks[i - 1]?.type;
       // Never a property (`labels.import('x')`, `Array.from('abc')`): `from` follows what it imports (`x`, `{ x }`, `*`).
       const isImport = t.type === tokTypes._import && before !== tokTypes.dot && before !== tokTypes.questionDot;
-      const isFrom = t.type === tokTypes.name && t.value === 'from' && (before === tokTypes.braceR || before === tokTypes.star || before === tokTypes.name);
+      const isFrom = t.type === tokTypes.name && t.value === 'from' && (before === tokTypes.braceR || before === tokTypes.star || before === tokTypes.name || before === tokTypes.string);
       if (!isImport && !isFrom) continue;
       let j = i + 1;
       // import('x') and import(`x`), as well as import 'x' and from 'x'.
@@ -265,15 +265,16 @@ export interface PreparedImport {
   discard: () => Promise<void>;
 }
 
+/** The refusals an edit makes before anything of it is saved: an import refused with one of them never lands. */
+const REFUSED_UNSAVED = new Set(['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE_MISMATCH', 'STALE_REVISION', 'CANCELLED', 'PATH_DENIED', 'BUSY']);
+
 /**
- * Whether a refused or failed import may still land (#2233): its save failed part way, and reopening the project
- * finishes it (its journal, or its documents, are on disk). The helper files it brought stay for it then.
+ * Whether an import refused with `error` never landed, so the helper files it brought (#2233) can be taken away. Any
+ * other failure (a save that failed or stopped part way, or anything thrown) may have landed it, or may land it when
+ * the project is reopened: its helpers stay, files of the project's own, rather than leave it importing nothing.
  */
-export function importMayFinish(error: { code?: string; recoverable?: boolean; details?: unknown } | undefined): boolean {
-  const save = (error?.details as { save?: unknown } | undefined)?.save;
-  if (save === 'unfinished' || save === 'landed') return true;
-  // Stopped part way by a file saved outside the app, with part of it on disk already.
-  return error?.code === 'CONFLICT' && error.recoverable === false && save !== 'blocked';
+export function importRefusedUnsaved(error: { code?: string } | undefined): boolean {
+  return !!error?.code && REFUSED_UNSAVED.has(error.code);
 }
 
 /** The source project's npm packages (its package.json's sections), declared in the project at `dir` too. */
@@ -328,7 +329,7 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
   for (const path of carried.keys()) if (!(await inProject(path))) added.add(path);
   for (const path of added) {
     const stem = path.replace(/\.[^./]+$/, '');
-    for (const spec of [stem, ...['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json', '.svelte'].map((e) => stem + e)]) {
+    for (const spec of [stem, ...['.mjs', '.cjs', '.js', '.mts', '.cts', '.ts', '.jsx', '.tsx', '.json', '.svelte'].map((e) => stem + e)]) {
       let now: string | null = null;
       let then: string | null = null;
       for (const c of moduleFiles(spec)) {

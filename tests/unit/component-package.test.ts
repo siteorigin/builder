@@ -41,7 +41,7 @@ const { decodeComponentPackage } = await import('@shared/component-package');
 const { LATEST_SCHEMA_VERSION } = await import('@shared/migrations');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { buildComponentPackage, importMayFinish, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
+const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
 const { missingPackageFonts } = await import('@engine/component-package');
 
 type Session = InstanceType<typeof ProjectSession>;
@@ -1132,10 +1132,11 @@ describe('component packages: export and import (#371)', () => {
     // An import in a comment or a string is none.
     // An import in a comment or a string is none, and neither is a property of that name.
     const luminance =
-      "// import './old-luminance.js';\nconst example = \"import { x } from './nowhere'\";\nconst labels = { import: (s: string) => s };\nconst spare = labels.import('Spring').length + Array.from('abc').length * 0;\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff + example.length * spare * 0;\n";
+      "// import './old-luminance.js';\nconst example = \"import { x } from './nowhere'\";\nconst labels = { import: (s: string) => s };\nconst spare = labels.import('Spring').length + (labels?.import('Autumn').length ?? 0) + Array.from('abc').length * 0;\nexport * as \"units\" from './units';\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff + example.length * spare * 0;\n";
     const helpers = [
       { path: 'src/lib/contrast.ts', text: contrast },
-      { path: 'src/lib/colour/luminance.ts', text: luminance }
+      { path: 'src/lib/colour/luminance.ts', text: luminance },
+      { path: 'src/lib/colour/units.ts', text: 'export const unit = 1;\n' }
     ];
     const source = `<script>\n  import { contrastRatio } from '#lib/contrast';\n  let { title = 'Hello' } = $props();\n</script>\n\n<h3>{title} {contrastRatio('#000000', '#ffffff')}</h3>\n`;
     const withFiles = (files: Array<{ path: string; text: string }>, code = source) => writePackage(codePackage(code, { files }));
@@ -1212,13 +1213,10 @@ describe('component packages: export and import (#371)', () => {
     await dest.close();
   });
 
-  it('keeps the helpers of an import whose save reopening the project finishes, and only those (#2233)', () => {
-    expect(importMayFinish({ code: 'SAVE_FAILED', details: { save: 'unfinished' } })).toBe(true);
-    expect(importMayFinish({ code: 'SAVE_FAILED', details: { save: 'landed' } })).toBe(true);
-    expect(importMayFinish({ code: 'CONFLICT', recoverable: false, details: { save: 'unfinished' } })).toBe(true);
-    expect(importMayFinish({ code: 'CONFLICT', recoverable: false })).toBe(true);
-    for (const error of [undefined, { code: 'SAVE_FAILED', details: { save: 'failed' } }, { code: 'SAVE_FAILED', details: { save: null } }, { code: 'CONFLICT', recoverable: false, details: { save: 'blocked' } }, { code: 'CONFLICT', recoverable: true }, { code: 'VALIDATION_FAILED', recoverable: true }, { code: 'STALE_REVISION' }])
-      expect(importMayFinish(error), JSON.stringify(error)).toBe(false);
+  it('takes an import’s helpers away only when it was refused before anything of it was saved (#2233)', () => {
+    for (const code of ['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE_MISMATCH', 'STALE_REVISION', 'CANCELLED', 'PATH_DENIED', 'BUSY']) expect(importRefusedUnsaved({ code }), code).toBe(true);
+    // A save that failed or stopped part way may have landed it, or land it when the project is reopened.
+    for (const error of [undefined, {}, { code: 'SAVE_FAILED' }, { code: 'CONFLICT' }, { code: 'UPDATE_HELD' }]) expect(importRefusedUnsaved(error), JSON.stringify(error)).toBe(false);
   });
 
   it('migrates an older package with the rest of the project’s migrations (engine)', async () => {

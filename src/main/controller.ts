@@ -135,7 +135,7 @@ import { packageFileName, type ComponentPackage } from '@shared/component-packag
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
-import { buildComponentPackage, importMayFinish, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
+import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
@@ -4907,8 +4907,7 @@ export class Controller {
         } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
-        // The helper files it brought (#2233) stay with an import that lands, or may yet: a save that failed part way,
-        // or threw, which reopening the project can finish.
+        // The helper files it brought (#2233) stay unless the import was refused before anything of it was saved.
         let landed = false;
         try {
           const result = await (async (): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> => {
@@ -4935,10 +4934,10 @@ export class Controller {
               { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
             );
           } catch (e) {
-            landed = importMayFinish({ code: 'SAVE_FAILED', details: { save: s.writeFailure(e) } });
+            landed = true;
             throw e;
           }
-          landed = r.ok || importMayFinish(r.error);
+          landed = !importRefusedUnsaved(r.error);
           if (!r.ok) {
             if (r.error?.code === 'STALE_REVISION') return stale;
             if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
