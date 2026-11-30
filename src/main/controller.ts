@@ -128,6 +128,7 @@ import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from 
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
+import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
@@ -5186,6 +5187,8 @@ export class Controller {
             if (!existing) {
               // As the disk spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
               record.originalName = originalNameOf(await fs.realpath(m.path).catch(() => m.path!));
+              // Named from the same spelling, so a new file given later knows the name as this one's own (#2261).
+              record.name = defaultAssetName(record);
               added.push(record);
               known.push(record);
             }
