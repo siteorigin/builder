@@ -237,9 +237,10 @@ const placeOf = (pos: Position | undefined, address: string | undefined): Pasted
  * and last the view (`/@lat,lon,zoom`).
  */
 function googlePlace(u: URL): PastedPlace | undefined {
-  const parts = u.pathname.split('/').filter(Boolean).map(decoded);
-  const data = parts.find((p) => p.startsWith('data='));
-  const pin = data ? /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(data) : null;
+  // Path segments stay as written until read: a name is decoded once, by pathText.
+  const parts = u.pathname.split('/').filter(Boolean);
+  const data = [parts.find((p) => p.startsWith('data=')), u.searchParams.get('data') ?? undefined].map((d) => (d ? decoded(d) : '')).join('');
+  const pin = /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(data);
   let pos: Position | undefined = pin ? pairOf(`${pin[1]},${pin[2]}`) : undefined;
   let address: string | undefined;
   const i = parts.findIndex((p) => p === 'place' || p === 'search');
@@ -298,7 +299,7 @@ function bingPlace(u: URL): PastedPlace | undefined {
 
 /** The `src` of a pasted `<iframe>` snippet's opening tag (an attribute named so, never text inside another), or ''. */
 function frameSource(text: string): string {
-  const tag = /^<iframe\b([^>]*)>?/i.exec(text)?.[1] ?? '';
+  const tag = /^<iframe\b((?:"[^"]*"|'[^']*'|[^'">])*)/i.exec(text)?.[1] ?? '';
   for (const m of tag.matchAll(/([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g)) {
     if (m[1].toLowerCase() === 'src') return unescapeHtml((m[2] ?? m[3] ?? m[4] ?? '').trim());
   }
@@ -324,7 +325,7 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
   const src = frame ? frameSource(text) : text;
   // A link written without its scheme counts only when it names a map's own host.
   const schemed = /^https?:\/\//i.test(src) || src.startsWith('//');
-  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo)\.[a-z.]+\//i.test(src)) return { status: 'none' };
+  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|g)\.[a-z.]+\//i.test(src)) return { status: 'none' };
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(src) ? src : src.startsWith('//') ? `https:${src}` : `https://${src}`);
@@ -332,7 +333,8 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
     return frame ? { status: 'refused', message: 'This embed snippet has no map address in it.' } : { status: 'none' };
   }
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && u.pathname.startsWith('/maps')) || (host === 'osm.org' && u.pathname.startsWith('/go/'))) return { status: 'refused', message: SHORT_LINK };
+  const under = (path: string) => u.pathname === path || u.pathname.startsWith(`${path}/`);
+  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && under('/maps')) || (host === 'g.co' && under('/kgs')) || (host === 'osm.org' && under('/go'))) return { status: 'refused', message: SHORT_LINK };
   let place: PastedPlace | undefined;
   if (GOOGLE_HOST.test(host) && (host.startsWith('maps.') || u.pathname === '/maps' || u.pathname.startsWith('/maps/'))) place = googlePlace(u);
   else if (host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org') || host === 'osm.org') place = osmPlace(u);

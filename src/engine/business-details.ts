@@ -318,6 +318,8 @@ function mapFollows(shown: Record<MapPlaceProp, unknown>, site: Texts): boolean 
     const v = shown[k];
     if (blankText(v)) return true;
     if (k === 'address') return typeof v === 'string' && !!site.address && says('address', v, site.address);
+    // A position past the edge of a web map was never given to a map (see mapWrites): its coordinates say nothing.
+    if (offMap(site)) return true;
     return (typeof v === 'string' || typeof v === 'number') && coordOf(v) !== undefined && coordOf(v) === site[k];
   });
 }
@@ -330,6 +332,9 @@ const hasPlace = (t: Texts) => !!(t.address || t.latitude);
 
 /** Whether the site's place differs between `a` and `b`: its address or its map position. */
 const placeChanged = (a: Texts, b: Texts) => (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
+
+/** Whether the site's position is past the north or south edge of a web map, where no map can show it. */
+const offMap = (site: Texts) => !!site.latitude && Math.abs(Number(site.latitude)) > MAX_LAT;
 
 /** Whether the design's place field takes `value`: a text field that holds it. */
 const takes = (def: ComponentDefinition, prop: MapPlaceProp, value: string) => {
@@ -347,7 +352,7 @@ function mapWrites(def: ComponentDefinition, owner: OwnerRef, node: InstanceNode
   const address = after.address ? oneLine(after.address) : '';
   if (address && takes(def, 'address', address) && !(typeof shown.address === 'string' && oneLine(shown.address) === address)) out.push({ owner, node, prop: 'address', value: address });
   const { latitude, longitude } = after;
-  const onMap = !!latitude && !!longitude && Math.abs(Number(latitude)) <= MAX_LAT && takes(def, 'latitude', latitude) && takes(def, 'longitude', longitude);
+  const onMap = !!latitude && !!longitude && !offMap(after) && takes(def, 'latitude', latitude) && takes(def, 'longitude', longitude);
   if (onMap && (coordOf(shown.latitude) !== latitude || coordOf(shown.longitude) !== longitude)) {
     out.push({ owner, node, prop: 'latitude', value: latitude }, { owner, node, prop: 'longitude', value: longitude });
   }

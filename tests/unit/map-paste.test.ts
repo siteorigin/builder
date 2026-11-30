@@ -33,6 +33,10 @@ describe('reading a pasted map place', () => {
     expect(place('https://www.google.com/maps/search/48.8584,2.2945/@51.44,-2.58,13z')).toEqual({ latitude: 48.8584, longitude: 2.2945 });
     expect(place('https://www.google.com/maps/place/Kirstenbosch/@-33.98,18.42,15z/data=%214m6%213m5%213d-33.9875%214d18.4327')).toEqual({ latitude: -33.9875, longitude: 18.4327, address: 'Kirstenbosch' });
     expect(place('https://www.google.com/maps/search/a!3d10!4d20/@51.44,-2.58,13z')).toEqual({ latitude: 51.44, longitude: -2.58, address: 'a!3d10!4d20' });
+    expect(place('https://www.google.com/maps/@51.44,-2.58,13z?data=!3d48.8584!4d2.2945')).toEqual({ latitude: 48.8584, longitude: 2.2945 });
+    // A name is read once: an escaped + stays a +, and an escaped data= in a search stays words.
+    expect(place('https://www.google.com/maps/place/A%2BB/@51.44,-2.58,13z')).toEqual({ latitude: 51.44, longitude: -2.58, address: 'A+B' });
+    expect(place('https://www.google.com/maps/search/data%3D%213d10%214d20/@51.44,-2.58,13z')).toEqual({ latitude: 51.44, longitude: -2.58, address: 'data=!3d10!4d20' });
   });
 
   it('reads OpenStreetMap links: the marker before the view', () => {
@@ -51,6 +55,7 @@ describe('reading a pasted map place', () => {
     expect(place("<iframe src='https://maps.google.com/maps?q=12%20Harbour%20Street&amp;output=embed'></iframe>")).toEqual({ address: '12 Harbour Street' });
     expect(readPastedPlace('<iframe src="https://www.youtube.com/embed/abc"></iframe>').status).toBe('refused');
     // Only the tag's own src counts, with its character references read once.
+    expect(place('<iframe title="A > B" src="https://www.openstreetmap.org/?mlat=1.5&amp;mlon=2.5"></iframe>')).toEqual({ latitude: 1.5, longitude: 2.5 });
     expect(place('<iframe title=\'src="https://www.openstreetmap.org/#map=10/1/2"\' src="https://www.openstreetmap.org/export/embed.html?marker=51.4545&#44;-2.5879"></iframe>')).toEqual({ latitude: 51.4545, longitude: -2.5879 });
   });
 
@@ -63,8 +68,10 @@ describe('reading a pasted map place', () => {
 
   it('refuses short links it cannot follow, and leaves text that is no map link alone', () => {
     expect(readPastedPlace('https://maps.app.goo.gl/AbCdEf123').status).toBe('refused');
+    expect(readPastedPlace('https://g.co/kgs/AbCdEf1').status).toBe('refused');
+    expect(readPastedPlace('https://goo.gl/maps/AbCdEf1').status).toBe('refused');
     expect(readPastedPlace('https://www.google.com/maps').status).toBe('refused');
-    for (const text of ['12 Harbour Street, Bristol', '10 Downing Street', 'Unit 3, 12', 'Bristol', '51.4545', 'north, east', '', 'https://example.com/?q=1,2', 'https://google.example/maps/?q=1,2', 'https://goo.gl/abc']) expect(readPastedPlace(text).status, text).toBe('none');
+    for (const text of ['12 Harbour Street, Bristol', '10 Downing Street', 'Unit 3, 12', 'Bristol', '51.4545', 'north, east', '', 'https://example.com/?q=1,2', 'https://google.example/maps/?q=1,2', 'https://goo.gl/abc', 'https://goo.gl/mapstuff']) expect(readPastedPlace(text).status, text).toBe('none');
   });
 });
 

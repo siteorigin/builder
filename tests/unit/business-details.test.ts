@@ -526,6 +526,8 @@ describe('maps that show the site’s place (#2124)', () => {
     const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
     const s = apply(placedMap, identity({ address: '1 Pole Road', geo: { latitude: 86, longitude: 18 } }));
     expect(place(map(s))).toEqual(['1 Pole Road', '-33.9205', '18.4185']);
+    // Corrected back onto the map, the position reaches the map again.
+    expect(place(map(apply(s, identity({ geo: { latitude: -33.92, longitude: 18.42 } }))))).toEqual(['1 Pole Road', '-33.92', '18.42']);
     const fresh = insertMap(apply(business(), identity({ ...PLACE, geo: { latitude: 86, longitude: 18 } })), 'block.map');
     expect(place(fresh.map(fresh.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
   });
