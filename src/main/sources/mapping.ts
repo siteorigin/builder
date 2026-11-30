@@ -194,6 +194,8 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
     // A recording plays from the address the record gives, while it is an https:// one.
     case 'audio': {
       const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
+      // An empty address is no recording, as the field's own default says.
+      if (t === '') return { url: '' };
       return t && t.length <= MAX_AUDIO_URL && !audioUrlProblem(t) ? { url: t } : undefined;
     }
     case 'reference':

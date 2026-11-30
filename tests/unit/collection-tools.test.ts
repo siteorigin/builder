@@ -391,6 +391,27 @@ describe('collection tools for every model', () => {
     expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_winter' })).content).toMatchObject({ error: { message: expect.stringMatching(/entryId: this request is about the post “Spring open studio” \(posts\/en_spring\) alone/) } });
     expect((await tool(h, 'list_collection_entries', { collectionId: 'posts' })).ok).toBe(false);
   });
+
+  it('sets an audio field from an ID or an address, and takes back the value it reads (#2207)', async () => {
+    const rec: AssetRecord = { id: 'a_rec', name: 'Episode', file: 'static/assets/episode-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 10, hash: 'h', kind: 'audio', createdAt: '' };
+    const s = blog();
+    s.assets.assets[rec.id] = rec;
+    const start = applyOperations(s, [{ type: 'collection.update', collectionId: 'posts', fields: { episode: { type: 'audio', label: 'Episode' } } } as EditOperation]).state;
+    const { h, now } = host(start);
+    const set = (value: unknown) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', values: [{ field: 'episode', value }] });
+    expect((await set('a_rec')).ok).toBe(true);
+    expect(entry(now(), 'en_spring').values.episode).toEqual({ assetId: 'a_rec' });
+    const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content as { values: Array<{ field: string; value: unknown }> };
+    const shown = read.values.find((v) => v.field === 'episode')!.value;
+    expect(shown).toEqual({ assetId: 'a_rec' });
+    expect((await set(shown)).ok).toBe(true);
+    expect((await set('https://cdn.example.com/ep1.mp3')).ok).toBe(true);
+    expect(entry(now(), 'en_spring').values.episode).toEqual({ url: 'https://cdn.example.com/ep1.mp3' });
+    expect((await set({ url: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').values.episode).toEqual({ url: '' });
+    expect((await set('http://cdn.example.com/ep1.mp3')).ok).toBe(false);
+    expect((await set('img_missing')).ok).toBe(false);
+  });
 });
 
 describe('one block of an entry’s text (#1120)', () => {

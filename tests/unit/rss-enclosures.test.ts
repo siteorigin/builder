@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { entryFieldValue, entryValuePresent } from '@shared/entry-fields';
 import { sha } from '../../src/main/project/fsutil';
 import { pruneWebsiteAssets, shipFeedSizes } from '../../src/main/export';
+import { fieldValue as syncedValue } from '../../src/main/sources/mapping';
 import { run, seoSite } from './fixtures/seo-site';
 import { assertWellFormed } from './fixtures/xml';
 
@@ -67,6 +68,14 @@ describe('an audio field', () => {
     expect(replaced.collections.posts.entries.en_spring.values.episode).toEqual({ assetId: other.id });
   });
 
+  it('is filled by a sync from a record’s https:// address, and emptied by an empty one', () => {
+    expect(syncedValue(' https://cdn.example.com/ep1.mp3 ', 'audio')).toEqual({ url: 'https://cdn.example.com/ep1.mp3' });
+    expect(syncedValue({ url: 'https://cdn.example.com/ep1.mp3' }, 'audio')).toEqual({ url: 'https://cdn.example.com/ep1.mp3' });
+    expect(syncedValue('', 'audio')).toEqual({ url: '' });
+    expect(syncedValue({ url: '' }, 'audio')).toEqual({ url: '' });
+    expect(syncedValue('http://cdn.example.com/ep1.mp3', 'audio')).toBeUndefined();
+  });
+
   it('reads as the recording it plays, and as none when it can’t play one', () => {
     const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
     const read = (state: ProjectState) => entryFieldValue({ state, collection: state.collections.posts, entry: state.collections.posts.entries.en_spring, neighbours: {} }, 'field.episode');
@@ -85,8 +94,9 @@ describe('an audio field', () => {
   it('is played by the theme’s audio player in a record’s layout, while the entry has a recording', () => {
     const s = podcastSite();
     const tree = recordTemplate(s, { fields: s.collections.posts.settings.fields, hasBody: true, taxonomies: {} });
-    const players = Object.values(tree.nodes).filter((n) => n.kind === 'instance' && (n.props as Record<string, unknown>).audio !== undefined);
-    expect(players.map((n) => [n.name, (n.props as Record<string, unknown>).audio, n.when])).toEqual([
+    const players = Object.values(tree.nodes).flatMap((n) => (n.kind === 'instance' && n.props.audio !== undefined ? [n] : []));
+    expect(players.every((n) => s.components[n.definitionId]?.componentId === 'block.audio' || n.definitionId.endsWith('block.audio'))).toBe(true);
+    expect(players.map((n) => [n.name, n.props.audio, n.when])).toEqual([
       ['Episode', { $entry: 'field.episode' }, { $entry: 'field.episode' }],
       ['Bonus', { $entry: 'field.bonus' }, { $entry: 'field.bonus' }]
     ]);
@@ -128,10 +138,14 @@ describe('the RSS feed’s enclosures', () => {
     expect(enclosures(s)).toEqual(['<enclosure url="https://cdn.example.com/shows/ep1.m4a?token=a&amp;b=2" length="0" type="audio/mp4"/>']);
     // An address whose file name says no audio type is no episode a podcast app can tell is audio.
     expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/stream?id=1' } })))).toEqual([]);
+    // An Opus file is Ogg audio, and an escaped dot still names the file's type.
+    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/talk.opus' } })))).toEqual(['<enclosure url="https://cdn.example.com/talk.opus" length="0" type="audio/ogg"/>']);
+    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/episode%2Ewav' } })))).toEqual(['<enclosure url="https://cdn.example.com/episode%2Ewav" length="0" type="audio/wav"/>']);
   });
 
   it('takes the first audio field, in the collection’s order, that plays a recording', () => {
-    const both = run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/ep1.mp3' }, bonus: { assetId: EPISODE.id } }));
+    // Given in the other order: the collection's order decides.
+    const both = run(podcastSite(), update({ bonus: { assetId: EPISODE.id }, episode: { url: 'https://cdn.example.com/ep1.mp3' } }));
     expect(enclosures(both)).toEqual(['<enclosure url="https://cdn.example.com/ep1.mp3" length="0" type="audio/mpeg"/>']);
     const bonusOnly = run(podcastSite(), update({ bonus: { assetId: EPISODE.id } }));
     expect(enclosures(bonusOnly)).toEqual([`<enclosure url="${SITE}/assets/episode-one-1a2b3c4d.mp3" length="48213" type="audio/mpeg"/>`]);
@@ -185,9 +199,10 @@ describe('the feed an export ships', () => {
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files[RSS_PATH]).toBe(sha(now));
   });
 
-  it('keeps a recording only the feed names, and leaves out one no page or feed does', async () => {
-    // A post's layout that plays no recording: the feed is what names it.
-    const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
+  it.each([true, false])('keeps a published entry’s recording whether or not the feed names it (in the feed: %s), and leaves out one nothing uses', async (inFeed) => {
+    // A post's layout that plays no recording: the feed, or the entry itself, is what keeps it.
+    const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }), { type: 'collection.update', collectionId: 'posts', rss: inFeed } as EditOperation);
+    expect(generateRssFeed(s) === null).toBe(!inFeed);
     const unused = { ...structuredClone(EPISODE), id: 'a_unused', file: 'static/assets/unused-5e6f7a8b.mp3', hash: 'h3' };
     s.assets.assets[unused.id] = unused;
     dir = mkdtempSync(join(tmpdir(), 'so-feed-'));

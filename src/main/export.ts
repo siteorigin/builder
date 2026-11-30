@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:
 import type { AssetRecord, ComponentDefinition, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
-import { audioAssetPath } from '@shared/audio';
+import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl, publicUrl } from '@shared/public-url';
@@ -329,16 +329,24 @@ export function libraryAssetFiles(state: ProjectState): Set<string> {
 }
 
 /**
- * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies:
- * the website keeps them even where no page shows them (a layout that leaves the gallery out), as the entry's own
- * photos, and the library it publishes names every copy. Drafts' photos are not the website's. Each is spelled as the
- * record has it: keptFiles finds them among a staged copy's files.
+ * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies,
+ * and of the recordings their audio fields play (#2207): the website keeps them even where no page shows them (a
+ * layout that leaves the gallery or the player out, a collection outside the feed), as the entry's own, and the
+ * library it publishes names every one. Drafts' are not the website's. Each is spelled as the record has it:
+ * keptFiles finds them among a staged copy's files.
  */
 export function publishedGalleryFiles(state: ProjectState): Set<string> {
   const live = publishedState(state);
   const out = new Set<string>();
   for (const c of Object.values(live.collections ?? {})) {
     const galleries = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
+    const recordings = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'audio');
+    for (const e of Object.values(c.entries ?? {}))
+      for (const [name] of recordings) {
+        const id = audioAssetId(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
+        const a = id && Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
+        if (audioAssetPath(a)) out.add(a!.file);
+      }
     if (!galleries.length) continue;
     for (const e of Object.values(c.entries ?? {}))
       for (const [name] of galleries)

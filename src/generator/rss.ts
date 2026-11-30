@@ -208,10 +208,20 @@ function entryEnclosure(live: ProjectState, collection: Collection, entry: Entry
     }
     const url = v.url.trim();
     if (!url || audioUrlProblem(url)) continue;
-    const format = audioFormat(new URL(url).pathname);
+    const format = audioFormat(decodedPath(url));
     if (format) return { url, length: 0, type: format.mime };
   }
   return null;
+}
+
+/** An address's path with its escapes undone ("episode%2Emp3" is episode.mp3), or as written when they are not valid. */
+function decodedPath(url: string): string {
+  const path = new URL(url).pathname;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 /**
