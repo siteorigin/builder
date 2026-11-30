@@ -2262,14 +2262,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               },
               {
                 value: 'documents',
-                // Four tabs fit the narrowest sidebar only with this one's shorter name, which is shown but not read.
-                label: narrow ? (
+                // Five tabs fit the default sidebar only with this one's shorter name (CSS swaps it by the bar's width); the
+                // short form is shown but not read.
+                label: (
                   <>
-                    <span aria-hidden="true">Docs</span>
-                    <span className="sr-only">Documents</span>
+                    <span className="asset-tab-long">Documents</span>
+                    <span className="asset-tab-short" aria-hidden="true">Docs</span>
+                    <span className="sr-only asset-tab-short">Documents</span> {tabCount(documents.length)}
                   </>
-                ) : (
-                  <>Documents {tabCount(documents.length)}</>
                 ),
                 // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
                 icon: missingDocs ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingDocs, 'document has', 'documents have')} a missing file:`} /> : undefined,
