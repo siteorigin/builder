@@ -36,7 +36,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     const out = join(dir, 'build');
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
-      const html = join(out, dirname(f), 'index.html');
+      const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       writeFileSync(html, readFileSync(join(dir, 'src/routes', f), 'utf8'));
     }
