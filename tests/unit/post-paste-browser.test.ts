@@ -167,7 +167,7 @@ if (a) {
     expect(ok).toBe(true);
     expect(body).toEqual([
       { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' first.' }] },
-      { type: 'pre', spans: [{ text: 'const a = 1;\nif (a) {\n  go();\n}' }] },
+      { type: 'pre', spans: [{ text: 'const a = 1;\nif (a) {\n  go();\n}' }], lang: 'js' },
       { type: 'hr' },
       { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price' }]], [[{ text: 'Basic', strong: true }], [{ text: '$5', link: { type: 'page', target: 'about' } }]]] },
       { type: 'ul', items: [[{ text: 'One' }]] },

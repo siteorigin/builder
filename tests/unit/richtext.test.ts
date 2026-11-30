@@ -780,6 +780,16 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     expect(out).toMatch(/<ul class="so-rich--bullet"><li>One<ol class="so-rich--number"><li>Step a<\/li><li><ul class="so-rich--check"><li>Deep<\/li><\/ul><\/li><li>Step b<\/li><\/ol><\/li><li>Two<\/li><\/ul>/);
   });
 
+  it('names a block of code\'s language on its code, as highlighters read it, and keeps only a language name (#2236)', () => {
+    const out = html([{ type: 'pre', spans: [{ text: 'ls -la' }], lang: 'bash' }, { type: 'pre', spans: [{ text: 'plain' }] }]).replace(/<!--[\s\S]*?-->/g, '');
+    expect(out).toContain('<pre class="so-rich__code"><code class="language-bash">ls -la</code></pre>');
+    expect(out).toContain('<pre class="so-rich__code"><code>plain</code></pre>');
+    expect(normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }], s, 'Body', undefined, { article: true })).toEqual([{ type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }]);
+    // Not a language name, or a language on anything but a block of code: refused, never written into a class.
+    expect(() => normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'a" onload="b' }], s, 'Body', undefined, { article: true })).toThrow();
+    expect(() => normalizeRichText([{ type: 'p', spans: [{ text: 'x' }], lang: 'js' }], s, 'Body', undefined, { article: true })).toThrow();
+  });
+
   it('reads an article\'s code, tables, rules and lists inside lists back from the page as they were (#1880)', () => {
     const value = articleExtras();
     const out = blocksFromDom(edited(html(value)), s.pages, { link: (href, newTab, rel) => linkFromTarget(href, s.pages, newTab, rel) });
@@ -923,6 +933,7 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
   const value: RichText = cleanBlocks([
     { type: 'p', spans: [{ text: 'Use ' }, { text: 'a `tick`', code: true }, { text: ', ' }, { text: '`', code: true }, { text: ' and ' }, { text: 'x|y', code: true, em: true }, { text: ' with *stars* and `ticks`.' }] },
     { type: 'pre', spans: [{ text: '```\n- not a list\n---\n| not | a table |\n\tindented  twice' }] },
+    { type: 'pre', spans: [{ text: 'int main();\n```' }], lang: 'c++' },
     { type: 'hr' },
     { type: 'p', spans: [{ text: '---' }] },
     { type: 'p', spans: [{ text: '| starts with a pipe' }] },
@@ -948,6 +959,8 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(read(text)).toEqual(value);
     // Written as people read Markdown: fences, pipes, a rule and indented items.
     expect(text).toContain('````\n```\n- not a list');
+    // A block of code's language follows its opening fence (#2236).
+    expect(text).toContain('````c++\nint main();\n```\n````');
     expect(text).toContain('\n---\n');
     expect(text).toContain('| A \\| B | Code |\n| --- | --- |');
     expect(text).toContain('| --- | --- |\n| no heading |  |');
@@ -980,7 +993,7 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     const headless = '| --- | --- |\n| a | b |';
     expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
     // Inside a fence, a line ending in a backslash or looking like a line of dashes is code like any other.
-    expect(body(['```sh', 'echo a\\', '| --- |', '```'])).toEqual([{ type: 'pre', spans: [{ text: 'echo a\\\n| --- |' }] }]);
+    expect(body(['```sh', 'echo a\\', '| --- |', '```'])).toEqual([{ type: 'pre', spans: [{ text: 'echo a\\\n| --- |' }], lang: 'sh' }]);
     // A line going on from a break is no table row, so the next line still starts afresh.
     expect(body(['Intro\\\n| continuation\\', '## New section']).map((b) => b.type)).toEqual(['p', 'h2']);
     // A table row ending in a backslash is a row like any other.

@@ -89,6 +89,14 @@ describe('the HTML reader', () => {
     expect(report.embeds.sort()).toEqual(['https://evil.example/x', 'https://x/y.swf']);
   });
 
+  it('keeps a block of code\'s language from the class a highlighter reads, the code\'s before the block\'s (#2236)', () => {
+    expect(htmlToRichText('<pre class="wp-block-code"><code lang="bash" class="language-bash">ls\n-la</code></pre><pre class="lang-js">x()</pre><pre class="language-a&quot;b">y</pre>', opts())).toEqual([
+      { type: 'pre', spans: [{ text: 'ls\n-la' }], lang: 'bash' },
+      { type: 'pre', spans: [{ text: 'x()' }], lang: 'js' },
+      { type: 'pre', spans: [{ text: 'y' }] }
+    ]);
+  });
+
   it('reads an unclosed script to the end without reading what follows as markup', () => {
     expect(htmlToRichText('<p>Before</p><script>document.write("<p>after</p>")', opts())).toEqual([{ type: 'p', spans: [{ text: 'Before' }] }]);
     // An end tag never finished is no end: the rest is still the script's.
@@ -275,7 +283,10 @@ describe('formatting post text has no form for (#1506)', () => {
     expect(read('<ul class="contains-task-list"><li><input type="checkbox" checked>Done</li></ul>').blocks).toEqual([{ type: 'ul', items: [[{ text: 'Done' }]] }]);
     // A fenced block of code stays one, its lines and spaces as written, and a fence inside a longer fence is its text (#1880).
     expect(md('```\nx\n```').notes).toEqual([]);
-    expect(md('````js\n  ```\n  y\n````').blocks).toEqual([{ type: 'pre', spans: [{ text: '  ```\n  y' }] }]);
+    expect(md('````js\n  ```\n  y\n````').blocks).toEqual([{ type: 'pre', spans: [{ text: '  ```\n  y' }], lang: 'js' }]);
+    // The fence's language (its info string's first word), and a class a highlighter reads in HTML, stay with the block.
+    expect(md('~~~c++ title="x"\nint a;\n~~~').blocks).toEqual([{ type: 'pre', spans: [{ text: 'int a;' }], lang: 'c++' }]);
+    expect(md('```{bad}\nx\n```').blocks).toEqual([{ type: 'pre', spans: [{ text: 'x' }] }]);
     expect(md('| A | B |\n|---|---|\n| `a\\|b` | [x](https://example.com/) \\| y |').blocks).toEqual([
       {
         type: 'table',
