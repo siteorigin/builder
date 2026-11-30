@@ -172,9 +172,9 @@ describe('choosing the palettes', () => {
     expect(() => run(s, { type: 'token.remove', tokenId: sea })).toThrow(/is used 1 time/);
     // Named in a dark color's CSS, it cannot be removed at all until that changes.
     const mixed = run(s, { type: 'token.set', tokenId: 'color.muted', value: `color-mix(in srgb, var(--so-${sea.replace('.', '-')}) 50%, white)`, scheme: 'dark' });
-    expect(() => run(mixed, { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/dark palette's "color\.muted"/);
+    expect(() => run(mixed, { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/dark palette's "Muted text"/);
     const shouted = run(s, { type: 'token.set', tokenId: 'color.muted', value: `color-mix(in srgb, VAR(--so-${sea.replace('.', '-')}) 50%, white)`, scheme: 'dark' });
-    expect(() => run(shouted, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' })).toThrow(/dark palette's "color\.muted"/);
+    expect(() => run(shouted, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' })).toThrow(/dark palette's "Muted text"/);
     // Replaced: the dark palette's link moves with every other use.
     const replaced = run(s, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.accent' });
     expect(replaced.tokens.darkOverrides?.['color.focus']).toEqual({ token: 'color.accent' });

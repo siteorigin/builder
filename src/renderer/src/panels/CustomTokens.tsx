@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@generator/index';
-import { darkBlocksKeep, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
-import { followedText, linkOf, textMetrics } from '@shared/styles';
+import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
+import { followedText, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, toast, undoAction } from '../store';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
@@ -260,12 +260,14 @@ function Mark({ t, value, tokens }: { t: TokenDef; value: string; tokens: TokenD
   );
 }
 
-interface RowProps {
+export interface RowProps {
   t: TokenDef;
   fresh: boolean;
   uses: number;
   propUses: number;
   where: string[];
+  /** Places CSS text names the style's variable (`var(--so-…)`): those have to change before it can go. */
+  written: string[];
   tokens: TokenDef[];
   state: ProjectState;
   open: boolean;
@@ -273,7 +275,13 @@ interface RowProps {
   onEditText: (id: string) => void;
 }
 
-function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, onOpen, onEditText }: RowProps) {
+export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
+  // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
+  const inUse = used > 0 || written.length > 0;
+  // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
+  useEffect(() => {
+    if (!inUse) setRemoving(false);
+  }, [inUse]);
   const uid = useId();
   const bodyId = `${uid}-body`;
   const [removing, setRemoving] = useState(false);
@@ -306,7 +314,7 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
   /** Linking and unlinking are steps of their own, so undo always returns to the link before. */
   const relink = (value: unknown) => applyOps([{ type: 'token.set', tokenId: t.id, value }], `Change ${t.label}`);
   const remove = async () => {
-    if (used && !replacement) return;
+    if (written.length || (used && !replacement)) return;
     // Where focus goes once this row is gone: the next style, the one before, or the Add a style form.
     const row = toggle.current?.closest('.ss-custom-row');
     const list = row?.closest('.ss-custom');
@@ -435,7 +443,7 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
               <span className="ss-custom-name" title={t.label}>
                 {t.label}
               </span>
-              <span className={`badge${used ? ' accent' : ''} ss-custom-uses`}>{used ? uses(used) : 'Not used'}</span>
+              <span className={`badge${inUse ? ' accent' : ''} ss-custom-uses`}>{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : written.length ? 'Used in CSS' : 'Not used'}</span>
             </span>
             {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
             <span className="ss-custom-meta">
@@ -448,13 +456,13 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
         <button
           type="button"
           className="icon-btn sm ss-custom-remove-toggle"
-          title={used ? `Remove ${t.label}…` : `Remove ${t.label}`}
+          title={inUse ? `Remove ${t.label}…` : `Remove ${t.label}`}
           aria-label={`Remove ${t.label}`}
           // Only a style in use asks first; one that is not used is removed at once, and the notice's Undo brings it back.
-          aria-expanded={used ? removing && open : undefined}
-          aria-controls={used ? bodyId : undefined}
+          aria-expanded={inUse ? removing && open : undefined}
+          aria-controls={inUse ? bodyId : undefined}
           onClick={() => {
-            if (!used) return void remove();
+            if (!inUse) return void remove();
             if (removing && open) return closeRemove();
             // A fresh decision each time: a replacement picked and then cancelled is not kept.
             setChoice('');
@@ -467,7 +475,23 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
       </div>
       <div className="ss-custom-body" id={bodyId} hidden={!open}>
         {open &&
-          (removing && used > 0 ? (
+          (removing && written.length ? (
+            // The engine refuses to remove a style CSS still names, whatever takes its place: say where, and what to do.
+            <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`}>
+              <p className="ss-custom-where" id={`${uid}-blocked`}>
+                Written into <strong>{written.join(', ')}</strong> as <span className="mono">{tokenVar(t.id)}</span>. Change {written.length === 1 ? 'that' : 'those'} first, then remove it.
+              </p>
+              <div className="ss-custom-remove-actions">
+                <button type="button" className="btn btn-sm btn-danger" aria-disabled aria-describedby={`${uid}-blocked`} autoFocus onClick={() => {}}>
+                  <Trash2 />
+                  Remove<span className="sr-only"> {t.label}</span>
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={closeRemove}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : removing && used > 0 ? (
             <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`}>
               <p className="ss-custom-where" id={`${uid}-where`}>
                 {where.length ? (
@@ -522,6 +546,12 @@ function StyleRow({ t, fresh, uses: used, propUses, where, tokens, state, open, 
             </div>
           ) : (
             <>
+              {written.length > 0 && (
+                <p className="field-hint ss-custom-used-in">
+                  Written into <strong>{written.slice(0, 3).join(', ')}</strong>
+                  {written.length > 3 ? ` and ${written.length - 3} more` : ''} as <span className="mono">{tokenVar(t.id)}</span>.
+                </p>
+              )}
               {used > 0 && (
                 <p className="field-hint ss-custom-used-in">
                   {/* Context while editing, so a long list is cut short; the remove step names every place. */}
@@ -552,6 +582,11 @@ export function CustomTokens({ state, whereUsed, say = () => {}, onEditText }: {
   const tokens = useMemo(() => effectiveTokens(state), [state]);
   const counts = useMemo(() => tokenUsageCounts(state), [state]);
   const propUses = useMemo(() => tokenPropUsageCounts(state), [state]);
+  // Only the project's own styles can be removed, so only theirs are looked for.
+  const written = useMemo(() => {
+    const texts = cssVarTexts(state);
+    return Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)]));
+  }, [state]);
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
   // A style just added is brought into view and marked for a moment, since it lands among its kind, not at the end.
@@ -620,7 +655,7 @@ export function CustomTokens({ state, whereUsed, say = () => {}, onEditText }: {
       {custom.length > 0 && (
         <ul className="ss-custom-list" aria-label="Your styles">
           {custom.map((t) => (
-            <StyleRow key={t.id} t={t} fresh={fresh === t.id} uses={counts[t.id] ?? 0} propUses={propUses[t.id] ?? 0} where={whereUsed?.(t.id) ?? []} tokens={tokens} state={state} open={open === t.id} onOpen={(o) => setOpen(o ? t.id : null)} onEditText={onEditText} />
+            <StyleRow key={t.id} t={t} fresh={fresh === t.id} uses={counts[t.id] ?? 0} propUses={propUses[t.id] ?? 0} where={whereUsed?.(t.id) ?? []} written={written[t.id] ?? []} tokens={tokens} state={state} open={open === t.id} onOpen={(o) => setOpen(o ? t.id : null)} onEditText={onEditText} />
           ))}
         </ul>
       )}
