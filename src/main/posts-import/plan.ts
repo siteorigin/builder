@@ -45,8 +45,8 @@ const importedGalleryNodeId = (i: number) => `n_wpgallery${i + 1}`;
 /** The theme's section an imported page's text goes in, under the page's introduction with its title. */
 const PAGE_TEXT_SECTION = 'content.text';
 const PAGE_INTRO_SECTION = 'intro.page';
-/** A text or gallery section a posts import named, which updating its page takes for its own. */
-const IMPORTED_NODE = /^n_wp(text|gallery)\d+$/;
+/** A text, gallery or Page Builder section a posts import named, which updating its page takes for its own. */
+const IMPORTED_NODE = /^n_wp(text|gallery|so)\d+$/;
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
@@ -695,7 +695,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const homePage = state.pages[state.site.homePageId];
   const front =
     homePage && !homePage.importedFrom && !homePage.id.startsWith('pg_wp') && ![...pageIds.values()].includes(homePage.id) && !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
-      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null).cut)
+      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut)
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
