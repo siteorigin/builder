@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { csvFileFormat, MAX_PASTE_CHARS, pasteFormat, readPastedRows } from '@shared/table-paste';
+import { csvFileFormat, MAX_PASTE_CHARS, MAX_TABLE_FILE_BYTES, pasteFormat, readPastedRows } from '@shared/table-paste';
 import { readTableFile } from '../../src/main/text-file';
 
 const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
@@ -13,9 +13,9 @@ const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
 };
 
 describe('reading pasted rows', () => {
-  it('reads spreadsheet cells by their tabs, quoted ones whole, and keeps empty trailing cells', () => {
+  it('reads spreadsheet cells by their tabs, quoted ones whole, and drops empty trailing cells', () => {
     expect(pasteFormat('a\tb\n')).toBe('tab');
-    expect(rows('Dish\tPrice\tNote\r\n"Soup\nof the day"\t£5, or £7 large\t\r\n\r\n\t\t\r\n')).toEqual([['Dish', 'Price', 'Note'], ['Soup of the day', '£5, or £7 large', '']]);
+    expect(rows('Dish\tPrice\tNote\r\n"Soup\nof the day"\t£5, or £7 large\t\r\n\r\n\t\t\r\n')).toEqual([['Dish', 'Price', 'Note'], ['Soup of the day', '£5, or £7 large']]);
     expect(rows('"Say ""hi"""\tx')).toEqual([['Say "hi"', 'x']]);
     // A quote a spreadsheet copied as it is never stops the rest being read.
     expect(rows('"Best" seller\t£5')).toEqual([['"Best" seller', '£5']]);
@@ -30,10 +30,21 @@ describe('reading pasted rows', () => {
     expect(rows('One, two', 'comma')).toEqual([['One', 'two']]);
   });
 
+  it('keeps a tab inside a quoted CSV field, and drops the empty cells past a row’s last', () => {
+    expect(rows('Name,Note\nBook,"one\ttwo"')).toEqual([['Name', 'Note'], ['Book', 'one\ttwo']]);
+    expect(rows('"a\tb",C\nD,E')).toEqual([['a\tb', 'C'], ['D', 'E']]);
+    expect(rows(`x${'\t'.repeat(70)}\n\ty`)).toEqual([['x'], ['', 'y']]);
+    expect(rows(`a${' '.repeat(100_000)}b`, 'lines')).toEqual([[`a${' '.repeat(100_000)}b`]]);
+  });
+
+  it('ends a Markdown table at the first line that is not part of it', () => {
+    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n\nPrices include tax.')).toEqual([['a', 'b'], ['1', '2']]);
+  });
+
   it('reads a Markdown table without its delimiter line, keeping escaped pipes and marks as words', () => {
     const table = '| Plan | Price |\n| :--- | ---: |\n| **Basic** | £5 \\| month |\n| Pro |  |';
     expect(pasteFormat(table)).toBe('markdown');
-    expect(rows(table)).toEqual([['Plan', 'Price'], ['**Basic**', '£5 | month'], ['Pro', '']]);
+    expect(rows(table)).toEqual([['Plan', 'Price'], ['**Basic**', '£5 | month'], ['Pro']]);
   });
 
   it('says why a file’s rows can’t be read, and stops at the number asked for', () => {
@@ -46,6 +57,9 @@ describe('reading pasted rows', () => {
   it('reads a .csv by the separator its first row shows', () => {
     expect(csvFileFormat('a;b\n1;2')).toBe('semicolon');
     expect(csvFileFormat('a,b')).toBe('comma');
+    expect(csvFileFormat('a\tb\n1\t2')).toBe('tab');
+    expect(csvFileFormat('Name; category; size,Price\nBook,5\nTea,3')).toBe('comma');
+    expect(csvFileFormat('Day;Price\nMonday;1,50')).toBe('semicolon');
   });
 
   it('reads a chosen file as UTF-8 or UTF-16, and says why another can’t be read', async () => {
@@ -57,8 +71,11 @@ describe('reading pasted rows', () => {
       };
       expect(await readTableFile(file('a.csv', '﻿Day,Price\n'))).toEqual({ ok: true, name: 'a.csv', text: 'Day,Price\n' });
       expect(await readTableFile(file('b.txt', Buffer.from('﻿é\tb', 'utf16le')))).toEqual({ ok: true, name: 'b.txt', text: 'é\tb' });
+      expect(await readTableFile(file('be.txt', Buffer.from('﻿é\tb', 'utf16le').swap16()))).toEqual({ ok: true, name: 'be.txt', text: 'é\tb' });
+      // A full table in a script of three bytes a character is not too large a file.
+      expect(await readTableFile(file('wide.csv', '茶'.repeat(220_000)))).toMatchObject({ ok: true });
       expect(await readTableFile(file('c.csv', Buffer.from([0x63, 0xe9, 0x0a])))).toMatchObject({ ok: false, message: expect.stringContaining('UTF-8') });
-      expect(await readTableFile(file('d.csv', 'x'.repeat(MAX_PASTE_CHARS + 1)))).toMatchObject({ ok: false, message: expect.stringContaining('larger than') });
+      expect(await readTableFile(file('d.csv', 'x'.repeat(MAX_TABLE_FILE_BYTES + 1)))).toMatchObject({ ok: false, message: expect.stringContaining('larger than') });
       expect(await readTableFile(join(dir, 'gone.csv'))).toMatchObject({ ok: false, message: expect.stringContaining('no longer there') });
     } finally {
       rmSync(dir, { recursive: true, force: true });

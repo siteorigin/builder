@@ -9,7 +9,7 @@
  */
 import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue } from '@shared/types';
 import { newId } from '@shared/ids';
-import { cellWords } from '@shared/table-cells';
+import { cellSpans, cellWords } from '@shared/table-cells';
 import { fail } from './tree';
 
 /** `cell` counts the words a visitor reads; `cellSource`, a cell's text form, its marks and link destinations included. */
@@ -186,7 +186,7 @@ const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
  * under another name or removing a row nobody saw.
  */
 export function tableSeen(table: TableValue, mode: 'append' | 'replace'): string {
-  const text = JSON.stringify([table.columns.map((c) => [c.id, String(c.label).trim()]), mode === 'replace' ? table.rows.map((r) => [r.id, table.columns.map((c) => cellText(r, c.id))]) : null]);
+  const text = JSON.stringify([table.columns.map((c) => [c.id, String(c.label).trim()]), mode === 'replace' ? table.rows.map((r) => [r.id, table.columns.map((c) => cellSpans(entry(r.cells) ? r.cells[c.id] : undefined))]) : null]);
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return `${text.length}-${hash.toString(36)}`;
@@ -205,13 +205,12 @@ function trimmedEnd(cells: string[], width: number): string[] {
  * replacing takes the headers as the columns, each keeping the ID and alignment of the column that had its name.
  */
 function importRows(table: TableValue, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string } {
-  const { rows: given, headers, seen } = edit;
+  const { rows: given, headers } = edit;
   const mode = edit.mode ?? 'append';
   const words = (list: unknown): list is string[] => Array.isArray(list) && list.every((x) => typeof x === 'string');
   if (mode !== 'append' && mode !== 'replace') fail(`${label}: importRows adds (append) or replaces (replace) rows.`);
   if (!Array.isArray(given) || !given.length || !given.every(words)) fail(`${label}: there are no rows to import.`);
   if (headers !== undefined && !words(headers)) fail(`${label}: headers are a list of column names.`);
-  if (seen !== undefined && seen !== tableSeen(table, mode)) fail(`${label}: the table changed while the rows were waiting. Check where they go, then import again.`);
   const total = given.length + (mode === 'append' ? table.rows.length : 0);
   if (total > TABLE_LIMITS.rows) {
     const room = TABLE_LIMITS.rows - table.rows.length;
@@ -311,6 +310,9 @@ function readStored(v: unknown, read: CellReader): unknown {
  * its ID. Steps that name a row or column the table no longer has are refused, never applied somewhere else.
  */
 export function editTable(current: unknown, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string; columnId?: string } {
+  // Checked on the table as saved, which is what the editor was showing: reading it leniently gives a damaged row a new ID.
+  if (edit.action === 'importRows' && edit.seen !== undefined && edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), edit.mode ?? 'append'))
+    fail(`${label}: the table changed while the rows were waiting. Check where they go, then import again.`);
   const r = applyStep(normalizeTable(readStored(current, cell), label, cell), edit, label, cell);
   // Stored in its usual form: cells in column order, every limit checked on the result.
   return { ...r, value: normalizeTable(r.value, label, cell) };

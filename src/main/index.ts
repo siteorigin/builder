@@ -56,6 +56,7 @@ import { createKeptPageCamera } from './kept-page-capture';
 import { KeptPageStore } from './kept-page-store';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
+import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';

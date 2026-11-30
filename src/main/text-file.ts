@@ -2,7 +2,7 @@
 import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
 import type { ChosenTableFile } from '@shared/api';
-import { MAX_PASTE_CHARS } from '@shared/table-paste';
+import { MAX_TABLE_FILE_BYTES } from '@shared/table-paste';
 
 export type TextFile = { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
 
@@ -36,9 +36,9 @@ export async function readTextFile(path: string, max: number): Promise<TextFile>
 /** A file of rows for a table to import: its name and text, or why it can't be read. */
 export async function readTableFile(path: string): Promise<ChosenTableFile> {
   const name = basename(path);
-  const read = await readTextFile(path, MAX_PASTE_CHARS);
+  const read = await readTextFile(path, MAX_TABLE_FILE_BYTES);
   if (read.ok) return { ok: true, name, text: read.text };
   if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
-  if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_PASTE_CHARS / 1024} KB, far more than a table holds. Keep only the rows to import.` };
+  if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_TABLE_FILE_BYTES / 1024 / 1024} MB, far more than a table holds. Keep only the rows to import.` };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then choose it again.` };
 }

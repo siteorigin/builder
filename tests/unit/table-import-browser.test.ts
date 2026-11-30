@@ -35,7 +35,7 @@ const ENTRY = [
   'window.steps = [];',
   'function Panel() {',
   '  const [value, setValue] = useState(start);',
-  '  const onTable = async (edit) => { window.steps.push(edit); setValue(editTable(value, edit, "Table", cell).value); return true; };',
+  '  const onTable = async (edit) => { window.steps.push(edit); if (window.refuse) return false; setValue(editTable(value, edit, "Table", cell).value); return true; };',
   '  return h("div", { className: "panel-body insp", style: { width: "300px", padding: "0 14px" } },',
   '    h(TableEditor, { name: "table", schema: { type: "table", label: "Table", default: start }, value, pages: {}, onTable }));',
   '}',
@@ -99,6 +99,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
   };
   const steps = (page: Page) => page.evaluate<Array<Record<string, unknown>>>('window.steps');
   const focused = (page: Page) => page.evaluate<string>('document.activeElement.closest("[data-cell-field]")?.dataset.cellField + " " + document.activeElement.value');
+  const openAt = (page: Page) => page.evaluate<number>('[...document.querySelectorAll(".table-grid-row")].findIndex((row) => row.classList.contains("is-open"))');
   const said = (page: Page) => page.locator('.table-editor [role="status"]').textContent();
 
   it('previews pasted cells, imports them in one step and goes to the first new row', async () => {
@@ -114,7 +115,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await dialog.getByRole('button', { name: 'Import 2 rows' }).click();
     await dialog.waitFor({ state: 'detached' });
     await expect.poll(() => focused(page)).toBe('col_dish Pie');
-    expect(await steps(page)).toMatchObject([{ action: 'importRows', mode: 'append', headers: ['Dish', 'Price'], rows: [['Pie', '£7'], ['*Cake*', '£3']] }]);
+    expect(await steps(page)).toMatchObject([{ action: 'importRows', mode: 'append', headers: ['Dish', 'Price'], rows: [['Pie', '£7'], ['*Cake*', '£3']], seen: expect.any(String) }]);
     expect(await said(page)).toContain('Imported 2 rows');
     expect(errors).toEqual([]);
   });
@@ -136,6 +137,20 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     expect(errors).toEqual([]);
   });
 
+  it('stays open with its rows when the import is refused', async () => {
+    const { page } = await open();
+    await page.evaluate('window.refuse = true');
+    await page.getByRole('button', { name: 'Import rows…' }).click();
+    // A spreadsheet's empty last cell leaves the first row naming the columns all the same.
+    await page.getByTestId('table-import-text').fill('Dish\tPrice\t\nPie\t£7\t');
+    expect(await page.getByTestId('table-import-headers').isChecked()).toBe(true);
+    await page.getByTestId('table-import-confirm').click();
+    await expect.poll(() => page.getByTestId('table-import-problem').textContent()).toContain('weren’t imported');
+    expect(await page.getByTestId('table-import-text').inputValue()).toContain('Pie');
+    expect(await page.getByTestId('table-import-confirm').isEnabled()).toBe(true);
+    expect(await page.locator('.table-grid-row').count()).toBe(1);
+  });
+
   it('closes on Escape with nothing changed, back on the button that opened it', async () => {
     const { page } = await open();
     const opener = page.getByRole('button', { name: 'Import rows…' });
@@ -143,7 +158,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await page.getByTestId('table-import-text').fill('Pie\t£7');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await expect.poll(() => opener.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate<string>('document.activeElement.getAttribute("aria-label")')).toBe('Import rows…');
     expect(await steps(page)).toEqual([]);
   });
 
@@ -154,7 +169,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await shot(page, 'open-row');
     await page.getByRole('button', { name: 'Duplicate row Soup · £5' }).click();
     await expect.poll(() => page.locator('.table-grid-row').count()).toBe(2);
-    await expect.poll(() => page.locator('.table-grid-row.is-open').evaluate((el) => [...el.parentElement!.querySelectorAll('.table-grid-row')].indexOf(el))).toBe(1);
+    await expect.poll(() => openAt(page)).toBe(1);
     await expect.poll(() => focused(page)).toBe('col_dish Soup');
     expect(await steps(page)).toEqual([{ action: 'duplicateRow', rowId: 'row_soup' }]);
     expect(await said(page)).toContain('Row Soup · £5 duplicated');

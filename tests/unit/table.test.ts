@@ -25,6 +25,7 @@ import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { selectionTools } from '@agent/selection';
 import { agentProps, compactNode, catalogueIndex } from '@agent/context';
 import { OP_REACH } from '@agent/scope';
+import { describeOps } from '@agent/report';
 import { checkHeld, fieldKey, readField, savedRowName, shownField, tableRowNameEdit, typedText } from '../../src/renderer/src/lib/held';
 import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '../../src/renderer/src/lib/table-editor';
 import { checkSvelteSource } from '../../src/main/codecheck';
@@ -290,6 +291,8 @@ describe('duplicating and importing rows', () => {
     expect(r.value.rows.map((x) => x.id)).toEqual(['row_1', r.rowId, 'row_2']);
     expect(r.rowId).not.toBe('row_1');
     expect(r.value.rows[1].cells).toEqual(r.value.rows[0].cells);
+    const middle = editStep(TIMETABLE, { action: 'duplicateRow', rowId: 'row_2' }, 'Table');
+    expect(middle.value.rows.map((x) => x.id)).toEqual(['row_1', 'row_2', middle.rowId, 'row_3']);
     const full = { ...TIMETABLE, rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_day: 'x' }) })) };
     expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_0' }, full))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
     expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_gone' }))).toContain('no row has the ID');
@@ -346,6 +349,12 @@ describe('duplicating and importing rows', () => {
     expect(step({ action: 'importRows', rows, seen: append }, grown).rows).toHaveLength(5);
     expect(refused(() => step({ action: 'importRows', mode: 'replace', rows, seen: replace }, grown))).toContain('the table changed');
     expect(step({ action: 'importRows', mode: 'replace', rows, seen: replace }).rows).toHaveLength(1);
+    // A mark added without changing a word is a change too, which replacing would take away.
+    const bolded = step({ action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: '**Monday**' });
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', rows, seen: replace }, bolded))).toContain('the table changed');
+    // A damaged row the editor does not show never stands in the way of replacing.
+    const damaged = { ...TIMETABLE, rows: [...TIMETABLE.rows, { cells: {} }] } as unknown as TableValue;
+    expect(step({ action: 'importRows', mode: 'replace', rows, seen: tableSeen(readTable(damaged, TIMETABLE), 'replace') }, damaged).rows).toHaveLength(1);
   });
 
   it('is one operation on the placement, accepted by the schema and told apart in a report', () => {
@@ -357,6 +366,14 @@ describe('duplicating and importing rows', () => {
     const r = applyOperations(s, [op]);
     expect(tableOf(r.state, owner, nodeId).rows).toHaveLength(2);
     expect(tableOf(r.state, owner, nodeId).columns).toEqual(columns);
+    const append = edit(nodeId, owner, { action: 'importRows', rows: [columns.map(() => 'c')] });
+    const both = applyOperations(r.state, [append, op]);
+    const said = describeOps([append, op], r.state, both.state, both.results).map((c) => c.label);
+    expect(said.some((t) => t.startsWith('Added rows to the'))).toBe(true);
+    expect(said.some((t) => t.startsWith('Replaced the rows of the'))).toBe(true);
+    const copy = edit(nodeId, owner, { action: 'duplicateRow', rowId: tableOf(r.state, owner, nodeId).rows[0].id });
+    const copied = applyOperations(r.state, [copy]);
+    expect(describeOps([copy], r.state, copied.state, copied.results)[0].label).toContain('Duplicated a row in the');
   });
 
   it('is offered to a selection run as duplicating, not importing', () => {
