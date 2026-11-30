@@ -28,7 +28,7 @@ import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engi
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { NEWS_IS_POSTS } from './retired-articles';
 import { newMacroMemory, RETIRED_PAGE_ARGS, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
-import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
+import { addLibraryFontsFor, BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
@@ -1669,6 +1669,12 @@ export interface ToolHost {
    * taken by the answer that tells the model.
    */
   authorEdits?(): string[];
+  /**
+   * Add a family the font library ships (#2284), by its ID, as one of the run's own changes: its files and licence, as
+   * the font picker adds them. The answer names the family and stack the project now has for it, and what landed.
+   * Absent where the run can't add fonts (a question, a guest's request).
+   */
+  addLibraryFont?(id: string): Promise<{ ok: true; family: string; stack: string; ops: EditOperation[]; revision: number } | { ok: false; revision: number; error: ToolError }>;
   /** What the macro tools remember during a run. */
   macros?: MacroMemory;
   /** The element a selection-scoped run is working on. */
@@ -2391,8 +2397,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // site.update replaces the site's code whole: a run replaces only code it can read whole (read_project siteCode).
       const unread = siteCodeUnread(state, ops);
       if (unread) return toolError('INVALID_ARGUMENT', unread);
+      // A font of the font library the batch chooses is added first (#2284), as the font picker adds it.
+      const fonts = await addLibraryFontsFor(ops, a.expectedRevision, host);
+      if (!fonts.ok) return fonts.outcome;
       const before = host.diagnostics();
-      const res = await host.apply(ops, a.expectedRevision, labelForOps(ops, state), callId, undefined, a.scope);
+      const res = await host.apply(ops, fonts.revision, labelForOps(ops, state), callId, undefined, a.scope);
       if (!res.ok) {
         // A batch that creates a page and refers to it in the same call cannot work: the page has no ID yet.
         const dependent = refersToNewPage(ops, res.error?.message ?? '');
@@ -2404,7 +2413,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A component this batch made or changed that every placement would show the same way is said now, while the
       // model still has its node IDs to hand.
       const reuse = componentWarnings(introducedReusability(before, host.diagnostics(), () => changedComponents(state, host.state())));
-      return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, results: res.results, ...reuse } };
+      const added = fonts.families.length ? { fontsAdded: fonts.families } : {};
+      return { ok: true, mutated: true, ops: [...fonts.ops, ...ops], results: [...fonts.ops.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, results: res.results, ...added, ...reuse } };
     }
     case 'read_source': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_source']>;

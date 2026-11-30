@@ -591,6 +591,7 @@ const orchestrator = new Orchestrator({
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
   library: () => controller.agentLibrary(),
+  fontLibrary: () => controller.agentFontLibrary(),
   perf
 });
 // Only a request that may change the site holds it: a read-only question leaves the author editing, exporting

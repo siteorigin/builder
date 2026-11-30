@@ -533,6 +533,40 @@ describe('adding a family from the font library to a project', () => {
     expect(c.session!.revision).toBe(revision);
   });
 
+  it('lands a family an AI run chose as one of that run’s own changes, with its licence, and nothing for a stopped or other run (#2284)', async () => {
+    const { c, dir } = await openProject();
+    const s = c.session!;
+    const fonts = c.agentFontLibrary()!;
+    let running: string | null = 'run_fonts';
+    c.aiRunId = () => running;
+    c.aiBusy = () => running !== null;
+    expect(await s.beginRun('run_fonts')).toBeNull();
+    const before = s.revision;
+    const entries = s.historyInfo().entries.length;
+    const live = () => new AbortController().signal;
+    // The editor's own picker still waits for the assistant; another run's, or a stopped one's, adds nothing.
+    expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, c.snapshot()!.workspaceKey as string)).toMatchObject({ ok: false, message: expect.stringMatching(/AI is making changes/) });
+    expect(await fonts.add('run_other', 'jetbrains-mono', live())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await fonts.add('run_fonts', 'jetbrains-mono', AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(s.revision).toBe(before);
+    const r = await fonts.add('run_fonts', 'jetbrains-mono', live());
+    expect(r).toMatchObject({ ok: true, family: 'JetBrains Mono', stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
+    expect(r.ops!.filter((o) => o.type === 'asset.add')).toHaveLength(jetbrains.faces.length);
+    const added = Object.values(s.state.assets.assets).filter((a) => a.font?.family === 'JetBrains Mono');
+    expect(added).toHaveLength(jetbrains.faces.length);
+    for (const a of added) {
+      expect(a.fontSource).toMatchObject({ package: '@fontsource-variable/jetbrains-mono@5.3.0', license: 'OFL-1.1' });
+      expect(existsSync(join(dir, a.file))).toBe(true);
+    }
+    // Provisional, as every change a run makes: no History step of its own.
+    expect(s.revision).toBe(before + 1);
+    expect(s.historyInfo().entries).toHaveLength(entries);
+    // Chosen again, it is the same family, with nothing new.
+    expect(await fonts.add('run_fonts', 'jetbrains-mono', live())).toMatchObject({ ok: true, family: 'JetBrains Mono', ops: [] });
+    expect(s.revision).toBe(before + 1);
+    running = null;
+  });
+
   it('refuses a family the library does not ship', async () => {
     const { c, key } = await openProject();
     expect(await c.addLibraryFont({ source: 'bundled', id: 'comic-sans' }, key)).toEqual({ ok: false, message: 'That font is not in the font library.' });
