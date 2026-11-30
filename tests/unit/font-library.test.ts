@@ -363,6 +363,18 @@ describe('font library previews (#2329)', () => {
     expect((await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map((f) => f.file)).toEqual(['fira-code-latin-wght-normal.woff2']);
   });
 
+  it('draw with the files that arrive when one of them fails', async () => {
+    const { fetcher, base } = testJp();
+    const failing = vi.fn(async (url: string, init: RequestInit) => (url === `${base}files/test-jp-0-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    // U+4E00 is in piece 0, U+4EB0 in piece 1.
+    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing, text: '\u4e00\u4eb0' });
+    expect(r.files.map((f) => f.file)).toEqual(['test-jp-1-wght-normal.woff2', 'test-jp-latin-wght-normal.woff2']);
+    // Nothing arriving is a failure the author can retry.
+    lib.resetFontLibraryCaches();
+    const offline = vi.fn(async (url: string, init: RequestInit) => (url.endsWith('.woff2') ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    await expect(lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: offline })).rejects.toThrow('Fontsource could not send');
+  });
+
   it('draw the author’s words with up to twelve files, eleven for their characters and the Latin one', async () => {
     const { fetcher } = testJp(120);
     // Kanji from forty pieces, the first eleven of which are drawn: the sample's own pieces take no room.

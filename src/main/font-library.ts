@@ -363,7 +363,8 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
   const sample = previewSample(plan.subsets);
   const faces = previewFaces(plan.faces, ref.id, own || sample);
   if (!faces.length) throw new FontLibraryError(`${plan.family} has no file to preview.`);
-  const files = await Promise.all(
+  // The files that arrive draw what they can: one that fails leaves its characters to a fallback, not the rest.
+  const got = await Promise.allSettled(
     faces.map(async (face) => {
       const key = `${plan.package}/${face.file}`;
       let p = previews.get(key);
@@ -376,6 +377,8 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
       return { file: face.file, bytes: await p, ...range(face) };
     })
   );
+  const files = got.flatMap((g) => (g.status === 'fulfilled' ? [g.value] : []));
+  if (!files.length) throw (got.find((g) => g.status === 'rejected') as PromiseRejectedResult).reason;
   return { files, sample };
 }
 

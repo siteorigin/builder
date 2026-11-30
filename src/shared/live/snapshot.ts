@@ -229,7 +229,8 @@ const shareAssets = (doc: AssetsDoc): LiveProjectState['assets'] => {
 
 /** A snapshot's font notices as the host has them: each file sent without one takes its package's (shareAssets). */
 export function withFontNotices<T extends Pick<LiveProjectSnapshot, 'state'>>(snapshot: T): T {
-  const assets = snapshot.state.assets.assets;
+  const assets = snapshot.state.assets?.assets;
+  if (!assets || typeof assets !== 'object') return snapshot;
   const notices = new Map<string, string>();
   for (const a of Object.values(assets)) {
     const source = a?.fontSource;
