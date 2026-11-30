@@ -208,6 +208,8 @@ describe('baseline rules', () => {
     ]);
     // Plenty of publishers keep no profiles on purpose, so it is a note: nothing is counted as needing to be fixed.
     expect(runSeoAudit(person).filter(needsFixing)).toEqual([]);
+    for (const kind of ['Organization', 'LocalBusiness'] as const)
+      expect(runSeoAudit(run(plain, { type: 'site.update', identity: { kind } })), kind).toContainEqual(expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'info' }));
     // A kind chosen with no name at all, its own or the site's, says no one.
     const nameless = copy(run(person, { type: 'site.update', identity: { sameAs: ['https://github.com/riverside'] } }));
     nameless.site.name = '  ';
