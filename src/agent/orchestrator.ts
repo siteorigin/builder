@@ -3113,6 +3113,7 @@ export class Orchestrator {
               // Only notes inside what the request may change (#2270), as the run's scope stands when each is changed: a
               // widened one reaches them all.
               outside: (note) => noteOutside(session.state, authority, note, { pageId: userMsg.context?.pageId, selection: userMsg.context?.selection ?? null }),
+              selected: () => (authority.kind === 'selection' ? (userMsg.context?.selection ?? null) : null),
               // A request that stepped History (#1405) changes no notes: the step is the author's own, never this turn's,
               // and what it changes after it (#2012) is only the site. Nor does one that restored a saved version (#1947),
               // which let go of the project: the restore was its one change.
@@ -4199,8 +4200,9 @@ export class Orchestrator {
             continue;
           }
           // A change sent beside the History step in the same response was planned against the project before it (#2012):
-          // it is sent back, to be made in the next step against what the step left.
-          if (mutating && stepped && steppedNow && call.name !== 'step_history' && tools.some((t) => t.name === call.name)) {
+          // it is sent back, to be made in the next step against what the step left. A note change never could be: the
+          // note host refuses it for the rest of the run, and says why.
+          if (mutating && stepped && steppedNow && call.name !== 'step_history' && !NOTE_WRITES.has(call.name) && tools.some((t) => t.name === call.name)) {
             const skipped = stamp(
               toolError(
                 'STALE_REVISION',

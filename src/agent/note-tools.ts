@@ -28,7 +28,7 @@ export const NOTE_TOOL_ARGS = {
   }),
   pin_note: z.object({
     page: z.string().min(1).max(600).describe('The page the note is on: its ID, route or title.'),
-    section: z.string().min(1).max(600).optional().describe('The section of that page (or of the header or footer it shows) to pin it to: its node ID or name. Leave it out to pin the note to the page.'),
+    section: z.string().min(1).max(600).optional().describe('The section of that page (or of the header or footer it shows) to pin it to: its node ID or name. Leave it out to pin the note to the page, or, when this request may change only the selected element, to that element.'),
     text: z.string().min(1).max(1200).describe('What the note says, in the author’s words: one short line.')
   }),
   resolve_notes: z.object({
@@ -148,14 +148,16 @@ export class NoteStage {
  */
 export function noteOutside(state: ProjectState, authority: Authority, note: { pageId: string; target: ElementRef | null }, request: { pageId?: string; selection?: ElementRef | null } = {}): string | null {
   if (authority.kind === 'site') return null;
-  const outside = `It is outside ${authority.label}, which is all this request may change. To change it, ask the author with request_clarification and widenScope: true; or they can change it under Notes in the toolbar.`;
+  const outside = `It is outside ${authority.label}, which is all this request may change. To change it, ask the author to allow changes to the whole site (request_clarification with widenScope, or request_wider_scope, whichever you have); or they can change it under Notes in the toolbar.`;
   if (authority.kind === 'page') return note.pageId === authority.pageId ? null : outside;
   if (authority.kind !== 'selection') return outside;
   const t = note.target;
   if (!t || t.owner.kind !== authority.owner.kind || t.owner.id !== authority.owner.id) return outside;
   // A shared header or footer shows on every page: a note on it is about the page it was pinned on.
   if (request.pageId !== undefined && note.pageId !== request.pageId) return outside;
-  if (authority.part) return request.selection && sameRef(t, request.selection) && t.partId === request.selection.partId ? null : outside;
+  // The selected element itself, even once the run has removed it (as a Fix with AI that drops it does).
+  const selected = !!request.selection && sameRef(t, request.selection) && t.partId === request.selection.partId;
+  if (authority.part || selected) return selected ? null : outside;
   let reach: Set<string>;
   try {
     const tree = getTree(state, authority.owner);
@@ -170,6 +172,8 @@ export function noteOutside(state: ProjectState, authority: Authority, note: { p
 export interface NoteToolHost {
   /** The project's notes as this run sees them (its own pins and resolutions made), newest first; null when they cannot be read. */
   list(): Promise<LiveNote[] | null>;
+  /** What a pin with no section is pinned to: the selected element, while the request may change only that; else null (the page). */
+  selected?(): ElementRef | null;
   /** Pin a note for the host; absent unless the request asks to pin one. */
   pin?(draft: { pageId: string; target: ElementRef | null; text: string }): Promise<{ ok: true; note: LiveNote } | { ok: false; message: string; outside?: true }>;
   /** Resolve notes; absent unless the request asks to resolve them. `only`: the notes the request named, when it named any. */
@@ -187,6 +191,8 @@ export function noteToolHost(opts: {
   pin: boolean;
   resolve: boolean;
   only?: readonly string[];
+  /** The selected element, while the request may change only that: where a pin with no section goes. */
+  selected?: () => ElementRef | null;
   /** Why the run may not change a note there (it is outside the run's scope, noteOutside), or null. Asked as each change is made. */
   outside?: (note: { pageId: string; target: ElementRef | null }) => string | null;
   /** Why the run may not change notes now (it stepped History, its one change), or null. */
@@ -198,6 +204,7 @@ export function noteToolHost(opts: {
   };
   return {
     list,
+    ...(opts.selected ? { selected: opts.selected } : {}),
     ...(opts.pin
       ? {
           pin: async (draft: { pageId: string; target: ElementRef | null; text: string }) => {
@@ -301,6 +308,10 @@ export async function executeNoteTool(name: NoteToolName, args: unknown, host: N
         const found = findSectionToOpen(state, a.section, page.pageId, { pageId: page.pageId });
         if (!found.ok) return toolError('INVALID_ARGUMENT', found.message.replace(/Nothing was opened\./g, 'Nothing was pinned.'));
         target = found.value.ref;
+      } else {
+        // A request limited to a selected element pins to it (one on another page's own tree never is: the page then).
+        const selected = notes.selected?.() ?? null;
+        if (selected && (selected.owner.kind === 'shell' || (selected.owner.kind === 'page' && selected.owner.id === page.pageId))) target = selected;
       }
       const r = await notes.pin({ pageId: page.pageId, target, text: a.text });
       if (!r.ok) return toolError(r.outside ? 'SCOPE_MISMATCH' : 'INVALID_ARGUMENT', `${r.message} Nothing was pinned.`, r.outside ? { recoverable: true } : {});

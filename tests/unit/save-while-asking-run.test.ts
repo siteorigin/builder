@@ -316,6 +316,8 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
       { ok: false, error: { code: 'STALE_REVISION' } }
     ]);
     expect(fresh).toMatchObject({ ok: true, resolved: ['n-tone0001'] });
+    // A note change skipped, then made, leaves nothing undone: the run is complete, never partly done.
+    expect(result?.status).toBe('completed');
     // Only the resolution sent again is kept with the run; the skipped pin never is.
     expect(result?.changes?.map((c) => c.label)).toEqual(expect.arrayContaining(['Resolved a pinned note']));
     expect(result?.changes?.map((c) => c.label)).not.toContain('Pinned a note');

@@ -667,11 +667,11 @@ describe('note changes kept within the request’s scope (#2270)', () => {
         },
         (req) => {
           results.push(lastResult(req));
-          return [call('c3', 'pin_note', { page: '/', text: 'Check the whole page' })];
+          return [call('c3', 'pin_note', { page: '/', section: otherSection(env.session.state), text: 'Check that section' })];
         },
         (req) => {
           results.push(lastResult(req));
-          return [call('c4', 'pin_note', { page: '/', section: otherSection(env.session.state), text: 'Check that section' })];
+          return [call('c4', 'pin_note', { page: '/', text: 'Check this here' })];
         },
         (req) => {
           results.push(lastResult(req));
@@ -695,15 +695,17 @@ describe('note changes kept within the request’s scope (#2270)', () => {
     await env.run('Resolve the pinned notes on it and pin a note to check this photo', heroSelected(env.session.state));
     // A batch reaching outside the selection resolves none of it.
     expect(results[0]).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/n-side0001.*outside Split hero/s) } });
-    // A note on the page itself, and a pin to the page or to another section, are outside the selected element.
-    expect(results[1]).toMatchObject({ ok: false });
-    expect(results[2]).toMatchObject({ ok: false });
-    expect(results[3]).toMatchObject({ ok: false });
+    // A note on the page itself, and a pin to another section, are outside the selected element.
+    expect(results[1]).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(results[2]).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    // A pin with no section goes on the selected element, not the page.
+    expect(results[3]).toMatchObject({ ok: true });
     expect(results[4]).toMatchObject({ ok: true, resolved: ['n-hero0001'] });
     expect(results[5]).toMatchObject({ ok: true });
-    // Only the selected element's note is resolved, and only its pin is kept.
+    // Only the selected element's note is resolved, and only its pins are kept.
     expect(await resolvedOf(env)).toMatchObject({ 'n-hero0001': true, 'n-side0001': false, 'n-page0001': false });
-    expect((await env.stored()).length).toBe(4);
+    expect((await env.stored()).length).toBe(5);
+    expect((await env.stored()).find((n) => n.text === 'Check this here')?.target).toEqual(onPage(env.session.state, hero(env.session.state).id));
     expect((await env.stored()).find((n) => n.text === 'Check this photo')?.target).toMatchObject({ nodeId: hero(env.session.state).id });
   });
 
@@ -745,9 +747,79 @@ describe('note changes kept within the request’s scope (#2270)', () => {
     );
     const s = env.session.state;
     await env.run('Resolve the pinned notes on it', { scope: 'selection', selection: part(s, 'heading'), selectionLabel: 'Heading' } as Partial<ChatContext>);
-    expect(refused).toMatchObject({ ok: false });
+    expect(refused).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
     expect(done).toMatchObject({ ok: true, resolved: ['n-head0001'] });
     expect(await resolvedOf(env)).toEqual({ 'n-head0001': true, 'n-brow0001': false });
+  });
+
+  it('pins a note to the selected part when no section is named', async () => {
+    const part = (s: ProjectState) => ({ owner: { kind: 'page' as const, id: home(s) }, instancePath: [hero(s).id], nodeId: 'heading', partId: 'heading' });
+    let pinned: Record<string, unknown> | null = null;
+    const env = await setup(
+      [
+        () => [call('c1', 'pin_note', { page: '/', text: 'Check this wording' })],
+        (req) => {
+          pinned = lastResult(req);
+          return finish('I will pin it.');
+        }
+      ],
+      () => []
+    );
+    await env.run('Pin a note here: check this wording', { selection: part(env.session.state), selectionLabel: 'Heading' });
+    expect(pinned).toMatchObject({ ok: true });
+    expect((await env.stored())[0].target).toEqual(part(env.session.state));
+  });
+
+  it('resolves the selected element’s note after removing the element, as a Fix with AI may', async () => {
+    let done: Record<string, unknown> | null = null;
+    const env = await setup(
+      [
+        () => [call('c1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'node.remove', owner: { kind: 'page', id: home(env.session.state) }, nodeId: hero(env.session.state).id }] })],
+        () => [call('c2', 'resolve_notes', { ids: ['n-hero0001'] })],
+        (req) => {
+          done = lastResult(req);
+          return finish('Removed it and resolved the note.');
+        }
+      ],
+      (s) => [guestNote('n-hero0001', home(s), 'Drop this section', { target: onPage(s, hero(s).id) })]
+    );
+    const heroId = hero(env.session.state).id;
+    await env.run('Address pinned feedback note ID n-hero0001, then resolve only this note.', heroSelected(env.session.state));
+    expect(env.session.state.pages[home(env.session.state)].nodes[heroId]).toBeUndefined();
+    expect(done).toMatchObject({ ok: true, resolved: ['n-hero0001'] });
+  });
+
+  it('keeps the run and its edits when a refused note change is sent again', async () => {
+    const results: Array<Record<string, unknown>> = [];
+    const env = await setup(
+      [
+        () => [call('c1', 'apply_operations', setHeading(env.session.state, env.session.revision, 'Kept heading'))],
+        () => [call('c2', 'resolve_notes', { ids: ['n-away0001'] })],
+        (req) => {
+          results.push(lastResult(req));
+          return [call('c3', 'resolve_notes', { ids: ['n-away0001'] })];
+        },
+        (req) => {
+          results.push(lastResult(req));
+          return [call('c4', 'pin_note', { page: other(env.session.state), text: 'Elsewhere' })];
+        },
+        (req) => {
+          results.push(lastResult(req));
+          return [call('c5', 'pin_note', { page: other(env.session.state), text: 'Elsewhere' })];
+        },
+        (req) => {
+          results.push(lastResult(req));
+          return finish('Changed the heading; the other note is outside this page.');
+        }
+      ],
+      (s) => [guestNote('n-away0001', other(s), 'Fix the photo')]
+    );
+    const { result } = await env.run('Fix the heading, resolve the open pinned notes and pin a note to check the other pages', { scope: 'page' });
+    expect(results).toHaveLength(4);
+    for (const r of results) expect(r).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(hero(env.session.state).props.heading).toBe('Kept heading');
+    expect(await resolvedOf(env)).toEqual({ 'n-away0001': false });
   });
 
   it('keeps a selected header to the notes pinned on the page the request was sent from', async () => {
