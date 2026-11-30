@@ -111,7 +111,7 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     const lead = page.getByLabel('Lead', { exact: true });
     expect(await lead.isEditable()).toBe(false);
     await lead.focus();
-    expect(await lead.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await lead.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
     expect(await lead.getAttribute('placeholder')).toBe('Not synced');
     expect(await page.locator(`[id="${await lead.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t fill in links to other entries.');
     expect(await page.getByLabel('Photos', { exact: true }).isEditable()).toBe(false);
