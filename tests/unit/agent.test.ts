@@ -1559,9 +1559,9 @@ describe('saved versions from Chat: after the changes, listed, compared and rest
   it('asks about a restore in words that say what Undo does, and names a change no line describes', () => {
     const v = { id: 'v1', name: 'Launch', time: '2026-11-21T10:34:00.000Z', auto: false, pages: 3, bytes: 0, missing: [] };
     const none = { back: [], gone: [], changed: [] };
-    const base: VersionReview = { revision: 1, pages: none, entries: none, collections: none, site: false, styles: false, components: 0, library: false, tasks: false, documents: true, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
-    expect(restoreQuestion(v, { ...base, documents: false, files: ['static/logo.svg'] })).toMatch(/puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/);
-    expect(restoreQuestion(v, { ...base, styles: true, files: ['static/logo.svg'], replaced: ['static/logo.svg'] })).toMatch(/Undo takes back its changes to pages and settings, but not the files it replaces\.$/);
+    const base: VersionReview = { revision: 1, pages: none, entries: none, collections: none, sources: none, site: false, styles: false, components: 0, library: false, tasks: false, other: true, documents: true, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+    expect(restoreQuestion(v, { ...base, other: false, documents: false, files: ['static/logo.svg'] })).toMatch(/puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/);
+    expect(restoreQuestion(v, { ...base, other: false, styles: true, files: ['static/logo.svg'], replaced: ['static/logo.svg'] })).toMatch(/Undo takes back its changes to pages and settings, but not the files it replaces\.$/);
     expect(restoreQuestion(v, base)).toMatch(/Restoring it changes other project settings\./);
     // Named even beside the files a restore leaves alone, which say nothing of the settings it replaces.
     expect(restoreQuestion(v, { ...base, others: ['src/routes/extra/+page.svelte'] })).toMatch(/^Restore “Launch” .*\? Restoring it changes other project settings; doesn’t copy 1 other file/);

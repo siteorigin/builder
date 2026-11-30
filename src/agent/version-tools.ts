@@ -26,7 +26,7 @@ export const LIST_VERSIONS_DESCRIPTION =
   "List the project's saved versions (History, Versions), newest first: each one's id, name, when it was saved (ISO time), whether the app saved it by itself (auto: the starting version, an export's, the work a restore replaced) and how many pages it holds. Use it when the author asks which versions there are, or to find the one they name. It changes nothing.";
 export const LIST_VERSIONS_BRIEF = "The project's saved versions, newest first: id, name, time, auto, pages. Changes nothing.";
 export const REVIEW_VERSION_DESCRIPTION =
-  'Compare a saved version with the site as it is now, as History does before a restore: the pages, entries and collections restoring it would bring back, remove or change, and whether site settings, styles, components, the library, the to-do list or files would change. Read it backwards for what changed since the version was saved: a page restoring it "removes" was added since, one it "brings back" was deleted since. Use it when the author asks what changed since a version, or how one differs from the site now. It changes nothing.';
+  'Compare a saved version with the site as it is now, as History does before a restore: the pages, entries, collections and external data sources restoring it would bring back, remove or change, and whether site settings, styles, components, the library, the to-do list or files would change. Read it backwards for what changed since the version was saved: a page restoring it "removes" was added since, one it "brings back" was deleted since. Use it when the author asks what changed since a version, or how one differs from the site now. It changes nothing.';
 export const REVIEW_VERSION_BRIEF = 'What restoring a saved version (id or name) would change in the site now, which is also what changed since it was saved. Changes nothing.';
 export const RESTORE_VERSION_DESCRIPTION =
   'Restore a saved version of the whole site, when the author asks to restore, roll back or go back to one. The app first shows the author what restoring it would change and asks them to confirm: only their own "Restore" answer restores it. The restore is the same as History, Versions: the work it replaces is saved first as a version of its own, and Undo takes the restore back. Call it before any other change in this request, and only once: afterwards this request can change nothing more. Never ask the author to confirm yourself, and say it was restored only after this succeeds.';
@@ -88,9 +88,6 @@ export function runListVersions(a: z.infer<typeof LIST_VERSIONS_ARGS>, host: Ver
 function reviewLines(review: VersionReview): string[] {
   if (review.unchanged) return review.others.length ? othersOnly(review.others) : ['The site already matches this version: restoring it would change nothing.'];
   const lines = describeReview(review);
-  // A change no line names (an external source's settings, say) is still a change the author is asked about.
-  const named = [review.pages, review.entries, review.collections].some((g) => g.back.length + g.gone.length + g.changed.length > 0) || review.site || review.styles || review.components > 0 || review.library || review.tasks;
-  if (review.documents && !named) lines.unshift('Changes other project settings');
   if (review.missing.length) lines.push(`${review.missing.length} ${review.missing.length === 1 ? 'file it names was' : 'files it names were'} missing when it was saved, so restoring can’t bring ${review.missing.length === 1 ? 'it' : 'them'} back`);
   return lines;
 }
@@ -118,6 +115,7 @@ export async function runReviewVersion(a: z.infer<typeof REVIEW_VERSION_ARGS>, h
       pages: review.pages,
       entries: review.entries,
       collections: review.collections,
+      sources: review.sources,
       note: review.problem ? `It cannot be restored: ${review.problem}` : notes.join(' ')
     }
   };
