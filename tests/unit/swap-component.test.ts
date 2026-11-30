@@ -260,6 +260,16 @@ describe('instance.swapComponent', () => {
     const list = swap(s, posts, { componentId: 'blog.list' });
     expect(inst(list.state, posts).listSources).toEqual({ items: { query, fields: { excerpt: 'field.summary', title: 'title' }, browse: true } });
     expect(newErrors(s, list.state)).toEqual([]);
+    // A list filled by hand that shows the same fields takes the connection too, saying nothing of the feed it overrode.
+    const fromPosts = swap(s, posts, { componentId: 'content.steps' });
+    expect(inst(fromPosts.state, posts).listSources).toEqual({ steps: { query, fields: { description: 'field.summary', title: 'title' }, browse: true } });
+    expect(fromPosts.results[0].dropped).toEqual([]);
+    expect(newErrors(s, fromPosts.state)).toEqual([]);
+    // A list whose items each need a field the connection leaves unfilled cannot show it: that goes, said.
+    const unnamed = applyOperations(s, [{ type: 'instance.setListSource', owner: owner(s), nodeId: grid, prop: 'items', source: { query, fields: { description: 'field.summary' } } }] as EditOperation[]).state;
+    const team = planSwap(unnamed, owner(s), home(unnamed), inst(unnamed, grid), swapTarget(unnamed, { componentId: 'team.grid' })!);
+    expect(team.listSources).toBeUndefined();
+    expect(team.dropped).toContainEqual({ label: 'Cards from Services', reason: '“Team” leaves “Name” of “People” unfilled, which every item needs: choose the entry field that fills it.' });
     // The steps have no link label to show the summary in: that goes, said, while the titles stay connected.
     const steps = planSwap(s, owner(s), home(s), inst(s, grid), swapTarget(s, { componentId: 'content.steps' })!);
     expect(steps.listSources).toEqual({ steps: { query, fields: { title: 'title' } } });

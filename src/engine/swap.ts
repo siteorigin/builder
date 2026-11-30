@@ -18,7 +18,7 @@ import { slotAccepts, slotDecl, slotDeclProblem, slotFill, takesComponent } from
 import { shownSlots } from './theme-updates';
 import { connectionProblem, listDestinationProblem, queryCollectionOf } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
-import { normalizeConnection } from '@shared/collection-rows';
+import { fieldFitProblem, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
 
 /** A property (or list field) whose content carries over, by its label in the old design and in the new. */
 export interface SwapCarry {
@@ -326,7 +326,9 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     if (carried.has(key)) continue;
     if (schema.type === 'list' && schema.feed) {
       // A list the site fills (its articles, this page, a collection's posts) goes unless the new design fills one the same way.
-      if (!Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: `the new design does not fill it from the site's ${FEED_WORDS[schema.feed]}` });
+      // Connected to a collection, it goes where the connection does (planListSources says when it cannot).
+      const connected = !!node.listSources && typeof node.listSources === 'object' && Object.hasOwn(node.listSources, key);
+      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: `the new design does not fill it from the site's ${FEED_WORDS[schema.feed]}` });
       continue;
     }
     const v = effectiveValue(node, key, schema);
@@ -432,23 +434,36 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
   for (const [prop, raw] of Object.entries(node.listSources!)) {
     const fromSchema = own(source.properties, prop);
     const connection = normalizeConnection(raw);
-    const name = (connection && queryCollectionOf(state, owner, connection.query)?.settings.name) || 'a collection';
+    const name = (connection && (queryCollectionOf(state, owner, connection.query)?.settings.name ?? connection.query.collectionId)) || 'a collection';
     const label = `${fromSchema?.label ?? prop} from ${name}`;
     const lose = (reason: string) => plan.dropped.push({ label, reason });
     if (!connection || fromSchema?.type !== 'list') {
       lose('the connection cannot be read');
       continue;
     }
-    // Its items' list, or for a list the site fills, the new design's list filled the same way.
-    const to = listTo.get(prop) ?? (fromSchema.feed ? Object.entries(target.properties).find(([, t]) => t.type === 'list' && t.feed === fromSchema.feed)?.[0] : undefined);
+    // Its items' list; for a list the site fills, the new design's list of its name, then one filled the same way,
+    // then one filled by hand that shows the same fields.
+    const taken = new Set([...listTo.values(), ...Object.keys(planned)]);
+    const free = Object.entries(target.properties).filter(([k, t]) => t.type === 'list' && !taken.has(k)) as Array<[string, ListProp]>;
+    const showsFields = (t: ListProp) => matchNames<ScalarPropSchema>(fromSchema.fields, t.fields, scalarFits).size > 0;
+    const to = listTo.get(prop) ?? (fromSchema.feed ? (free.find(([k, t]) => k === prop && showsFields(t)) ?? free.find(([, t]) => t.feed === fromSchema.feed) ?? free.find(([, t]) => !t.feed && showsFields(t)))?.[0] : undefined);
     const toSchema = to === undefined ? undefined : own(target.properties, to);
     if (to === undefined || toSchema?.type !== 'list' || Object.hasOwn(planned, to)) {
       lose('the new design has no list to show the collection');
       continue;
     }
     const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits);
+    // An entry field the new item field cannot show (a choice it no longer offers) goes alone, the rest staying connected.
+    const collection = queryCollectionOf(state, owner, connection.query);
     const fields: Record<string, string> = {};
-    for (const [k, src] of fieldMap) if (Object.hasOwn(connection.fields, src)) fields[k] = connection.fields[src];
+    const usedFrom = new Set<string>();
+    for (const [k, src] of fieldMap) {
+      if (!Object.hasOwn(connection.fields, src)) continue;
+      const entryField = collection ? rowFieldSchema(collection, connection.fields[src]) : undefined;
+      if (entryField && fieldFitProblem(entryField, toSchema.fields[k])) continue;
+      fields[k] = connection.fields[src];
+      usedFrom.add(src);
+    }
     const moved = normalizeConnection({ ...connection, fields })!;
     const candidate: InstanceNode = { ...node, definitionId: target.id, props, listSources: { ...planned, [to]: moved } };
     const problem = connectionProblem(withTarget, owner, candidate, to, moved) ?? listDestinationProblem(withTarget, candidate, to, lookup);
@@ -458,7 +473,6 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
     }
     planned[to] = moved;
     plan.kept.push({ from: label, to: `${toSchema.label} from ${name}` });
-    const usedFrom = new Set(fieldMap.values());
     for (const src of Object.keys(connection.fields)) if (!usedFrom.has(src)) plan.dropped.push({ label: `${label} → ${own(fromSchema.fields, src)?.label ?? src}`, reason: `the new design’s ${toSchema.label} have no place for it` });
   }
   if (Object.keys(planned).length) plan.listSources = planned;
