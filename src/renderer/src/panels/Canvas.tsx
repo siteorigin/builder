@@ -893,7 +893,7 @@ export function Canvas() {
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. */
-  function beginTextEdit(ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget) {
+  function beginTextEdit(ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc) {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
     if (showsStudio() && studioAt.current!.revision !== getState().snapshot?.revision) {
@@ -908,14 +908,15 @@ export function Canvas() {
     setEditing(true);
     markDraft(CANVAS_DRAFT, true);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
-    post('beginTextEdit', { desc, editId, hit, ...(code ? { rich: code.rich } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}) });
+    post('beginTextEdit', { desc, editId, hit, ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}) });
   }
   /** Edit text from the editor's own controls (the chip's Edit text, or the menu's): the page takes focus for it,
    *  after a menu has closed and handed focus back, so the edit keeps the focus it is given. */
   function startTextEditFromChrome(ref: ElementRef) {
     setState({ selection: ref });
     setTimeout(() => {
-      if (pageBehind()) return;
+      // Escape (or another pick) let it go meanwhile: nothing is edited.
+      if (pageBehind() || !sameRef(getState().selection, ref)) return;
       const desc = descFor(ref);
       if (desc && canInlineEdit(ref)) {
         frameRef.current?.focus();
@@ -924,9 +925,9 @@ export function Canvas() {
       }
       // A code placement, or its part: the first text its author marked in it, as a double-click would type over it.
       const marked = chromeTextFor(ref, selTextsAt.current);
-      if (!marked) return;
+      if (!marked || !desc) return;
       frameRef.current?.focus();
-      beginTextEdit(ref, marked.desc, undefined, marked.code);
+      beginTextEdit(ref, marked.desc, undefined, marked.code, desc);
     }, 60);
   }
   /** The marked text Edit text begins on for `ref` (see chromeCodeText), from the page's report `at` for the selection

@@ -241,16 +241,27 @@ function selectedTexts(el) {
   if (!el || mode !== 'edit') return [];
   const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
   if (!owner) return [];
-  const marked = [el, ...el.querySelectorAll(`[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
+  // Through the prototype: a form's control named "querySelectorAll" would hide the form's own.
+  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
   const out = [];
+  // One per property or field: the editor takes or refuses a list's items together (one filled from a collection, say),
+  // so a long list's rows never crowd out the text after it.
+  const paths = new Set();
   for (const t of marked) {
     if (out.length >= 20) break;
     const bind = t.getAttribute(TEXT_ATTR);
     if (!bind || bind.length > 600 || !(t instanceof HTMLElement) || partOwner(t) !== owner) continue;
-    if (t.querySelector(`[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || !rectOf(t)) continue;
-    if (!out.some((o) => o.bind === bind)) out.push({ ...descOf(owner), bind, rich: t.classList.contains('so-rich') });
+    const path = bind.split('#')[0];
+    if (paths.has(path)) continue;
+    if (Element.prototype.querySelector.call(t, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || !shownText(t)) continue;
+    paths.add(path);
+    out.push({ ...descOf(owner), bind, rich: t.classList.contains('so-rich') });
   }
   return out;
+}
+/** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
+function shownText(el) {
+  return !!rectOf(el) && getComputedStyle(el).visibility !== 'hidden';
 }
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
@@ -2397,7 +2408,7 @@ function wordRange(el, node, at) {
  * an earlier double-click than the last one starts nothing: the author has double-clicked something else since.
  */
 /** `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or lists. */
-function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
+function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   // An answer to an older double-click leaves the newer one waiting for its own answer.
   const hit = hitId && pendingHit && pendingHit.id === hitId ? pendingHit : null;
   if (hit) pendingHit = null;
@@ -2412,9 +2423,12 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
-  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width (#2263).
+  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
+  // the selection it was begun from (`within`), where the editor found it (#2263).
   const all = clicked ? [] : findAll(desc);
-  const el = clicked || all.find((e) => rectOf(e)) || all[0];
+  const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
+  const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
+  const el = clicked || inScope.find(shownText) || all.find(shownText) || all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
@@ -5797,7 +5811,7 @@ window.addEventListener('message', async (e) => {
       setTyped(m.payload.target);
       break;
     case 'beginTextEdit':
-      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly);
+      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within);
       break;
     case 'linkChecked':
       linkChecked(m.payload);
