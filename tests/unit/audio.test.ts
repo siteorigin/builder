@@ -230,7 +230,7 @@ describe('importing a recording', () => {
     expect(record.width).toBeUndefined();
     expect(record.variants).toBeUndefined();
     expect(readFileSync(join(project, record.file)).equals(data)).toBe(true);
-    // The importer's name for it is one no cleanup sweep takes, as a document's is.
+    // Named as the importer names a document, so Storage can tell it from an author's own file once it is removed.
     expect(IMPORTED_WHOLE_FILE.test(record.file.split('/').pop()!)).toBe(true);
     for (const [name, mime] of [
       ['Song.MP3', 'audio/mpeg'],
