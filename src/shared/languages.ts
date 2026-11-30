@@ -202,7 +202,7 @@ export interface CollectionTranslationClash {
 
 /**
  * Every collection, and every entry, that shares a language with an earlier version of its translation set: keyed by
- * the set (`collection` or `entry`, and its group key) and the member, with the pair it makes with the first version in
+ * the set (`collection` or `entry`, and its group key), the language and the member, with the pair it makes with the first version in
  * that language. A member that joins a language its set already had twice is a key of its own, so a clash the project
  * already had never hides a new one. Worked out in one pass; none for a site that links nothing.
  */
@@ -234,7 +234,7 @@ export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 
       const lang = languageKey(m.language);
       const earlier = first.get(lang);
       if (earlier === undefined) first.set(lang, m.name);
-      else out.push({ key: `${set}\n${m.id}`, clash: { a: earlier, b: m.name, language: m.language } });
+      else out.push({ key: `${set}\n${lang}\n${m.id}`, clash: { a: earlier, b: m.name, language: m.language } });
     }
   }
   return out;

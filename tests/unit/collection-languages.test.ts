@@ -357,6 +357,11 @@ describe('review regressions', () => {
     expect(() => run(hand, { type: 'collection.update', collectionId: 'nouvelles', language: 'en' })).toThrow(/would both be in “en”/);
     // Mending the old clash is allowed.
     expect(run(hand, { type: 'collection.update', collectionId: 'more', language: 'de' }).collections.more.settings.language).toBe('de');
+    // Nor may a version in an old clash move into a new one in another language.
+    // more (English), nouvelles and posts (both French): posts, last of the three, made English clashes with more.
+    const fr = structuredClone(hand);
+    fr.collections.posts.settings.language = 'fr';
+    expect(() => run(fr, { type: 'collection.update', collectionId: 'posts', language: 'en' })).toThrow(/would both be in “en”/);
   });
 
   it('checks a section link in a header only a collection’s pages show', () => {
