@@ -79,13 +79,17 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** The container site, with the page's wide column given a value for a narrow container, as the assistant sets one. */
+/**
+ * The container site, with the page's wide column given a value for a narrow container, as the assistant sets one,
+ * and hidden on phones (so its Hidden row shows under All sizes).
+ */
 function fixture() {
   const site = containerSite();
   const owner = { kind: 'page' as const, id: site.s.site.homePageId };
   const s = applyOperations(site.s, [
     { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'base', property: 'opacity', value: 0.9 },
-    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.5 }
+    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.5 },
+    { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'phone', property: 'hidden', value: true }
   ]).state;
   return { s, owner, sideCard: site.columns.sideCard.id };
 }
@@ -134,32 +138,50 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
 
   it('offers each container width beside the screen sizes, marking the one that holds changes', async () => {
     await show('n_main');
-    const names = await scopes().getByRole('radio').evaluateAll((els) => els.map((e) => e.textContent));
+    const names = await scopes().getByRole('radio').allTextContents();
     expect(names).toEqual([
       expect.stringMatching(/^All sizes/),
-      'Phone',
+      'Phone, has its own changes',
       'Tablet',
       'Desktop',
       expect.stringMatching(/^Narrow container/),
       'Medium container',
       'Wide container'
     ]);
-    await expect.poll(() => scopes().getByRole('radio', { name: /^Narrow container/ }).getAttribute('title')).toContain('has its own changes');
-    // Arrow keys walk from the screen sizes into the container widths.
+    const narrow = scopes().getByRole('radio', { name: /^Narrow container/ });
+    await expect.poll(() => narrow.getAttribute('title')).toContain('has its own changes');
+    expect(await narrow.locator('.style-scope-dot').count()).toBe(1);
+    expect(await scopes().getByRole('radio', { name: 'Medium container' }).locator('.style-scope-dot').count()).toBe(0);
+    const scope = () => page.evaluate(() => (globalThis as unknown as Editor).scope());
+    const focused = () => page.evaluate<string | null>('document.activeElement?.textContent ?? null');
+    // Arrow keys walk from the screen sizes into the container widths, and focus follows the choice.
     await scopes().getByRole('radio', { name: 'Desktop', exact: true }).click();
     await page.keyboard.press('ArrowRight');
-    expect(await page.evaluate(() => (globalThis as unknown as Editor).scope())).toBe('cq-narrow');
+    expect(await scope()).toBe('cq-narrow');
+    await expect.poll(focused).toMatch(/^Narrow container/);
     await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('Narrow container only');
+    // One tab stop for the whole group, on the chosen option.
+    expect(await scopes().locator('[tabindex="0"]').count()).toBe(1);
+    await page.keyboard.press('End');
+    expect(await scope()).toBe('cq-wide');
+    await page.keyboard.press('ArrowRight');
+    expect(await scope()).toBe('base');
+    await page.keyboard.press('ArrowLeft');
+    expect(await scope()).toBe('cq-wide');
+    await page.keyboard.press('Home');
+    expect(await scope()).toBe('base');
+    await expect.poll(focused).toMatch(/^All sizes/);
   });
 
   it('sets, changes and clears an element’s value for a container width', async () => {
     await show('n_main');
     // Under All sizes the narrow container's value is named on its row.
     await expect.poll(() => row('opacity').locator('.style-source').textContent()).toContain('Narrow container (under 480px wide) uses 0.5');
+    expect(await row('hidden').count()).toBe(1);
     await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
     const field = row('opacity').getByRole('textbox');
     await expect.poll(() => field.inputValue()).toBe('0.5');
-    // Hidden stays with the screen sizes.
+    // Hidden stays with the screen sizes: its row, shown under All sizes, is not offered for a container width.
     expect(await row('hidden').count()).toBe(0);
     await field.fill('0.3');
     await field.press('Enter');
@@ -194,14 +216,18 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await show(sideCard);
     await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
     const arrange = row('layout').getByRole('combobox', { name: 'Arrange' });
-    // Nothing of the placement's own there: the design's narrow container layout shows through.
+    // Nothing of the placement's own there: the design's narrow container layout (a vertical stack) shows through, over
+    // its desktop row.
+    const shown = () => arrange.locator('optgroup option[value=""]').textContent();
     await expect.poll(() => arrange.inputValue()).toBe('');
-    await expect.poll(() => row('layout').textContent()).toContain('From the design');
+    await expect.poll(shown).toBe('Vertical stack');
+    expect(await arrange.locator('optgroup').getAttribute('label')).toBe('From the design');
     await arrange.selectOption('row');
     const overrides = async () => (home(await project()).nodes[sideCard] as InstanceNode).overrides;
     await expect.poll(overrides).toEqual({ root: { 'cq-narrow': { layout: 'row' } } });
     expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: sideCard, partId: 'root', scope: 'cq-narrow', property: 'layout', value: 'row' });
     await arrange.selectOption('');
     await expect.poll(overrides).toBeUndefined();
+    await expect.poll(shown).toBe('Vertical stack');
   });
 });

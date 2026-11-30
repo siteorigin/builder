@@ -1,6 +1,6 @@
 import type { ContainerScope, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
 import { STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { cascadeStyles, columnSizesForAllSizes, cssRivals, isStateStyleProp, wideOnlyStyle, type StyleLayer } from '@shared/styles';
+import { cascadeStyles, columnSizesForAllSizes, cssRivals, isStateStyleProp, styleWinnerInRange, wideOnlyStyle, type StyleLayer } from '@shared/styles';
 
 export interface StyleSourceInput {
   prop: string;
@@ -83,28 +83,27 @@ export interface ContainerSourceInput {
 
 /**
  * What shows through in a width range of the container around the element when this element sets nothing for it
- * there, worked out at the previewed screen size the way the stylesheet cascades it: within one layer a container
- * range is written after every screen size and beats them, while a stronger layer beats it whatever its scope. So a
+ * there, worked out at the previewed screen size the way the stylesheet cascades it (see styleWinnerInRange): a
+ * range's rule beats every screen-size rule as strong, while a stronger layer beats it whatever its scope. So a
  * placement's own Desktop value shows over its design's narrow container value. `size` is this element's own value
  * for the previewed size, `all-sizes` its value for every size.
  */
 export function containerUnder({ prop, range, preview, styles, layers, ownLayer, inherited, designSizesWin }: ContainerSourceInput): { value: StyleValue | undefined; from: 'all-sizes' | 'size' | 'design' | undefined } {
-  // Editing a design everywhere, a change replaces the original value in the same rule: taking it away brings that back.
+  // The value being edited comes out of its rule. Editing a design everywhere, a change replaces the original value in
+  // the same rule, so taking it away puts that back there.
   const original = designSizesWin ? inherited?.[range]?.[prop] : undefined;
-  if (original !== undefined) return { value: original, from: 'design' };
-  const folded = layers.map((layer, i) => {
-    const raw = layer.styles;
-    if (!raw) return layer;
-    const inRange = { ...raw[range] };
-    if (i === ownLayer) delete inRange[prop];
-    // The range's rules beat the previewed size's own in the same layer, as if written in its rule after them.
-    return { ...layer, styles: { ...raw, [preview]: { ...raw[preview], ...inRange } } };
+  const rest = layers.map((layer, i) => {
+    if (i !== ownLayer || !layer.styles) return layer;
+    const inRange: Record<string, StyleValue> = { ...layer.styles[range] };
+    if (original !== undefined) inRange[prop] = original;
+    else delete inRange[prop];
+    return { ...layer, styles: { ...layer.styles, [range]: inRange } };
   });
-  const value = cascadeStyles(folded)[preview]?.[prop];
-  if (value === undefined) return { value: undefined, from: undefined };
-  const same = (v: StyleValue | undefined) => v !== undefined && JSON.stringify(v) === JSON.stringify(value);
-  const from = same(styles?.[preview]?.[prop]) ? 'size' : same(styles?.base?.[prop]) ? 'all-sizes' : 'design';
-  return { value, from };
+  const win = styleWinnerInRange(rest, preview, range, prop);
+  if (!win) return { value: undefined, from: undefined };
+  // This element's own: a value of its own in the winning rule (with a design's changes, not its original values).
+  const mine = win.layer === ownLayer && styles?.[win.scope]?.[prop] !== undefined && win.scope !== range;
+  return { value: win.value, from: !mine ? 'design' : win.scope === 'base' ? 'all-sizes' : 'size' };
 }
 
 /** How many changes a set of styles holds in one interactive state, at every size. */

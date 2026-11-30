@@ -3,7 +3,7 @@
  * Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle.
  */
 import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
-import { isBinding, isContainerScope } from '@shared/types';
+import { CONTAINER_SCOPES, isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { cascadeStyles, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
@@ -121,26 +121,28 @@ function boxLayers(walk: Walk, frame: Frame, node: GraphNode): StyleLayer[] {
 }
 
 /** Whether the element that renders directly around a node is a grid at any of `sizes`. */
-function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0): boolean {
+function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0, ranged = false): boolean {
   if (depth > MAX_DEPTH) return false;
   const parent = findParent(frame.tree, nodeId);
   if (!parent) return false;
   if (parent.parentId === null) {
     // A design's root renders where its placement sits.
-    return !!frame.outer && !!frame.placement && parentIsGrid(walk, frame.outer, frame.placement.id, sizes, depth + 1);
+    return !!frame.outer && !!frame.placement && parentIsGrid(walk, frame.outer, frame.placement.id, sizes, depth + 1, ranged);
   }
   const node = nodeOf(frame.tree, parent.parentId);
   if (!node) return false;
   if (node.kind === 'element') {
-    const styles = cascadeStyles(boxLayers(walk, frame, node));
-    return sizes.some((size) => styles[size]?.layout === 'grid');
+    const layers = boxLayers(walk, frame, node);
+    const styles = cascadeStyles(layers);
+    // Editing a container width: a parent that is a grid in any container width may be one where this one holds.
+    return sizes.some((size) => styles[size]?.layout === 'grid') || (ranged && layers.some((l) => CONTAINER_SCOPES.some((c) => l.styles?.[c]?.layout === 'grid')));
   }
   // Repeats and slot outlets render no element of their own.
-  if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1);
+  if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);
   if (node.kind !== 'instance') return false;
   // Content in a placement's slot renders where the placement's design shows that slot.
   const design = inside(walk, frame, node);
-  return !!design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1));
+  return !!design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1, ranged));
 }
 
 /** Whether an element holds a picture its own action could open: one of its images, outside lists and components. */
@@ -188,7 +190,7 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleSc
   const node = nodeOf(frame.tree, ref.nodeId);
   if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
   // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
-  return parentIsGrid(walk, frame, node.id, scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope]);
+  return parentIsGrid(walk, frame, node.id, scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope], 0, isContainerScope(scope));
 }
 
 /**

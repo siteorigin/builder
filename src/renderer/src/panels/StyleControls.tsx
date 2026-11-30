@@ -180,7 +180,7 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
   // Editing changes the canvas only at the previewed size: one size being edited away from it hides them.
   const hidden = !range && scope !== 'base' && scope !== preview;
   const PreviewIcon = SIZE_ICON[preview];
-  const ScopeIcon = SIZE_ICON[scope === 'base' || range ? preview : scope];
+  const ScopeIcon = SIZE_ICON[scope === 'base' || isContainerScope(scope) ? preview : scope];
   const option = (v: StyleScope) => {
     const marked = has(styles, v);
     const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
@@ -388,8 +388,9 @@ export function StyleControls({
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
   const setOutside = listed?.length ? [...new Set(rulesIn(styles, state).flatMap((sc) => Object.keys(sc ?? {})))].filter((id) => !listed.includes(id)) : [];
-  // A container width range being edited, rather than a screen size.
+  // A container width range being edited, rather than a screen size; or the one screen size being edited.
   const range = isContainerScope(scope) ? scope : undefined;
+  const edited: Size | undefined = scope === 'base' || isContainerScope(scope) ? undefined : scope;
   // In a state, only what a state can change; in a container width, only what one can hold (never Hidden).
   const props = (listed?.length ? [...listed, ...setOutside].map((id) => STYLE_PROP_MAP[id]).filter(Boolean) : STYLE_PROPS).filter((p) => (!state || isStateStyleProp(p.id, state)) && (!range || !containerStyleError(p.id)));
   // Where the values shown are stored: the size being edited, in the chosen state or at rest.
@@ -404,13 +405,14 @@ export function StyleControls({
     ownIndex >= 0 ? layers! : designSizesWin && !layers ? [{ styles: stored ?? styles, strength: 1 }] : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
   // What shows through in the container width being edited when nothing is set there: the previewed size's cascade,
   // with each layer's own rules for that width over its screen sizes.
-  const rangeUnder = (prop: string) => containerUnder({ prop, range: range!, preview, styles, layers: cascadeLayers, ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1, inherited, designSizesWin });
-  // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. In a
-  // container width, what the element shows there at the previewed size.
+  const rangeUnder = (prop: string, at: Size = preview) =>
+    containerUnder({ prop, range: range!, preview: at, styles, layers: cascadeLayers, ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1, inherited, designSizesWin });
+  // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
+  // container width applies at every screen size too, so what the element shows there at each of them counts.
   const reached = (id: string): StyleValue[] => {
     if (!range) return styleReached({ prop: id, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
-    const v = styles?.[range]?.[id] ?? rangeUnder(id).value;
-    return v === undefined ? [] : [v];
+    const v = styles?.[range]?.[id];
+    return v !== undefined ? [v] : SIZES.map((z) => rangeUnder(id, z).value).filter((x): x is StyleValue => x !== undefined);
   };
   // Layout controls that only mean something for a stack or grid show when the layout is one at a size the edit
   // reaches, and offsets when the element is positioned there: a stack on phones offers Gap under All sizes.
@@ -577,7 +579,7 @@ export function StyleControls({
               underFrom={underFrom}
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
-              size={scope === 'base' || range ? preview : scope}
+              size={edited ?? preview}
               // The crop is drawn only where the canvas shows this value: not where the row names something else showing
               // in the preview (a size's own picture, or one the design keeps there). A container width's shows at the
               // previewed size, in a container that wide.
@@ -601,17 +603,20 @@ export function StyleControls({
             ))}
           </div>
         )}
-        {p.kind === 'focus' && focusEditor(p, label, value)}
+        {p.kind === 'focus' && focusEditor(p, label, value, under)}
       </div>
     );
   };
 
   // The crop a focal point is chosen in: the size being edited, or the previewed one under All sizes, worked
   // out the way the exported site applies the rules.
-  const focusEditor = (p: StylePropDef, label: string, value: StyleValue | undefined) => {
+  const focusEditor = (p: StylePropDef, label: string, value: StyleValue | undefined, rowUnder: StyleValue | undefined) => {
     const own = image?.own ?? styles;
     const below = image?.below ?? (inherited ? [[inherited]] : []);
-    const tiers = [[own], ...below];
+    // In a container width, its rules are read as the previewed size's, which they beat in their own layer: its fit and
+    // aspect ratio shape the crop shown.
+    const inRange = <T extends ResponsiveStyles | undefined>(l: T): T => (range && l?.[range] ? ({ ...l, [preview]: { ...l[preview], ...l[range] } } as T) : l);
+    const tiers = [[own], ...below].map((t) => t.map(inRange));
     const validFocus = (v: StyleValue) => parseFocus(v) !== null;
     // Under All sizes the crop shown is the previewed size's, unless that size keeps its own focus: then the
     // first size the all-sizes value does reach. When every size keeps its own, it reaches none.
@@ -632,7 +637,7 @@ export function StyleControls({
       return r !== null && fitAt(z) !== 'contain' && (sourceRatio === null || cropAxis(sourceRatio, r) !== null);
     };
     const reachable = (['desktop', 'tablet', 'phone'] as const).filter((z) => !keepsOwn(z));
-    const reached = range ? preview : scope !== 'base' ? scope : !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]);
+    const reached = edited ?? (range || !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]));
     const size = reached ?? preview;
     // The box's shape: a declared ratio; else, when a height can crop the picture, the box the canvas shows for
     // this size, which is the picture's own box only without borders or custom CSS. Otherwise it is unknown.
@@ -647,8 +652,10 @@ export function StyleControls({
     const custom = tiers.some((t) => t.some((l) => [size, 'base' as const].some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
     // What shows when nothing is set here: this element's value at this size when only its changes are listed
     // (Edit everywhere), its all-sizes value when a size is being edited, then whatever lies under it.
+    // In a container width, what the row shows through there: the point a change to one axis keeps the other of.
     const current = value === undefined ? own?.[scope]?.[p.id] : undefined;
-    const under = (current !== undefined && validFocus(current) ? current : undefined) ?? cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
+    const rangeUnderFocus = range && rowUnder !== undefined && validFocus(rowUnder) ? rowUnder : undefined;
+    const under = (current !== undefined && validFocus(current) ? current : undefined) ?? rangeUnderFocus ?? cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
     return (
       <FocusEditor
         label={label}
@@ -736,7 +743,11 @@ export function StyleControls({
         run: () => onReset(scope, [state])
       });
     if (everySize > here)
-      stateResets.push({ text: `Reset ${name} at every size`, hint: `Clears every ${name} change${subject}, at every size. Default stays as it is.`, run: () => onReset(undefined, [state]) });
+      stateResets.push({
+        text: `Reset ${name} at every size`,
+        hint: `Clears every ${name} change${subject}, at every size${CONTAINER_SCOPES.some((c) => styles?.[styleScopeKey(c, state)]) ? ' and container width' : ''}. Default stays as it is.`,
+        run: () => onReset(undefined, [state])
+      });
     if (withChanges.some((st) => st !== state))
       stateResets.push({ text: 'Reset all states', hint: `Clears every ${withChanges.map((st) => STATE_LABEL[st].toLowerCase()).join(', ')} change${subject}. Default stays as it is.`, run: () => onReset(undefined, withChanges) });
   }

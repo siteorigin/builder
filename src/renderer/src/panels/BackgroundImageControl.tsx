@@ -132,7 +132,8 @@ export function BackgroundImageControl({
   const ratio = previewed ? boxRatio : null;
   const swatch = scrim && isScrim(scrim) ? ({ '--overlay': overlayLayer(scrim) } as CSSProperties) : undefined;
   // Removing this picture brings back the one under it, when there is one: the action says which.
-  const backLabel = !isBackgroundImageValue(under) ? 'Remove' : underFrom === 'From All sizes' ? 'Use All sizes' : underFrom === 'From Default' ? 'Use Default' : 'Use the design';
+  // In a container width it may be the previewed size's own ("From Desktop").
+  const backLabel = !isBackgroundImageValue(under) ? 'Remove' : underFrom === 'From the design' || !underFrom?.startsWith('From ') ? 'Use the design' : `Use ${underFrom.slice(5)}`;
   // What a setting changed here reads as: tinted when this value holds it, quiet when it shows through.
   const mark = (set: boolean) => (set ? ' is-set' : ' is-inherited');
   return (

@@ -157,6 +157,29 @@ describe('what shows through in a container width the Inspector edits (#2339)', 
     expect(under(placement, 'phone')).toEqual({ value: 'blue', from: 'design' });
     expect(under({ 'cq-narrow': { background: 'red' } })).toEqual({ value: 'blue', from: 'design' });
     expect(under({ base: { background: 'black' } })).toEqual({ value: 'black', from: 'all-sizes' });
+    // A layer still rules over the one being edited (a look over a design node): its value wins whatever is edited.
+    const look = { styles: { desktop: { background: 'gold' } }, strength: 2 };
+    const node = { 'cq-narrow': { background: 'red' } };
+    expect(containerUnder({ prop: 'background', range: 'cq-narrow', preview: 'desktop', styles: node, layers: [{ styles: node, strength: 1 }, look], ownLayer: 0 })).toEqual({ value: 'gold', from: 'design' });
+    expect(containerUnder({ prop: 'background', range: 'cq-narrow', preview: 'phone', styles: node, layers: [{ styles: node, strength: 1 }, look], ownLayer: 0 })).toEqual({ value: undefined, from: undefined });
+  });
+
+  it('follows the stylesheet: a range’s rule beats every screen-size rule as strong, from an earlier layer too', () => {
+    // Two variant axes as strong: the earlier one's narrow value is written after the later one's desktop block.
+    const axes = [
+      { styles: { base: { opacity: 1 } }, strength: 1 },
+      { styles: { 'cq-narrow': { opacity: 0.3 } }, strength: 2 },
+      { styles: { desktop: { opacity: 0.6 } }, strength: 2 }
+    ];
+    const own = { 'cq-narrow': { opacity: 0.1 } };
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'desktop', styles: own, layers: [...axes, { styles: own, strength: 3 }], ownLayer: 3 })).toEqual({ value: 0.3, from: 'design' });
+    // A design's narrow value surviving in its own layer beats its desktop one there.
+    const design = { desktop: { gap: '16px' }, 'cq-narrow': { gap: '4px' } };
+    expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: {}, layers: [{ styles: design, strength: 1 }, { styles: {}, strength: 3 }], ownLayer: 1 })).toEqual({ value: '4px', from: 'design' });
+    // A placement's several columns for all sizes skip phones, so there its design's narrow count is what shows, and
+    // the reset names the design even though the two counts match.
+    const placement = { base: { columns: 3 } };
+    expect(containerUnder({ prop: 'columns', range: 'cq-narrow', preview: 'phone', styles: placement, layers: [{ styles: { 'cq-narrow': { columns: 3 } }, strength: 1 }, { styles: placement, strength: 3, wideColumns: true }], ownLayer: 1 })).toEqual({ value: 3, from: 'design' });
   });
 
   it('in a design’s own rules, beats the screen sizes and brings an original value back', () => {
@@ -170,10 +193,15 @@ describe('what shows through in a container width the Inspector edits (#2339)', 
 
   it('in a state, ranks a container width’s rules over the previewed size’s in the same layer', () => {
     const styles = { 'desktop:hover': { background: 'green' }, 'cq-narrow': { background: 'red' }, 'cq-medium:hover': { background: 'gold' } };
-    // The own narrow resting value beats the design's hover at every size; the medium width's hover is never in play.
-    const shown = stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles, inherited: { 'cq-narrow:hover': { background: 'blue' } } });
-    expect(shown).toEqual({ value: 'green', from: 'size' });
-    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'phone', styles, inherited: undefined })).toEqual({ value: 'red', from: 'default' });
+    // The placement's own hover for the previewed size wins over the weaker design's narrow hover.
+    const design = { 'cq-narrow:hover': { background: 'blue' } };
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles, inherited: design })).toEqual({ value: 'green', from: 'size' });
+    // With no hover of its own at phone size, its narrow resting value beats the design's narrow hover; the medium
+    // width's hover is never in play.
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'phone', styles, inherited: design })).toEqual({ value: 'red', from: 'default' });
+    // Within the design's own layer, its narrow hover beats its desktop hover.
+    const both = { 'desktop:hover': { background: 'green' }, 'cq-narrow:hover': { background: 'blue' } };
+    expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles: {}, inherited: both })).toEqual({ value: 'blue', from: 'design' });
   });
 });
 
