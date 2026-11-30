@@ -169,16 +169,20 @@ describe('text whose own colours disappear into its background (#1489)', () => {
   });
 
   it('stays quiet where it can’t know the colours: a component’s own paint, custom CSS, a fade, a container width', () => {
-    // Inside a placed section with no text colour of the page's own, the section's tone decides: nothing is measured,
-    // though the theme's ink on a dark card would fail at the top of the page.
+    // Inside a placed code component with no text colour of the page's own, its own stylesheet decides: nothing is
+    // measured, though the theme's ink on a dark card would fail at the top of the page. A section Foundation ships is
+    // read as it paints (#2200): there it is found.
     let s = fresh();
     s = page([el('n_card', { base: { background: { token: 'color.inverse' } } }, ['n_t']), text('n_t')], s, section(s));
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
+    const sec = s.components[(home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode).definitionId];
+    sec.source = `${sec.source}\n`;
     expect(contrast(s)).toEqual([]);
-    // A part of the section hidden at some size may hold its content: nothing placed in it is read.
+    // A part of the section hidden at some size holds its content: what is placed in it is read where it shows.
     s = fresh();
     const hiding = section(s);
     hiding.overrides = { container: { base: { hidden: true }, desktop: { hidden: false } } };
-    expect(contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t')], s, hiding))).toEqual([]);
+    expect(contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t')], s, hiding)).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On desktops']);
     // The theme's own colours alone are its pairs' to check, however they read.
     s = fresh();
     s.tokens.overrides['color.text'] = '#f8f8f4';
@@ -813,5 +817,149 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(detached[0].nodeId).not.toBe('n_weak');
     expect(detached.map(measure)).toEqual(placed);
     expect(placed).toEqual([[LOW, '2.86', '4.5']]);
+  });
+});
+
+describe('the sections Foundation ships, read as they paint their text (#2200)', () => {
+  /** A Foundation section placed at the top of Home. */
+  const place = (s: ProjectState, componentId: string, id = 'n_sec', extra: Partial<InstanceNode> = {}): ProjectState => {
+    const inst = { ...makeInstance(s.components[installComponent(s, componentId)], {}), id, ...extra } as InstanceNode;
+    home(s).nodes[id] = inst;
+    home(s).rootIds.push(id);
+    return s;
+  };
+  const partStyle = (s: ProjectState, partId: string, property: string, value: unknown, nodeId = 'n_sec', extra: Record<string, unknown> = {}) =>
+    apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, partId, scope: 'base', property, value, ...extra } as EditOperation]);
+  const found = (s: ProjectState) => contrast(s).map((d) => [d.code, d.nodeId, JSON.parse(d.site!).slice(1)]);
+
+  it('measures the Split hero’s heading in the text colour and background set on its section (the issue’s pair)', () => {
+    let s = partStyle(place(fresh(), 'hero.split'), 'root', 'background', '#f8fafc');
+    // The background alone leaves the theme's dark ink on a pale band: it reads.
+    expect(contrast(s)).toEqual([]);
+    s = partStyle(s, 'root', 'color', '#e2e8f0');
+    const [d, ...rest] = contrast(s);
+    expect(rest).toEqual([]);
+    expect(d).toMatchObject({ severity: 'warning', code: LOW, owner: owner(s), nodeId: 'n_sec' });
+    expect(JSON.parse(d.site!)).toEqual(['n_sec', 'hero__heading', 'low']);
+    expect(d.message).toMatch(/^Home: The text “Calm, considered rooms for the way you a…” in “Split hero” is hard to read: its color has 1\.17:1 contrast/);
+    expect(d.message).toContain('even this large needs at least 3:1');
+    expect(d.prop).toBeUndefined();
+    // The eyebrow and supporting text keep their own colours, which read on the pale band; a text colour of their own is measured.
+    s = partStyle(s, 'lead', 'color', '#eef2f6');
+    expect(found(s)).toEqual([
+      [LOW, 'n_sec', ['hero__heading', 'low']],
+      [LOW, 'n_sec', ['hero__lead', 'low']]
+    ]);
+    // Repaired, nothing is left.
+    s = partStyle(partStyle(s, 'root', 'color', '#111111'), 'lead', 'color', '#333333');
+    expect(contrast(s)).toEqual([]);
+  });
+
+  it('checks a fixed background on a section against the dark palette’s text, in the tone chosen', () => {
+    let s = fresh();
+    s.tokens.colorSchemeMode = 'toggle';
+    s.tokens.darkOverrides = { 'color.background': '#111311', 'color.text': '#eaece9', 'color.muted': '#c9ccc7' };
+    s = partStyle(place(s, 'hero.split'), 'root', 'background', '#ffffff');
+    const low = contrast(s);
+    expect(low.map((d) => JSON.parse(d.site!)[1])).toEqual(['hero__heading', 'hero__lead']);
+    expect(low.every((d) => d.message.startsWith('Home: In the dark palette, '))).toBe(true);
+    // Visitors who never see the dark palette: nothing.
+    s.tokens.colorSchemeMode = 'single';
+    expect(contrast(s)).toEqual([]);
+    // The dark tone takes its text colour from On inverse: light on white in both palettes.
+    s.tokens.colorSchemeMode = 'toggle';
+    (home(s).nodes.n_sec as InstanceNode).variants = { tone: 'inverse' };
+    s.tokens.overrides['color.on-inverse'] = '#fafafa';
+    s.tokens.darkOverrides!['color.on-inverse'] = '#f4f4f4';
+    // Its supporting text is faded there, so only the eyebrow, in the acid accent, and the heading are measured.
+    expect(contrast(s).map((d) => [JSON.parse(d.site!)[1], d.message.match(/: (In the [a-z]+ palette)/)?.[1]])).toEqual([
+      ['hero__eyebrow', undefined],
+      ['hero__heading', undefined]
+    ]);
+  });
+
+  it('measures what is placed in a Section or a Split layout against the colours its parts paint', () => {
+    // Text of the page's own colour on the Section's band: the theme's background is known now.
+    let s = fresh();
+    s.tokens.overrides['color.background'] = '#fbfbfb';
+    s = page([text('n_t', undefined, { base: { color: '#f0f0f0' } })], s, section(s));
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
+    // The section's part changes paint what is placed in it: a dark container behind light text reads.
+    const sec = home(s).rootIds.at(-1)!;
+    s = partStyle(s, 'container', 'background', '#111111', sec);
+    expect(contrast(s)).toEqual([]);
+    // Hidden on phones, it is read on the other sizes only.
+    s = partStyle(s, 'container', 'background', '#ffffff', sec);
+    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: sec, partId: 'container', scope: 'phone', property: 'hidden', value: true } as EditOperation]);
+    expect(contrast(s).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On tablets and desktops']);
+
+    // A Split layout: each column's content sits on that column's own background.
+    s = fresh();
+    const split = { ...makeInstance(s.components[installComponent(s, 'layout.split')], {}), id: 'n_split', slots: { primary: ['n_a'], secondary: ['n_b'] } } as InstanceNode;
+    home(s).nodes.n_split = split;
+    home(s).nodes.n_a = text('n_a', 'Left column');
+    home(s).nodes.n_b = text('n_b', 'Right column');
+    home(s).rootIds.push('n_split');
+    s = partStyle(s, 'root', 'color', '#eeeeee', 'n_split');
+    s = partStyle(s, 'primary', 'background', '#ffffff', 'n_split');
+    s = partStyle(s, 'secondary', 'background', '#111111', 'n_split');
+    // The section's light text on the white primary column fails; on the dark secondary one it reads.
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_a']);
+    s = partStyle(partStyle(s, 'primary', 'background', '#111111', 'n_split'), 'secondary', 'background', '#ffffff', 'n_split');
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_b']);
+    // A column with no background of its own shows the section's; pinned beside the other column from tablet up, what
+    // is behind it there is not known.
+    s = fresh();
+    home(s).nodes.n_split = { ...split, definitionId: installComponent(s, 'layout.split'), overrides: { root: { base: { background: '#ffffff', color: '#eeeeee' } } } } as InstanceNode;
+    home(s).nodes.n_a = text('n_a', 'Left column');
+    home(s).nodes.n_b = text('n_b', 'Right column');
+    home(s).rootIds.push('n_split');
+    const where = () => contrast(s).map((d) => [d.nodeId, d.message.match(/: (On [a-z ]+),/)?.[1]]);
+    expect(where()).toEqual([
+      ['n_a', undefined],
+      ['n_b', undefined]
+    ]);
+    (home(s).nodes.n_split as InstanceNode).variants = { sticky: 'pin-secondary' };
+    expect(where()).toEqual([
+      ['n_a', undefined],
+      ['n_b', 'On phones']
+    ]);
+  });
+
+  it('reads the Call to action’s panel, the Services grid’s cards and the Text section’s body', () => {
+    // The panel paints its own colours: a white section with white text around it changes nothing inside.
+    let s = partStyle(partStyle(place(fresh(), 'cta.banner'), 'root', 'background', '#ffffff'), 'root', 'color', '#ffffff');
+    expect(contrast(s)).toEqual([]);
+    // A panel background close to its On brand text does not read.
+    s.tokens.overrides['color.on-brand'] = '#ffffff';
+    s = partStyle(s, 'panel', 'background', '#f4f4f4');
+    expect(found(s).map((f) => f[2][0])).toEqual(['cta__eyebrow', 'cta__heading', 'cta__lead']);
+
+    // A card's background the same colour as its title: each card's title and text, one item's own background too.
+    s = place(fresh(), 'features.grid');
+    const items = ((home(s).nodes.n_sec as InstanceNode).props.items as Array<{ id: string }>).map((i) => i.id);
+    expect(items.length).toBeGreaterThan(1);
+    s.tokens.overrides['color.text'] = '#202020';
+    s = partStyle(s, 'card', 'background', '#262626');
+    expect(found(s).filter((f) => f[2][0] === 'features__title').map((f) => f[2][1])).toEqual(items.map((id) => [id]));
+    s = partStyle(s, 'card', 'background', '#ffffff');
+    expect(contrast(s)).toEqual([]);
+    s = partStyle(s, 'card', 'background', '#262626', 'n_sec', { itemId: items[1] });
+    expect(found(s).filter((f) => f[2][0] === 'features__title')).toEqual([[LOW, 'n_sec', ['features__title', [items[1]], 'low']]]);
+
+    // The Text section's rich body in a colour of its own on the section's background.
+    s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#fdfdfd');
+    expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+  });
+
+  it('stays opaque for a section changed from what Foundation ships, and quiet where the site’s stylesheet may paint it', () => {
+    let s = partStyle(partStyle(place(fresh(), 'hero.split'), 'root', 'background', '#f8fafc'), 'root', 'color', '#e2e8f0');
+    expect(contrast(s)).toHaveLength(1);
+    s.site.globalCss = '.hero__heading { color: #111 !important; }';
+    expect(contrast(s)).toEqual([]);
+    s.site.globalCss = '';
+    const def = s.components[(home(s).nodes.n_sec as InstanceNode).definitionId];
+    def.source = def.source!.replace('.hero__heading {', '.hero__heading {\n\t\tcolor: #111;');
+    expect(contrast(s)).toEqual([]);
   });
 });

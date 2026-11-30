@@ -13,6 +13,7 @@ import { getTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
 import { detachedClasses, effectiveTokens, keepWeakerHides, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@generator/index';
 import { placementStart } from './detach';
+import { foundationPaint, paintStyles, type PaintNode } from './foundation-paint';
 import { paintsPicture } from '@generator/background';
 import { displayName } from './tree';
 import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from './theme-layout-rules';
@@ -202,6 +203,11 @@ interface DesignView {
   layers: StyleLayer[];
   /** The token a site style property of the design paints in this placement. */
   follow: (prop: string) => string | undefined;
+  /**
+   * Where the layers the author chose start: those before it are a shipped section's own stylesheet (see
+   * foundation-paint), whose colours alone are the theme's pairs' to check. All of them when undefined.
+   */
+  authored?: number;
 }
 
 /**
@@ -600,6 +606,9 @@ function treeContrast(
       }
     }
     const won = cascadeStyles(layers);
+    /** What the author's layers set at each size, where a shipped section's own rules come before them. */
+    const mine = design?.authored ? cascadeStyles(layers.slice(design.authored)) : undefined;
+    const picked = (size: Size, prop: string) => !mine || (mine[size] ?? {})[prop] !== undefined;
     const out: Paints = new Map();
     for (const { scheme, tokens, read } of palettes)
       for (const size of SIZES) {
@@ -631,7 +640,7 @@ function treeContrast(
         const offset = at.inset !== undefined && position !== undefined && position !== 'static';
         if (position === 'absolute' || position === 'fixed' || offset || ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)) [next.ground, next.picture] = [null, null];
         if (at.background !== undefined) {
-          next.chosen = true;
+          if (picked(size, 'background')) next.chosen = true;
           next.bgProp = followed.background;
           const bg = typeof at.background === 'string' && isGradient(at.background) ? null : read(at.background);
           // A colour over a bare picture covers it, or lets it show through: either way it is measured as it is. Over a
@@ -644,7 +653,7 @@ function treeContrast(
         if (image !== undefined) next.bgProp = undefined;
         if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
-          next.chosen = true;
+          if (picked(size, 'backgroundImage')) next.chosen = true;
           const scrim = typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string' ? (image as { scrim: string }).scrim.trim() : '';
           const solid = scrim && !isGradient(scrim) ? parseColor(scrim) : null;
           if (!scrim) [next.ground, next.picture] = [null, 'bare'];
@@ -661,7 +670,7 @@ function treeContrast(
         const shadowCss = typeof shadow === 'string' ? shadow : linkOf(shadow, 'shadow') ? followedText(tokens, linkOf(shadow, 'shadow')!) : '';
         if (/\binset\b/i.test(shadowCss) || (shadow !== undefined && typeof shadow !== 'string' && !shadowCss)) [next.ground, next.picture] = [null, null];
         if (at.color !== undefined) {
-          next.chosen = true;
+          if (picked(size, 'color')) next.chosen = true;
           next.fg = read(at.color);
           next.fgProp = followed.color;
         }
@@ -716,21 +725,84 @@ function treeContrast(
 
   /**
    * A page's placement of a managed component, its design read as the placement renders it (see the comment at the
-   * top). False when it is a code component's, or its design can't be read.
+   * top), or of a section Foundation ships, read from how it paints its text (foundation-paint). False for any other
+   * code component's, or when its design can't be read.
    */
   const placement = (inst: InstanceNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
-    if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return false;
+    const shipped = def?.kind === 'code' ? foundationPaint(def) : undefined;
+    if (!def || (!shipped && (!design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1))) return false;
     // Each placement on the page gets its own share of the work, so a long one leaves the rest of the page read; those
     // placed in its slots share it.
     if (depth === 0) work = 0;
     depth++;
     try {
-      return walkPlacement(inst, def, design, outside, pagePath);
+      return shipped ? walkShipped(inst, def, shipped, outside, pagePath) : walkPlacement(inst, def, design!, outside, pagePath);
     } finally {
       depth--;
     }
+  };
+  /**
+   * A section Foundation ships, read as it paints its text: each element on the way from its root, with its own rules
+   * for the options chosen, then the placement's change to its part and to the part's item, as strong as the generated
+   * stylesheet makes them. False, for the opaque reading, when an option is bound.
+   */
+  const walkShipped = (inst: InstanceNode, def: ComponentDefinition, model: PaintNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
+    const chosen = selectedVariants(def, inst.variants);
+    if (Object.values(chosen).some((v) => typeof v !== 'string')) return false;
+    const option = (axis: string) => (Object.hasOwn(chosen, axis) ? (chosen[axis] as string) : '');
+    const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
+    const slotPath = new Set(pagePath).add(inst.id);
+    const label = inst.name ?? def.name;
+    const value = (prop: string) => (Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : Object.hasOwn(def.properties, prop) ? def.properties[prop].default : undefined);
+    type Item = { list: string; id: string; row: Record<string, unknown> };
+    const walk = (node: PaintNode, paints: Paints, root: boolean, item?: Item): void => {
+      if (++work > MAX_WORK) return;
+      if (node.each && item?.list !== node.each) {
+        // A list of the placement's own items; one filled from a collection or computed (posts) comes and goes.
+        const list = node.each;
+        const schema = Object.hasOwn(def.properties, list) ? def.properties[list] : undefined;
+        if (schema?.type !== 'list' || schema.feed || Object.hasOwn(inst.listSources ?? {}, list)) return;
+        const rows = value(list);
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (work > MAX_WORK) return;
+          if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string') walk(node, paints, root, { list, id: (row as { id: string }).id, row: row as Record<string, unknown> });
+        }
+        return;
+      }
+      const own = paintStyles(node.rules, option);
+      if (!own) return;
+      // The classes the markup writes: its own, the options' at the root, then the hooks the placement gives its part.
+      const classes = [...node.classes, ...(root ? axesOf(def).map(([axis]) => `${node.classes[0]}--${axis}-${option(axis)}`) : [])];
+      const layers: StyleLayer[] = [{ styles: own, strength: 1 }];
+      const pid = node.part;
+      if (pid && Object.hasOwn(inst.overrides ?? {}, pid)) {
+        classes.push(overrideClass(inst.id, pid));
+        layers.push({ styles: inst.overrides![pid], strength: 3, wideColumns: true });
+      }
+      const entry = pid && item ? liveItemStyles(def, inst, pid) : undefined;
+      const mine = entry && entry.list === item!.list && Object.hasOwn(entry.items, item!.id) ? entry.items[item!.id] : undefined;
+      if (mine && typeof mine === 'object') {
+        classes.push(itemOverrideClass(inst.id, pid!, item!.id));
+        layers.push({ styles: keepWeakerHides(def, inst, pid!, mine), strength: 4, wideColumns: true });
+      }
+      if (root) classes.push(...detachedClasses(inst));
+      const picked = node.text?.tagProp ? value(node.text.tagProp) : node.tag;
+      const tag = typeof picked === 'string' && (!node.text || TEXT_TAG_SET.has(picked)) ? picked : undefined;
+      const rich = !!node.text?.rich;
+      const el = (node.text ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich } : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }) as GraphNode & { kind: 'element' | 'text' };
+      const paints2 = inside(el, paints, { classes, tag, layers, follow: () => undefined, authored: 1 });
+      if (!paints2 || [...paints2.values()].every((p) => p.off)) return;
+      if (node.text) {
+        const words = node.text.field ? item?.row[node.text.field] : node.text.prop ? value(node.text.prop) : undefined;
+        return check(el as GraphNode & { kind: 'text' }, { text: words, rich, tag }, paints2, { inst, def, label, items: item ? [item.id] : [] });
+      }
+      if (node.slot) return slotChildren(inst, node.slot).forEach((c) => visit(c, paints2, slotPath));
+      node.children?.forEach((c) => walk(c, paints2, false, item));
+    };
+    walk(model, around, true);
+    return true;
   };
   const walkPlacement = (inst: InstanceNode, def: ComponentDefinition, design: NodeTree, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
     // A property around it (the placement whose slot this is) is another placement's to change.
