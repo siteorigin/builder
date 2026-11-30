@@ -487,12 +487,13 @@ function nothingPlanned(verb: string) {
 }
 
 /**
- * Follows whether the author stays where a change was asked for while it lands, to select what it made only then. The
- * change's own snapshot can arrive before its reply and let go of a selection it took away (an ungrouped container):
+ * Follows whether the author stays where a change was asked for while it lands, to select what takes the selection's
+ * place only then. The change's own snapshot can arrive before its reply and let go of a selection it took away (an
+ * ungrouped container):
  * that is not the author moving on. Any other new selection, layers picked, page, component, layout, mode or opening is.
- * (What is selected then is only ever what a change that landed made: one refused selects nothing.)
+ * (What is selected then follows a change that landed: one refused selects nothing.)
  */
-function followChange(workspaceKey: string): { still: () => boolean; stop: () => void } {
+export function followChange(workspaceKey: string): { still: () => boolean; stop: () => void } {
   const start = getState();
   const view = (s: State) => [s.pageId, s.definitionMode?.definitionId ?? null, s.templateMode?.collectionId ?? null, s.mode, activeWorkspace(s), s.snapshot?.workspaceKey].join('\n');
   let follow = start.snapshot?.workspaceKey === workspaceKey;
