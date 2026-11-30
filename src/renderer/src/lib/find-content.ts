@@ -676,9 +676,15 @@ export function contentPattern(query: string, opts: FindOptions = {}): RegExp | 
 export function contentSearch(query: string, opts: FindOptions = {}): ((text: string) => Generator<[number, number]>) | null {
   const re = contentPattern(opts.matchCase ? query : foldedRanges(query).text, opts);
   if (!re) return null;
+  // A match never ends just before a mark that belongs to its last character (か of が typed as か + voicing, 1 of
+  // 1️⃣): replacing it would leave the mark on the new words.
+  const splits = (t: string, end: number) => /^\p{M}/u.test(t.slice(end, end + 2));
   if (opts.matchCase)
     return function* (text) {
-      for (const m of text.matchAll(re)) yield [m.index ?? 0, (m.index ?? 0) + m[0].length];
+      for (const m of text.matchAll(re)) {
+        const end = (m.index ?? 0) + m[0].length;
+        if (!splits(text, end)) yield [m.index ?? 0, end];
+      }
     };
   return function* (text) {
     const f = foldedRanges(text);
@@ -688,7 +694,7 @@ export function contentSearch(query: string, opts: FindOptions = {}): ((text: st
       const b = a + m[0].length;
       // A match that starts or ends inside what one character folds to (a Hangul syllable's letters) is not one: the
       // search goes on from the next character (a whole one, never half an emoji), so it never hides a match after it.
-      if (!f.first[a] || !f.last[b - 1]) {
+      if (!f.first[a] || !f.last[b - 1] || splits(f.text, b)) {
         g.lastIndex = a + ((f.text.codePointAt(a) ?? 0) > 0xffff ? 2 : 1);
         continue;
       }
@@ -736,14 +742,14 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
  */
 export function findContent(state: ProjectState, query: string, opts: FindOptions = {}, fields: ContentField[] = contentFields(state)): ContentMatch[] {
   const search = contentSearch(query, opts);
-  if (!search) return [];
+  if (!search || (opts.limit ?? 1) <= 0) return [];
   const out: ContentMatch[] = [];
   const limit = opts.limit ?? Infinity;
   for (const f of fields) {
     for (const part of partsOf(state, f)) {
       for (const [start, end] of search(part.text)) {
-        if (out.length >= limit) return out;
         out.push(matchAt(f, part, start, end));
+        if (out.length >= limit) return out;
       }
     }
   }

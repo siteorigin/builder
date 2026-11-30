@@ -51,7 +51,7 @@ export const commandText = (label: string, detail?: string): string => (detail ?
 
 /** An address as typed or listed, compared: folded (only lower-cased when `literal`), and without a closing slash, so "/departments/transport" is the page at /departments/transport/. */
 const addressKey = (s: string, literal = false): string => {
-  const f = literal ? s.trim().toLowerCase() : fold(s.trim());
+  const f = literal ? s.trim().normalize('NFC').toLowerCase() : fold(s.trim());
   return f.length > 1 ? f.replace(/\/+$/, '') || '/' : f;
 };
 

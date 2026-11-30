@@ -336,6 +336,10 @@ describe('replacing content', () => {
     expect(all('か', 'が')).toEqual([]);
     expect(all('1', '1\ufe0f\u20e3', true)).toEqual([]);
     expect(all('काल', 'काल')).toEqual([[0, 3]]);
+    // Nor ends just before such a mark, which a replace would leave behind.
+    expect(all('1', '1\ufe0f\u20e3')).toEqual([]);
+    expect(all('か', 'か\u3099')).toEqual([]);
+    expect([...contentSearch('か', { matchCase: true })!('か\u3099 か')]).toEqual([[3, 4]]);
     // Found one at a time: a capped search stops at its cap, however long the text.
     const { s } = withParagraph([{ type: 'p', spans: [{ text: 'a'.repeat(5000) }] }]);
     expect(findContent(s, 'a', { limit: 1 })).toHaveLength(1);

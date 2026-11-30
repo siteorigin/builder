@@ -114,6 +114,8 @@ describe('page switchers', () => {
     // Literally, only the accents as typed: /が/ is not /か/.
     expect(isAddress('/か/', '/が/', true)).toBe(false);
     expect(isAddress('/が/', '/が', true)).toBe(true);
+    expect(isAddress('/が/', '/か\u3099', true)).toBe(true);
+    expect(isAddress('/か/', '/か\u3099', true)).toBe(false);
     expect(isAddress('/', '/')).toBe(true);
     expect(isAddress('/departments/transport/', '/departments')).toBe(false);
     expect(isAddress('/departments/transport/', 'departments/transport')).toBe(false);
