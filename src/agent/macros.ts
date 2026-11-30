@@ -20,7 +20,8 @@ import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
-import { headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -964,7 +965,16 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   // Where each section lands decides what its values are checked against: a placement it updates is checked
   // against its own stored values, as the engine checks them, so a value sent back unchanged is never refused.
   // A section that names no component matches nothing.
-  const plan = planSections(scratch, nodes, page?.rootIds ?? [], resolved.map(wantOf), !!args.removeOtherSections && !!args.sections, (id) => expressible(scratch, page!, id));
+  // Locked sections and elements (#2404) stay as the author left them: one this call names is matched and left alone,
+  // one it leaves out is never removed, and neither is moved. The rest of the page is built around them.
+  /** The node is locked, or inside a locked one: nothing it holds may change. */
+  const locked = (id: string) => !!page && !!lockedAt(page, id);
+  /** The node, or something inside it, is locked: it may not be removed or moved. */
+  const pinned = (id: string) => locked(id) || (!!page && !!lockedInside(page, id));
+  /** The locked sections and blocks the call matched or would have taken, left as they are: said in the result. */
+  const leftLocked = new Set<string>();
+  const plan = planSections(scratch, nodes, page?.rootIds ?? [], resolved.map(wantOf), !!args.removeOtherSections && !!args.sections, (id) => expressible(scratch, page!, id) && !pinned(id));
+  if (args.removeOtherSections && args.sections) for (const id of plan.kept) if (pinned(id) && expressible(scratch, page!, id)) leftLocked.add(id);
   const updates = new Map<number, InstanceNode>();
   for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) updates.set(slot.section, page!.nodes[slot.id] as InstanceNode);
 
@@ -1041,7 +1051,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       // A slot sent sets its blocks: those it leaves out go, and what is no block (text, a container) stays where it is.
       const held = section.node ? slotChildren(section.node, name) : [];
       // A copy of the block made a section is no longer the block: it stays, and the block is added.
-      const plan = planSections(scratch, nodes, held, blocks.map(wantOf), true, (id) => expressibleBlock(scratch, nodes, id), (n) => isBlock(scratch, n.definitionId));
+      const plan = planSections(scratch, nodes, held, blocks.map(wantOf), true, (id) => expressibleBlock(scratch, nodes, id) && !pinned(id), (n) => isBlock(scratch, n.definitionId));
+      for (const id of plan.kept) if (pinned(id) && expressibleBlock(scratch, nodes, id)) leftLocked.add(id);
       const matched = new Map<number, InstanceNode>();
       for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) matched.set(slot.section, nodes[slot.id] as InstanceNode);
       out.push({ name, plan, blocks: blocks.flatMap((r, j) => (r ? [place(list[j], r, `${at}.slots.${name}[${j}]`, matched.get(j))] : [])) });
@@ -1109,6 +1120,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const contentAt = (op: EditOperation, section: number) => ({ field: op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`, section });
   // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
   good.forEach((c, i) => {
+    if (locked(c.nodeId)) return;
     const held = updates.get(i)?.anchor;
     const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as Extract<EditOperation, { type: 'node.setContent' }> | undefined;
     if (held && next && String(next.value ?? '').replace(/^#/, '') !== held) push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
@@ -1153,13 +1165,18 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       for (const id of slotPlan.removed) push({ type: 'node.remove', owner, nodeId: id }, at);
       const order = (c.node ? slotChildren(c.node, name) : []).filter((id) => !slotPlan.removed.includes(id));
       slotPlan.slots.forEach((slot, position) => {
+        // A locked block stays where it is, as it is: the blocks moved around it take their places.
+        if (slot.kind === 'keep' && locked(slot.id)) {
+          if (slot.section !== undefined) leftLocked.add(slot.id);
+          return;
+        }
         if (slot.kind === 'new') {
           const b = blocks[slot.section];
           push({ type: 'node.insert', newNodeId: b.nodeId, owner, parentId: c.nodeId, slot: name, index: position, ...b.ref, ...(b.variants ? { variants: b.variants } : {}), props: b.props }, { field: b.path, section });
           order.splice(position, 0, b.nodeId);
           return;
         }
-        if (order[position] !== slot.id) {
+        if (!pinned(slot.id) && order[position] !== slot.id) {
           order.splice(order.indexOf(slot.id), 1);
           order.splice(position, 0, slot.id);
           push({ type: 'node.move', owner, nodeId: slot.id, parentId: c.nodeId, slot: name, index: position }, slot.section === undefined ? at : { field: blocks[slot.section].path, section });
@@ -1180,7 +1197,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         fillSlots(c, slot.section);
         return;
       }
-      if (order[position] !== slot.id) {
+      // A locked section, or one holding a locked element, stays where it is: the sections moved around it take their places.
+      if (locked(slot.id)) {
+        if (slot.section !== undefined) leftLocked.add(slot.id);
+        return;
+      }
+      // One holding a locked element stays where it is too, and only its own values change.
+      if (!pinned(slot.id) && order[position] !== slot.id) {
         order.splice(order.indexOf(slot.id), 1);
         order.splice(position, 0, slot.id);
         push({ type: 'node.move', owner, nodeId: slot.id, parentId: null, index: position }, slot.section === undefined ? null : { field: `sections[${slot.section}]`, section: slot.section });
@@ -1227,6 +1250,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const pending = pendingLinkOps(scratch, memory, route, pageId, superseded, limit?.pageId);
   for (const op of pending.ops) push(op);
 
+  /** The locked sections and blocks left as they were, for the run to tell the author about. */
+  const lockedNote = () =>
+    leftLocked.size
+      ? {
+          lockedSections: [...leftLocked].map((id) => ({ nodeId: id, name: page && Object.hasOwn(page.nodes, id) ? displayName(state, page.nodes[id]) : id })),
+          lockedNote: 'The author locked these, so they were left exactly as they are. If the request asked to change them, tell the author they are locked and can be unlocked in the editor.'
+        }
+      : {};
   const placed = () =>
     good.map((c, i) => ({
       index: i,
@@ -1241,7 +1272,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       memory.outdated?.delete(route);
       memory.replaced?.delete(route);
     }
-    return { ok: true, content: { ok: true, pageId, route, created: false, revision: host.revision(), ...(good.length ? { sections: placed() } : {}), note: 'Nothing needed to change.' } };
+    return { ok: true, content: { ok: true, pageId, route, created: false, revision: host.revision(), ...(good.length ? { sections: placed() } : {}), ...lockedNote(), note: 'Nothing needed to change.' } };
   }
 
   const res = await host.apply(ops, host.revision(), createOp ? `Add page ${title}` : `Update ${title}`, callId, { navigation });
@@ -1283,6 +1314,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     sections: placed(),
     ...(Object.keys(nav).length ? { navigation: nav } : {}),
     ...(plan.kept.length ? { keptSections: plan.kept } : {}),
+    ...lockedNote(),
     ...(waiting.length ? { linksWaitingForPages: waiting } : {}),
     ...(fullNav.length ? { warnings: [`The ${fullNav.join(' and ')} navigation is full, so no link was added.`] } : {})
   };

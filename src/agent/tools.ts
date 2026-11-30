@@ -539,6 +539,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.import',
   'theme.refresh',
   'node.paste',
+  // A lock is the author's (#2404): the assistant leaves locked content as it is, and never unlocks it.
+  'node.setLocked',
   'collection.create',
   'collection.update',
   'collection.remove',
