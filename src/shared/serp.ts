@@ -145,8 +145,8 @@ export interface LengthRange {
  */
 export function rangeFor(range: LengthRange, length: SerpLength): LengthRange {
   if (!length.units || length.units === length.chars) return { min: range.min, max: range.max };
-  const ratio = length.chars / length.units;
-  return { min: Math.ceil(range.min * ratio), max: Math.floor(range.max * ratio) };
+  // Multiplied before dividing, so a whole answer stays whole ("50 × 14 ÷ 25" is 28, where "50 × 0.56" is a hair over).
+  return { min: Math.ceil((range.min * length.chars) / length.units), max: Math.floor((range.max * length.chars) / length.units) };
 }
 
 /** Whether text of this length is shorter than `range` reads well, longer than results show whole, or in it. */

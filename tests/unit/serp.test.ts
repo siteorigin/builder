@@ -46,6 +46,9 @@ describe('serpLength', () => {
     expect(rangeFor(range, serpLength('Pottery'))).toEqual(range);
     expect(rangeFor(range, serpLength('日本語'))).toEqual({ min: 8, max: 30 });
     expect(rangeFor({ min: 50, max: 160 }, serpLength('あ'))).toEqual({ min: 25, max: 80 });
+    // Text of mixed widths gets the range in proportion, rounded inward and never off by a hair of floating point:
+    // 11 full-width and 3 Latin letters are 25 units in 14 characters, and 50 × 14 ÷ 25 is exactly 28.
+    expect(rangeFor({ min: 50, max: 160 }, serpLength('陶'.repeat(11) + 'abc'))).toEqual({ min: 28, max: 89 });
     // Every full-width title of the range's own lengths reads well, and none past either end.
     for (const n of [7, 8, 30, 31]) expect(lengthStatus(range, serpLength('陶'.repeat(n)))).toBe(n < 8 ? 'short' : n > 30 ? 'long' : 'good');
     // A full-width title that fits a computer's results line (600px at 20px) is never judged too long.

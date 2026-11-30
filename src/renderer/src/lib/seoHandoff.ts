@@ -49,6 +49,15 @@ const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined 
 const FIELD_WORDS = { title: 'search title', description: 'meta description' } as const;
 const RANGE = { title: SEO_TITLE_RANGE, description: SEO_DESCRIPTION_RANGE } as const;
 
+/**
+ * The range a length finding asks for, as its message states it in the document's own characters (a Japanese title's
+ * is 8 to 30, not 15 to 60), or the field's range when the message doesn't say.
+ */
+function rangeOf(f: SeoFinding, field: 'title' | 'description'): { min: number; max: number } {
+  const m = /; (\d+) to (\d+) reads best\.$/.exec(f.message);
+  return m ? { min: Number(m[1]), max: Number(m[2]) } : RANGE[field];
+}
+
 /** The words of the link a generic-link finding names, as its message quotes them. */
 function linkWords(message: string): string | null {
   const m = /^A link says only “([\s\S]*)”(?: in the shared [a-z]+)?\.$/.exec(message);
@@ -112,7 +121,7 @@ function forEntryFinding(state: ProjectState, f: SeoFinding, collectionId: strin
   const what = f.code.startsWith('SEO_TITLE_') && (field === 'title' || field === 'seoTitle') ? 'title' : f.code.startsWith('SEO_DESCRIPTION_') && (field === 'excerpt' || field === 'seoDescription') ? 'description' : null;
   if (!what) return null;
   const words = FIELD_WORDS[what];
-  const { min, max } = RANGE[what];
+  const { min, max } = rangeOf(f, what);
   if (f.code.endsWith('_MISSING')) return at.edit(`Write a ${words} for ${at.name}`);
   if (f.code.endsWith('_DUPLICATE')) return at.edit(`Give ${at.name} a ${words} of its own that no other page shares`);
   if (f.code.endsWith('_LENGTH')) return at.edit(`Write a ${words} of ${min} to ${max} characters for ${at.name}, in its Search & sharing settings`);
@@ -138,7 +147,7 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     if (d.field === 'noindex') return f.code === 'SEO_HOME_NOINDEX' ? edit(`Let search engines list the ${on} page again`) : null;
     if (d.field !== 'title' && d.field !== 'description') return null;
     const what = FIELD_WORDS[d.field];
-    const { min, max } = RANGE[d.field];
+    const { min, max } = rangeOf(f, d.field);
     if (f.code.endsWith('_MISSING')) return edit(`Write a ${what} for the ${on} page`);
     if (f.code.endsWith('_DUPLICATE')) return edit(`Give the ${on} page a ${what} of its own that no other page shares`);
     if (f.code.endsWith('_LENGTH')) return edit(`Rewrite the ${what} of the ${on} page in ${min} to ${max} characters`);
