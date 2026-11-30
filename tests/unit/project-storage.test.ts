@@ -419,8 +419,8 @@ describe('project storage', () => {
     expect(has(dir, 'photo-5e6f7a8b.png')).toBe(true);
     for (const f of before.files.slice(1)) expect(has(dir, f)).toBe(false);
 
-    // Removed, the turned picture's original is named only as its source by the step that removed it: a sweep keeps it,
-    // so undoing the removal brings back an image whose original is still there to restore.
+    // Removed, the turned picture's original is named only as its source by the steps left (the rename and the removal):
+    // a sweep keeps it, so undoing the removal brings back an image whose original is still there to restore.
     await remove(s, [before.asset], 'Remove photo');
     await site(s, { name: 'Latest' }, 'Latest edit');
     const old = new Date(Date.now() - 60 * 60_000);

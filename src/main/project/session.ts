@@ -377,12 +377,15 @@ function assetSearchText(text: string): { text: string; sources: Set<string> } |
   }
   if (!doc || typeof doc !== 'object' || !doc.assets || typeof doc.assets !== 'object') return null;
   const sources = new Set<string>();
-  const assets: Record<string, unknown> = {};
-  for (const [id, a] of Object.entries(doc.assets)) {
-    const file = a?.edit?.source?.file;
-    if (typeof file === 'string') sources.add(file.toLowerCase());
-    assets[id] = typeof file === 'string' ? { ...a, edit: { ...a!.edit, source: undefined } } : a;
-  }
+  // Built as own properties, so a record under any id (`__proto__` too) is still searched.
+  const assets = Object.fromEntries(
+    Object.entries(doc.assets).map(([id, a]) => {
+      const file = a?.edit?.source?.file;
+      if (typeof file !== 'string') return [id, a];
+      sources.add(file.toLowerCase());
+      return [id, { ...a, edit: { ...a!.edit, source: undefined } }];
+    })
+  );
   return { text: JSON.stringify({ ...doc, assets }), sources };
 }
 
