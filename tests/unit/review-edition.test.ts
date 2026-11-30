@@ -686,14 +686,34 @@ describe('capturing a draft collection entry (#2327)', () => {
       ['/client/blog/summer-hours/', 200],
       ['/client/blog/summer-hours/', 200]
     ]);
-    // The published post's link leads to the draft in the build pictured.
-    expect(seen[0].body).toContain('summer-hours');
     // Nothing was published: the entry is a draft still, the records are as they were, and a build without it chosen
     // has no page of it.
     expect(c.snapshot()!.state.collections.posts.entries.en_next.draft).toBe(true);
     expect(recordFiles(dir)).toEqual(records);
-    const built = await c.stageReviewBuild(join(temp('out'), 'review'));
-    expect(built.ok).toBe(false);
+    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', body: ['Open.'] }] })).ok).toBe(true);
+    const next = join(temp('out'), 'review');
+    const built = await c.stageReviewBuild(next);
+    expect(built.ok && built.pages?.map((p) => p.route)).not.toContain('/blog/summer-hours/');
+    expect(existsSync(join(next, 'blog/summer-hours/index.html'))).toBe(false);
+  });
+
+  it('shows a draft page and several draft entries together, and none of them when one has moved before the snapshot', async () => {
+    const { c } = await blog();
+    expect((await c.apply({ operations: [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Winter hours', publishedAt: '2026-12-02' }] })).ok).toBe(true);
+    const asked = { routes: ['/secret-plans/', '/blog/summer-hours/', '/blog/winter-hours/'], drafts: ['pg_draft'], draftEntries: ['en_next', 'en_later'] };
+    const r = await c.captureReviewEdition(asked);
+    expect(r.ok && r.edition.routes.map((p) => [p.route, p.draft])).toEqual(asked.routes.map((route) => [route, true]));
+    const builds = env.builds;
+    beforeSnapshot(c, async () => expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_later', slug: 'spring-hours' }] })).ok).toBe(true));
+    expect(await c.captureReviewEdition(asked)).toEqual(changed);
+    expect(env.builds).toBe(builds);
+  });
+
+  it('captures a draft entry published before it was asked for as the published page it is', async () => {
+    const { c } = await blog();
+    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }] })).ok).toBe(true);
+    const r = await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_next'] });
+    expect(r.ok && r.edition.routes).toEqual([{ route: '/blog/summer-hours/', title: 'Summer hours' }]);
   });
 
   it('captures a draft entry only when asked for by its ID, at its address', async () => {

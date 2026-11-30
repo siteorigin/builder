@@ -97,6 +97,10 @@ export function reviewDraftIds(state: ProjectState, live: ProjectState): ReviewD
   return { pages: draftPageIds(state, taken), entries: draftEntriesOf(siteEntries(state), taken).map((e) => e.entry.id) };
 }
 
+/** The collections of `state` with only the entries `keep` says; a damaged entry or collection is left as siteEntries reads it: without. */
+const keepEntries = (state: ProjectState, keep: (e: EntryDoc) => boolean): ProjectState['collections'] =>
+  Object.fromEntries(Object.entries(state.collections ?? {}).map(([id, c]) => [id, c?.entries && typeof c.entries === 'object' ? { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => !!e && typeof e === 'object' && keep(e))) } : c]));
+
 /**
  * The pages the author can choose to capture (#1848, #2327): every page the published site `live` has, and every draft
  * page and draft entry of `state` a review can show, each among its kind in the site's order and marked as a draft with
@@ -110,19 +114,13 @@ export function reviewChoices(state: ProjectState, live: ProjectState): ReviewCh
   const pages = state.site.pageOrder.flatMap((id): ReviewChoice[] =>
     drafts.has(id) ? [{ route: state.pages[id].route, title: titleText(state.pages[id].title), draft: true, pageId: id }] : Object.hasOwn(live.pages, id) ? [{ route: live.pages[id].route, title: titleText(live.pages[id].title) }] : []
   );
-  const all = siteEntries(state);
-  const shown = new Set(draftEntriesOf(all, taken));
-  // Each published entry where the project's order has its address; one the project gives that address to something
-  // else (a draft page the website leaves out) comes after.
-  const websiteEntries = siteEntries(live);
-  const liveEntries = new Map(websiteEntries.map((e) => [e.route, entryPage(e)]));
-  const entries = all.flatMap((e): ReviewChoice[] => {
-    if (shown.has(e)) return [{ route: e.route, title: titleText(e.entry.title), draft: true, entryId: e.entry.id }];
-    const page = liveEntries.get(e.route);
-    liveEntries.delete(e.route);
-    return page ? [page] : [];
-  });
-  return [...pages, ...entries, ...liveEntries.values(), ...published.slice(pageCount + websiteEntries.length)];
+  const offered = new Set(draftEntriesOf(siteEntries(state), taken).map((e) => e.entry));
+  // In the order the website would list them with every draft offered published: no other draft takes part, so one at a
+  // published entry's address moves nothing.
+  const entries = siteEntries({ ...state, pages: live.pages, collections: keepEntries(state, (e) => !isDraftEntry(e) || offered.has(e)) }).map((e): ReviewChoice =>
+    offered.has(e.entry) ? { route: e.route, title: titleText(e.entry.title), draft: true, entryId: e.entry.id } : entryPage(e)
+  );
+  return [...pages, ...entries, ...published.slice(pageCount + siteEntries(live).length)];
 }
 
 /**
@@ -140,12 +138,17 @@ export function reviewState(state: ProjectState, live: ProjectState, drafts: Rev
   const shown = { pages: shownOf(drafts.pages, offered.pages), entries: shownOf(drafts.entries, offered.entries) };
   if (!shown.pages.size && !shown.entries.size) return { state, shown };
   const pages = shown.pages.size ? Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.pages.has(id) ? { ...p, draft: false } : p])) : state.pages;
-  let collections = state.collections;
+  // Each collection with an entry shown is copied once, however many of its entries are.
+  const collections = { ...state.collections };
+  const copied = new Set<string>();
   for (const id of shown.entries) {
     const { collection, entry } = findEntry(state, id)!;
     const key = collection.settings.id;
-    const published: EntryDoc = { ...entry, draft: false };
-    collections = { ...collections, [key]: { ...collections[key], entries: { ...collections[key].entries, [id]: published } } };
+    if (!copied.has(key)) {
+      collections[key] = { ...collections[key], entries: { ...collections[key].entries } };
+      copied.add(key);
+    }
+    collections[key].entries[id] = { ...entry, draft: false };
   }
   return { state: { ...state, pages, collections }, shown };
 }

@@ -752,6 +752,25 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
+  it('captures nothing when a chosen draft entry is published while its edits are being saved (#2327)', async () => {
+    const drafted = applyOperations(draftLinked, [
+      { type: 'page.update', pageId: 'pg_plan', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer closures', publishedAt: '2026-12-01' }
+    ]).state;
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: drafted });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
+    await page.locator('.client-review-pages li', { hasText: '/blog/summer-closures/' }).getByRole('checkbox').check();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await page.getByRole('button', { name: 'Capture 2 pages' }).click();
+    const published = applyOperations(drafted, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }]).state;
+    await page.evaluate(`window.__setProject(${JSON.stringify(published).replace(/</g, '\\u003c')})`);
+    await release.evaluate((f: () => void) => f());
+    await expect.poll(() => page.locator('.client-review-outcome').innerText()).toContain('The pages to capture changed. Check them, then capture again.');
+    expect(await page.evaluate(`window.__calls.filter((c) => c[0] === 'capture').length`)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   it('says how far a capture has got and stops it, keeping the editions captured before (#1413)', async () => {
     await open(1100, 900, { bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();

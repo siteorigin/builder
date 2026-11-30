@@ -175,6 +175,10 @@ describe('choosing draft collection entries for a review (#2327)', () => {
     const choices = reviewChoices(state, live);
     expect(choices.filter((c) => c.route === '/blog/opening-day/')).toEqual([{ route: '/blog/opening-day/', title: 'Opening day' }]);
     expect(reviewState(state, live, entries('en_next')).shown.entries.size).toBe(0);
+    // Nor does it move the published rows: a post dated between the two stays ahead of the one whose address it shares.
+    all.en_mid = { ...all.en_one, id: 'en_mid', slug: 'halfway', title: 'Halfway', publishedAt: '2026-11-15' };
+    expect(reviewChoices(state, publishedState(state)).filter((c) => !c.draft)).toEqual(reviewPages(publishedState(state)));
+    delete all.en_mid;
     // Of two drafts at one address, the one the site gives it to.
     all.en_next = { ...all.en_next, slug: 'before-we-opened' };
     expect(reviewChoices(state, publishedState(state)).filter((c) => c.route === '/blog/before-we-opened/').map((c) => c.entryId)).toEqual(['en_next']);
