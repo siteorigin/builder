@@ -524,6 +524,12 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     const saved = run(shop(), [op]);
     expect(schemaDraftOf(saved.collections.shop).byPublisher).toBe(true);
     expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
+    // Turned off again, it is no setting at all.
+    expect(schemaUpdateOp(saved.collections.shop, { ...schemaDraftOf(saved.collections.shop), byPublisher: false })!.structuredData).toEqual({ type: 'Service' });
+    // A choice saved while no type had a role (it shows no switch) isn't carried on to one that does.
+    const person = run(shop(), [{ type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Person', byPublisher: true } } as EditOperation]).collections.shop;
+    expect(schemaDraftOf(person).byPublisher).toBe(false);
+    expect(schemaUpdateOp(person, { ...schemaDraftOf(person), entryType: 'Event' })!.structuredData).toEqual({ type: 'Event' });
     // A person has no such role, so the dialog doesn't show the choice and nothing is saved of it.
     expect(schemaUpdateOp(c, { ...draft, entryType: 'Person', byPublisher: true })!.structuredData).toEqual({ type: 'Person' });
   });

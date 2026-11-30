@@ -386,8 +386,8 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
         <SwitchRow
           checked={draft.byPublisher}
           onChange={(byPublisher) => set({ byPublisher })}
-          label="The site’s publisher offers them"
-          hint="Search engines are told the publisher sells the products, provides the services and courses, and organizes the events. Leave it off when they are other people’s."
+          label="The entries are the site publisher’s own"
+          hint="When on, search engines are told the publisher sells the products, provides the services and courses, and organizes the events. Leave it off when they are other people’s."
         />
       )}
     </section>

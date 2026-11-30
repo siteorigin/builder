@@ -252,7 +252,13 @@ function siteLinkUrl(site: EntrySite, link: Record<string, unknown>): string | n
   if (link.type === 'page') {
     const page = Object.hasOwn(site.pages, target) ? site.pages[target] : undefined;
     if (!page || typeof page.route !== 'string' || (page.draft === true && page.id !== site.site.homePageId)) return null;
-    return base + routeUrl(page.route) + (typeof link.anchor === 'string' && link.anchor ? `#${encodeURIComponent(link.anchor)}` : '');
+    if (typeof link.anchor !== 'string' || !link.anchor) return base + routeUrl(page.route);
+    // A section's ID as an address spells it; one that can't be spelled (a hand edit) goes nowhere.
+    try {
+      return `${base}${routeUrl(page.route)}#${encodeURIComponent(link.anchor)}`;
+    } catch {
+      return null;
+    }
   }
   const found = findEntry(site as ProjectState, target);
   if (!found || !found.entry || typeof found.entry !== 'object' || isDraftEntry(found.entry) || !isEntryPath(found.collection, found.entry)) return null;
@@ -273,7 +279,8 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
       const url = siteLinkUrl(site, value);
       if (url === undefined) return ok('');
       if (url === null) return no('The offer address links to a page the site doesn’t publish: link to a published page or entry instead.');
-      return checkProfileUrl(url, 'The offer address');
+      // The site's own address for it, as its pages name it: no limit an address typed by hand is held to.
+      return ok(url);
     }
     if (value.type !== 'url') return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');

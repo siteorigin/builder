@@ -418,6 +418,13 @@ export const draftFeedChoice = (on: boolean): Pick<SchemaDraft, 'rss'> => ({ rss
 export const draftKindFeeds = (draft: SchemaDraft): boolean => feedsByDefault(draft.kind);
 
 export function schemaDraftOf(collection: Collection): SchemaDraft {
+  const draft = schemaDraftAsSaved(collection);
+  // A choice the dialog doesn't show (no type the entries are names the publisher in a role) is not carried on to a
+  // type that does: the author makes it again there.
+  return draft.byPublisher && !draftMappedTypes(collection, draft).some((t) => PUBLISHER_ROLES[t]) ? { ...draft, byPublisher: false } : draft;
+}
+
+function schemaDraftAsSaved(collection: Collection): SchemaDraft {
   const s = collection.settings;
   return {
     name: s.name,
