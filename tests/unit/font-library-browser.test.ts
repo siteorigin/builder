@@ -246,12 +246,18 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(ids).toEqual(FONT_LIBRARY.filter((f) => f.category === 'serif').map((f) => f.id));
     await search.fill('sans');
     await expect.poll(ids).toEqual(FONT_LIBRARY.filter((f) => f.category === 'sans-serif').map((f) => f.id));
+    // A search across the name and the kind, and part of a name, still find their family.
+    await search.fill('newsreader serif');
+    await expect.poll(ids).toEqual(['newsreader']);
+    await search.fill('ewsrea');
+    await expect.poll(ids).toEqual(['newsreader']);
     // A family the app does not ship is one click from Fontsource, still searched for.
     await search.fill('zeta');
     await expect.poll(() => dialog.locator('.font-library-state').textContent()).toContain('No families match “zeta”.');
     await dialog.getByRole('button', { name: 'Search all of Fontsource' }).click();
     await expect.poll(ids).toEqual(['zeta-sans']);
     expect(await dialog.getByRole('radio', { name: 'All of Fontsource' }).isChecked()).toBe(true);
+    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
     await search.fill('serif');
     await expect.poll(ids).toEqual(['alpha-serif']);
     await search.fill('');
@@ -281,6 +287,8 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     // One Tab leaves the list for the dialog's buttons.
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('Cancel');
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Add and use for Display font');
     // Enter in the search box adds the family chosen.
     await search.focus();
     await search.press('Enter');

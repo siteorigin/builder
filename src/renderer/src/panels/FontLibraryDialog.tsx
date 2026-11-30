@@ -227,6 +227,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
   const addLabel = !current ? 'Add font' : themeFont ? (onAdded && purpose ? purpose : `${current.name} comes with your theme`) : onAdded && purpose ? (inProject ? purpose : `Add and ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`) : inProject ? `Add any missing ${current.name} files` : `Add ${current.name}`;
   const listId = `${id}-list`;
   const list = useRef<HTMLUListElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const switchSource = (v: Source) => {
     setSource(v);
     setShownCount(PAGE);
@@ -287,6 +288,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
           <input
             className="input sm grow"
             type="search"
+            ref={searchBox}
             placeholder="Search fonts"
             aria-label="Search fonts"
             aria-controls={listId}
@@ -300,7 +302,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
               // Enter adds the family shown, as the Add button would; not while a character is still being composed.
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                if (current && !busy && !(themeFont && !onAdded)) void add();
+                if (!e.repeat && current && !busy && !(themeFont && !onAdded)) void add();
                 return;
               }
               step(e, false);
@@ -362,7 +364,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
                 {source === 'bundled' && query.trim() && (
                   <>
                     {' '}
-                    <button className="link-btn" disabled={busy} onClick={() => switchSource('fontsource')}>
+                    <button className="link-btn" disabled={busy} onClick={() => (switchSource('fontsource'), searchBox.current?.focus())}>
                       Search all of Fontsource
                     </button>
                   </>
