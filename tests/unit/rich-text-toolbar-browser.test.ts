@@ -29,6 +29,7 @@ const ENTRY = [
   `import { RichTextField } from ${renderer('components/RichTextField')};`,
   "import { parseRichText, richTextToMarkdown } from '@shared/richtext';",
   'const saved = (v) => richTextToMarkdown(parseRichText(v, { markdown: true }), {});',
+  'window.saved = saved;',
   'window.commits = [];',
   'function App() {',
   `  const [value, setValue] = useState(${JSON.stringify(TEXT)});`,
@@ -123,10 +124,14 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     }
     expect(await commits()).toEqual([]);
   };
-  /** The command landed as its own save after the typing's, and the field shows the project's text with no note. */
+  /**
+   * The command landed as its own save after the typing's, the project holds `text`, and the field shows what was
+   * saved as the author laid it out, with no note.
+   */
   const lands = async (text: string) => {
     await expect.poll(async () => (await commits()).length).toBe(2);
-    await expect.poll(() => field().inputValue()).toBe(text);
+    expect(await page.evaluate<string>('window.saved(window.commits[1])')).toBe(text);
+    expect(await field().inputValue()).toBe((await commits())[1]);
     expect(await note()).toBe('');
   };
 
@@ -137,6 +142,25 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await lands(`${TEXT}\n\n**with us.**`);
     // Typing first was saved as its own step, before the command.
     expect((await commits())[0]).toBe(`${TEXT}\nwith us.`);
+    // The field's own Undo takes the command back to what was typed, the words still selected.
+    await page.keyboard.press('ControlOrMeta+Z');
+    expect(await field().inputValue()).toBe(`${TEXT}\nwith us.`);
+  });
+
+  it('makes words typed on a new line bold from the shortcut', async () => {
+    await typeLines('with us.');
+    await select('with us.');
+    await page.keyboard.press('ControlOrMeta+B');
+    await lands(`${TEXT}\n\n**with us.**`);
+  });
+
+  it('keeps what was typed as typed once the project has saved it in its own layout', async () => {
+    await typeLines('with us.');
+    await page.getByRole('textbox', { name: 'Heading' }).click();
+    await expect.poll(commits).toEqual([`${TEXT}\nwith us.`]);
+    // What was typed says the same as what was saved: it stays as typed.
+    await page.waitForTimeout(800);
+    expect(await field().inputValue()).toBe(`${TEXT}\nwith us.`);
   });
 
   it('makes a typed line a subheading, with trailing spaces typed after it', async () => {

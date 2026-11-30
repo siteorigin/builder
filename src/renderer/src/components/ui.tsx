@@ -1274,6 +1274,12 @@ interface DraftInputProps {
    * a reference stays left to right.
    */
   prose?: boolean | 'auto';
+  /**
+   * Whether the field's text says the same as the saved value, however it is laid out (rich text the project keeps in
+   * its own layout). Such a value coming back never replaces what is shown, so the caret and the selection stay on the
+   * words the author was on (#2170); a value that says something else still does.
+   */
+  sameText?: (shown: string, saved: string) => boolean;
 }
 
 /** Text input that commits on blur/Enter and keeps a local draft while focused. `onCommit` returns false when
@@ -1340,7 +1346,8 @@ function DraftField({
   lang: ownLang,
   dir: ownDir,
   prose,
-  autosave
+  autosave,
+  sameText
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
@@ -1421,6 +1428,12 @@ function DraftField({
   };
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const sameTextRef = useRef(sameText);
+  sameTextRef.current = sameText;
+  /** Show the saved value, unless what is shown already says the same. */
+  const showSaved = (saved: string) => {
+    if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) setDraft(saved);
+  };
   // A field follows the project until the author types in it, focused or not, so typing always starts
   // from what the project holds. Text refused for being too long stays whatever the project does meanwhile.
   // Refused text it keeps stays while the saved value changes under it (an undo, the AI), until the project
@@ -1463,7 +1476,7 @@ function DraftField({
     const at = startedAt.current;
     if (focused.current && at?.acked !== undefined && !inflight.current && draftRef.current === at.value && (useStore.getState().snapshot?.revision ?? 0) > at.acked) forget();
     if (!focused.current) forget();
-    if (!startedAt.current) setDraft(value);
+    if (!startedAt.current) showSaved(value);
   }, [value]);
   useEffect(() => onDirty?.(draft !== value, draft), [draft, value, onDirty]);
   // Text once refused is checked again as it is corrected and as the project changes (the translations it named
@@ -1777,7 +1790,7 @@ function DraftField({
         held.current = false;
         mark(false);
         forget();
-        setDraft(valueRef.current);
+        showSaved(valueRef.current);
       }, 400)
     );
   };
@@ -1798,7 +1811,8 @@ function DraftField({
       },
       commitNow: (text) => {
         const from = startedAt.current ?? { base: useStore.getState().snapshot, value: valueRef.current, commit: onCommit, ai: aiActivity() };
-        if (text === from.value) return forget();
+        // Nothing to save: the project holds this text already, in its own layout or in this one.
+        if (text === from.value || (!startedAt.current && sameTextRef.current?.(text, valueRef.current))) return forget();
         const edit: PendingEdit = { operations: [], separate: true };
         const refused = whenRefused(text, from);
         const result = aiRan(from) ? commitDraft(from.base, () => from.commit(text, edit), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text, edit), text, { control: owner.current, refused });

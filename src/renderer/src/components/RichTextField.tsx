@@ -659,7 +659,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} ariaLabel={ariaLabel} placeholder={placeholder} prose />
+      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={same} ariaLabel={ariaLabel} placeholder={placeholder} prose />
     </div>
   );
 }
