@@ -45,10 +45,12 @@ describe('pageSharing', () => {
     expect(pageSharing(withSite, byTitle('Kitchens')).description).toBe('Kitchens and gardens');
     // The home page can have a title and description of its own too, and otherwise takes the site's description.
     const home = withSite.pages[withSite.site.homePageId];
-    // The starter's home page carries a description of its own, which the site's does not replace.
-    expect(home.seo.description).toBeTruthy();
-    expect(pageSharing(withSite, home)).toMatchObject({ title: 'Test Studio', description: home.seo.description });
-    const homeBare = apply(withSite, { type: 'page.update', pageId: home.id, description: '' });
+    // The starter's home page has no description of its own, so it follows the site's (#2160); one of its own wins.
+    expect(home.seo.description).toBeUndefined();
+    expect(pageSharing(withSite, home)).toMatchObject({ title: 'Test Studio', description: 'Kitchens and gardens' });
+    const homeOwn = apply(withSite, { type: 'page.update', pageId: home.id, description: 'Welcome home' });
+    expect(pageSharing(homeOwn, homeOwn.pages[home.id])).toMatchObject({ title: 'Test Studio', description: 'Welcome home' });
+    const homeBare = apply(homeOwn, { type: 'page.update', pageId: home.id, description: '' });
     expect(pageSharing(homeBare, homeBare.pages[home.id])).toMatchObject({ title: 'Test Studio', description: 'Kitchens and gardens' });
     const homeTitled = apply(withSite, { type: 'page.update', pageId: home.id, seoTitle: 'Welcome' });
     expect(pageSharing(homeTitled, homeTitled.pages[home.id]).title).toBe('Welcome');
