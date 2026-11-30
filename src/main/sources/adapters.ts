@@ -4,7 +4,7 @@
  * with the secrets its settings name filled in where they say, and reads every record before the sync goes on.
  */
 import type { SourceConfig, SourcePagination } from '@shared/types';
-import { fillSecrets, readPath } from '@shared/source-paths';
+import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
 import { linkBase } from './richtext';
@@ -238,39 +238,96 @@ const rest: SourceAdapter = {
 // GraphQL
 // ---------------------------------------------------------------------------
 
-/** The first list a GraphQL reply's data holds, one field down: `{ data: { posts: [...] } }`. */
-function firstList(body: unknown): unknown[] {
+/** Where the first list a GraphQL reply's data holds is, one field down: `{ data: { posts: [...] } }`. */
+function firstList(body: unknown): string[] {
   const data = readPath(body, 'data');
-  if (data && typeof data === 'object' && !Array.isArray(data)) for (const v of Object.values(data)) if (Array.isArray(v)) return v;
+  if (data && typeof data === 'object' && !Array.isArray(data)) for (const [k, v] of Object.entries(data)) if (Array.isArray(v)) return ['data', k];
   throw new AdapterError('invalid', 'the reply’s data holds no list of records; say where it is (itemsPath)');
 }
+
+/** A path's steps as one path again: a position as `.n`, which reads as `[n]` does. */
+const joined = (steps: readonly (string | number)[]) => steps.join('.');
+
+/** Whether path `a` begins with every step of `b`. */
+const startsWith = (a: readonly (string | number)[], b: readonly (string | number)[]) => b.length <= a.length && b.every((s, i) => String(s) === String(a[i]));
 
 const graphql: SourceAdapter = {
   origin: (config) => originOf(config.url),
   headers: (config, secrets) => filledMap(config.headers, secrets),
   async items({ config, secrets, transport }) {
-    const variables = filledDeep(config.variables ?? {}, secrets);
-    const r = await transport.json(config.url!, { method: 'POST', headers: filledMap(config.headers, secrets), body: JSON.stringify({ query: config.graphql, variables }) });
-    // An answer with errors is no full read, whatever data came with it.
-    const errors = readPath(r.body, 'errors');
-    if (Array.isArray(errors) && errors.length) {
-      const first = readPath(errors[0], 'message');
-      // Cut only well past what is shown and the longest secret kept, so the secrets are taken out (see run.ts) before
-      // the cut that is.
-      throw new AdapterError('failed', `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`);
-    }
+    const variables = filledDeep(config.variables ?? {}, secrets) as Record<string, unknown>;
+    const headers = filledMap(config.headers, secrets);
+    const paging = config.pagination?.type === 'cursor' ? config.pagination : null;
+    const cursorSteps = paging ? (pathSteps(paging.cursorPath) ?? []) : [];
+    // What holds the cursor, and for a Relay connection's pageInfo, the connection it pages.
+    const info = cursorSteps.slice(0, -1);
+    const field = String(cursorSteps[cursorSteps.length - 1] ?? '');
+    const relay = paging && info[info.length - 1] === 'pageInfo' ? info.slice(0, -1) : null;
     const out: unknown[] = [];
-    gather(out, config.itemsPath ? listAt(r.body, config.itemsPath) : firstList(r.body));
-    // A connection that says it has more than one request read is not the whole of the source: at any level above its
-    // list, the reply's data itself included.
-    const steps = (config.itemsPath ?? 'data').split('.');
-    const more = (v: unknown) => !!v && typeof v === 'object' && readPath(readPath(v, 'pageInfo'), 'hasNextPage') === true;
-    for (let n = steps.length; n >= 1; n--) if (more(readPath(r.body, steps.slice(0, n).join('.')))) throw new AdapterError('too-large', 'the GraphQL reply has more pages than one query reads: ask for every record at once');
-    if (!config.itemsPath) {
-      const data = readPath(r.body, 'data');
-      for (const v of data && typeof data === 'object' ? Object.values(data) : []) if (more(v)) throw new AdapterError('too-large', 'the GraphQL reply has more pages than one query reads: ask for every record at once');
+    // A cursor the settings start from is one already read.
+    const seen = new Set<string>();
+    const start = paging ? variables[paging.param] : undefined;
+    if (typeof start === 'string' || typeof start === 'number') seen.add(JSON.stringify(start));
+    let cursor: string | number | null = null;
+    // With no itemsPath, the list the first reply has first is the one every page is read from.
+    let inferred: (string | number)[] | null = null;
+    for (;;) {
+      // The cursor is the server's own, sent as it came: never a place a secret is filled in.
+      const sent = cursor === null ? variables : { ...variables, [paging!.param]: cursor };
+      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent }) });
+      // An answer with errors is no full read, whatever data came with it.
+      const errors = readPath(r.body, 'errors');
+      if (Array.isArray(errors) && errors.length) {
+        const first = readPath(errors[0], 'message');
+        // Cut only well past what is shown and the longest secret kept, so the secrets are taken out (see run.ts) before
+        // the cut that is.
+        throw new AdapterError('failed', `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`);
+      }
+      const list = config.itemsPath ? (pathSteps(config.itemsPath) ?? []) : (inferred ??= firstList(r.body));
+      // The cursor is the connection's that holds the records' list (its pageInfo, its own fields, an edge): one of another
+      // connection would read the same records page after page, or end with them.
+      if (paging && !startsWith(cursorSteps, list.slice(0, -1))) throw new AdapterError('invalid', `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`);
+      const page = listAt(r.body, joined(list), config.itemsPath ?? joined(list));
+      gather(out, page);
+      // A connection that says it has more than one request read, after or before it, is not the whole of the source: at
+      // any level above its list, the reply's data itself included, and with no itemsPath any list under data. The one
+      // paged goes on to its next page, so only a page before its first (a read backwards, or from a cursor) is left unread.
+      const levels = list.map((_, n) => list.slice(0, n + 1));
+      if (!config.itemsPath) {
+        const data = readPath(r.body, 'data');
+        levels.push(...(data && typeof data === 'object' ? Object.keys(data).map((k) => ['data', k]) : []));
+      }
+      const more = (at: (string | number)[]) => {
+        const v = readPath(r.body, joined(at));
+        const pageInfo = v && typeof v === 'object' ? readPath(v, 'pageInfo') : undefined;
+        if (relay && joined(at) === joined(relay)) return cursor === null && readPath(pageInfo, 'hasPreviousPage') === true;
+        return readPath(pageInfo, 'hasNextPage') === true || readPath(pageInfo, 'hasPreviousPage') === true;
+      };
+      if (levels.some(more)) throw new AdapterError('too-large', paging ? `the GraphQL reply has a connection with more pages than its cursor at ${paging.cursorPath} reads forwards` : 'the GraphQL reply has more pages than one query reads: page it by cursor, or ask for every record at once');
+      if (!paging) return out;
+      // A query asks for every field it names, so a page of records with no cursor at all is one asked for by another
+      // name (an alias): reading on would take one page for all of them. A page with no records may have nowhere to put one
+      // (no edge), unless what holds it says there is more.
+      const holder = info.length ? readPath(r.body, joined(info)) : r.body;
+      if (!holder || typeof holder !== 'object' || !Object.hasOwn(holder, field)) {
+        if (!page.length && readPath(holder, 'hasNextPage') !== true) return out;
+        throw new AdapterError('invalid', `the GraphQL reply has no cursor at ${paging.cursorPath}`);
+      }
+      // Relay's last page still names its end cursor: the hasNextPage beside it saying there is none ends the read.
+      const going = (holder as Record<string, unknown>).hasNextPage;
+      if (going === false) return out;
+      const next = (holder as Record<string, unknown>)[field];
+      if (next === null || next === '' || next === false) {
+        // A reply that says there is more, with no cursor to ask for it by, is no whole read.
+        if (going === true) throw new AdapterError('invalid', `the GraphQL reply says it has more pages but gives no cursor at ${paging.cursorPath}`);
+        return out;
+      }
+      if (typeof next !== 'string' && typeof next !== 'number') throw new AdapterError('invalid', `the next cursor at ${paging.cursorPath} is not text`);
+      const key = JSON.stringify(next);
+      if (seen.has(key)) throw new AdapterError('invalid', 'its pages go round in a circle');
+      seen.add(key);
+      cursor = next;
     }
-    return out;
   }
 };
 

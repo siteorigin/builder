@@ -24,7 +24,7 @@ import type { SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
-import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
+import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
@@ -800,7 +800,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
           <div className="sd-row">
             {text('name', 'Name')}
             <Field label="Kind of source" controlId={`${uid}-adapter`} hint={existing && collection.settings.sourceId !== undefined ? SOURCE_KIND_LOCKED_HINT : undefined}>
-              <select id={`${uid}-adapter`} className="select" value={form.adapter} disabled={!!existing && collection.settings.sourceId !== undefined} onChange={(e) => set({ adapter: e.target.value as SourceForm['adapter'] })}>
+              <select id={`${uid}-adapter`} className="select" value={form.adapter} disabled={!!existing && collection.settings.sourceId !== undefined} onChange={(e) => set(kindChange(form, e.target.value as SourceForm['adapter']))}>
                 {ADAPTER_IDS.map((id) => (
                   <option key={id} value={id}>
                     {SOURCE_ADAPTERS[id].label}
@@ -852,6 +852,18 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               {area('graphql', 'Query', 'query { people { id name } }', 6, 'The GraphQL query that asks for the records.')}
               {area('variables', 'Variables (JSON)', '{ "first": 100 }', 3)}
               {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
+              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
+                <select id={`${uid}-paging`} className="select" value={form.paging === 'cursor' ? 'cursor' : 'none'} onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}>
+                  <option value="none">All at once</option>
+                  <option value="cursor">In pages, by cursor</option>
+                </select>
+              </Field>
+              {form.paging === 'cursor' && (
+                <div className="sd-row">
+                  {text('pageParam', 'Cursor variable', 'after', 'The query’s variable each next cursor is sent in, such as $after.')}
+                  {text('cursorPath', 'Where a reply gives the next cursor', 'data.posts.pageInfo.endCursor', 'Read forwards (first and after). Reading stops when the hasNextPage beside it is false or, with no hasNextPage, when the cursor ends.')}
+                </div>
+              )}
             </>
           )}
           {form.adapter === 'contentful' && (

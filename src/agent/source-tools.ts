@@ -178,22 +178,22 @@ export const CONNECT_SOURCE_ARGS = z
         url: z.string().min(1).max(2048).optional().describe('rest, graphql: the address read. wordpress, strapi: the site\'s own address.'),
         headers: pairs('rest, graphql: headers'),
         query: pairs('rest: query parameters'),
-        itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items". Left out of a new source: the reply is the list.'),
+        itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items" (graphql: "data.posts.nodes"). Left out of a new source: for rest the reply is the list; for graphql, the first list under data.'),
         pagination: z
           .object({
             type: z.enum(['none', 'page', 'offset', 'cursor', 'nextLink']),
-            param: z.string().min(1).max(100).optional().describe('page, offset, cursor: the query parameter.'),
+            param: z.string().min(1).max(100).optional().describe('page, offset, cursor: the query parameter; for graphql, the query\'s cursor variable without its $ (after).'),
             sizeParam: z.string().min(1).max(100).optional().describe('page: the parameter for how many a page has.'),
             size: z.number().int().min(1).max(1000).optional().describe('page: how many a page has.'),
             start: z.number().int().min(0).max(1000000).optional().describe('page: the first page\'s number. Default 1.'),
             limitParam: z.string().min(1).max(100).optional().describe('offset: the parameter for how many to read.'),
             limit: z.number().int().min(1).max(1000).optional().describe('offset: how many each request reads.'),
-            cursorPath: short.optional().describe('cursor: where a reply gives the next cursor.'),
+            cursorPath: short.optional().describe('cursor: where a reply gives the next cursor; for graphql, such as data.posts.pageInfo.endCursor (reading stops when the hasNextPage beside it is false).'),
             path: short.optional().describe('nextLink: where a reply gives the next page\'s address.')
           })
           .strict()
           .optional()
-          .describe('rest: how its records come in pages.'),
+          .describe('rest: how its records come in pages. graphql: none or cursor only.'),
         graphql: z.string().min(1).max(20000).optional().describe('graphql: the query, a read only.'),
         variables: z.string().min(1).max(20000).optional().describe('graphql: its variables, as a JSON object written as text.'),
         spaceId: short.optional().describe('contentful.'),

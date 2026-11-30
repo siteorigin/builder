@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
-import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
+import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, kindChange, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
 function project() {
@@ -98,6 +98,26 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' }, 'team')).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe('The variables are a JSON object: { "first": 50 }.');
     expect(sourceDraft({ ...form, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/where each reply gives the next one/);
+    // A GraphQL source pages by cursor only, its variable named with or without its $ (#2168); a REST way of paging
+    // left in the form from another kind is no setting of a GraphQL source.
+    const gql = { ...form, adapter: 'graphql' as const, url: 'https://api.example/gql', graphql: 'query($after: String) { posts(after: $after) { nodes { id } } }', itemsPath: 'data.posts.nodes' };
+    const cursor = sourceDraft({ ...gql, paging: 'cursor', pageParam: '$after', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team');
+    expect(cursor).toMatchObject({ config: { pagination: { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' } } });
+    if (typeof cursor !== 'string') {
+      const saved = applyOperations(state, [{ ...cursor, type: 'source.upsert' } as EditOperation]).state;
+      expect(sourceDraft(sourceForm(saved, saved.collections.team.settings, saved.sources!.team), 'team')).toEqual(cursor);
+    }
+    expect(sourceDraft({ ...gql, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/which variable takes the cursor/);
+    expect(sourceDraft({ ...gql, paging: 'cursor', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team')).toMatch(/which variable takes the cursor/);
+    for (const paging of ['page', 'offset', 'nextLink'] as const) {
+      const rest = sourceDraft({ ...gql, paging, pageParam: 'p', pageSize: '20' }, 'team');
+      expect(rest).toMatchObject({ config: { url: 'https://api.example/gql' } });
+      expect(rest).not.toHaveProperty('config.pagination');
+    }
+    // Another kind of source starts its paging again: a REST query parameter is no GraphQL variable.
+    const restCursor = { ...form, url: 'https://api.example/team', paging: 'cursor' as const, pageParam: 'cursor', pageSizeParam: 'n', pageSize: '20', pageStart: '0', cursorPath: 'meta.next', nextPath: 'links.next' };
+    expect(kindChange(restCursor, 'graphql')).toEqual({ adapter: 'graphql', paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' });
+    expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
     expect(converted).toMatchObject({ converter: CONVERTER_TEMPLATE });

@@ -4,7 +4,7 @@
  * never hold a credential: a credential is named (`{ "$secret": "team-read" }`) and its value is kept in the user's
  * own `source-secrets.json`, outside the project (see main/sources/secrets.ts).
  */
-import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourceRemoval } from './types';
+import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourcePagination, SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
@@ -100,7 +100,7 @@ export interface AdapterSpec {
 
 export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.freeze({
   rest: { label: 'REST / JSON API', keys: ['url', 'method', 'headers', 'query', 'body', 'itemsPath', 'pagination'], required: ['url'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
-  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'itemsPath'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
+  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
   contentful: {
     label: 'Contentful',
     keys: ['spaceId', 'environment', 'contentType'],
@@ -331,6 +331,17 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (config.itemsPath !== undefined && !isPath(config.itemsPath)) return 'where its records are in a reply is not a path ("data.items").';
   const pages = paginationProblem(config.pagination);
   if (pages) return pages;
+  if (adapter === 'graphql' && config.pagination !== undefined) {
+    const p = config.pagination as SourcePagination;
+    if (p.type !== 'none' && p.type !== 'cursor') return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
+    if (p.type === 'cursor') {
+      if (!/^[_A-Za-z][_0-9A-Za-z]*$/.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
+      // A query that never declares the variable would be sent its cursor in vain, and read its first page again. Its
+      // comments and strings declare nothing, and its spaces and commas are nothing (`$ after , : String`).
+      const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
+      if (code !== null && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(code)) return `its query never declares the cursor variable $${p.param}.`;
+    }
+  }
   if (config.graphql !== undefined) {
     const g = graphqlReadProblem(config.graphql);
     if (g) return g;

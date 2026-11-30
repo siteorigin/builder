@@ -1703,7 +1703,8 @@ export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'st
 /**
  * How a REST source's records come in pages: all at once (`none`); by page number or by offset, until a page brings
  * fewer than it asked for; by a cursor each reply gives for the next; or by the address of the next page, which each
- * reply gives at `path` (or in its `Link: <…>; rel="next"` header).
+ * reply gives at `path` (or in its `Link: <…>; rel="next"` header). A GraphQL source pages only by cursor: `param` is the
+ * query's variable the cursor at `cursorPath` is sent in (`after`), until it ends or its `hasNextPage` beside it is false.
  */
 export type SourcePagination =
   | { type: 'none' }

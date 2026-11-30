@@ -152,6 +152,14 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
 const kept = (rows: PairRow[]) => Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value]));
 const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined);
 
+/**
+ * The form's change for another kind of source: a way of paging one kind takes means something else to another (a
+ * REST query parameter is no GraphQL variable), so it starts again from all at once.
+ */
+export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<SourceForm> {
+  return adapter === f.adapter ? {} : { adapter, paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' };
+}
+
 /** The pagination the form says, or why it cannot be one. */
 function pagination(f: SourceForm): SourcePagination | string {
   const size = Number(f.pageSize);
@@ -212,6 +220,11 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
         }
       }
       set('itemsPath', f.itemsPath);
+      if (f.paging === 'cursor') {
+        const param = f.pageParam.trim().replace(/^\$/, '');
+        if (!param || !f.cursorPath.trim()) return 'Say which variable takes the cursor, and where each reply gives the next one.';
+        config.pagination = { type: 'cursor', param, cursorPath: f.cursorPath.trim() } satisfies SourcePagination;
+      }
       break;
     }
     case 'contentful':
