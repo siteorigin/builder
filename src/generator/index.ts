@@ -143,6 +143,7 @@ import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIco
 import { WEB_MANIFEST } from '@shared/site-icons';
 import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
+import { rendersAsShipped } from '@engine/shipped-copy';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { languageSwitch, type LanguageSwitch } from './language-switcher';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
@@ -3878,6 +3879,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const pageClasses = ctx.def || (code && Object.hasOwn(def.properties, 'class')) ? [] : detachedClasses(node);
   /** The key each property is passed under: a design's file takes its names as the design renamed them (propKey). */
   const keyed: ComponentDefinition = design ? { ...def, kind: 'managed' } : def;
+  /** The lists of images from Assets the placement is given, for the editor's cue while they are empty (shippedEmptyListCue). */
+  const imageLists: Array<{ prop: string; schema: PropSchema; expr: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
     const raw = Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default;
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
@@ -3910,6 +3913,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // The shared header's menu ends with the links to the site's other languages, for the page shown.
     if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
     attrs.push(propAttr(propKey(keyed, propName), expr));
+    if (code && !feed && !connected && pickImagesField(def, propName, schema)) imageLists.push({ prop: propName, schema, expr });
   }
   const chosen = Object.entries(selectedVariants(def, node.variants));
   const axes = new Map(axesOf(def));
@@ -4096,7 +4100,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const c = ctx.def ? '{__so}' : attrJs(ctx.ctxExpr);
     // Which item of which repeated part each item class names, so the canvas picks one card (see codeItemMarks).
     const marks = partItems && Object.keys(partItems).length ? ` data-so-part-items=${attrJs(JSON.stringify(partItems))}` : '';
-    markup = `${p}<div style="display: contents" data-so-ctx=${c} data-so-node="${node.id}"${itemsAttr(ctx, node.id)}${marks} data-so-code="true">\n${renderErrorBoundary(ctx, def, indentBlock(markup), `${p}\t`)}\n${p}</div>`;
+    const cue = shippedEmptyListCue(ctx, def, imageLists);
+    markup = `${p}<div style="display: contents" data-so-ctx=${c} data-so-node="${node.id}"${itemsAttr(ctx, node.id)}${marks} data-so-code="true">\n${renderErrorBoundary(ctx, def, indentBlock(markup), `${p}\t`)}${cue ? `\n${cue}` : ''}\n${p}</div>`;
   }
   return markup;
 }
@@ -4176,9 +4181,29 @@ function emptyImageListMarker(ctx: EmitCtx, node: GraphNode & { kind: 'element' 
   // A list a feed fills has no images to choose: the Inspector shows its entries instead.
   const listProp = repeatProp(child);
   if (schema?.type !== 'list' || schema.feed || listProp === undefined || !pickImagesField(ctx.def, listProp, schema)) return '';
+  return imageListPlaceholder(listProp, schema);
+}
+
+/** The placeholder for an empty list of images from Assets (see emptyImageListMarker and shippedEmptyListCue). */
+function imageListPlaceholder(listProp: string, schema: PropSchema): string {
   // A definition saved by hand may have lost its label.
   const label = ((typeof schema.label === 'string' && schema.label.trim()) || 'Images').toLowerCase();
   return `<div class="so-list-empty" data-so-editor-only="" data-so-list-empty={${js(listProp)}}><strong>{${js(`No ${label} yet`)}}</strong><span>{${js('Choose images from Assets in the inspector. Visitors won’t see this box.')}}</span></div>`;
+}
+
+/**
+ * The same placeholder for a code Gallery or Carousel as Foundation ships it (rendersAsShipped), whose markup shows
+ * nothing at all while its list of images is empty (`{#if has(slides)}`), so the canvas would show its heading over
+ * blank space (#2334). Its code has no tree to write the placeholder into, so the placement's editor wrapper shows it
+ * after the section, only while editing and only while the list it is given is empty. A list filled by a feed or a
+ * collection has no images to choose, and code changed from the release decides for itself what it shows.
+ */
+function shippedEmptyListCue(ctx: EmitCtx, def: ComponentDefinition, lists: Array<{ prop: string; schema: PropSchema; expr: string }>): string {
+  if (!ctx.instrument || def.kind !== 'code' || !rendersAsShipped(def)) return '';
+  const p = pad(ctx);
+  const cues = lists.map(({ prop, schema, expr }) => `${p}\t{#if so_editing && !(${expr})?.length}\n${p}\t\t${imageListPlaceholder(prop, schema)}\n${p}\t{/if}`);
+  if (cues.length) ctx.usesEditing = true;
+  return cues.join('\n');
 }
 
 /**

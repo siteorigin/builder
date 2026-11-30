@@ -15,6 +15,9 @@ import { defFile, generateProject } from '@generator/index';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
 
+/** The Home page's file. */
+const HOME = 'src/routes/+page.svelte';
+
 /** Anything of the editor's placeholders. */
 const EDITOR_ONLY = /so_editing|so-list-empty|data-so-list-empty|data-so-editor-only/;
 
@@ -55,12 +58,33 @@ describe('an empty list of images in Foundation as it ships', () => {
       for (const [p, out] of generateProject(s)) expect(out, p).not.toMatch(EDITOR_ONLY);
     });
 
-    // Release gap: the empty-list placeholder is written into a managed design's list only (emptyImageListMarker in src/generator/index.ts), and a release code component has no tree, so an empty release Gallery or Carousel shows nothing in Edit.
-    it.fails(`marks where a ${componentId}'s ${prop} will go in the editor’s preview`, () => {
-      const { s, file } = withSection(componentId, prop);
-      expect(generateProject(s, { instrument: true }).get(file)).toMatch(new RegExp(`data-so-list-empty=\\{?"${prop}"`));
+    // The release's code has no tree to write the placeholder into, so its placement's editor wrapper shows it (#2334).
+    it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing and empty`, () => {
+      const { s } = withSection(componentId, prop);
+      const page = generateProject(s, { instrument: true }).get(HOME)!;
+      expect(page).toMatch(new RegExp(`\\{#if so_editing && !\\(\\[\\]\\)\\?\\.length\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\}>`));
+      expect(page).toContain('Visitors won’t see this box.');
+      expect(page.match(/let so_editing = \$state\(false\);/g)).toHaveLength(1);
+      // Inside the placement's own wrapper, so a click on it selects the section.
+      expect(page.slice(page.lastIndexOf('data-so-code="true"', page.indexOf('so-list-empty')))).toMatch(/^data-so-code="true">[\s\S]*so-list-empty[\s\S]*?\{\/if\}\s*<\/div>/);
+      expect(() => compile(page, { filename: HOME, generate: 'client', runes: true })).not.toThrow();
+      expect(() => compile(page, { filename: HOME, generate: 'server', runes: true })).not.toThrow();
+      for (const [p, out] of generateProject(s)) expect(out, p).not.toMatch(EDITOR_ONLY);
+    });
+
+    it(`gives a ${componentId} with ${prop} a cue that shows only while the list it is given is empty`, () => {
+      const { s } = withSection(componentId, prop, [{ caption: 'One', image: { assetId: null, alt: '' } }]);
+      const page = generateProject(s, { instrument: true }).get(HOME)!;
+      expect(page).toMatch(/\{#if so_editing && !\(\[\{"id":/);
     });
   }
+
+  it('leaves out the cue for a release Carousel whose code was changed, which decides for itself what it shows', () => {
+    const { s, file } = withSection('media.carousel', 'slides');
+    const def = Object.values(s.components).find((d) => defFile(d) === file)!;
+    def.source = def.source!.replace('{#if has(slides)}', '{#if slides.length}');
+    expect(generateProject(s, { instrument: true }).get(HOME)).not.toContain('so-list-empty');
+  });
 });
 
 describe('an empty list of images in the editor preview', () => {
