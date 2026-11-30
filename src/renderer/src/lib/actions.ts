@@ -21,7 +21,7 @@ import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
-import { appliesLanded, trackApply, type ApplyOutcome } from './pending';
+import { EARLIER_MS, appliesLanded, trackApply, within, type ApplyOutcome } from './pending';
 import { storedEdit } from './richtext';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
@@ -874,22 +874,6 @@ export function imagePlacement(snap: ProjectSnapshot | null = getState().snapsho
   const before = nodeBefore(snap.state, at.owner, at.parentId, at.slot, at.index);
   // The words Assets shows; the container's name is the Insert panel's, and renaming it moves nothing.
   return { at, where, page: page.title, key: JSON.stringify([snap.workspaceKey, at, before, { lead: where.lead, target: where.target, node: where.node }]) };
-}
-
-/** How long a placement waits for changes already on their way when it was asked for (a suggested alt text committed
- *  as the author clicked away from it). A change that takes longer (a large import) is not waited for: the
- *  placement is planned again if it lands first. */
-const EARLIER_MS = 1500;
-
-/** Resolves when `p` settles, or after `ms`, whichever comes first. */
-function within(p: Promise<unknown>, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    void p.finally(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 }
 
 /**

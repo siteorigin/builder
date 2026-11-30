@@ -97,6 +97,7 @@ interface StoreState {
 }
 interface StoreModule {
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
+  commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts?: { replanStale?: boolean }): Promise<{ ok: boolean } | null>;
   renamePage(pageId: string, from: string, title: string): Promise<unknown>;
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
@@ -1494,6 +1495,47 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     expect(store.getState().heldEdits).toEqual([]);
     const cells = read().rows.find((r) => r.id === row)!.cells;
     expect(columns.map((c) => JSON.stringify(cells[c]))).toEqual(columns.map((_, i) => JSON.stringify([{ text: `Cell ${i + 1}` }])));
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('adds a not-found link clicked while the label left a moment before is still saving, keeping both', async () => {
+    const { changeNotFoundLinks } = (await import(/* @vite-ignore */ '../../src/renderer/src/lib/not-found-links')) as {
+      changeNotFoundLinks: (i: number, shown: null, edit: (current: Array<{ label: string; link: { type: string; target: string } }>) => unknown[] | null, commitAt: (patch: Record<string, unknown>, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>) => Promise<boolean>;
+    };
+    const { session, about } = await setup([]);
+    const home = session.state.site.homePageId;
+    const aboutLink = { type: 'page', target: about };
+    await session.apply({ operations: [{ type: 'site.update', notFoundLinks: [{ label: 'About us', link: aboutLink }] } as EditOperation] }, { label: 'Add link', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    const toastsBefore = store.getState().toasts.length;
+    // The label's save reaches the project first, and its answer reaches the window a moment later.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) {
+        first = false;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      return r;
+    };
+    try {
+      const label = typeAndCommit({ type: 'site.update', notFoundLinkText: { label: 'Meet the team', link: aboutLink } } as EditOperation, 'Update the not-found page', 'Meet the team');
+      // Add link, clicked as the label's field is left.
+      const added = changeNotFoundLinks(-1, null, (current) => [...current, { label: 'Start here', link: { type: 'page', target: home } }], (patch, revision, replan) =>
+        store.commitOps([{ type: 'site.update', ...patch } as EditOperation], 'Update the not-found page', undefined, revision, { replanStale: replan })
+      );
+      await label;
+      expect(await added).toBe(true);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(session.state.site.notFoundLinks).toEqual([
+      { label: 'Meet the team', link: aboutLink },
+      { label: 'Start here', link: { type: 'page', target: home } }
+    ]);
+    expect(store.getState().heldEdits).toEqual([]);
     expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
   });
 });

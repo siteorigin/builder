@@ -116,6 +116,25 @@ export function refusedWithin(root: object): { message: string; field: Refocusab
 }
 /** Resolves once every change on its way into the project now has landed or failed. */
 export const appliesLanded = (): Promise<unknown> => Promise.allSettled([...inflight]);
+
+/** How long a change planned on the project waits for changes already on their way when it was asked for (a suggested
+ *  alt text committed as the author clicked away from it). A change that takes longer (a large import) is not waited
+ *  for: the change is planned again if it lands first. */
+export const EARLIER_MS = 1500;
+
+/** Resolves when `p` settles, or after `ms`, whichever comes first. */
+export function within(p: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void p.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** Resolves once the changes on their way now have landed, or after EARLIER_MS. */
+export const earlierSavesLanded = (): Promise<void> => within(appliesLanded(), EARLIER_MS);
 export const isSettling = () => active.length > 0;
 /** A settle for leaving the project is running: text the project refuses meanwhile stays in its field, for the author
  *  to keep editing or leave without, rather than the saved value coming back. */

@@ -2473,7 +2473,11 @@ export function SiteStyles() {
       <Section title="Not-found page" id="site-not-found" defaultOpen={false} keepMounted scope={notFoundScope(site)}>
         {/* Its saves report back, so a wording put back is said only once it has saved. */}
         <NotFoundFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
-        <NotFoundRecoveryFields state={st} onCommit={(patch, revision) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision)} />
+        <NotFoundRecoveryFields
+          state={st}
+          onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page')}
+          onCommitAt={(patch, revision, replan) => commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })}
+        />
       </Section>
     </div>
     </SayContext.Provider>

@@ -6,6 +6,7 @@ import { isDraftPage } from '@generator/index';
 import { searchPageRoute } from '@generator/structured-data';
 import { api, getState, setState, toast, useStore } from '../store';
 import { openSiteStyles, setMode } from '../lib/actions';
+import { changeNotFoundLinks, keyOf, type NotFoundPatch } from '../lib/not-found-links';
 import { visitAddress } from './Canvas';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { DraftInput, Field, SwitchRow } from '../components/ui';
@@ -17,8 +18,6 @@ interface Destination {
   name: string;
   label: string;
 }
-
-const keyOf = (link: NotFoundLink['link']) => `${link.type}:${link.target}`;
 
 /** The pages visitors can open, in page order, then the collection indexes the website has. */
 function destinations(state: ProjectState): Destination[] {
@@ -81,7 +80,17 @@ function move(list: NotFoundLink[], from: number, by: -1 | 1): NotFoundLink[] | 
  * The not-found page's ways on, under its wording: a way to see the page in the canvas, its search box, and up to
  * NOT_FOUND_LINKS_MAX more links after its Home link. Each change saves the whole list, as the operation takes it.
  */
-export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectState; onCommit: (patch: { notFoundSearch?: boolean; notFoundLinks?: NotFoundLink[]; notFoundLinkText?: NotFoundLink }, expectedRevision?: number) => unknown }) {
+export function NotFoundRecoveryFields({
+  state,
+  onCommit,
+  onCommitAt
+}: {
+  state: ProjectState;
+  onCommit: (patch: NotFoundPatch) => unknown;
+  /** Saved only onto `revision`. With `replan`, a project that has moved on answers quietly (`ok: false`), to plan again;
+   *  null when refused and said why. */
+  onCommitAt: (patch: NotFoundPatch, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>;
+}) {
   const site = state.site;
   const links = notFoundLinks(site);
   const searchOn = notFoundSearch(site);
@@ -90,19 +99,7 @@ export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectStat
   const searchPage = searchRoute ? site.pageOrder.map((id) => state.pages[id]).find((p) => p?.route === searchRoute) : undefined;
   const choices = useMemo(() => destinations(state), [state]);
   const byKey = new Map(choices.map((d) => [d.key, d]));
-  /**
-   * A change to the list, made to the list as the project has it now and saved only onto that revision: one made from a
-   * list that has changed since (a label still saving as its field was left, an Undo, the assistant) is refused, never
-   * saved over the newer list. Row `i` is the row shown there, while the project still has it there.
-   */
-  const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) => {
-    const snap = getState().snapshot;
-    if (!snap) return false;
-    const current = notFoundLinks(snap.state.site);
-    if (shown && (i >= current.length || keyOf(current[i].link) !== keyOf(shown.link))) return false;
-    const next = edit(current, i);
-    return next ? onCommit({ notFoundLinks: next }, snap.revision) : false;
-  };
+  const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) => changeNotFoundLinks(i, shown, edit, onCommitAt);
   const unused = choices.find((d) => !links.some((l) => keyOf(l.link) === d.key));
   const searchHint = !searchOn
     ? undefined
