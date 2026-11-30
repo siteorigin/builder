@@ -18,6 +18,7 @@ import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, type ParsedSource, type SourcePost, type SourceTerm } from './source';
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
+import { readTemplates, templateNotes } from './templates';
 
 const MARKDOWN = /\.(md|markdown)$/i;
 /** Jekyll names a post's file after its date: `2019-03-01-winter-workshop.md`. */
@@ -181,6 +182,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   }
   // Every post's file and slug first, so a post can link to one read after it.
   const byFile = new Map(read.map((r) => [r.f.rel.toLowerCase(), r.key]));
+  // And by its name alone, as a generator's ref names a post from wherever its files are kept (`{{< ref "winter.md" >}}`,
+  // `{% post_url 2019-03-01-winter %}`): only a name one post has.
+  const byStem = new Map<string, string | null>();
+  for (const r of read) {
+    const s = r.f.stem.toLowerCase();
+    byStem.set(s, byStem.has(s) ? null : r.key);
+  }
   const slugs = new Map<string, string | null>();
   const fronts = read.map((r) => {
     const fm = readFrontmatter(r.text);
@@ -227,7 +235,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       // Another post of the folder, by its file.
       if (MARKDOWN.test(path)) {
         const segs = segmentsWithin(f.dir, path);
-        const post = segs && byFile.get(segs.join('/').toLowerCase());
+        const stem = path.split('/').filter((s) => !/^_?index\.(md|markdown)$/i.test(s)).pop()?.replace(MARKDOWN, '').toLowerCase();
+        const post = (segs && byFile.get(segs.join('/').toLowerCase())) || (stem && byStem.get(stem));
         return post ? toPost(post) : gone();
       }
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
@@ -255,7 +264,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     let blocks: RichText;
     let unread = false;
     try {
-      blocks = htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link }, report);
+      const templates = readTemplates(body);
+      report.embedLinks += templates.embedLinks;
+      notes.push(...templateNotes(templates));
+      blocks = htmlToRichText(markdownToHtml(templates.text), { image: (img) => media.key(img.src, f.dir), link }, report);
     } catch (e) {
       blocks = [];
       unread = true;
