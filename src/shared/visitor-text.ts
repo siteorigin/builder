@@ -332,9 +332,9 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
   {
     label: 'Privacy',
     fields: [
-      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics and marketing load, on a site that asks (Site styles > Integrations).' },
+      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site styles > Integrations).' },
       { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
-      { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets analytics and marketing load.' },
+      { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets what waits load.' },
       { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
       { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' }
     ]
@@ -450,7 +450,7 @@ const EN: VisitorText = {
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
   notFoundLinkLabel: 'Go to the home page',
   consentTitle: 'Privacy choices',
-  consentMessage: 'May we use optional analytics and marketing tools, which may store cookies? You can change your choice at any time.',
+  consentMessage: 'May we use optional services from other companies, such as analytics, marketing and fonts? Some may store cookies. You can change your choice at any time.',
   consentAccept: 'Accept',
   consentReject: 'Reject',
   consentSettings: 'Privacy settings'
@@ -565,7 +565,7 @@ const AR: VisitorText = {
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
   notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
   consentTitle: 'خيارات الخصوصية',
-  consentMessage: 'هل تسمح لنا باستخدام أدوات اختيارية للتحليلات والتسويق قد تحفظ ملفات تعريف الارتباط؟ يمكنك تغيير اختيارك في أي وقت.',
+  consentMessage: 'هل تسمح لنا باستخدام خدمات اختيارية من شركات أخرى، مثل التحليلات والتسويق والخطوط؟ قد يحفظ بعضها ملفات تعريف الارتباط. يمكنك تغيير اختيارك في أي وقت.',
   consentAccept: 'قبول',
   consentReject: 'رفض',
   consentSettings: 'إعدادات الخصوصية'
@@ -680,7 +680,7 @@ const HE: VisitorText = {
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
   notFoundLinkLabel: 'מעבר לדף הבית',
   consentTitle: 'אפשרויות פרטיות',
-  consentMessage: 'האם אפשר להשתמש בכלי ניתוח ושיווק אופציונליים, שעשויים לשמור קובצי Cookie? אפשר לשנות את הבחירה בכל עת.',
+  consentMessage: 'האם אפשר להשתמש בשירותים אופציונליים של חברות אחרות, כמו ניתוח, שיווק וגופנים? חלקם עשויים לשמור קובצי Cookie. אפשר לשנות את הבחירה בכל עת.',
   consentAccept: 'אישור',
   consentReject: 'דחייה',
   consentSettings: 'הגדרות פרטיות'

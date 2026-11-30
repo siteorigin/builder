@@ -12,10 +12,10 @@ export function integrationsScope(site: SiteDoc): string | undefined {
   return [n ? `${n} added` : '', asksConsent(site) ? 'asks for consent' : ''].filter(Boolean).join(', ') || undefined;
 }
 
-/** What waits for a visitor's consent on a site that asks: the integrations that run, then the head code's scripts. */
+/** What waits for a visitor's consent on a site that asks: the integrations that run, then what the head code holds back. */
 function waitingFor(site: SiteDoc): string[] {
   const names = usableIntegrations(site).map(({ integration }) => integration.name);
-  return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'the scripts in your head code'] : names;
+  return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'your head code’s scripts and outside resources'] : names;
 }
 
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -95,7 +95,7 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
       <CodeField
         id="site-head-code"
         label="Head code"
-        info="Added to the <head> of every page of the published website: <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts wait until they accept. Google and Bing verification codes go in Search engine verification, without Developer mode. For styles of your own, use Custom CSS, which loads after the site’s."
+        info="Added to the <head> of every page of the published website: <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts, early connections, and stylesheets and fonts from other servers wait until they accept: give your own files a path from the site’s root (/…), as a full address counts as another server. Google and Bing verification codes go in Search engine verification, without Developer mode. For styles of your own, use Custom CSS, which loads after the site’s."
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
@@ -171,7 +171,7 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
         onChange={(v) => onChange({ privacyConsent: v })}
         label="Ask visitors for consent"
         hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : undefined}
-        info="Shows a banner at the top of the published website asking each visitor before analytics and marketing load. Every integration and every script in the head code waits until they accept; with Reject, none loads. A Privacy settings button after the footer changes the choice. Change the banner’s words in Visitor text."
+        info="Shows a banner at the top of the published website asking each visitor before analytics and marketing load. Every integration waits until they accept, as do the head code’s scripts, early connections, and stylesheets and fonts from other servers (not what a <style> or Custom CSS asks for); with Reject, none loads. A Privacy settings button after the footer changes the choice. Change the banner’s words in Visitor text."
       />
       {INTEGRATIONS.map((integration) => {
         const { id, name, summary, working: workingText, fields } = integration;

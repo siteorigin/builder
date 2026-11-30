@@ -1306,8 +1306,8 @@ export interface SiteDoc {
   /** Services added in Site settings, each set up from what the author chose (src/shared/integrations.ts). */
   integrations?: SiteIntegrations;
   /**
-   * The website asks each visitor before it loads analytics and marketing: the integrations and the head code's
-   * scripts wait until they accept (src/generator/privacy-consent.ts). Absent: everything loads with the page.
+   * The website asks each visitor before it loads analytics and marketing: the integrations, and the head code's
+   * scripts, early connections and outside stylesheets and fonts, wait until they accept (src/generator/privacy-consent.ts). Absent: everything loads with the page.
    */
   privacyConsent?: true;
   /**

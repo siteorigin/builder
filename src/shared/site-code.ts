@@ -175,16 +175,44 @@ const STYLESHEET_SWAP = /^(?:this\.onload=null;)?this\.(?:rel=(['"])stylesheet\1
 /** Link relations that reach out to another server, or fetch code, before anything on the page asks for it. */
 const REACHES = new Set(['preconnect', 'dns-prefetch', 'prefetch', 'prerender', 'modulepreload']);
 
+/** The stand-in for the website's own host, to tell an address on the website from one on another server. */
+const OWN_HOST = 'so-self.invalid';
+
+/**
+ * Whether an address in head markup asks another server for something, resolved as a browser resolves it (white space,
+ * backslashes and "//host" among them). A full address counts even when it is the Public URL's own: the website can
+ * be served from elsewhere. It is read as on an HTTPS page and on an HTTP one ("https:host/…" names another server
+ * only on the second). One spelt with a named character reference before its query (https&colon;//…), or one that
+ * cannot be read here (a numeric reference the browser reads as another character), is the browser's to read, so it
+ * counts too.
+ */
+function elsewhere(href: string): boolean {
+  const address = decodedAttr(href);
+  if (/&[a-z][a-z0-9]*;/i.test(address.split(/[?#]/)[0])) return true;
+  try {
+    return ['https:', 'http:'].some((page) => {
+      const url = new URL(address, `${page}//${OWN_HOST}/`);
+      return /^https?:$/.test(url.protocol) && url.host !== OWN_HOST;
+    });
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Whether an element of head markup waits for the visitor's consent while the site asks for it: every script but
  * structured data and import maps (classic and module scripts, speculation rules, which fetch pages, and any type
  * Builder does not know), links that connect to or fetch from another
- * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload), and any element with an event
- * handler, so a visitor who says no sends nothing to a tracker. Verification <meta> tags, stylesheets, <style>,
- * structured data (JSON, JSON-LD) and import maps (which must stay where they are, before any module) load at once.
+ * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload),
+ * stylesheets and style or font preloads from another server, which learns the visitor's IP address (see elsewhere),
+ * and any element with an event handler, so a visitor who says no sends nothing to another server through those.
+ * Verification <meta> tags, the website's own stylesheets and fonts, <style>, structured data (JSON, JSON-LD) and
+ * import maps (which must stay where they are, before any module) load at once. What a stylesheet or <style> asks for
+ * in turn (@import, url()) is not read.
  */
-function waitsForConsent({ name, attrs }: HeadElement): boolean {
-  const attr = (k: string) => decodedAttr(attrs.get(k) ?? '').trim().toLowerCase();
+function waitsForConsent(el: HeadElement): boolean {
+  const { name, attrs } = el;
+  const attr = (k: string) => comparedAttr(el, k);
   // An event handler runs code, which can report a visit (onload="navigator.sendBeacon(…)"); the one a stylesheet
   // loaded without blocking the page uses only swaps itself in, so that stylesheet loads at once.
   const handlers = [...attrs.keys()].filter((k) => k.startsWith('on'));
@@ -198,14 +226,33 @@ function waitsForConsent({ name, attrs }: HeadElement): boolean {
     const rel = attr('rel').split(/[\t\n\f\r ]+/);
     // A preload fetches at once whatever it names (an image's srcset, a fetch to an endpoint): only a stylesheet's
     // or a font's loads before the choice.
-    return rel.some((r) => REACHES.has(r)) || (rel.includes('preload') && !['style', 'font'].includes(attr('as')));
+    if (rel.some((r) => REACHES.has(r)) || (rel.includes('preload') && !['style', 'font'].includes(attr('as')))) return true;
+    return (rel.includes('stylesheet') || rel.includes('preload')) && elsewhere(attrs.get('href') ?? '');
   }
   return false;
 }
 
+/** An attribute of a head element as the checks compare it: decoded, trimmed, in lower case. */
+const comparedAttr = ({ attrs }: HeadElement, name: string) => decodedAttr(attrs.get(name) ?? '').trim().toLowerCase();
+
+/** Whether a held element may style the page, so its place among the head's styles matters. */
+function mayStyle(el: HeadElement): boolean {
+  if (el.name !== 'link') return el.name === 'style';
+  const rel = comparedAttr(el, 'rel');
+  // A handler can make any link a stylesheet (this.rel='stylesheet').
+  return el.attrs.has('onload') || rel.includes('&') || rel.split(/[\t\n\f\r ]+/).includes('stylesheet') || comparedAttr(el, 'as') === 'style';
+}
+
+/** The name of the <meta> that keeps a held stylesheet's place, and the attribute on the held element that names it. */
+export const CONSENT_SLOT_NAME = 'so-consent-slot';
+export const CONSENT_SLOT_ATTR = 'data-so-consent-slot';
+
 /**
  * Head markup as the website writes it while the site asks visitors for consent (see headCodeWithoutComments): what
  * loads at once, and what waits for the visitor to accept (waitsForConsent), each in its order, an element a line.
+ * Where a stylesheet or <style> waits, or a preload that may become one, an inert slot stays in what loads at once,
+ * and the held element names it (CONSENT_SLOT_ATTR): the website puts it back before the slot, so the rules after it
+ * still win.
  * Markup that does not pass its check is used for neither.
  */
 export function headCodeByConsent(text: string): { now: string; waits: string } {
@@ -214,7 +261,16 @@ export function headCodeByConsent(text: string): { now: string; waits: string } 
   if (!clean || checked(clean, () => readHead(clean, elements))) return { now: '', waits: '' };
   const now: string[] = [];
   const waits: string[] = [];
-  for (const el of elements) (waitsForConsent(el) ? waits : now).push(clean.slice(el.start, el.end));
+  let slots = 0;
+  for (const el of elements) {
+    const markup = clean.slice(el.start, el.end);
+    if (!waitsForConsent(el)) now.push(markup);
+    else if (mayStyle(el)) {
+      const tag = el.name.length + 1;
+      now.push(`<meta name="${CONSENT_SLOT_NAME}" content="${slots}">`);
+      waits.push(`${markup.slice(0, tag)} ${CONSENT_SLOT_ATTR}="${slots++}"${markup.slice(tag)}`);
+    } else waits.push(markup);
+  }
   return { now: now.join('\n'), waits: waits.join('\n') };
 }
 
