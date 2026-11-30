@@ -225,6 +225,22 @@ describe('replace_site_text', () => {
     expect(out.replaced).toBe(findContent(state, NAME).length - left.length);
   });
 
+  it('names a Published by match as the site’s, and leaves it to a run that may change the site (#2172)', async () => {
+    const { state } = project();
+    const s0 = applyOperations(state, [{ type: 'site.update', identity: { kind: 'LocalBusiness', email: 'hello@teststudio.example', openingHours: ['Mo-Fr 09:00-17:00'] } }]).state;
+    const pageId = s0.site.homePageId;
+    const page = await hostFor(s0, { kind: 'page', pageId, label: 'the Home page' });
+    const kept = await call(page.host, 'replace_site_text', { query: 'teststudio.example', replacement: 'north.example' });
+    expect(kept.notReplacedExamples).toContainEqual(expect.objectContaining({ setting: { kind: 'identity', field: 'email' }, reason: expect.stringMatching(/^Outside what this request may change: /) }));
+    expect(page.session.state.site.identity?.email).toBe('hello@teststudio.example');
+    const site = await hostFor(s0);
+    const hit = (await call(site.host, 'search_site_content', { query: '17:00' })).hits;
+    expect(hit).toEqual([expect.objectContaining({ where: 'Site details', section: 'Published by', label: 'Opening hours', setting: { kind: 'identity', field: 'openingHours' } })]);
+    const out = await call(site.host, 'replace_site_text', { query: '17:00', replacement: '18:00' });
+    expect(out.replaced).toBe(1);
+    expect(site.session.state.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-18:00']);
+  });
+
   it('keeps a selection-limited run to the selected section', async () => {
     const { state } = project();
     const pageId = state.site.homePageId;

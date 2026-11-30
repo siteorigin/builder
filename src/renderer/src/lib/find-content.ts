@@ -10,6 +10,7 @@ import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spa
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
+import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
@@ -21,6 +22,7 @@ import { publishedState } from '@generator/index';
 import { collectionHasBody, entryRoute, findEntry, hasArchivePages, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
+import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {
@@ -29,7 +31,7 @@ export interface EntryOwner {
   collectionId: string;
 }
 
-/** The site's own details (its name and default description), as the owner of the settings that hold them. */
+/** The site's own details (its name, default description and publisher), as the owner of the settings that hold them. */
 export interface SiteOwner {
   kind: 'site';
   id: 'site';
@@ -42,7 +44,17 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
  * A setting that holds words visitors or search engines read outside the page itself, and the edit that changes it:
  * the site's name and default description, or a page's search title and description. A post's are entry fields.
  */
-export type ContentSetting = { kind: 'site'; field: 'name' | 'description' } | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' };
+export type ContentSetting =
+  | { kind: 'site'; field: 'name' | 'description' }
+  | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' }
+  /** A detail of the site's publisher (Site details, Published by). */
+  | { kind: 'identity'; field: IdentityTextField };
+
+/**
+ * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
+ * opening periods, one per line. The rest are addresses, images and positions.
+ */
+export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | 'openingHours';
 
 /** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
 export type EntryField = 'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
@@ -235,18 +247,53 @@ export function contentFields(state: ProjectState): ContentField[] {
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
-function settingField(key: unknown[], owner: SiteOwner | OwnerRef, nodeId: string, value: string, where: string, section: string, label: string, setting: ContentSetting, destination: EditorDestination): ContentField {
+function settingField(key: unknown[], owner: SiteOwner | OwnerRef, nodeId: string, value: unknown, where: string, section: string, label: string, setting: ContentSetting, destination: EditorDestination): ContentField {
   return { key: JSON.stringify(key), owner, nodeId, kind: 'text', value, rich: false, richLinks: false, direct: false, where, section, label, setting, destination };
 }
 
-/** The site's name, which the browser tab and search results show, and the description pages without their own use. */
+/**
+ * The site's name, which the browser tab and search results show, the description pages without their own use, and
+ * the publisher's details (Published by) its structured data gives.
+ */
 function siteFields(state: ProjectState): ContentField[] {
   const owner: SiteOwner = { kind: 'site', id: 'site' };
   const fields: Array<['name' | 'description', string, string]> = [
     ['name', state.site.name, 'Site name'],
     ['description', state.site.description, 'Default description']
   ];
-  return fields.filter(([, value]) => typeof value === 'string' && value.trim()).map(([field, value, label]) => settingField(['site', 'site', field], owner, 'site', value, 'Site details', 'Site details', label, { kind: 'site', field }, { kind: 'site', field }));
+  const site = fields.filter(([, value]) => typeof value === 'string' && value.trim()).map(([field, value, label]) => settingField(['site', 'site', field], owner, 'site', value, 'Site details', 'Site details', label, { kind: 'site', field }, { kind: 'site', field }));
+  return [...site, ...identityFields(state, owner)];
+}
+
+/** The publisher's details as Site details names them, in its order. */
+const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, 'openingHours'>, string]> = [
+  ['name', 'Name'],
+  ['address', 'Address'],
+  ['telephone', 'Telephone'],
+  ['email', 'Email']
+];
+
+/**
+ * The publisher's name and contact details, and a local business's opening periods, as stored: a file edited by hand
+ * can hold anything, and only text is read. The periods are one field holding the list (each searched on its own),
+ * so a period removed or merged is reviewed as a change of the hours, not of the next period. Hours another kind of
+ * publisher keeps are not published, so not found.
+ */
+function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
+  const raw: unknown = state.site.identity;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const identity = raw as Partial<Record<string, unknown>>;
+  const destination: EditorDestination = { kind: 'site', field: 'identity' };
+  const field = (name: IdentityTextField, value: unknown, label: string) => settingField(['site', 'identity', name], owner, 'site', value, 'Site details', 'Published by', label, { kind: 'identity', field: name }, destination);
+  const out: ContentField[] = [];
+  for (const [name, label] of IDENTITY_TEXT) {
+    const value = identity[name];
+    if (typeof value === 'string' && value.trim()) out.push(field(name, value, label));
+  }
+  // One period written by hand as text, not a list, is published as the list of it.
+  const hours: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(identity.openingHours) ? identity.openingHours : typeof identity.openingHours === 'string' ? [identity.openingHours] : [];
+  if (hours.some((v) => typeof v === 'string' && v.trim())) out.push(field('openingHours', hours, 'Opening hours'));
+  return out;
 }
 
 /** A page's own search title and description, as written: one it leaves empty shows a default, found where that is kept. */
@@ -553,11 +600,34 @@ function richOf(f: ContentField): RichText {
 }
 
 /** The runs of a field that search reads. */
+/** A list of lines (the publisher's opening periods), each searched on its own, so no match runs from one into the next. */
+const hoursParts = (lines: unknown[]): Part[] => lines.flatMap((text, i): Part[] => (typeof text === 'string' && text.trim() ? [{ path: `h${i}`, kind: 'text', text }] : []));
+/**
+ * A plain text or address as the chosen matches would literally leave it; undefined for rich text. For a list of lines
+ * (opening periods), the whole list, each line's end marked and one left empty gone, as the edit stores it.
+ */
+export function literalResult(m: ContentMatch, chosen: ContentMatch[], replacement: string): string | undefined {
+  const v = m.field.value as { type?: string; target?: unknown } | string | unknown[];
+  const splice = (text: string, part: string) => {
+    let out = text;
+    for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start)) out = out.slice(0, x.start) + replacement + out.slice(x.end);
+    return out;
+  };
+  if (m.field.rich) return undefined;
+  if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line]))) : undefined;
+  const text = m.part === 't' && typeof v === 'string' ? v : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string' ? (v.type === 'anchor' ? `#${v.target}` : v.target) : undefined;
+  return text === undefined ? undefined : splice(text, m.part);
+}
+
+/** A list of lines as the review shows it, each line's end marked. */
+const shownLines = (lines: unknown[]) => hoursParts(lines).map((p) => shownText(p.text)).join(' / ');
+
 function partsOf(state: ProjectState, f: ContentField): Part[] {
   if (f.kind === 'link') {
     const p = isLink(f.value) ? linkPart(state, f.value, 'l') : null;
     return p ? [p] : [];
   }
+  if (!f.rich && Array.isArray(f.value)) return hoursParts(f.value);
   if (!f.rich) return typeof f.value === 'string' ? [{ path: 't', kind: 'text', text: f.value }] : [];
   const parts: Part[] = [];
   richOf(f).forEach((b, block) => {
@@ -909,6 +979,16 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     if (sameLink(next, f.value)) return null;
     return { value: next, changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }], ids: ms.map((m) => m.id) };
   }
+  if (!f.rich && Array.isArray(f.value)) {
+    const lines = f.value;
+    // A replacement on several lines makes as many periods, as Site details takes one to a line.
+    const next = lines.flatMap((line, i) => {
+      const ms = byPart.get(`h${i}`);
+      return ms && typeof line === 'string' ? spliceText(line, ms, replacement).split(/\r?\n/) : [line];
+    });
+    if (JSON.stringify(next) === JSON.stringify(lines)) return null;
+    return { value: next, changes: [{ field: f, kind: 'text', before: shownLines(lines), after: shownLines(next) }], ids: [...byPart.values()].flat().map((m) => m.id) };
+  }
   if (!f.rich) {
     const ms = byPart.get('t');
     if (typeof f.value !== 'string' || !ms) return null;
@@ -1022,6 +1102,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
   const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
   const siteEdit: { name?: string; description?: string } = {};
+  const identityEdit: Partial<Record<Exclude<IdentityTextField, 'openingHours'>, string>> & { openingHours?: unknown[] } = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
     const f = ms[0].field;
@@ -1037,6 +1118,10 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (f.setting) {
       const st = f.setting;
       if (st.kind === 'site') siteEdit[st.field] = next.value as string;
+      else if (st.kind === 'identity') {
+        if (st.field === 'openingHours') identityEdit.openingHours = next.value as unknown[];
+        else identityEdit[st.field] = next.value as string;
+      }
       else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
     } else if (owner.kind === 'entry') {
       // One edit per entry, so its title, excerpt and text change together.
@@ -1066,18 +1151,6 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       patches.set(k, patch);
     }
   }
-  for (const p of patches.values()) {
-    const inst = treeOf(state, p.owner)?.nodes[p.nodeId];
-    const def = inst?.kind === 'instance' ? own(state.components, inst.definitionId) : undefined;
-    // An address shown as text carries its link along when edited alone; here the link moves only if chosen.
-    for (const pair of def ? itemLinkPairs(def, p.prop) : []) {
-      if (Object.hasOwn(p.value, pair.text) && !Object.hasOwn(p.value, pair.link)) {
-        const link = itemValue(state, p.owner, p.nodeId, p.prop, p.itemId, pair.link);
-        if (link !== undefined) p.value[pair.link] = structuredClone(link);
-      }
-    }
-    operations.push({ type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop: p.prop, itemId: p.itemId, value: p.value });
-  }
   /** A field that reads as it is stored already changes nothing, and is not listed as a change. */
   const unplanned = (key: string) => {
     planned.delete(key);
@@ -1099,7 +1172,62 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // Spaces alone are no description: pages without their own then have none, as the review says.
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
   }
-  if (Object.keys(site).length) operations.unshift({ type: 'site.update', ...site });
+  // The publisher's details, checked as Published by checks them (by the edit itself, below).
+  const { openingHours: hours, ...texts } = identityEdit;
+  const identity: IdentityPatch = { ...texts };
+  // The whole list, a period left empty removed as Site details removes it. Anything but text a hand edit left in it
+  // stays, so the edit refuses it rather than dropping it unseen.
+  if (hours !== undefined) identity.openingHours = hours.filter((line) => typeof line !== 'string' || line.trim()) as string[];
+  // A detail Published by would store as it is (spaced differently, say) changes nothing, and is not listed.
+  const asStored = patchIdentity(state.site.identity, identity, () => true);
+  if (asStored.ok) {
+    for (const key of Object.keys(identity) as IdentityTextField[]) {
+      if (JSON.stringify(asStored.value?.[key]) !== JSON.stringify(state.site.identity?.[key])) continue;
+      delete identity[key];
+      unplanned(JSON.stringify(['site', 'identity', key]));
+    }
+  }
+  // Stored as Published by keeps them: each period checked once, so a period split in two never takes the list past
+  // what it holds while the periods it keeps fit.
+  if (identity.openingHours && asStored.ok) identity.openingHours = asStored.value?.openingHours ?? [];
+  // The header and footer follow the site's name and description, and the sections showing a detail follow it. A
+  // name or description that reads as a detail changing with it (old or new) would be carried on as the other, and
+  // stop following its own: refused, to be replaced one at a time.
+  if (Object.keys(identity).length && Object.keys(site).length && asStored.ok) {
+    const was = detailTexts(state.site);
+    const now = detailTexts({ ...state.site, identity: asStored.value });
+    const texts = [state.site.name, site.name, state.site.description, site.description].filter((t): t is string => typeof t === 'string' && !!t.trim());
+    const clash = BUSINESS_DETAILS.find((d) => was[d] !== now[d] && texts.some((t) => [was[d], now[d]].some((v) => !!v && says(d, t, v))));
+    if (clash) return { operations: [], changes: [], error: `Replacing would change the site’s name or description and its ${DETAIL_NAMES[clash]} together while they read the same, so the header and footer could follow the wrong one. Replace them one at a time.`, skipped };
+  }
+  // The publisher's details change before the site's name, so a header a rename gives the new name is never read as
+  // an old detail the details' change carries on.
+  const siteOps: EditOperation[] = [];
+  if (Object.keys(identity).length) siteOps.push({ type: 'site.update', identity });
+  if (Object.keys(site).length) siteOps.push({ type: 'site.update', ...site });
+  operations.unshift(...siteOps);
+  // A change of the publisher's details carries into the sections that show them, their links too (#1368): a link
+  // kept alongside a chosen text is kept as that change leaves it, not as it was before.
+  let carried = state;
+  if (Object.keys(identity).length) {
+    try {
+      carried = applyOperations(state, siteOps).state;
+    } catch {
+      // Refused: the dry run below says why.
+    }
+  }
+  for (const p of patches.values()) {
+    const inst = treeOf(state, p.owner)?.nodes[p.nodeId];
+    const def = inst?.kind === 'instance' ? own(state.components, inst.definitionId) : undefined;
+    // An address shown as text carries its link along when edited alone; here the link moves only if chosen.
+    for (const pair of def ? itemLinkPairs(def, p.prop) : []) {
+      if (Object.hasOwn(p.value, pair.text) && !Object.hasOwn(p.value, pair.link)) {
+        const link = itemValue(carried, p.owner, p.nodeId, p.prop, p.itemId, pair.link);
+        if (link !== undefined) p.value[pair.link] = structuredClone(link);
+      }
+    }
+    operations.push({ type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop: p.prop, itemId: p.itemId, value: p.value });
+  }
   for (const [pageId, edit] of pageEdits) {
     const name = `“${clipped(state.pages[pageId]?.title ?? 'the page')}”`;
     if ((edit.seoTitle?.length ?? 0) > TEXT_LIMITS.seoTitle) return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
@@ -1175,7 +1303,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (b && JSON.stringify(b.field.value) === JSON.stringify(c.field.value)) return [];
     // A setting left empty is still there: the site shows its default in its place.
     // The site's own description is that default: pages without one of their own then have none.
-    const cleared = c.field.setting?.kind === 'site' ? 'Empty' : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo')) ? 'Empty: the default shows' : 'Not shown';
+    const cleared = c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' ? 'Empty' : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo')) ? 'Empty: the default shows' : 'Not shown';
     const after = c.kind === 'link' ? (b?.links[0] ?? 'No link') : b ? b.text : cleared;
     // Spaces a page collapses still change what is stored: say so rather than show two equal lines.
     return [{ ...c, after: after === c.before ? `${after} (spacing changed)` : after }];
