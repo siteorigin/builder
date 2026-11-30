@@ -12,6 +12,7 @@ import { BASELINE_SEO_RULES, linkWords, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE }
 import { diagnosticKey, validateState } from '@engine/validate';
 import { treeFor } from '../../src/renderer/src/lib/model';
 import { destinationLabel, noteState } from '../../src/renderer/src/lib/destinations';
+import { needsFixing } from '../../src/renderer/src/lib/seo-health';
 import { auditSite, copy, POST_BODY, run } from './fixtures/seo-site';
 import { withPublished } from '@shared/published';
 import { createStarterState } from '@catalogue/starters';
@@ -203,8 +204,10 @@ describe('baseline rules', () => {
     // A kind, named by the site, with no profile: who it is can't be confirmed.
     const person = run(plain, { type: 'site.update', identity: { kind: 'Person' } });
     expect(runSeoAudit(person)).toEqual([
-      expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'warning', pillar: 'entity', site: 'sameAs', aiFixable: false, message: expect.stringContaining('its author'), destination: { kind: 'site', field: 'sameAs' } })
+      expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'info', pillar: 'entity', site: 'sameAs', aiFixable: false, message: expect.stringContaining('its author'), destination: { kind: 'site', field: 'sameAs' } })
     ]);
+    // Plenty of publishers keep no profiles on purpose, so it is a note: nothing is counted as needing to be fixed.
+    expect(runSeoAudit(person).filter(needsFixing)).toEqual([]);
     // A kind chosen with no name at all, its own or the site's, says no one.
     const nameless = copy(run(person, { type: 'site.update', identity: { sameAs: ['https://github.com/riverside'] } }));
     nameless.site.name = '  ';
