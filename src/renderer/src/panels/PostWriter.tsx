@@ -13,8 +13,8 @@ import { newId } from '@shared/ids';
 import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
-import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
-import { ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
+import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { AutosaveFields, ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { RevisionDateField } from '../components/SeoFields';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
@@ -360,6 +360,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const [fieldHeld, setFieldHeld] = useState(false);
   /** Whether a field of the post (not the text) holds typing it has not committed yet: it commits as it loses focus. */
   const [fieldEditing, setFieldEditing] = useState(false);
+  /** The post's fields save what is typed as the author pauses, as its text does (#2223): one saved with the caret
+   *  still in it has nothing left to commit, so the bar says Saved. */
+  // Their commits never skip text that looks like what the post holds: a field that saves as the author pauses can be
+  // left while that save is on its way, when the post shown here is behind it (text typed back to what it held before
+  // is a change then). Nothing changed is no step in History.
+  const autosaveFields = useMemo(() => ({ saved: () => setFieldEditing(false) }), []);
   /** The formatting button that takes Tab into the toolbar: one stop, the arrow keys move between them (roving). */
   const [toolAt, setToolAt] = useState('p');
   const draftKey = `post-text:${post.entryId}`;
@@ -578,8 +584,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * having nothing to write is no refusal. The check writes nothing either way: when it fails (the field edited
    * meanwhile, the post or project gone, the AI busy) the post keeps what it has, and the import says itself why.
    */
+  // A save made as the author pauses that is not written (a conflict, a value the project refuses) is no refusal: the
+  // field still holds the text, and sends it again as it is left, when a refusal stops what a button does.
   const update = (fields: Record<string, unknown>, label: string, held = false) =>
-    follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label), held);
+    follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label), held || tentativeCommit());
   /**
    * Change what the post is filed under, worked out from the project at `revision`: an answer that the project has
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
@@ -1138,7 +1146,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // An "On this page" link is the entry's own page, which the picker does not know: a section it gives an anchor is the
   // canvas's page, so only the link is kept.
   const setValue = (name: string, value: unknown, label: string, edit?: PendingEdit) =>
-    edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label)) : update({ values: { [name]: value } }, label);
+    edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label), tentativeCommit()) : update({ values: { [name]: value } }, label);
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());
@@ -1179,12 +1187,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         <Field label="Author">
-          <DraftInput value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => (v.trim() !== (entry.author ?? '') ? update({ author: v.trim() || null }, `Change ${nounLower} author`) : undefined)} />
+          <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)} />
         </Field>
       </div>
       <div data-entry-field="excerpt" className="post-field-wide">
         <Field label="Excerpt" hint={`A sentence or two for lists of ${pluralLower} and for search engines.`}>
-          <DraftInput multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => (v.trim() !== (entry.excerpt ?? '') ? update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`) : undefined)} />
+          <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)} />
         </Field>
       </div>
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
@@ -1390,6 +1398,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onDropCapture={readOnly ? (e) => (e.preventDefault(), e.stopPropagation()) : undefined}
           onDragOverCapture={readOnly ? (e) => e.stopPropagation() : undefined}
         >
+          <AutosaveFields value={autosaveFields}>
           {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
               every field is off. The sections still open, so what they hold can be read. */}
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
@@ -1399,7 +1408,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             </p>
           )}
           {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
-          <DraftInput wrap className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? (v.trim() !== entry.title ? update({ title: v.trim() }, `Rename ${nounLower}`) : undefined) : refuse())} />
+          <DraftInput wrap autosave={(v) => !!v.trim()} className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? update({ title: v.trim() }, `Rename ${nounLower}`) : refuse())} />
           {structured ? (
             <div className="post-record">
               {values}
@@ -1521,6 +1530,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </>
           )}
           </fieldset>
+          </AutosaveFields>
         </article>
       </div>
       {reviewing && problem?.kind === 'changed' && (

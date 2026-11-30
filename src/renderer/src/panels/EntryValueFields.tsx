@@ -12,7 +12,7 @@ import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, Gall
 import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { MAX_REFERENCES } from '@engine/collections';
-import { DraftInput, Field } from '../components/ui';
+import { AutosaveFields, DraftInput, Field } from '../components/ui';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
@@ -89,7 +89,10 @@ function EntryValueField({
   if (schema.type === 'reference') return <ReferenceValue key={schema.collection} state={state} schema={schema} value={value} self={self} disabled={readOnly} onSet={(v) => set(name, v, label)} />;
   if (schema.type === 'gallery') return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
   // A link to a section can come with the change that gives the section its anchor (`edit`): sent together.
-  return <ScalarField schema={schema as ScalarPropSchema} value={value} state={state} onChange={(v, edit) => (JSON.stringify(v) === JSON.stringify(value) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
+  // which can be behind a save still on its way.
+  const text = schema.type === 'string' || schema.type === 'richtext';
+  return <ScalarField schema={schema as ScalarPropSchema} value={value} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(value) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
 }
 
 /**
@@ -130,7 +133,11 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
   };
   return (
     <div className="entry-gallery" data-testid={`entry-gallery-${name}`}>
-      <PropField name={name} schema={list} value={rows as unknown as ListItem[]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} pickImages="image" pickOnly />
+      {/* A photo's caption saves as it is left, not as the author pauses: each change is the whole gallery, sent in turn
+          (see nextBase), and one sent part way would make another photo's edit look like a change made elsewhere. */}
+      <AutosaveFields value={null}>
+        <PropField name={name} schema={list} value={rows as unknown as ListItem[]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} pickImages="image" pickOnly />
+      </AutosaveFields>
     </div>
   );
 }

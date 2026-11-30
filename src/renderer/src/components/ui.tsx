@@ -13,6 +13,7 @@ import { fieldLabel } from '../lib/edit-label';
 import { heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { runPhase } from '../lib/savestate';
+import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
@@ -1199,8 +1200,21 @@ function unsentLabel(el: Element | null, name: string): string {
   return page ? `Edit ${field} on ${page}` : `Edit ${field}`;
 }
 
+/**
+ * Fields inside save what is typed as the author pauses, as the post writer's text does, rather than only as they are
+ * left: a crash or a quit with the caret still in one loses nothing typed before the pause (#2223). Only a field that
+ * asks for it (`autosave`) does: an address that changes a page's route mid-word never does. `saved` hears that a
+ * field's text has landed with the caret still in it, so the post's bar can say Saved.
+ */
+const AutosaveFieldsContext = createContext<{ saved?: () => void } | null>(null);
+export const AutosaveFields = AutosaveFieldsContext.Provider;
+
 interface DraftInputProps {
   id?: string;
+  /** Inside AutosaveFields: saved as the author pauses (POST_SAVE_DELAY idle, POST_SAVE_MAX_WAIT at most), still
+   *  focused. A function says whether this text may be saved before the field is left (a title not yet empty). Text the
+   *  field refuses (too long, or its `check`) waits for the field to be left, as it always has. */
+  autosave?: boolean | ((text: string) => boolean);
   /** For a single-line field: the input type, such as "date". */
   type?: string;
   /** The most characters the project keeps for this field. The field counts against it as the author types,
@@ -1279,6 +1293,8 @@ interface DraftStart {
   value: string;
   commit: (v: string, edit?: PendingEdit) => unknown;
   ai: number;
+  /** The revision a save sent as the author paused made, once this window holds it: the field holds what it saved. */
+  acked?: number;
 }
 
 /**
@@ -1320,12 +1336,14 @@ function DraftField({
   spellCheck,
   lang: ownLang,
   dir: ownDir,
-  prose
+  prose,
+  autosave
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
   const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
+  const autosaving = useContext(AutosaveFieldsContext);
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
   // another place): too long to save, or refused by `check`.
   const [field] = useState(() => (keep ? keptField(useStore.getState().snapshot?.workspaceKey, keep) : null));
@@ -1438,6 +1456,9 @@ function DraftField({
       }
       return;
     }
+    // A field that saved as the author paused, with nothing typed since, follows a change made after that save.
+    const at = startedAt.current;
+    if (focused.current && at?.acked !== undefined && !inflight.current && draftRef.current === at.value && (useStore.getState().snapshot?.revision ?? 0) > at.acked) forget();
     if (!focused.current) forget();
     if (!startedAt.current) setDraft(value);
   }, [value]);
@@ -1457,16 +1478,136 @@ function DraftField({
    *  text is over the limit and was not sent). `refused` hears if the project refuses it once it is sent. */
   const commit = (text: string, refused?: () => void): unknown => {
     const from = startedAt.current;
-    if (!from || text === from.value) return forget();
+    // A save sent as the author paused that has not come back yet stands for nothing here: what the field is left with
+    // is sent as leaving sends it (the same text again too), so saving and leaving follow it and hear if it is refused.
+    const pending = inflight.current;
+    inflight.current = null;
+    if (!from || (text === from.value && !pending)) {
+      // Left as it was last saved, but the project has moved on since (a change made elsewhere while the field held other
+      // text): the field shows what the project holds now, so typing in it again starts from what the author sees.
+      const snap = useStore.getState().snapshot;
+      if (from?.acked !== undefined && snap && snap.revision > from.acked && text !== valueRef.current) setDraft(valueRef.current);
+      return forget();
+    }
     if (limit !== undefined && text.length > limit) return TOO_LONG;
     // Text refused for being too long is corrected in the field as it is shown now (the AI chose another picture
     // meanwhile, say): once the AI is idle the edit is built from that, and still checked against where typing began.
     // While it still runs, stopping it takes the project back there, so the edit is built from that instead.
     const build = tooLongRef.current && !useStore.getState().snapshot?.aiBusy ? onCommit : from.commit;
-    const result = aiRan(from) ? commitDraft(from.base, () => build(text), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text), text, { control: owner.current, refused });
+    const result = aiRan(from) ? commitDraft(from.base, () => build(text), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text), text, { control: owner.current, refused, coalesce: coalesce() });
     if (result !== false) forget();
     return result;
   };
+  // Saving as the author pauses (AutosaveFields): one wait restarted by each keystroke, and one that is not, so text typed
+  // without a pause is saved too. The saves of one visit to the field are one undo step, with its saving as it is left.
+  const autosaveOn = !!autosave && !!autosaving && !readOnly;
+  const timers = useRef<{ idle?: ReturnType<typeof setTimeout>; most?: ReturnType<typeof setTimeout> }>({});
+  const stopAutosave = () => {
+    clearTimeout(timers.current.idle);
+    clearTimeout(timers.current.most);
+    timers.current = {};
+  };
+  const visit = useRef(0);
+  const coalesce = () => (autosaveOn ? `${generatedKey}:${visit.current}` : undefined);
+  const composing = useRef(false);
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
+  /** The save sent as the author paused that has not come back yet: one at a time, the next waits for it. */
+  const inflight = useRef<{ text: string } | null>(null);
+  /** Save what is typed now, the caret still in the field: built as leaving the field would build it, and sent only when
+   *  leaving would send it without a word (tentative: a conflict or a refusal is dropped, for leaving to answer). */
+  const saveIdle = () => {
+    stopAutosave();
+    const from = startedAt.current;
+    const text = draftRef.current;
+    if (inflight.current || !autosaveOn || !mounted.current || !focused.current || cancelled.current || composing.current || !from || text === from.value) return;
+    // Text still too long waits; text shortened since it was refused saves like any other.
+    if (kept.current || projectRefused.current || (limit !== undefined && text.length > limit) || check?.(text)) return;
+    if (typeof autosave === 'function' && !autosave(text)) return;
+    // Typed while the AI ran: held and checked as it is left, never saved part way. Nor while the project is being left,
+    // which leaves the field itself.
+    if (aiRan(from) || isSettling() || isLeaving()) return;
+    // From now on the field's text is what was sent: leaving with it again sends nothing more, and leaving with what it
+    // held before (typed back meanwhile) sends that.
+    const sent: DraftStart = { ...from, value: text, acked: undefined };
+    startedAt.current = sent;
+    const token = { text };
+    inflight.current = token;
+    /** Nothing more to send for this text (written, or the project already held it): the field is clean. */
+    const clean = () => {
+      if (draftRef.current !== text) return;
+      if (tooLongRef.current) setTooLong(false);
+      mark(false);
+      autosaving?.saved?.();
+    };
+    const done = () => {
+      if (inflight.current !== token) return;
+      inflight.current = null;
+      // Typed on while it was on its way: saved in turn. Text the project refused is not sent again until it changes.
+      if (focused.current && startedAt.current && draftRef.current !== text && draftRef.current !== startedAt.current.value) scheduleAutosave();
+    };
+    const saved = (revision: number) => {
+      // Once this window holds the project as the save left it, typing on is checked against that: the field's own save
+      // is not a change made somewhere else, and the edit is built from the entry as it is now. The text stays as typed
+      // (a space at its end the project trims) until the field is left.
+      const settle = () => {
+        if (startedAt.current !== sent || !mounted.current) return true;
+        const snap = useStore.getState().snapshot;
+        if (sent.base && snap) {
+          if (snap.workspaceKey !== sent.base.workspaceKey) return true;
+          if (snap.revision < revision) return false;
+          // Something else was saved after it too: the field, if nothing was typed since, shows what the project holds
+          // and starts again from there; typing on stays checked from where it began.
+          if (snap.revision > revision) {
+            if (draftRef.current === text) {
+              forget();
+              setDraft(valueRef.current);
+              clean();
+            }
+            return true;
+          }
+        }
+        startedAt.current = { ...sent, base: snap, commit: onCommitRef.current, ai: aiActivity(), acked: snap?.revision ?? revision };
+        clean();
+        return true;
+      };
+      if (settle()) return;
+      const stop = useStore.subscribe(() => settle() && stop());
+    };
+    const refused = () => {
+      if (inflight.current !== token) return;
+      // Still being typed in (or back in it): not saved, and sent again as it is left.
+      if (mounted.current && focused.current) {
+        if (startedAt.current === sent || !startedAt.current) startedAt.current = from;
+        mark(true);
+        return;
+      }
+      // Left with this very text while it was on its way, which sent nothing: sent now, answered as leaving answers it.
+      commitDraft(sent.base, () => onCommitRef.current(text), text, { control: owner.current, refused: mounted.current ? whenRefused(text, from) : undefined });
+    };
+    const result = commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, coalesce: coalesce(), saved, refused, tentative: true });
+    if (result instanceof Promise) void result.finally(done);
+    else {
+      // Refused by the field's own rule: it waits for the field to be left. Nothing to write (the project holds this text
+      // already, as it keeps it): clean.
+      if (result === false) startedAt.current = from;
+      else {
+        // The project holds it already: as good as a save of it, so a change made after this follows into the field.
+        startedAt.current = { ...sent, acked: useStore.getState().snapshot?.revision ?? 0 };
+        clean();
+      }
+      done();
+    }
+  };
+  const saveIdleRef = useRef(saveIdle);
+  saveIdleRef.current = saveIdle;
+  const scheduleAutosave = () => {
+    if (!autosaveOn) return;
+    clearTimeout(timers.current.idle);
+    timers.current.idle = setTimeout(() => saveIdleRef.current(), POST_SAVE_DELAY);
+    timers.current.most ??= setTimeout(() => saveIdleRef.current(), POST_SAVE_MAX_WAIT);
+  };
+  useEffect(() => stopAutosave, []);
   // A field removed while the author is typing in it and the AI ran (it removed the page the field belongs
   // to, so the panel moved on) keeps what was typed, checked before it is applied. Removed any other way (a
   // file saved outside the app removed its page), what was typed is offered to copy: nothing is written for a
@@ -1687,12 +1828,14 @@ function DraftField({
       focused.current = true;
       nameRef.current = fieldName(e.currentTarget, ariaLabel);
       edit.current++;
+      visit.current++;
       // Back in a field whose text was refused, or held back while leaving (Keep editing): still a draft.
       if ((held.current || refusedLast.current) && draft !== valueRef.current) mark(true);
       else forget();
     },
     onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       focused.current = false;
+      stopAutosave();
       if (cancelled.current) {
         cancelled.current = false;
         mark(false);
@@ -1714,7 +1857,10 @@ function DraftField({
         e.target.setSelectionRange(at, at);
       }
       setDraft(text);
+      draftRef.current = text;
       mark(text !== value);
+      composing.current = (e.nativeEvent as InputEvent).isComposing === true;
+      if (!composing.current) scheduleAutosave();
       if (tooLongRef.current) stash(text, startedAt.current);
       else if (kept.current) stash(text, startedAt.current, 'check');
       onLive?.(text);
@@ -1728,9 +1874,19 @@ function DraftField({
           document.execCommand('insertText', false, oneLine(text));
         }
       : undefined,
+    // A word an input method is still composing is saved once it is chosen.
+    onCompositionStart: () => {
+      composing.current = true;
+    },
+    onCompositionEnd: () => {
+      composing.current = false;
+      scheduleAutosave();
+    },
     onKeyDown: (e: React.KeyboardEvent) => {
       if (isImeComposing(e)) return;
       if (e.key === 'Escape') {
+        stopAutosave();
+        inflight.current = null;
         // Revert: blur must not commit the abandoned draft. The key is spent on the field (a dialog around it
         // reads that and stays open); the next Escape, with nothing being edited, closes it. Text kept for
         // being too long goes too: the saved text is back.

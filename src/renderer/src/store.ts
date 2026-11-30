@@ -1340,7 +1340,19 @@ interface DraftOptions {
   /** Hears that the project refused the edit once it was sent (it turned read-only when its folder moved, say): the field
    *  it was typed in can keep the text instead of putting the saved value back. */
   refused?: () => void;
+  /** Joins the edit to the field's last one in History (see applyOps' `coalesceKey`): a field that saves as the author
+   *  pauses makes one undo step of what was typed in one go. */
+  coalesce?: string;
+  /** Hears the revision the edit made once it is written (see DraftField's idle save). */
+  saved?: (revision: number) => void;
+  /** Saved before the author has left the field (as they pause): anything but a clean write is dropped without a word,
+   *  never held, toasted or counted as refused, and `refused` hears it. The field still holds the text, and sends it as
+   *  it is left, when a conflict or a refusal is answered as usual. */
+  tentative?: boolean;
 }
+
+/** Whether the typed edit being committed is a tentative one (see DraftOptions.tentative): its refusal is no refusal. */
+export const tentativeCommit = () => !!draft?.tentative;
 
 /** The typed edit being committed (see commitDraft). */
 let draft: ({ base: ProjectSnapshot | null; text: string | null } & DraftOptions) | null = null;
@@ -1445,9 +1457,17 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const s = getState();
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused } : null;
+  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative } : null;
+  coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
+  // A tentative edit that cannot be written cleanly waits for the field to be left.
+  const drop = () => {
+    typed?.refused?.();
+    landed({ ok: true });
+    return null;
+  };
   if (s.snapshot?.aiBusy) {
+    if (typed?.tentative) return drop();
     landed({ ok: false, message: refuseWhileAiBusy(typed, operations, label) });
     return null;
   }
@@ -1479,6 +1499,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
         typed.text?.trim() ? { key: fieldKey(operations), label, text: typed.text } : null
       );
       if (kept.held) {
+        if (typed.tentative) return drop();
         landed(kept.outcome);
         return null;
       }
@@ -1490,6 +1511,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       landed({ ok: true });
       return { ...r, workspaceKey };
     }
+    if (!r.ok && typed?.tentative) return drop();
     if (!r.ok) {
       // The AI started between the last snapshot and this edit.
       const message =
@@ -1511,8 +1533,10 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       return null;
     }
     landed({ ok: true });
+    typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
+    if (typed?.tentative) return drop();
     // Main did not answer with the save's fate: what was typed is kept all the same, in case it never landed.
     const why = errorText(e);
     const message = `That change could not be saved${why ? `: ${why}` : '.'}`;
@@ -1604,6 +1628,9 @@ const latestOwnSave = new Map<string, number>();
 
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
+/** Tentative typed saves on their way (sent as the author paused), by opening and field, with the control each was typed
+ *  in: one this window may already show the result of before its answer comes (see writeTyped). */
+const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
 
 /** A typed edit's fields as they were when typing began: what it is checked against before it is written. */
 function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): { base: ProjectSnapshot; before: unknown[] } | null {
@@ -1624,7 +1651,7 @@ function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): 
  */
 async function writeTyped(
   guard: { base: ProjectSnapshot; before: unknown[] },
-  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object },
+  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean },
   operations: EditOperation[],
   label: string,
   coalesceKey: string | undefined,
@@ -1634,6 +1661,8 @@ async function writeTyped(
 ): Promise<{ held: true; outcome: ApplyOutcome } | { held: false; result: ApplyResult }> {
   const { base, before } = guard;
   const hold = (opts: Parameters<typeof holdEdit>[3]): { held: true; outcome: ApplyOutcome } => {
+    // A tentative edit is never held: the field still has it, and sends it again as it is left.
+    if (typed.tentative) return { held: true, outcome: { ok: true } };
     const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, ...opts });
     // Nothing to hold: the author has committed the same field again since.
     return { held: true, outcome: held && held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE } };
@@ -1649,6 +1678,7 @@ async function writeTyped(
       // Checked on this window's copy: a write it is behind for is refused as stale, and checked again then.
     }
   }
+  let waited = 0;
   for (let tries = 0; ; tries++) {
     // The project closed (or another opened): sent as it is, for the project to refuse.
     if (!snap || snap.workspaceKey !== base.workspaceKey) return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
@@ -1674,16 +1704,44 @@ async function writeTyped(
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
       const asShown = typed.shown !== undefined && typeof now === 'string' && words(now) === words(typed.shown);
+      // Changed by a save of this field sent as the author paused, from the same control, that has not been answered yet
+      // (its project already here): checked again once it is, when it counts as the author's own. Only those: any other
+      // edit is held at once, as it always has been, so a live session that ends meanwhile still finds it.
+      const sending = [...(ownSending.get(field) ?? [])].filter((o) => !o.control || !typed.control || o.control === typed.control);
+      if (!typed.review && check.kind === 'changed' && !ownOnly && !ownRowName && sending.length && waited++ < 3) {
+        await Promise.all(sending.map((o) => o.sent));
+        snap = getState().snapshot;
+        tries--;
+        continue;
+      }
       if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName) return hold({ phase: 'changed', current });
     }
-    const r = await sendEdit({ operations, expectedRevision: expected ?? snap.revision }, { label, coalesceKey, opening: base.workspaceKey }, typed.text);
+    // Answered once its answer is recorded (ownSaves), so an edit waiting on it reads that.
+    let answered!: () => void;
+    const mine = { sent: new Promise<void>((done) => (answered = done)), control: typed.control };
+    const all = ownSending.get(field) ?? new Set();
+    if (typed.tentative) ownSending.set(field, all.add(mine));
+    const settled = () => {
+      all.delete(mine);
+      if (!all.size && ownSending.get(field) === all) ownSending.delete(field);
+      answered();
+    };
+    let r: ApplyResult;
+    try {
+      r = await sendEdit({ operations, expectedRevision: expected ?? snap.revision }, { label, coalesceKey, opening: base.workspaceKey }, typed.text);
+    } catch (e) {
+      settled();
+      throw e;
+    }
     if (r.ok) {
       const [op] = operations;
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
       latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
+      settled();
       return { held: false, result: r };
     }
+    settled();
     const code = r.error?.code;
     // Built on a revision of the caller's: its refusal is the caller's to answer.
     if (expected !== undefined || (code !== 'STALE_REVISION' && code !== 'CONFLICT')) return { held: false, result: r };
