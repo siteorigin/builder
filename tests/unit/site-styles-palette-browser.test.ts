@@ -108,20 +108,28 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     rows: await p.locator('.ss-group-scheme').first().innerText(),
     canvas: await p.evaluate<string>('window.__store.getState().previewScheme')
   });
+  /** The page background's color as its row shows it. */
+  const background = (p: Page) => p.evaluate<string>(`(() => { const el = document.querySelector('[data-token-id="color.background"] .ss-hex'); return el.value ?? el.textContent; })()`);
   const preview = (p: Page, scheme: 'system' | 'light' | 'dark') => p.evaluate(`window.__store.setState({ previewScheme: ${JSON.stringify(scheme)} })`);
   const choose = (p: Page, label: string) => editing(p).getByRole('radio', { name: label }).click();
 
   it('follows a palette chosen elsewhere, and a choice made in it again reaches the canvas', async () => {
     const p = await open('light', 'light');
     expect(await shown(p)).toEqual({ checked: 'Light colors', rows: 'Light colors', canvas: 'light' });
+    const light = await background(p);
     await choose(p, 'Dark colors');
     await expect.poll(() => shown(p)).toEqual({ checked: 'Dark colors', rows: 'Dark colors', canvas: 'dark' });
+    // The rows show the dark palette's own colors, not only its name.
+    const dark = await background(p);
+    expect(dark).not.toBe(light);
     // The toolbar's Preview colors, or the site's own switch in the preview, moves the canvas to light.
     await preview(p, 'light');
     await expect.poll(() => shown(p)).toEqual({ checked: 'Light colors', rows: 'Light colors', canvas: 'light' });
+    expect(await background(p)).toBe(light);
     // Dark colors again: before, it was still the one checked, so the press did nothing and the canvas stayed light.
     await choose(p, 'Dark colors');
     await expect.poll(() => shown(p)).toEqual({ checked: 'Dark colors', rows: 'Dark colors', canvas: 'dark' });
+    expect(await background(p)).toBe(dark);
   });
 
   it('opens on the palette the canvas already previews', async () => {

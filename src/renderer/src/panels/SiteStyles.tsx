@@ -26,6 +26,7 @@ import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Se
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
+import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
 import { SiteImageField } from './PropEditors';
@@ -1214,8 +1215,9 @@ export function SiteStyles() {
   const uid = useId();
   // On a site with a dark palette, Colors shows and edits one palette at a time: the one the canvas previews, however
   // it was chosen (here, the toolbar's Preview colors, the site's own Light/Dark switch), and on System this computer's.
+  // This computer's setting as the panel last showed it: a change while it is hidden takes no field it holds away.
   const previewScheme = useStore((s) => s.previewScheme);
-  const deviceDark = useDeviceDark();
+  const deviceDark = useShownValue(useDeviceDark(), usePanelHidden());
   const dual = hasDarkPalette(snap?.state.tokens);
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
   const darkTokens = useMemo(() => (snap ? effectiveTokens(snap.state, 'dark') : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1537,7 +1539,8 @@ export function SiteStyles() {
             {open && (
               <>
                 <Field label="Link to another color" hint={lost ? 'The color it followed is no longer available. Choose another, or give it its own color.' : 'Follows another color, and changes when it does.'}>
-                  <select className="select sm" value={ref ?? ''} onChange={(e) => relinkShown(t.id, e.target.value ? { token: e.target.value } : value || themeHex(t.id) || '#000000')}>
+                  {/* Its own for each palette, as the value's field is: a choice begun in one never lands in the other. */}
+                  <select key={`link-${palette}`} className="select sm" value={ref ?? ''} onChange={(e) => relinkShown(t.id, e.target.value ? { token: e.target.value } : value || themeHex(t.id) || '#000000')}>
                     {lost && (
                       <option value={ref!} disabled>
                         No longer available
