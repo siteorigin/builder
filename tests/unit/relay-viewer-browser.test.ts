@@ -375,7 +375,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const router = `<script>
       document.addEventListener('click', async (event) => {
         const link = event.target.closest('a');
-        if (!link || event.defaultPrevented) return;
+        // A jump to a place on the page is the browser's own, as it is for SvelteKit.
+        if (!link || event.defaultPrevented || link.getAttribute('href').startsWith('#')) return;
         event.preventDefault();
         window.routed = (window.routed || 0) + 1;
         const response = await fetch(new URL('__data.json', link.href)).catch(() => null);
@@ -405,16 +406,25 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
       expect(await frame.textContent('h1')).toBe('Home');
       expect(new URL(frame.url()).pathname).toBe('/');
+      expect(await s.tab.isVisible('#host-note')).toBe(true);
       expect(await s.tab.textContent('#host-note')).toContain('once they’re back');
+      await expect.poll(() => s.tab.textContent('#announce')).toContain('Other pages open once they’re back');
+      // A jump to a place on the same page still moves there.
+      await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="height:3000px"></div><a id="top-link" href="#">Top</a>')`);
+      await frame.click('#top-link');
+      await frame.waitForFunction(`location.hash === '' && location.href.endsWith('#')`);
+      expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
 
       s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
       await s.tab.waitForSelector('#connection[data-state="live"]');
       // The page is loaded again now the host is back, and its links are the site's own again.
-      for (let i = 0; i < 100 && !s.server.asked.slice(asked).includes('/'); i++) await wait(25);
+      await poll(async () => s.server.asked.slice(asked).includes('/'), 'the page to load again');
       frame = await preview(s);
-      await frame.waitForFunction(`document.readyState === 'complete'`);
+      await frame.waitForFunction(`!document.getElementById('top-link') && document.readyState === 'complete'`);
       await frame.click('a[href="/about/"]');
       await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      expect(await frame.evaluate('window.routed')).toBe(1);
+      expect(s.server.asked).toContain('/about/__data.json');
       expect(new URL(frame.url()).pathname).toBe('/about/');
     } finally {
       await s.done();

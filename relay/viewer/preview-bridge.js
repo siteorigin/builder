@@ -162,20 +162,24 @@
   // stays as it is, to read and scroll, and a jump to a place on it still moves there.
   let holding = false;
   /** The link a click follows, when it would load another page of the site in this frame. */
+  const XLINK = 'http://www.w3.org/1999/xlink';
+  const attr = (el, name) => Element.prototype.getAttribute.call(el, name);
   const leavingBy = (event) => {
-    const link = event.composedPath().find((el) => el instanceof Element && (el.localName === 'a' || el.localName === 'area') && el.hasAttribute('href'));
+    const link = event.composedPath().find((el) => el instanceof Element && (el.localName === 'a' || el.localName === 'area') && (el.hasAttribute('href') || el.hasAttributeNS(XLINK, 'href')));
     if (!link || link.hasAttribute('download')) return null;
-    const target = (link.getAttribute('target') || '').toLowerCase();
-    // A new window or tab is the browser's own, and the relay tells it the host isn't connected.
-    if (target && target !== '_self') return null;
+    // A new window or tab is the browser's own, and the relay tells it the host isn't connected. The link's own
+    // target wins over the page's <base target>; the frame's own name is this frame.
+    const target = (link.hasAttribute('target') ? attr(link, 'target') : (document.querySelector('base[target]')?.getAttribute('target') ?? '')) || '';
+    if (target && target.toLowerCase() !== '_self' && target !== window.name) return null;
     let url;
     try {
-      url = new URL(link.getAttribute('href'), document.baseURI);
+      url = new URL(attr(link, 'href') ?? link.getAttributeNS(XLINK, 'href'), document.baseURI);
     } catch {
       return null;
     }
     if (url.origin !== location.origin) return null;
-    if (url.pathname === location.pathname && url.search === location.search && url.hash) return null;
+    // A jump to a place on this page (`#`, `#top`) stays on it; `/?#top` from `/` is another document.
+    if (url.href.includes('#') && url.href.split('#')[0] === location.href.split('#')[0]) return null;
     return link;
   };
   const hold = (event) => {
@@ -197,7 +201,9 @@
     (event) => {
       if (!holding || pointing) return;
       const form = event.target;
-      const method = (event.submitter?.getAttribute('formmethod') || (form instanceof HTMLFormElement ? form.getAttribute('method') : '') || '').toLowerCase();
+      // A submitter's formmethod, when it has one (an empty one is a GET), overrides the form's own method.
+      const by = event.submitter;
+      const method = ((by && by.hasAttribute('formmethod') ? attr(by, 'formmethod') : form instanceof Element ? attr(form, 'method') : '') || '').toLowerCase();
       if (method !== 'dialog') hold(event);
     },
     true

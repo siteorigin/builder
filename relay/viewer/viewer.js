@@ -863,7 +863,9 @@ function targetOf(t) {
  */
 function tellHold() {
   const on = roomState() === 'host-away';
-  if (!iframe?.contentWindow || !bridgeReady || holdSent === on) return;
+  // Sent whether or not a bridge has said it is ready: a reload the host answered with no page keeps the old one and
+  // its bridge, which says nothing more. A page that has no bridge yet is told when its bridge says ready.
+  if (!iframe?.contentWindow || holdSent === on) return;
   holdSent = on;
   iframe.contentWindow.postMessage({ type: BRIDGE_MESSAGES.hold, on }, config.previewOrigin);
 }
