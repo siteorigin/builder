@@ -102,13 +102,16 @@ function textOf(bytes: Buffer): string | null {
   return bytes.subarray(0, 8000).includes(0) ? null : bytes.toString('utf8');
 }
 
-/** What a precompressed file of the website (`.gz`, `.br`, as SvelteKit's precompress writes them) holds; null when it cannot be unpacked. */
-function unpacked(path: string, bytes: Buffer): Buffer | null {
+/**
+ * What a precompressed file of the website (`.gz`, `.br`, as SvelteKit's precompress writes them) holds: null when it
+ * is not compressed after all, `too-large` when it unpacks to more than can be searched here.
+ */
+function unpacked(path: string, bytes: Buffer): Buffer | 'too-large' | null {
   try {
     if (/\.gz$/i.test(path)) return gunzipSync(bytes, { maxOutputLength: MAX_UNPACKED });
     if (/\.br$/i.test(path)) return brotliDecompressSync(bytes, { maxOutputLength: MAX_UNPACKED });
-  } catch {
-    return null;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ? 'too-large' : null;
   }
   return null;
 }
@@ -127,8 +130,9 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
     return text !== null && (holdsSecretValue(text, values) || (text.includes('&') && holdsSecretValue(decodeEntities(text), values)));
   };
   if (holds(bytes)) return held;
-  // One too large to unpack here, or not compressed after all, is searched as its raw bytes alone (above).
+  // One not compressed after all is searched as its raw bytes alone (above); one too large to search is not published.
   const inner = unpacked(path, bytes);
+  if (inner === 'too-large') return `${path} unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB, too much to search for your secrets. Remove it, then publish again.`;
   return inner && holds(inner) ? held : null;
 }
 

@@ -7679,7 +7679,9 @@ export class Controller {
       const old = await readDeployBinding(s.dir, owner).catch(() => null);
       if (t) {
         const same = old && old.provider === t.provider && old.accountId === t.accountId && old.siteId === t.siteId;
-        next = same ? { ...old, siteName: t.siteName! } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, siteId: t.siteId!, siteName: t.siteName!, receipt: null };
+        // A receipt edited by hand to name a token is not kept, nor sent.
+        const receipt = same && old.receipt && holdsSecretValue(`${old.receipt.url}\n${old.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
+        next = same ? { ...old, siteName: t.siteName!, receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, siteId: t.siteId!, siteName: t.siteName!, receipt: null };
       }
       await writeDeployBinding(s.dir, owner, next);
     }).catch(() => ((failed = true), false));

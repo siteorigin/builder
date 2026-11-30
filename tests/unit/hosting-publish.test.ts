@@ -489,6 +489,9 @@ describe('searching a file of the website for secrets', () => {
     // A file that only looks compressed is searched as it is.
     expect(secretInFile('broken.js.gz', Buffer.from(`not gzip ${secret}`), [secret])).toMatch(/holds one of your secrets/);
     expect(secretInFile('broken.js.gz', Buffer.from('not gzip'), [secret])).toBeNull();
+    // One too large to unpack and search is not published, whatever it holds.
+    const huge = gzipSync(Buffer.alloc(65 * 1024 * 1024));
+    expect(secretInFile('data.bin.gz', huge, [secret])).toMatch(/too much to search for your secrets/);
     expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
   });
 });
