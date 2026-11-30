@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { displayName } from '@engine/tree';
 import { maskMentions, MAX_MENTIONS, mentionLabel, mentionSpans, mentionToken, messageMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { storedTitle } from '@shared/conversations';
-import { insertMention, mentionOptions, mentionQuery } from '../../src/renderer/src/lib/chatMentions';
+import { insertMention, mentionMenuShows, mentionOptions, mentionQuery } from '../../src/renderer/src/lib/chatMentions';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
 
 const asset = (id: string, name: string, kind: 'image' | 'document' | 'font', mime: string): AssetRecord => ({ id, name, file: `static/assets/${id}`, mime, bytes: 1, hash: id, kind, createdAt: '2026-01-01T00:00:00Z' }) as AssetRecord;
@@ -145,16 +145,93 @@ describe('the @ being typed', () => {
     expect(mentionQuery('Move @Solar Calc', 9)).toEqual({ start: 5, end: 9, query: 'Sol' });
   });
 
-  it('is never an email address, a new line, a leading space, a long run of words, or a token already written', () => {
+  it('is never an email address, a new line, a leading space, or a token already written', () => {
     expect(mentionQuery('greg@example', 12)).toBeNull();
     expect(mentionQuery('@solar\nnext', 11)).toBeNull();
     expect(mentionQuery('@ solar', 7)).toBeNull();
-    expect(mentionQuery(`@${'x'.repeat(41)}`, 42)).toBeNull();
     const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing' });
     expect(mentionQuery(`See ${token}`, 4 + token.length)).toBeNull();
     expect(mentionQuery(`See ${token}`, 8)).toBeNull();
     expect(mentionQuery('anything', null)).toBeNull();
     expect(mentionQuery('', 0)).toBeNull();
+  });
+
+  it('follows parentheses in a name, and a title as long as an entry can have', () => {
+    for (const typed of ['@Pricing (', '@Pricing (2026)', '@hero (1).jpg', '@1) Intro']) expect(mentionQuery(typed, typed.length)?.query).toBe(typed.slice(1));
+    const long = 'A very long journal entry title about choosing solar panels '.repeat(4).slice(0, 200);
+    expect(mentionQuery(`@${long}`, long.length + 1)?.query).toBe(long);
+  });
+
+  it('ends at the bracket that closes the one the @ sits inside', () => {
+    expect(mentionQuery('(see @Pricing)', 14)).toBeNull();
+    expect(mentionQuery('(see @Pricing) and', 18)).toBeNull();
+    expect(mentionQuery('(see @Pricing (2026)', 20)?.query).toBe('Pricing (2026)');
+    expect(mentionQuery('(a) then @1) Intro', 18)?.query).toBe('1) Intro');
+    const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing (2026)' });
+    expect(mentionQuery(`${token} (`, token.length + 2)).toBeNull();
+    // A bracket inside a written token's name is not one the next @ sits inside.
+    const odd = `${mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Smile :(' })} @1) Intro`;
+    expect(mentionQuery(odd, odd.length)?.query).toBe('1) Intro');
+    // Nor is an @ inside a written token's name ever one being typed.
+    const inner = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Discuss @Pricing' });
+    expect(mentionQuery(inner, inner.indexOf('@Pricing') + 8)).toBeNull();
+  });
+
+  it('finds names however their accents are composed', () => {
+    const state = project();
+    const nfd = 'Zu\u0308rich Medical Lab';
+    state.assets.assets.a_menu = asset('a_menu', 'Cafe\u0301-menu.pdf', 'document', 'application/pdf');
+    state.assets.assets.a_nfd = asset('a_nfd', nfd, 'image', 'image/jpeg');
+    state.assets.assets.a_nfc = asset('a_nfc', nfd.normalize('NFC'), 'image', 'image/jpeg');
+    const rows = mentionOptions(state, 'Z\u00fcrich');
+    expect(rows.map((r) => r.mention)).toMatchObject([{ assetId: 'a_nfd', label: nfd }, { assetId: 'a_nfc' }]);
+    // The two look the same, so each carries its ID.
+    expect(rows.map((r) => r.detail)).toEqual(['Image · a_nfd', 'Image · a_nfc']);
+    expect(mentionOptions(state, 'Caf\u00e9-menu').map((r) => r.key)).toEqual(['asset:a_menu']);
+    // And the other way round: decomposed words typed against composed names.
+    expect(mentionOptions(state, 'Zu\u0308rich').map((r) => r.key)).toEqual(['asset:a_nfd', 'asset:a_nfc']);
+  });
+
+  it('matches a long run of words only against a name that starts with them, so prose is left alone', () => {
+    const state = project();
+    const title = 'Caf\u00e9 pricing and rates for the annual plan update review '.repeat(5).slice(0, 200).trim();
+    state.collections!.journal.entries.en_long = { ...state.collections!.journal.entries.en_panels, id: 'en_long', slug: 'long', title };
+    const typed = `@${title.normalize('NFD')}`;
+    const at = mentionQuery(typed, typed.length)!;
+    expect(at.query.length).toBeGreaterThan(200);
+    expect(mentionOptions(state, at.query).map((r) => r.key)).toEqual(['entry:journal/en_long']);
+    // The same words in another order match while they are short, and not once they run on.
+    expect(mentionOptions(state, 'review caf\u00e9').map((r) => r.key)).toEqual(['entry:journal/en_long']);
+    expect(mentionOptions(state, 'caf\u00e9 review the annual plan and update the rates')).toEqual([]);
+  });
+
+  it('turns from loose to prefix matching past 40 folded characters', () => {
+    const state = project();
+    state.assets.assets.a_wide = asset('a_wide', 'Alpha bravo charlie delta echo foxtrot golf', 'image', 'image/jpeg');
+    const keys = (q: string) => mentionOptions(state, q).map((r) => r.key);
+    const forty = 'foxtrot charlie bravo alpha delta golf e';
+    expect(forty).toHaveLength(40);
+    expect(keys(forty)).toEqual(['asset:a_wide']);
+    expect(keys(`${forty}c`)).toEqual([]);
+    // Spacing is not counted.
+    expect(keys(forty.replace(/ /g, '   '))).toEqual(['asset:a_wide']);
+    // Full-width letters read as the plain ones.
+    expect(keys('\uff26\uff4f\uff58\uff54\uff52\uff4f\uff54')).toEqual(['asset:a_wide']);
+  });
+
+  it('ranks a word in parentheses as a word of the name', () => {
+    const state = project();
+    state.assets.assets.a_re = asset('a_re', 'Repricing', 'image', 'image/jpeg');
+    state.assets.assets.a_guide2 = asset('a_guide2', 'Guide (Pricing)', 'image', 'image/jpeg');
+    expect(mentionOptions(state, 'pricing').filter((r) => r.group === 'Images and documents').map((r) => r.key)).toEqual(['asset:a_guide2', 'asset:a_re']);
+  });
+
+  it('says nothing matches only for one short word', () => {
+    expect(mentionMenuShows('zzz', 0)).toBe(true);
+    expect(mentionMenuShows('x'.repeat(40), 0)).toBe(true);
+    expect(mentionMenuShows('x'.repeat(41), 0)).toBe(false);
+    expect(mentionMenuShows('two words', 0)).toBe(false);
+    expect(mentionMenuShows(`two ${'x'.repeat(60)}`, 1)).toBe(true);
   });
 
   it('writes the chosen item in its place with a space after it, and puts the caret after that', () => {

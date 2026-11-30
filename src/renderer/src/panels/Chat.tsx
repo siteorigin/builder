@@ -34,7 +34,7 @@ import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
-import { insertMention, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
+import { insertMention, mentionMenuShows, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
 import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/model-text';
@@ -1412,8 +1412,7 @@ export function Chat() {
     mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, rows };
     return rows;
   })();
-  // Words with a space in them that match nothing were not a name after all: no menu. One word that matches nothing says so.
-  const mentionOpen = !!mention && (mentionRows.length > 0 || !/\s/.test(mention.query));
+  const mentionOpen = !!mention && mentionMenuShows(mention.query, mentionRows.length);
   const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
   const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
   const mentionOption = (i: number) => `${mentionListId}-o${i}`;
