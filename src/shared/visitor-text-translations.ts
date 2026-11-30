@@ -119,7 +119,8 @@ export const ES: VisitorText = {
   consentMessage: '¿Podemos usar servicios opcionales de otras empresas, como analítica, marketing y tipografías? Algunos pueden guardar cookies. Puedes cambiar tu elección en cualquier momento.',
   consentAccept: 'Aceptar',
   consentReject: 'Rechazar',
-  consentSettings: 'Configuración de privacidad'
+  consentSettings: 'Configuración de privacidad',
+  consentClose: 'Cerrar'
 };
 
 // French puts a no-break space inside « » and before a colon, so the quotes and the colon never wrap apart.
@@ -235,7 +236,8 @@ export const FR: VisitorText = {
   consentMessage: 'Pouvons-nous utiliser des services facultatifs d’autres entreprises, comme la mesure d’audience, le marketing et les polices de caractères ? Certains peuvent déposer des cookies. Vous pouvez modifier votre choix à tout moment.',
   consentAccept: 'Accepter',
   consentReject: 'Refuser',
-  consentSettings: 'Paramètres de confidentialité'
+  consentSettings: 'Paramètres de confidentialité',
+  consentClose: 'Fermer'
 };
 
 export const DE: VisitorText = {
@@ -350,7 +352,8 @@ export const DE: VisitorText = {
   consentMessage: 'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa Analyse- und Marketing-Dienste oder Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
   consentAccept: 'Akzeptieren',
   consentReject: 'Ablehnen',
-  consentSettings: 'Datenschutzeinstellungen'
+  consentSettings: 'Datenschutzeinstellungen',
+  consentClose: 'Schließen'
 };
 
 export const PT: VisitorText = {
@@ -465,7 +468,8 @@ export const PT: VisitorText = {
   consentMessage: 'Podemos usar serviços opcionais de outras empresas, como análise, marketing e fontes? Alguns podem armazenar cookies. Você pode mudar sua escolha a qualquer momento.',
   consentAccept: 'Aceitar',
   consentReject: 'Recusar',
-  consentSettings: 'Configurações de privacidade'
+  consentSettings: 'Configurações de privacidade',
+  consentClose: 'Fechar'
 };
 
 export const IT: VisitorText = {
@@ -580,7 +584,8 @@ export const IT: VisitorText = {
   consentMessage: 'Possiamo usare servizi facoltativi di altre aziende, come analisi, marketing e font? Alcuni possono salvare cookie. Puoi cambiare la tua scelta in qualsiasi momento.',
   consentAccept: 'Accetta',
   consentReject: 'Rifiuta',
-  consentSettings: 'Impostazioni privacy'
+  consentSettings: 'Impostazioni privacy',
+  consentClose: 'Chiudi'
 };
 
 export const NL: VisitorText = {
@@ -695,7 +700,8 @@ export const NL: VisitorText = {
   consentMessage: 'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse- en marketingdiensten en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
   consentAccept: 'Accepteren',
   consentReject: 'Weigeren',
-  consentSettings: 'Privacy-instellingen'
+  consentSettings: 'Privacy-instellingen',
+  consentClose: 'Sluiten'
 };
 
 export const JA: VisitorText = {
@@ -810,7 +816,8 @@ export const JA: VisitorText = {
   consentMessage: 'アクセス解析、マーケティング、フォントなど、他社の任意のサービスを使用してもよろしいですか？一部は Cookie を保存する場合があります。選択はいつでも変更できます。',
   consentAccept: '同意する',
   consentReject: '拒否する',
-  consentSettings: 'プライバシー設定'
+  consentSettings: 'プライバシー設定',
+  consentClose: '閉じる'
 };
 
 /** Simplified Chinese: every "zh" that is not Traditional. */
@@ -926,7 +933,8 @@ export const ZH: VisitorText = {
   consentMessage: '我们可以使用其他公司提供的可选服务（例如分析、营销和字体）吗？其中一些可能会存储 Cookie。您可以随时更改您的选择。',
   consentAccept: '接受',
   consentReject: '拒绝',
-  consentSettings: '隐私设置'
+  consentSettings: '隐私设置',
+  consentClose: '关闭'
 };
 
 /** Traditional Chinese, in Taiwan's wording: "zh-Hant", and "zh-TW", "zh-HK" and "zh-MO" without a script. */
@@ -1042,7 +1050,8 @@ export const ZH_HANT: VisitorText = {
   consentMessage: '我們可以使用其他公司提供的選用服務（例如分析、行銷和字型）嗎？其中部分服務可能會儲存 Cookie。您可以隨時變更您的選擇。',
   consentAccept: '接受',
   consentReject: '拒絕',
-  consentSettings: '隱私設定'
+  consentSettings: '隱私設定',
+  consentClose: '關閉'
 };
 
 export const KO: VisitorText = {
@@ -1157,5 +1166,6 @@ export const KO: VisitorText = {
   consentMessage: '분석, 마케팅, 글꼴 등 다른 회사의 선택적 서비스를 사용해도 될까요? 일부는 쿠키를 저장할 수 있습니다. 선택은 언제든지 바꿀 수 있습니다.',
   consentAccept: '수락',
   consentReject: '거부',
-  consentSettings: '개인정보 설정'
+  consentSettings: '개인정보 설정',
+  consentClose: '닫기'
 };
