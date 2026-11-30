@@ -242,6 +242,24 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
 }
 
 /**
+ * Why a placed contact or signup form cannot send yet, in a few words, as its own `ready` reads it: not connected to a
+ * form service, two fields sent under one name, or a question with no choices. Undefined once it can send, or when
+ * what decides it is bound from outside and only known where the form is placed. `props` are the instance's own values.
+ */
+export function formUnsendable(def: ComponentDefinition, props: Record<string, unknown>, site: FormSite): string | undefined {
+  try {
+    if (readsFormServices(def) && formConnectionProblem(def, props, site)) return 'it is not connected to a form service yet';
+    if (def.properties.fields?.type !== 'list' || isBinding(props.fields)) return undefined;
+    const fields = formFieldsAsSent(def, props.fields);
+    if (formKeyClashes(fields).length) return 'two of its fields are sent under the same name';
+    if (formRefusesUnchoosable(def) && formUnchoosable(fields).length) return 'a question has no choices to pick';
+  } catch {
+    // A setting written by hand that cannot be read: the form's own notice says what is wrong.
+  }
+  return undefined;
+}
+
+/**
  * The Netlify form name a placed contact form submits under, trimmed as the component trims it, or undefined when it
  * does not send to Netlify Forms (or has no name yet). `props` are the placement's effective values.
  */

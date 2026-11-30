@@ -79,7 +79,13 @@ async function projectWithThemeForm(webmcp: boolean) {
   const { element, marker: MARKER } = marked();
   let state = createStarterState('blank', 'Bookshop', false);
   state.site.baseUrl = 'https://books.example';
-  state = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'page', id: state.site.homePageId }, componentId: 'contact.form' }, ...(webmcp ? [{ type: 'site.update' as const, webmcp: true }] : [])]).state;
+  const home = { kind: 'page' as const, id: state.site.homePageId };
+  // Connected, so it can send and, with WebMCP on, declares its tool.
+  state = applyOperations(state, [
+    { type: 'node.insert', newNodeId: 'n_form', owner: home, componentId: 'contact.form' },
+    { type: 'instance.setProp', owner: home, nodeId: 'n_form', prop: 'endpoint', value: 'https://forms.test/f/abc' },
+    ...(webmcp ? [{ type: 'site.update' as const, webmcp: true }] : [])
+  ]).state;
   const form = Object.values(state.components).find((d) => d.componentId === 'contact.form')!;
   expect(form).toMatchObject({ kind: 'code', owner: 'theme' });
   expect(form.source).toContain(element);

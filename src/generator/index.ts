@@ -5683,6 +5683,8 @@ export function emitArchiveLayout(state: ProjectState, collectionId: string, ent
     // While visitors browse the index, its loops over the page's entries show the ones that match (see generateArchive).
     ...(browse ? { archiveBrowse: { matches: browse.matches, slots: new Map(archiveLoopIds(layout).map((id, i) => [id, i])) } } : {})
   };
+  // Its forms are named as a page's are, around the shell's (see generatePage).
+  if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, tree, shellTools(state).names);
   const roots = Array.isArray(tree.rootIds) ? tree.rootIds : [];
   const markup = roots
     .map((id, i) => {

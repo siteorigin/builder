@@ -20,7 +20,8 @@ import { uniqueToolNames, webMcpText, webMcpToolName, WEBMCP_NAME_MAX } from '@s
 import { describeOps } from '@agent/report';
 import { compactNode, projectSummary } from '@agent/context';
 import type { EditOperation } from '@shared/ops';
-import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import { formUnsendable } from '@shared/form-contract';
 import { compileProject } from '../../src/main/compile';
 import { bundle, removeRendered, serverHtml } from './generated-site';
 import { projectDesign } from './fixtures/packs';
@@ -56,6 +57,22 @@ const formDef = (s: ProjectState) => Object.values(s.components).find((d) => d.c
 const setTool = (s: ProjectState, owner: OwnerRef, nodeId: string, field: 'webmcpToolName' | 'webmcpToolDescription', value: unknown) => run(s, { type: 'node.setContent', owner, nodeId, field, value });
 /** The tools a generated page's or layout's markup hands its contact forms, in order. */
 const toolsIn = (source: string): Array<{ name: string; description: string; unique?: true }> => [...source.matchAll(/so_webmcp=\{(\{.*?\})\}\n/g)].map((m) => JSON.parse(m[1]));
+const FORM_ENDPOINT = 'https://forms.test/f/abc';
+/** Every contact and signup form the state places connected to a form service, so it can send and declares its tool. */
+function connected(s: ProjectState): ProjectState {
+  const trees: Array<[OwnerRef, NodeTree | undefined]> = [
+    ...Object.keys(s.pages).map((id): [OwnerRef, NodeTree] => [{ kind: 'page', id }, s.pages[id]]),
+    ...(['header', 'footer'] as const).map((id): [OwnerRef, NodeTree] => [{ kind: 'shell', id }, s.site.shell[id]]),
+    ...Object.keys(s.components).map((id): [OwnerRef, NodeTree | undefined] => [{ kind: 'component', id }, s.components[id].tree]),
+    ...Object.keys(s.collections).map((id): [OwnerRef, NodeTree | undefined] => [{ kind: 'archive', id }, typeof s.collections[id].settings.archiveTemplate === 'object' ? s.collections[id].settings.archiveTemplate : undefined])
+  ];
+  const ops = trees.flatMap(([owner, tree]) =>
+    Object.values(tree?.nodes ?? {})
+      .filter((n): n is InstanceNode => n.kind === 'instance' && ['contact.form', 'block.signup'].includes(s.components[n.definitionId]?.componentId ?? ''))
+      .map((n): EditOperation => ({ type: 'instance.setProp', owner, nodeId: n.id, prop: 'endpoint', value: FORM_ENDPOINT }))
+  );
+  return ops.length ? run(s, ...ops) : s;
+}
 
 describe('tool names and descriptions', () => {
   it('keeps letters without accents, digits, "_", "-" and "." and joins the rest with "_"', () => {
@@ -95,13 +112,15 @@ describe('the contact form’s code', () => {
   it('takes the tool attributes on the form and on every field, never autosubmitting', () => {
     const adapted = adaptFormSource(FORM_SOURCE_FOR_TESTS)!;
     expect(adapted).not.toBeNull();
-    expect(adapted).toContain('toolname={so_webmcpName}');
-    expect(adapted).toContain('tooldescription={so_webmcp?.description}');
+    // Only while the form can send: one not connected to a form service offers agents nothing they can do (issue #2321).
+    expect(adapted).toContain('toolname={ready ? so_webmcpName : undefined}');
+    expect(adapted).toContain('tooldescription={ready ? so_webmcp?.description : undefined}');
     expect(adapted).not.toContain('toolautosubmit');
-    // Short text, long text, a dropdown, a file chooser, the answers of a single-choice question or a group of checkboxes
-    // and its group, and a checkbox: each from its label. A hidden field gets none, so agents are never asked to fill it
-    // in (issue #1337).
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(7);
+    // Short text, long text, a dropdown, a file chooser, a group of single-choice answers or checkboxes, and a checkbox:
+    // each from its label. The answers inside the group: a radio button by its question, a box in a group of checkboxes
+    // by its own choice (issue #2321). A hidden field gets none, so agents are never asked to fill it in (issue #1337).
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\)/g)).toHaveLength(1);
     expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
     expect(adapted).toMatch(/<fieldset class="so-form__field so-form__choices" toolparamdescription=\{so_webmcp \? String\(field\.label/);
     // The spam trap tells agents to leave it empty. The service's hidden fields get no description, which keeps them out
@@ -127,8 +146,9 @@ describe('the contact form’s code', () => {
   it('adapts the signup form the same way, its text fields where the snippet writes them', () => {
     const adapted = adaptFormSource(SIGNUP_SOURCE)!;
     expect(adapted).not.toBeNull();
-    expect(adapted).toContain('toolname={so_webmcpName}');
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(7);
+    expect(adapted).toContain('toolname={ready ? so_webmcpName : undefined}');
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\) \?\? ''\)\.trim\(\)/g)).toHaveLength(1);
     expect(adapted.match(/(?:readonly|disabled)=\{status === 'sending' && !so_answering\}/g)).toHaveLength(6);
     // Its hidden field, as the contact form's, takes no description.
     expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
@@ -174,6 +194,18 @@ describe('the contact form’s code', () => {
     expect(changed(/name=\{names\[i\]\}/g, 'name={field.name}')).toBeNull();
     // One field's name moved onto another line would leave that field undescribed.
     expect(changed(/\n\t+name=\{names\[i\]\}/, ' name={names[i]}')).toBeNull();
+    // Nor without the `ready` it declares its tool by, nor with an answer outside the loop that names its choice.
+    expect(changed('const ready = $derived(', 'const canSend = $derived(')).toBeNull();
+    expect(changed('{#each choicesOf(field) as choice, j (choice.key)}', '{#each choicesOf(field) as option, j (option.key)}')).toBeNull();
+    // A loop renamed, its old opener only quoted in a comment, would leave `choice` naming nothing.
+    const renamed = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `<!-- {#each choicesOf(field) as choice, j (choice.key)} -->{#each choicesOf(field) as option, j (option.key)}${body.replaceAll('choice.', 'option.')}{/each}`);
+    expect(renamed).not.toBe(FORM_SOURCE_FOR_TESTS);
+    expect(adaptFormSource(renamed)).toBeNull();
+    // Nor quoted in an expression, with the answer outside any loop; a block only quoted beside a real loop is harmless.
+    const quoted = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `{#if field}{@const option = { key: 'a', value: 'a', label: 'A', id: '' }}<span data-x={"{#each choicesOf(field) as choice, j (choice.key)}"}></span>${body.replaceAll('choice.', 'option.')}{/if}`);
+    expect(quoted).not.toBe(FORM_SOURCE_FOR_TESTS);
+    expect(adaptFormSource(quoted)).toBeNull();
+    expect(adaptFormSource(FORM_SOURCE_FOR_TESTS.replace('<label class="so-form__option">', '<label class="so-form__option" data-example={"{#if example}"}>'))).not.toBeNull();
     // A file beside it, however it is imported, would not be beside the copy.
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from './visitor-text.js';")).toBeNull();
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from'./visitor-text.js';")).toBeNull();
@@ -283,7 +315,7 @@ describe('the exported website with WebMCP on', () => {
   it('declares a signup form by its own name and words, numbered apart from the contact forms', async () => {
     let s = fresh();
     s = run(s, { type: 'node.insert', owner: home(s), componentId: 'block.signup' }, { type: 'node.insert', owner: home(s), componentId: 'contact.form' }, { type: 'node.insert', owner: home(s), componentId: 'block.signup' });
-    s = on(s);
+    s = connected(on(s));
     const signup = Object.values(s.components).find((d) => d.componentId === 'block.signup')!;
     const files = generateProject(s);
     expect(files.get(webMcpFormFile(signup))).toBe(adaptFormSource(signup.source!));
@@ -304,7 +336,7 @@ describe('the exported website with WebMCP on', () => {
     let s = fresh();
     s = run(s, { type: 'node.insert', newNodeId: 'n_section', owner: home(s), parentId: null, index: 0, componentId: 'layout.section' } as EditOperation);
     s = run(s, { type: 'node.insert', owner: home(s), parentId: 'n_section', slot: 'content', componentId: 'block.signup' } as EditOperation);
-    s = on(s);
+    s = connected(on(s));
     const files = generateProject(s);
     expect(toolsIn(files.get('src/routes/+page.svelte')!)).toEqual([expect.objectContaining({ name: 'signup', unique: true })]);
     const html = await serverHtml(files, 'webmcp-slot-');
@@ -331,7 +363,7 @@ describe('the exported website with WebMCP on', () => {
   });
 
   it('declares the tool in the prerendered HTML, with every value escaped', async () => {
-    let s = on(withForms(fresh(), 1));
+    let s = connected(on(withForms(fresh(), 1)));
     const node = forms(s, home(s))[0];
     s = setTool(s, home(s), node.id, 'webmcpToolDescription', 'Quotes " & <b>braces</b> {x} </script> 🙂');
     s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Your "name" {here}', name: 'name', type: 'text', required: true, placeholder: '' }, { id: 'f2', label: 'Topic', name: 'topic', type: 'choice', options: [{ label: 'Sales' }, { label: 'Support' }], required: false, placeholder: '' }] });
@@ -346,6 +378,61 @@ describe('the exported website with WebMCP on', () => {
     expect(html.match(/type="radio"[^>]*toolparamdescription="Topic"|toolparamdescription="Topic"[^>]*type="radio"/g)).toHaveLength(2);
     // The spam trap is in the agent's view too, told to stay empty.
     expect(html).toMatch(/name="_gotcha" toolparamdescription="A spam trap: always leave it empty\./);
+  });
+
+  it('declares no tool for a form that cannot send yet, and declares it once the form is connected (issue #2321)', async () => {
+    const s = on(withForms(fresh(), 1));
+    const node = forms(s, home(s))[0];
+    const form = (html: string) => /<form(?:[^>"]|"[^"]*")*>/.exec(html)![0];
+    // Not connected to a form service: its send button is disabled, so agents are offered nothing.
+    const unconnected = form(await serverHtml(generateProject(s), 'webmcp-unconnected-'));
+    expect(unconnected).not.toContain('toolname');
+    expect(unconnected).not.toContain('tooldescription');
+    // Connected, but two fields sent under one name: still nothing it can send.
+    const clashing = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }, { id: 'f2', label: 'Email again', name: 'email', type: 'email', required: false, placeholder: '' }] });
+    expect(form(await serverHtml(generateProject(clashing), 'webmcp-clashing-'))).not.toMatch(/toolname|tooldescription/);
+    // Nor with a question that offers no choices.
+    const unchoosable = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] });
+    expect(form(await serverHtml(generateProject(unchoosable), 'webmcp-unchoosable-'))).not.toMatch(/toolname|tooldescription/);
+    expect(form(await serverHtml(generateProject(connected(s)), 'webmcp-connected-'))).toContain('toolname="contact"');
+  });
+
+  it('describes each box of a group of checkboxes by its own choice (issue #2321)', async () => {
+    let s = connected(on(withForms(fresh(), 1)));
+    const node = forms(s, home(s))[0];
+    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Interests', name: 'interests', type: 'checkboxes', options: [{ label: 'Pottery' }, { label: 'Glazing' }], required: false, placeholder: '' }] });
+    const html = await serverHtml(generateProject(s), 'webmcp-checkboxes-');
+    const boxes = [...html.matchAll(/<input[^>]*type="checkbox"[^>]*name="interests"[^>]*>/g)].map((m) => /toolparamdescription="([^"]*)"/.exec(m[0])?.[1]);
+    expect(boxes).toEqual(['Pottery', 'Glazing']);
+    // The group says what the question is.
+    expect(html).toMatch(/<fieldset class="so-form__field so-form__choices[^"]*"[^>]*toolparamdescription="Interests"/);
+  });
+
+  it('names a collection index layout’s forms as a page’s, around the shell’s (issue #2321)', () => {
+    const archive: OwnerRef = { kind: 'archive', id: 'notes' };
+    let s = withForms(fresh(), 1, header);
+    s = run(
+      s,
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes' },
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_one', title: 'One', publishedAt: '2026-01-02', draft: false },
+      { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' },
+      { type: 'node.insert', newNodeId: 'n_f1', owner: archive, parentId: null, componentId: 'contact.form' },
+      { type: 'node.insert', newNodeId: 'n_f2', owner: archive, parentId: null, componentId: 'contact.form' }
+    );
+    const files = generateProject(on(s));
+    const index = [...files].find(([p, text]) => p.startsWith('src/routes/') && p.endsWith('+page.svelte') && text.includes('so_webmcp=') && p !== 'src/routes/+page.svelte');
+    expect(index).toBeDefined();
+    expect(toolsIn(index![1]).map((t) => [t.name, t.unique])).toEqual([
+      ['contact_2', undefined],
+      ['contact_3', undefined]
+    ]);
+    // A change of the shell's forms renames them in a cached run too.
+    const cache = new GenerationCache();
+    generateProject(on(s), {}, cache);
+    const renamed = on(setTool(s, header, forms(s, header)[0].id, 'webmcpToolName', 'enquiry'));
+    const cached = generateProject(renamed, {}, cache);
+    expect(toolsIn(cached.get(index![0])!).map((t) => t.name)).toEqual(['contact', 'contact_2']);
+    expect([...cached]).toEqual([...generateProject(renamed)]);
   });
 
   it('names the header’s forms first, and each page’s around them; a name given is kept, made a tool name', () => {
@@ -382,6 +469,7 @@ describe('the exported website with WebMCP on', () => {
     const root = s.components['proj.enquiry-a1b2c'].tree!.rootIds[0];
     s = run(s, { type: 'node.insert', owner: { kind: 'component', id: 'proj.enquiry-a1b2c' }, parentId: root, componentId: 'contact.form' } as EditOperation);
     s = run(s, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation);
+    s = connected(s);
     const files = generateProject(on(s));
     const design = [...files].find(([p]) => p.endsWith('proj-enquiry-a1b2c.svelte'))![1];
     expect(toolsIn(design)).toEqual([expect.objectContaining({ name: 'contact', unique: true })]);
@@ -617,6 +705,21 @@ describe('editing a form’s tool', () => {
     const ops: EditOperation[] = [{ type: 'site.update', webmcp: true }];
     const r = applyOperations(fresh(), ops);
     expect(describeOps(ops, fresh(), r.state, r.results).map((c) => c.label).join(' ')).toContain('WebMCP');
+  });
+});
+
+describe('why a form offers agents no tool yet', () => {
+  it('says whether a form is unconnected, sends two fields under one name, or asks a question with no choices (issue #2321)', () => {
+    const s = withForms(fresh(), 1);
+    const def = formDef(s);
+    const node = forms(s, home(s))[0];
+    expect(formUnsendable(def, node.props, s.site)).toBe('it is not connected to a form service yet');
+    const ok = { ...node.props, endpoint: FORM_ENDPOINT };
+    expect(formUnsendable(def, ok, s.site)).toBeUndefined();
+    expect(formUnsendable(def, { ...ok, provider: 'netlify', formName: 'enquiries' }, s.site)).toBeUndefined();
+    const email = { label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' };
+    expect(formUnsendable(def, { ...ok, fields: [{ id: 'f1', ...email }, { id: 'f2', ...email }] }, s.site)).toBe('two of its fields are sent under the same name');
+    expect(formUnsendable(def, { ...ok, fields: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] }, s.site)).toBe('a question has no choices to pick');
   });
 });
 
