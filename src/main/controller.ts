@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
@@ -131,10 +131,11 @@ import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/end
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
-import { packageFileName, type ComponentPackage } from '@shared/component-package';
+import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
+import { readRegularFile } from './packs/files';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
-import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
+import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
@@ -4998,25 +4999,37 @@ export class Controller {
     return s ? this.savedFor(s.state) : [];
   }
 
-  /** The personal library as `state` would take each saved component: whether it brings code is worked out for it. */
+  /**
+   * The personal library as `state` would take each saved component: whether it brings code is worked out for it, and
+   * which of its components it was saved from, when that is in it still (#2205).
+   */
   private async savedFor(state: ProjectState): Promise<SavedComponent[]> {
-    return (await listSaved(this.libraryRoot())).map((c) => ({
-      id: c.id,
-      digest: c.digest,
-      name: c.name,
-      ...(c.description ? { description: c.description } : {}),
-      role: c.role,
-      code: codeBrought(state, c.definitions).length > 0,
-      savedAt: c.savedAt,
-      ...(c.from ? { from: c.from } : {})
-    }));
+    const root = this.libraryRoot();
+    return Promise.all(
+      (await listSaved(root)).map(async (c) => {
+        const def = c.origin.projectId === state.manifest.projectId && Object.hasOwn(state.components, c.origin.definitionId) ? state.components[c.origin.definitionId] : undefined;
+        const source = def && def.owner === 'project' && def.category !== 'shell' ? def.id : undefined;
+        return {
+          id: c.id,
+          digest: c.digest,
+          name: c.name,
+          ...(c.description ? { description: c.description } : {}),
+          role: c.role,
+          code: codeBrought(state, c.definitions).length > 0,
+          savedAt: c.savedAt,
+          ...(c.from ? { from: c.from } : {}),
+          ...(c.thumb && (await hasSavedThumb(root, c)) ? { thumb: c.thumb } : {}),
+          ...(source ? { source } : {})
+        };
+      })
+    );
   }
 
   /**
    * Save a project component to the personal library (#372), as the package Export writes, so any project can insert
    * it. Saving it again replaces the earlier copy. `notes` says what the saved copy leaves out.
    */
-  async saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean): Promise<SaveToLibraryResult> {
+  async saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean, replaces?: string): Promise<SaveToLibraryResult> {
     const s = this.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
@@ -5037,12 +5050,88 @@ export class Controller {
         role: definitionRole(state, definitionId),
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
-        origin: { projectId: state.manifest.projectId, definitionId }
+        origin: { projectId: state.manifest.projectId, definitionId },
+        ...(replaces !== undefined ? { replaces } : {})
       }, wanted);
+      // Its picture is photographed once the save has landed, and only of the component as it was saved: a project
+      // changed meanwhile could show something else, so it is left without one.
+      if (card.thumb && this.openedAs(opening) === s && s.state === state) void this.keepSavedPicture(card.id, card.thumb, definitionId, opening);
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
       if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
+      if (e instanceof SaveStale) return { ok: false, changed: true, message: `“${def.name}” was removed from your library or saved again since Insert listed it, so it was not updated.` };
       return { ok: false, message: `“${def.name}” was not saved to your library: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * The picture of a component just saved to the library (#2205), as its project's thumbnail shows it now, kept beside
+   * its card while the card still names picture `thumb`. An Insert panel open lists it again once it is there. Nothing
+   * happens when the component can't be pictured now: its row shows the library's mark.
+   */
+  private async keepSavedPicture(id: string, thumb: string, definitionId: string, opening: string): Promise<void> {
+    try {
+      const got = await this.thumbs.get(definitionId, opening);
+      const url = got.state === 'ready' ? got.url : undefined;
+      const png = url?.startsWith('data:image/png;base64,') ? Buffer.from(url.slice('data:image/png;base64,'.length), 'base64') : null;
+      if (png && (await keepSavedThumb(this.libraryRoot(), id, thumb, png))) this.send('library:changed');
+    } catch {
+      // A picture is never more than a nicety: the saved component is there without one.
+    }
+  }
+
+  /** The picture `thumb` of a saved component for Insert, as a data URL, or null when there is none. */
+  async savedComponentThumb(id: string, thumb: string): Promise<string | null> {
+    const png = await readSavedThumb(this.libraryRoot(), id, thumb).catch(() => null);
+    return png ? `data:image/png;base64,${png.toString('base64')}` : null;
+  }
+
+  /**
+   * Rename generation `digest` of a saved component in the personal library (#2205). Inserting it from then on names
+   * the component that way, as does Export, and saving it again from its project keeps the name.
+   */
+  async renameSavedComponent(id: string, digest: string, name: string): Promise<SavedRenameResult> {
+    try {
+      const r = await renameSaved(this.libraryRoot(), id, digest, name);
+      if (r.result === 'renamed') return { ok: true, name: r.card.name };
+      return { ok: false, changed: true, message: r.result === 'gone' ? 'That component is no longer in your library.' : 'It was saved again since Insert listed it. Rename it again to rename the newer copy.' };
+    } catch (e) {
+      return { ok: false, message: `It couldn’t be renamed: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * Save generation `digest` of a saved component as a package file another project can import (#2205): the file the
+   * library keeps for it, written where the chooser says unless `dest` is given.
+   */
+  async exportSavedComponent(id: string, digest: string, dest?: string): Promise<ComponentExportResult> {
+    const root = this.libraryRoot();
+    const listed = await findSaved(root, id);
+    const changed = { ok: false, changed: true, message: 'That component was removed from your library or saved again since Insert listed it. Export it again from the list as it is now.' };
+    if (!listed || listed.digest !== digest) return changed;
+    let file = dest;
+    if (!file) {
+      const r = await dialog.showSaveDialog(this.getWindow()!, {
+        title: `Export ${listed.name}`,
+        defaultPath: join(app.getPath('documents'), packageFileName(listed.name)),
+        filters: [{ name: 'SiteOrigin component', extensions: ['json'] }],
+        buttonLabel: 'Export',
+        properties: ['showOverwriteConfirmation', 'createDirectory']
+      });
+      if (r.canceled || !r.filePath) return { ok: false };
+      file = r.filePath;
+    }
+    // Never into the open project, outside its history, nor over the library's own files.
+    if (this.session && isInside(this.session.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
+    if (isInside(root, file)) return { ok: false, message: 'Choose a location outside your library’s folder.' };
+    try {
+      // The generation listed, read as it is now: one saved again or removed while the chooser was open is not written.
+      const bytes = await readRegularFile(savedPackagePath(root, listed), MAX_PACKAGE_BYTES).catch(() => null);
+      if (!bytes || sha(bytes).slice(0, 24) !== digest) return changed;
+      await atomicWrite(file, bytes);
+      return { ok: true, path: file };
+    } catch (e) {
+      return { ok: false, message: `“${listed.name}” was not exported: ${(e as Error).message}` };
     }
   }
 

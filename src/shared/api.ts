@@ -1398,12 +1398,14 @@ export interface FontFileData {
   coverage: FontCoverage | null;
 }
 
-/** A component saved as a package file (see exportComponent). */
+/** A component saved as a package file (see exportComponent, exportSavedComponent). */
 export interface ComponentExportResult {
   ok: boolean;
   path?: string;
   notes?: string[];
   message?: string;
+  /** A saved component's export: the library no longer has the copy listed, so Insert lists it again. */
+  changed?: boolean;
 }
 
 /** A component package imported (see importComponent), with the history entry that undoes it. */
@@ -1436,6 +1438,22 @@ export interface SavedComponent {
   savedAt: string;
   /** The name of the project it was saved from. */
   from?: string;
+  /** Its picture's token (see savedComponentThumb), once it has one: a new one with each save. */
+  thumb?: string;
+  /**
+   * The component of the project it was listed for that it was saved from, when that project is the one it came from
+   * and still has it: Update in library saves that component over this copy.
+   */
+  source?: string;
+}
+
+/** A saved component renamed in the library (see renameSavedComponent). */
+export interface SavedRenameResult {
+  ok: boolean;
+  name?: string;
+  /** The library no longer has the copy listed: Insert lists it again. */
+  changed?: boolean;
+  message?: string;
 }
 
 /** A component saved to the personal library (see saveComponentToLibrary). */
@@ -1445,6 +1463,8 @@ export interface SaveToLibraryResult {
   name?: string;
   /** It replaced the copy saved from the same component before. */
   replaced?: boolean;
+  /** An update of a listed copy the library no longer has (removed, or saved again): nothing was saved. */
+  changed?: boolean;
   /** What the saved copy leaves out (links to this site's pages, say). */
   notes?: string[];
   message?: string;
@@ -2098,10 +2118,19 @@ export interface BuilderApi {
      * is worked out for that project. Empty when that project is no longer open.
      */
     savedComponents(opening: string): Promise<SavedComponent[]>;
-    /** Save a project component of the project open as `opening` to the personal library, replacing its earlier copy. */
-    saveComponentToLibrary(definitionId: string, opening: string): Promise<SaveToLibraryResult>;
+    /**
+     * Save a project component of the project open as `opening` to the personal library, replacing its earlier copy.
+     * With `replaces` (Update in library), only while the library still has that copy (`changed` otherwise).
+     */
+    saveComponentToLibrary(definitionId: string, opening: string, replaces?: string): Promise<SaveToLibraryResult>;
     /** Take the saved copy `digest` of a component out of the personal library: `changed` when it was saved again since. */
     removeSavedComponent(id: string, digest: string): Promise<'removed' | 'changed' | 'gone'>;
+    /** A saved component's picture `thumb` (see SavedComponent), as a data URL, or null when there is none. */
+    savedComponentThumb(id: string, thumb: string): Promise<string | null>;
+    /** Rename the saved copy `digest` of a component in the personal library: `changed` when the library has another now. */
+    renameSavedComponent(id: string, digest: string, name: string): Promise<SavedRenameResult>;
+    /** Save the saved copy `digest` as a package file where the author chooses. Neither `ok` nor a message: the chooser was closed. */
+    exportSavedComponent(id: string, digest: string): Promise<ComponentExportResult>;
     /**
      * Insert a saved component into the project open as `opening`, still at `revision`, at `place`, going in as its
      * role: its package is imported and placed as one change, after the author says any code it brings may come in.

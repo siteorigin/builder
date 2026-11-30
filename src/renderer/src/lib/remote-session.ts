@@ -541,6 +541,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // so the page is opened unchecked, and one the host's preview did not have yet is loaded again on its next reload.
       previewRouteReady: async () => null,
       savedComponents: async () => [],
+      savedComponentThumb: async () => null,
       componentThumb: async () => ({ state: 'unavailable' as const }),
       prepareComponentPreview: async () => ({ ok: false as const, message: 'Component previews are the host’s in a live session.' }),
       releaseComponentPreview: async () => undefined,

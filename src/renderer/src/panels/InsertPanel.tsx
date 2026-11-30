@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Code, CornerDownRight, Check, Plus, SearchX, X, ArrowDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy } from 'lucide-react';
+import { Search, Code, CornerDownRight, Check, Plus, SearchX, X, ArrowDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
@@ -16,7 +16,7 @@ import { canDuplicate } from '../lib/duplicate-component';
 import { catalogueRole, elementWhere, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchItems } from '../lib/insert-search';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
-import { exportComponentFile, insertSaved, removeFromLibrary, saveToLibrary } from '../lib/saved-components';
+import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
 import { beginInsertDrag } from '../lib/insert-drag';
 import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
@@ -26,7 +26,7 @@ import { narrowLayout } from '../lib/layout';
 import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
 import { pageShowing, partName } from '@shared/page-shell';
 import { usePackPreview, usePreviewExtent } from '../components/PackPreview';
-import { ComponentThumb } from '../components/ComponentThumb';
+import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 
@@ -1759,13 +1759,26 @@ export function InsertPanel() {
     toast([`Imported ${r.name ?? 'the component'}.`, ...(r.notes ?? [])].join(' '), 'info', workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined);
   };
   // A saved component's own menu: where it came from, and taking it out of the library.
-  const savedItemsMenu = (c: SavedComponent): MenuItem[] => [
+  const savedItemsMenu = (c: SavedComponent): MenuItem[] => {
+    // The component of this project it was saved from (#2205), as the project has it now: one deleted since offers nothing.
+    const source = c.source ? st.components[c.source] : undefined;
+    const update = carriesAcross(source) && (dev || source.kind !== 'code') ? source : undefined;
+    return [
     { heading: c.name },
     ...(c.from ? [{ heading: `Saved from ${c.from}` }] : []),
     { label: 'Insert here', icon: <Plus />, onSelect: () => void add(byKey.get(`saved:${c.id}`)!, bodyRef.current?.querySelector<HTMLElement>(`.insert-tile[data-key="${CSS.escape(`saved:${c.id}`)}"]`) ?? undefined) },
+    { label: 'Rename', icon: <Pencil />, hint: 'In your library', onSelect: () => setState({ modal: { kind: 'rename-saved', id: c.id, digest: c.digest, name: c.name } }) },
+    ...(update ? [{ label: 'Update in library', icon: <RefreshCw />, hint: `From this project’s ${update.name}`, onSelect: () => void updateSaved(c, update.id) }] : []),
+    { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportSavedFile(c) },
     { separator: true },
     { label: 'Remove from library', icon: <Trash2 />, danger: true, hint: 'Projects keep their copies', onSelect: () => void removeSavedRow(c) }
-  ];
+    ];
+  };
+  // Checked again when chosen: the component may have been deleted, or turned into code, since the menu opened.
+  const updateSaved = (c: SavedComponent, definitionId: string) => {
+    const def = getState().snapshot?.state.components[definitionId];
+    if (carriesAcross(def) && (dev || def.kind !== 'code')) void updateInLibrary(c, def.id);
+  };
   const removeSavedRow = async (c: SavedComponent) => {
     forgetInsert();
     const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="saved"] .insert-tile.saved') ?? [])];
@@ -1987,6 +2000,18 @@ export function InsertPanel() {
   /** A saved component's mark: the library's, or code's, or just added. */
   const savedPic = (it: Item) => (
     <span className="insert-lib-pic saved" aria-hidden="true">
+      {it.saved && (
+        <SavedComponentThumb
+          id={it.saved.id}
+          thumb={it.saved.thumb}
+          active={open}
+          fallback={
+            <span className="saved-blank">
+              <Library />
+            </span>
+          }
+        />
+      )}
       <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`}>{justAdded(it) ? <Check /> : it.code ? <Code /> : <Library />}</span>
     </span>
   );
@@ -2039,7 +2064,7 @@ export function InsertPanel() {
           </button>
         )}
         aside={(it) => (
-          <button className="icon-btn insert-manage" {...menu.triggerProps(`saved-${it.key}`)} aria-label={`Manage saved ${it.name}`} title="Remove from your library" onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}>
+          <button className="icon-btn insert-manage" {...menu.triggerProps(`saved-${it.key}`)} aria-label={`Manage saved ${it.name}`} title="Rename, update, export, or remove from your library" onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}>
             <Ellipsis />
           </button>
         )}

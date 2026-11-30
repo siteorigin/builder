@@ -142,3 +142,43 @@ export function ComponentThumb({ definitionId, active, fallback }: { definitionI
     </span>
   );
 }
+
+/**
+ * Pictures of the personal library's components (#2205), each kept beside its card by main when it was saved, by
+ * `id.thumb`: a new save has a new token, so a picture is never asked for twice and never shown for another copy.
+ */
+const savedShown = new Map<string, string | null>();
+/** The most saved pictures kept here: far more than a library lists. */
+const SAVED_KEPT = 200;
+
+/** A saved component's picture in Insert, asked for once its tile is in view. The library's mark stands in until then, or without one. */
+export function SavedComponentThumb({ id, thumb, active, fallback }: { id: string; thumb: string | undefined; active: boolean; fallback: ReactNode }) {
+  const tile = useRef<HTMLSpanElement>(null);
+  const seen = useInView(tile);
+  const key = thumb ? `${id}.${thumb}` : null;
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!active || !seen || !key || !thumb || savedShown.has(key)) return;
+    let live = true;
+    api.project.savedComponentThumb(id, thumb).then(
+      (url) => {
+        if (savedShown.size >= SAVED_KEPT) savedShown.delete(savedShown.keys().next().value!);
+        // A miss is remembered too: the list names a new token once there is a picture to show.
+        savedShown.set(key, url);
+        if (live) redraw((n) => n + 1);
+      },
+      () => undefined
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, seen, key, id, thumb]);
+  const [broken, setBroken] = useState<string | null>(null);
+  const url = key ? (savedShown.get(key) ?? null) : null;
+  const shot = url && url !== broken ? url : null;
+  return (
+    <span ref={tile} className="insert-lib-thumb component-thumb saved-thumb" aria-hidden="true" data-saved-id={id} data-thumb={shot ? 'ready' : thumb ? 'pending' : 'none'}>
+      {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} /> : fallback}
+    </span>
+  );
+}

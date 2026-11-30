@@ -43,6 +43,31 @@ export async function saveToLibrary(def: Pick<ComponentDefinition, 'id' | 'name'
   return true;
 }
 
+/**
+ * Update in library (#2205): save the project component a saved copy came from over that copy, only while the library
+ * still has the copy the menu listed. A name given in the library stays.
+ */
+export async function updateInLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'name'>, definitionId: string): Promise<boolean> {
+  const opening = getState().snapshot?.workspaceKey;
+  if (!opening) return false;
+  const r: SaveToLibraryResult = await api.project.saveComponentToLibrary(definitionId, opening, entry.digest).catch((e: Error) => ({ ok: false, message: `${entry.name} couldn’t be updated in your library: ${e.message}` }));
+  libraryChanged();
+  if (!r.ok) {
+    if (r.message) toast(r.message, r.changed ? 'info' : 'error');
+    return false;
+  }
+  toast([`Updated ${r.name ?? entry.name} in your library from this project.`, ...(r.notes ?? [])].join(' '), 'info');
+  return true;
+}
+
+/** A saved component's package file, written where the author chooses (#2205): the copy the menu listed. */
+export async function exportSavedFile(entry: Pick<SavedComponent, 'id' | 'digest' | 'name'>): Promise<void> {
+  const r: ComponentExportResult = await api.project.exportSavedComponent(entry.id, entry.digest).catch((e: Error) => ({ ok: false, message: `${entry.name} couldn’t be exported: ${e.message}` }));
+  if (r.changed) libraryChanged();
+  if (r.ok) toast(`Exported ${entry.name}.`, 'info');
+  else if (r.message) toast(r.message, r.changed ? 'info' : 'error');
+}
+
 /** A package file another project can import: the chooser and the writing happen in the app. */
 export async function exportComponentFile(def: Pick<ComponentDefinition, 'id' | 'name'>): Promise<void> {
   const r: ComponentExportResult = await api.project.exportComponent(def.id).catch((e: Error) => ({ ok: false, message: `${def.name} couldn’t be exported: ${e.message}` }));
