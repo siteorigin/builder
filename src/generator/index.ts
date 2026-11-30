@@ -89,7 +89,7 @@ import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
-import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
+import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
@@ -4967,7 +4967,7 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
  * The routes of the old addresses that only send visitors on. A function of its own, as every derived value's working
  * out should be: one made inside a generator shares that call's scope, and the cache keeps it (cache.ts derived).
  */
-const redirectRouteIds = (state: ProjectState): string[] => liveRedirects(state).map((r) => routeId(r.from));
+const redirectRouteIds = (state: ProjectState): string[] => redirectPages(state).map((r) => routeId(r.from));
 /** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
 const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
 
@@ -5951,6 +5951,15 @@ export function draftOnlyComponents(state: ProjectState): ComponentDefinition[] 
   return [...placed(state)].filter((id) => !published.has(id)).map((id) => state.components[id]).filter((d) => d?.kind === 'managed');
 }
 
+/**
+ * The old addresses that have a page of their own to send visitors on: every one kept working but a file's
+ * ("/s/brochure.pdf", see isFileAddress). A page there would be a folder named as the file, which some systems merge
+ * with a page's folder spelled in other capitals, so the host's rules or the server hook alone send it on.
+ */
+export function redirectPages(state: ProjectState): LiveRedirect[] {
+  return liveRedirects(state).filter((r) => !isFileAddress(r.from));
+}
+
 export function redirectFile(from: string): string {
   return `src/routes/${routeDir(from)}/+page.svelte`;
 }
@@ -6545,6 +6554,14 @@ export { ${SITE_HANDLE} as handle } from './lib/siteorigin/runtime/${SITE_HANDLE
 ${handleError}`;
 }
 
+/** Each old file address kept working, as the server hook looks it up: its decoded path, then where it goes. */
+function fileRedirects(state: ProjectState): Array<[path: string, answer: [location: string, keepsQuery: boolean]]> {
+  const mount = siteMount(state.site);
+  return liveRedirects(state)
+    .filter((r) => isFileAddress(r.from))
+    .map((r) => [decodeURI(mount + routeUrl(r.from)), [nodeRedirectLocation(state, r.to), !isExternalRedirect(r.to)]]);
+}
+
 /**
  * The site's server hook, exported as SITE_HANDLE from RUNTIME_DIR/SITE_HANDLE_FILE: the generated src/hooks.server.js
  * runs it, and a project's own hook runs it beside its own with SvelteKit's sequence(). Hosts serve 404.html at
@@ -6558,6 +6575,9 @@ ${handleError}`;
  * instead, and its dir when that language runs the other way from the site's. The hook carries its own list of
  * languages, so it never depends on another generated file for them. A site in one language has the not-found part
  * alone.
+ *
+ * While the site keeps a file's old address (isFileAddress), the hook also answers it with a permanent redirect (HTTP
+ * 301), as a Node.js server needs: it has no page to send visitors on from.
  */
 export function generateSiteHandle(state: ProjectState): string {
   const usage = `// src/hooks.server.js runs it; a server hook of the project's own (src/hooks.server.ts) runs it beside its own:
@@ -6581,16 +6601,52 @@ const preload = ({ type, filename }) => type === 'js' || type === 'css' || (type
     : '';
   const plain = fonts.length ? 'resolve(event, { preload })' : 'resolve(event)';
   const withPreload = fonts.length ? 'preload, ' : '';
-  const imports = `import { building } from '$app/env';
+  // A file's old address has no page: the hook is what sends it on, where no host rule did first.
+  const moved = derived(state, 'fileRedirects', fileRedirects);
+  const redirects = moved.length
+    ? `
+/**
+ * Old addresses of files, as a browser's path reads once decoded: where each goes, and whether the query goes along.
+ * Each is matched exactly, capitals included.
+ */
+const FILES = new Map(${js(moved)});
+
+/**
+ * The answer to a request for one of those, or null for any other. While the site is built, a link to one is given an
+ * empty answer, which writes no file: the host's rules (or this hook, on a Node.js server) send it on. The development
+ * server answers as it does any address without a page.
+ */
+function fileRedirect(event) {
+	if (dev || (event.request.method !== 'GET' && event.request.method !== 'HEAD')) return null;
+	let path = event.url.pathname;
+	try {
+		path = decodeURI(path);
+	} catch {
+		// A path that does not decode is none of these.
+	}
+	const found = FILES.get(path);
+	if (!found) return null;
+	if (building) return new Response(null, { status: 204 });
+	const [location, keepsQuery] = found;
+	return new Response(null, { status: 301, headers: { location: keepsQuery ? location + event.url.search : location } });
+}
+`
+    : '';
+  const answerFiles = moved.length
+    ? `	const moved = fileRedirect(event);
+	if (moved) return moved;
+`
+    : '';
+  const imports = `import { ${moved.length ? 'building, dev' : 'building'} } from '$app/env';
 import { publishNotFound } from './not-found.js';
 `;
   if (!languagesByRoute(state).length)
     return `// Generated by SiteOrigin Builder. Makes 404.html, the not-found page, work at any missing address.
 ${usage}
 ${imports}
-${sections}${preload}
+${sections}${preload}${redirects}
 export function ${SITE_HANDLE}({ event, resolve }) {
-	if (!building || event.route.id !== ${js(NOT_FOUND_ROUTE)}) return ${plain};
+${answerFiles}	if (!building || event.route.id !== ${js(NOT_FOUND_ROUTE)}) return ${plain};
 	const path = event.url.pathname;
 	const base = path.endsWith(${js(NOT_FOUND_ROUTE)}) ? path.slice(0, -${NOT_FOUND_ROUTE.length}) : '';
 	return resolve(event, { ${withPreload}transformPageChunk: ({ html }) => publishNotFound(html, base, SECTIONS) });
@@ -6632,9 +6688,9 @@ function withLanguage(html, values) {
 	});
 	return start + html.slice(65536);
 }
-
+${redirects}
 export function ${SITE_HANDLE}({ event, resolve }) {
-	const id = event.route.id;
+${answerFiles}	const id = event.route.id;
 	const notFound = building && id === ${js(NOT_FOUND_ROUTE)};
 	const lang = id && Object.hasOwn(LANGUAGES, id) ? LANGUAGES[id] : null;
 	if (!notFound && !lang) return ${plain};
@@ -6868,7 +6924,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
     files.set(entryFile(route), file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)));
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
-  for (const { from, to, page, entry } of liveRedirects(state)) {
+  for (const { from, to, page, entry } of redirectPages(state)) {
     if (page) files.set(redirectFile(from), file(`redirect:${page.id}:${from}`, (s) => generateRedirect(s, from, s.pages[page.id])));
     else if (entry) {
       const cid = entry.collection.settings.id;
@@ -6892,7 +6948,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // generateRedirectModule); a static host reads the same moves from its rules (./host-redirects). Not where an
   // archive page took the address over.
   if (runsOnNode(state.site))
-    for (const { from, to } of liveRedirects(state)) if (!archived.has(redirectFile(from))) files.set(redirectModuleFile(from), file(`redirect-module:${from}:${to}`, (s) => generateRedirectModule(s, from, to)));
+    for (const { from, to } of redirectPages(state)) if (!archived.has(redirectFile(from))) files.set(redirectModuleFile(from), file(`redirect-module:${from}:${to}`, (s) => generateRedirectModule(s, from, to)));
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
   // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.

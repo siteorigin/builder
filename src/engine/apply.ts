@@ -42,7 +42,7 @@ import { moveImageFocus } from './focus-remap';
 import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
-import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
+import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -66,7 +66,7 @@ import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
-import { externalRedirectProblem, isExternalRedirect, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
+import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
 import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
@@ -1204,8 +1204,14 @@ function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean
   return normalizeRoute(text, opts);
 }
 
-/** The old address the author typed for a redirect: as typedSitePath, but with no letter spelled out (see normalizeRoute). */
-const typedOldPath = (input: string) => typedSitePath(input, 'The old address', { oldAddress: true });
+/**
+ * The old address the author typed for a redirect: as typedSitePath, but with no letter spelled out (see
+ * normalizeRoute). A file's ("/s/Brochure.pdf") is kept as typed (see normalizeFileAddress).
+ */
+function typedOldPath(input: string): string {
+  const route = typedSitePath(input, 'The old address', { oldAddress: true });
+  return normalizeFileAddress(input) ?? route;
+}
 
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
@@ -1261,6 +1267,8 @@ function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   // Imported category aliases within their own archive folder can use paths the collection never generates.
   const ownedAlias = owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  const asset = libraryFileAt(state, from);
+  if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from)) fail(`${from} already sends visitors on. Change where it goes instead.`);
   const target = redirectTarget(state, op, from);
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),

@@ -18,7 +18,7 @@ import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isCollectionLoop, conditionRef, is
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { validateRoute } from '@shared/routes';
-import { loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
@@ -305,6 +305,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     const { from, pageId, entryId, to } = record;
     const err = redirectSourceProblem(from);
     if (err) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `Old address ${from}: ${err}` });
+    const asset = libraryFileAt(state, from);
+    if (asset) out.push({ severity: 'warning', code: 'REDIRECT_SHADOWED', message: `The old address ${from} is the address of “${asset.name}” in Assets, so visitors get that file and the redirect is left out. Remove the redirect in Site settings, under Redirects, or the file.`, site: redirectPlace(from) });
     if (typeof pageId === 'string' && !Object.hasOwn(state.pages, pageId)) out.push({ severity: 'error', code: 'REDIRECT_TARGET', message: `The old address ${from} goes to a page that no longer exists.` });
     if (typeof entryId === 'string' && !findEntry(state, entryId)) out.push({ severity: 'error', code: 'REDIRECT_TARGET', message: `The old address ${from} goes to a collection entry that no longer exists.` });
     const toErr = to === undefined ? null : redirectTargetProblem(to);

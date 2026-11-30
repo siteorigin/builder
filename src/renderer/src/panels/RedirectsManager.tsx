@@ -34,6 +34,10 @@ interface Draft {
   opened: number;
 }
 
+/** What the old address field says about a file's address, which has no page to send visitors on from. */
+const FILE_HINT_HOST = 'An old file, such as /brochure.pdf, is matched exactly as typed. Only your host’s redirect rules send it on, so a host that reads none (such as GitHub Pages) can’t.';
+const FILE_HINT_NODE = 'An old file, such as /brochure.pdf, is matched exactly as typed.';
+
 /**
  * Where a redirect sends visitors, in words, with whether it ends at a draft the website leaves out: followed to its
  * end (`live`), so an address, or a chain, that reaches a draft says so too.
@@ -146,8 +150,8 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
       }}
     >
       {draft.from === null && (
-        <Field label="Old address" error={error?.field === 'from' ? error.message : undefined}>
-          <input id={`${uid}-from`} className="input" value={draft.typed} placeholder="/old-services/" autoFocus onChange={(e) => (setError(null), setDraft({ ...draft, typed: e.target.value }))} />
+        <Field label="Old address" info={runsOnNode(state.site) ? FILE_HINT_NODE : FILE_HINT_HOST} error={error?.field === 'from' ? error.message : undefined}>
+          <input id={`${uid}-from`} className="input" value={draft.typed} placeholder="/old-services/ or /about.html" autoFocus onChange={(e) => (setError(null), setDraft({ ...draft, typed: e.target.value }))} />
         </Field>
       )}
       <div className="so-redirect-kinds">

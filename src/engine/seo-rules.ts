@@ -21,7 +21,7 @@ import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
-import { ownSiteAddress, showsEntryText, type SiteLink } from '@generator/checks';
+import { ownSiteAddress, redirectKey, showsEntryText, type SiteLink } from '@generator/checks';
 import { isLibraryImage } from '@generator/seo-graph';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
@@ -385,7 +385,7 @@ const brokenOwnLinks: SeoAuditRule = {
     for (const e of siteEntries(state)) answered.add(e.route.toLowerCase());
     for (const p of archivePages(publishedState(state))) answered.add(p.route.toLowerCase());
     // An old address answers only while it leads somewhere (a draft included, which the export already stops at).
-    for (const r of liveRedirects(state)) answered.add(r.from.toLowerCase());
+    for (const r of liveRedirects(state)) answered.add(redirectKey(r.from));
     const broken = new Map<string, SiteLink[]>();
     for (const { l, at } of own) {
       const last = at.route.slice(0, -1).split('/').pop() ?? '';
@@ -816,7 +816,7 @@ const canonicalOverrides: SeoAuditRule = {
       const at = new Map<string, boolean>();
       for (const d of documents) at.set(d.route.toLowerCase(), d.noindex);
       for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), archiveNoindex(live, p));
-      const kept = new Map(liveRedirects(live).map((r) => [r.from.toLowerCase(), r.to.toLowerCase()]));
+      const kept = new Map(liveRedirects(live).map((r) => [redirectKey(r.from), r.to.toLowerCase()]));
       const drafts = new Set<string>();
       for (const p of Object.values(state.pages)) if (typeof p.route === 'string' && p.draft === true && p.id !== state.site.homePageId) drafts.add(p.route.toLowerCase());
       for (const e of siteEntries(state)) if (isDraftEntry(e.entry)) drafts.add(e.route.toLowerCase());
@@ -925,7 +925,7 @@ const collectionArchives: SeoAuditRule = {
       const entries = siteEntries(live);
       const entryCollection = new Map(entries.map((e) => [e.entry.id, e.collection.settings.id]));
       const routeCollection = new Map<string, string>([...entries.map((e) => [e.route.toLowerCase(), e.collection.settings.id] as const), ...pages.map((p) => [p.route.toLowerCase(), p.collectionId] as const)]);
-      const kept = new Map(liveRedirects(live).map((r) => [r.from.toLowerCase(), r.to.toLowerCase()]));
+      const kept = new Map(liveRedirects(live).map((r) => [redirectKey(r.from), r.to.toLowerCase()]));
       const found = new Set<string>();
       // The shared header and footer bring visitors in from wherever else they show: a page that shows them, or another
       // collection's pages.

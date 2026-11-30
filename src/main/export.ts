@@ -30,6 +30,7 @@ import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
+import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
@@ -1665,12 +1666,37 @@ export function isPlainFile(path: string): boolean {
   }
 }
 
+/** Whether every part of `file` below `root` is there under exactly that name, as a disk that ignores case would not say. */
+export function spelledExactly(root: string, file: string): boolean {
+  let at = root;
+  for (const part of file.slice(root.length + 1).split(sep)) {
+    try {
+      if (!readdirSync(at).includes(part)) return false;
+    } catch {
+      return false;
+    }
+    at = join(at, part);
+  }
+  return true;
+}
+
+/**
+ * The file a website has at a file's old address (isFileAddress), under one of the folders `roots` it is served from,
+ * or null: the address itself, or an index.html in a folder of that name. Spelled exactly, as hosts and adapter-node
+ * match it. It would answer in place of the redirect.
+ */
+export function fileAtAddress(roots: readonly string[], address: string): string | null {
+  return roots.flatMap((root) => [join(root, address), join(root, address, 'index.html')].filter((f) => isPlainFile(f) && spelledExactly(root, f)))[0] ?? null;
+}
+
 export function withheldStaticFiles(dir: string, state: ProjectState): Array<{ file: string; route: string; draft: string; markdown?: true }> {
   const live = publishedState(state);
   if (live === state) return [];
   const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
   for (const { route, draft } of withheldRoutes(state, live)) {
-    for (const file of [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`]) if (existsSync(join(dir, file))) out.push({ file, route, draft });
+    // A file's address has no slash after it: the file itself, or the page of a folder of that name.
+    const files = isFileAddress(route) ? [`static${route}`, `static${route}/index.html`] : [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`];
+    for (const file of files) if (isPlainFile(join(dir, file))) out.push({ file, route, draft });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
     if (isPlainFile(join(dir, copy))) out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
@@ -2161,7 +2187,7 @@ On a site with Home in more than one language, the page reads in the language of
 
 ### Redirects
 
-When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. A site with no old addresses has no redirect rules, so there is nothing more to set up.
+When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`) has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
 
 ${README_HOSTS[host].redirects}
 

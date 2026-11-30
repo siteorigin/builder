@@ -25,6 +25,7 @@ import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types'
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
+import { redirectKey } from '@generator/checks';
 import { defFile, publishedState, webMcpFormFile } from '@generator/index';
 import { redirectHost } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
@@ -393,7 +394,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
     answering.set(url, [...(answering.get(url) ?? []), f]);
   }
   for (const { route, draft, answered } of withheldRoutes(state, live)) {
-    const file = (answering.get(route.toLowerCase()) ?? []).find((f) => !answered || !owned.has(f));
+    const file = (answering.get(redirectKey(route)) ?? []).find((f) => !answered || !owned.has(f));
     if (file) return stop(`${file} answers at ${route}, the address of the draft ${draft}, so publishing the website would publish it there. Remove or move the file, then prepare the publication again.`);
   }
   // Nor may a layout of the author's own show around the website's page at such an address.

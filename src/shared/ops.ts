@@ -960,7 +960,7 @@ export const OPERATION_SCHEMAS = {
   'redirect.add': z
     .object({
       type: z.literal('redirect.add'),
-      from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/".'),
+      from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
       ...REDIRECT_TARGET,
       archiveOf: z
         .string()

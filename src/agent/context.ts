@@ -26,7 +26,7 @@ import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
-import { loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
 import { redirectHost } from '@generator/host-redirects';
 import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
@@ -301,7 +301,9 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
     const bad = redirectSourceProblem(rule.from);
     const inactive = bad
       ? `not an old address the website can keep: ${bad}`
-      : pageAt.has(key)
+      : libraryFileAt(state, rule.from)
+        ? 'a file in Assets has this address, so visitors get the file'
+        : pageAt.has(key)
         ? 'a page has this address now, so visitors get the page'
         : entryAt.has(key)
           ? isDraftEntry(entryAt.get(key)!.entry)
