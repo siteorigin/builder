@@ -6,6 +6,9 @@
  * The writer's own DOM is the draft: the controller never writes to it, so a save landing, a project change elsewhere
  * or a composition (IME) in progress never moves the caret or loses a character. It reads the DOM only when it saves,
  * and never in the middle of a composition.
+ *
+ * Steps ended while a save is on its way (formatting commands, each one undo step before and one after) wait for it,
+ * and then go together in one save with the text as it is now, each still a step of its own (#2222).
  */
 import type { RichText } from '@shared/types';
 import type { PostRef } from './posts';
@@ -17,7 +20,8 @@ export type DraftSaveOutcome =
   | { kind: 'changed' }
   | { kind: 'gone' }
   | { kind: 'closed' }
-  | { kind: 'failed'; message?: string };
+  /** `refused`: the text itself was turned down (not valid), before any of it was saved. */
+  | { kind: 'failed'; message?: string; refused?: boolean };
 
 /** What stops the text from being saved, until it is dealt with. */
 export type DraftProblem =
@@ -34,10 +38,11 @@ export interface PostDraftDeps {
   /** The text as the writer shows it now. */
   read: () => RichText;
   /**
-   * Save `body` to the post, checked against what the writer last had from the project. `step` names the undo step it
-   * belongs to: saves of the same step join one step of the project's history, a new step starts another.
+   * Save `steps` to the post in order, in one go, checked against what the writer last had from the project: all of them
+   * or none. Each `step` names the undo step its body belongs to: bodies of the same step join one step of the project's
+   * history, as saves of it do, and a new step starts another.
    */
-  save: (body: RichText, step: number) => Promise<DraftSaveOutcome>;
+  save: (steps: Array<{ body: RichText; step: number }>) => Promise<DraftSaveOutcome>;
   /** Hears when the text becomes unsaved or saved, and every change of problem. */
   onChange?: (state: { dirty: boolean; saving: boolean; problem: DraftProblem | null }) => void;
   /** How long typing pauses before the text is saved. */
@@ -68,6 +73,8 @@ export class PostDraft {
   private stepNow = 0;
   /** Text read at a step's end (a formatting command), saved in order before the text as it is now. */
   private queued: Array<{ body: RichText; step: number; gen: number }> = [];
+  /** A save of several steps was refused: they go one at a time until one lands, so those before the refused one do. */
+  private single = false;
   /** Bumped by reset: a save that was on its way before it answers for text the writer no longer shows. */
   private epoch = 0;
   /** The post is not in the project (see markGone): whatever a save on its way answers, that is the problem. */
@@ -94,18 +101,19 @@ export class PostDraft {
   /**
    * End the undo step here: the text as it is now is saved as that step, before anything typed after it, which starts
    * the next. A formatting command calls it before it changes the text (`changed` false: the typing so far) and after
-   * (`changed` true: the command's own step). Never in the middle of a composition.
+   * (`changed` true: the command's own step). Never in the middle of a composition. `flush` false leaves the step to
+   * be saved with the next (the command's own step, a moment later): the two go in one save.
    */
-  checkpoint(changed: boolean): void {
+  checkpoint(changed: boolean, flush = true): void {
     if (this.closed || this.composing) return;
     // A command that corrects refused text (a picture removed) replaces the refused steps, as typing does.
-    if (changed && this.problemNow?.kind === 'failed') this.queued = [];
+    if (changed && this.problemNow?.kind === 'failed') this.dropQueued();
     if (changed) this.gen++;
     if (this.gen !== this.saved && !this.queued.some((q) => q.gen === this.gen)) this.queued.push({ body: this.deps.read(), step: this.stepNow, gen: this.gen });
     this.stepNow++;
     if (this.problemNow?.kind === 'failed') this.problemNow = null;
     this.emit();
-    if (this.queued.length) void this.flush();
+    if (flush && this.queued.length) void this.flush();
   }
 
   /** The author changed the text: unsaved now, saved after a pause (never while composing). */
@@ -116,7 +124,7 @@ export class PostDraft {
     // Steps ended before it hold the refused text, so the corrected text takes their place.
     if (this.problemNow?.kind === 'failed') {
       this.problemNow = null;
-      this.queued = [];
+      this.dropQueued();
     }
     this.emit();
     if (!this.composing) this.schedule();
@@ -184,7 +192,7 @@ export class PostDraft {
   reset(): void {
     this.cancelTimer();
     this.epoch++;
-    this.queued = [];
+    this.dropQueued();
     this.stepNow++;
     this.saved = this.gen;
     this.problemNow = null;
@@ -200,16 +208,26 @@ export class PostDraft {
   private async drain(): Promise<boolean> {
     while (this.dirty && !this.closed) {
       if (this.problemNow && this.problemNow.kind !== 'failed' && this.problemNow.kind !== 'busy') return false;
-      // A step ended earlier goes first, as it was read then; otherwise the text as it is now.
-      const item = this.queued[0];
-      if (!item && this.composing) return false;
-      const gen = item?.gen ?? this.gen;
+      // The steps ended earlier go first, each as it was read then, then the text as it is now when anything was typed
+      // after them (never in the middle of a composition): all in one save. After a refusal, one at a time.
+      const items = this.single ? this.queued.slice(0, 1) : [...this.queued];
+      const last = items.at(-1);
+      const live = (!this.single || !items.length) && !this.composing && this.gen !== (last?.gen ?? this.saved);
+      // Only text being composed is left: saved once the composition ends, together again, and nothing is saving now.
+      if (!items.length && !live) {
+        this.single = false;
+        this.emit();
+        return false;
+      }
+      const steps = items.map(({ body, step }) => ({ body, step }));
+      if (live) steps.push({ body: this.deps.read(), step: this.stepNow });
+      const gen = live ? this.gen : last!.gen;
       const epoch = this.epoch;
       let outcome: DraftSaveOutcome;
       this.savingNow = true;
       this.emit();
       try {
-        outcome = await this.deps.save(item?.body ?? this.deps.read(), item?.step ?? this.stepNow);
+        outcome = await this.deps.save(steps);
       } catch (e) {
         outcome = { kind: 'failed', message: e instanceof Error ? e.message : undefined };
       } finally {
@@ -219,9 +237,12 @@ export class PostDraft {
       if (this.closed) return false;
       if (epoch !== this.epoch) continue;
       if (outcome.kind === 'applied' || outcome.kind === 'unchanged') {
-        // Only what was read is saved: text typed while it was on its way goes in the next turn of the loop.
-        if (item && this.queued[0] === item) this.queued.shift();
+        // Only what was read is saved: text typed while it was on its way goes in the next turn of the loop. A step ended
+        // while this was on its way, with nothing typed since it was read, is what was saved.
         this.saved = Math.max(this.saved, gen);
+        this.queued = this.queued.filter((q) => !items.includes(q) && q.gen > this.saved);
+        // One at a time until the steps refused together are through.
+        if (!this.queued.length) this.single = false;
         this.problemNow = null;
         this.emit();
         continue;
@@ -230,12 +251,18 @@ export class PostDraft {
         this.close();
         return false;
       }
+      // Several steps refused together, none of them saved: each goes alone, so the ones before the refused one are saved
+      // as they were. A save that failed otherwise may have landed after all, and is never sent again in pieces.
+      if (outcome.kind === 'failed' && outcome.refused && steps.length > 1) {
+        this.single = true;
+        continue;
+      }
       // Refused, with newer text behind it (typed while it was on its way): that text is what goes now.
-      if (outcome.kind === 'failed' && item && this.queued[0] === item && this.gen !== item.gen) {
+      if (outcome.kind === 'failed' && last && !live && this.queued[0] === last && this.gen !== last.gen) {
         this.queued.shift();
         continue;
       }
-      this.problemNow = this.absent ? { kind: 'gone' } : (outcome as DraftProblem);
+      this.problemNow = this.absent ? { kind: 'gone' } : outcome.kind === 'failed' ? { kind: 'failed', message: outcome.message } : (outcome as DraftProblem);
       this.emit();
       return false;
     }
@@ -243,6 +270,12 @@ export class PostDraft {
     if (!this.dirty) this.cancelTimer();
     this.emit();
     return !this.dirty;
+  }
+
+  /** The steps ended and not saved are dropped (the text they held is replaced): what is saved next goes together. */
+  private dropQueued(): void {
+    this.queued = [];
+    this.single = false;
   }
 
   private schedule(): void {

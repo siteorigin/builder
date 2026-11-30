@@ -99,6 +99,100 @@ describe('collections on disk', () => {
     expect(Object.keys(s.state.collections.projects.entries)).toEqual(['en_hall']);
   });
 
+  it('saves several steps of an entry’s text in one save, each a step of its own that Undo and Redo walk one at a time (#2222)', async () => {
+    const { dir, s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    const text = (body: string[]): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
+    const saved = () => JSON.stringify(read(dir, `${POSTS}/entries/en_spring.json`).body);
+    const original = saved();
+    const rows = s.historyInfo().entries.length;
+    const revision = s.revision;
+    let saves = 0;
+    s.on('changed', () => saves++);
+    // Typing, a command's own step, and the typing after it, in one save.
+    await ok(s.apply({ operations: [text(['Twenty new makers.']), text(['Twenty new **makers**, bold.']), text(['Twenty new **makers**, bold. And more.'])], expectedRevision: revision }, { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }));
+    expect(saves).toBe(1);
+    expect(s.revision).toBe(revision + 1);
+    expect(s.historyInfo().entries.length).toBe(rows + 3);
+    const last = saved();
+    // Each step back, one at a time, to the text before the save; then forward again.
+    const shown: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await ok(s.undo());
+      shown.push(saved());
+    }
+    expect(shown.at(-1)).toBe(original);
+    expect(new Set([last, ...shown]).size).toBe(4);
+    await ok(s.redo());
+    await ok(s.redo());
+    await ok(s.redo());
+    expect(saved()).toBe(last);
+    // Read again from disk, the steps are all there to undo.
+    await s.close();
+    open.splice(open.indexOf(s), 1);
+    const again = await ProjectSession.open(dir, 'again');
+    open.push(again);
+    expect(again.historyInfo().entries.length).toBe(rows + 3);
+    await ok(again.undo());
+    expect(saved()).toBe(shown[0]);
+  });
+
+  it('records a step a later step of the same save puts back, and joins a first step to the step it carries on (#2222)', async () => {
+    const { dir, s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    const text = (body: string[]): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
+    const saved = () => JSON.stringify(read(dir, `${POSTS}/entries/en_spring.json`).body);
+    const original = saved();
+    await ok(s.apply({ operations: [text(['Typing'])] }, { label: 'Edit post text', coalesceKey: 'post-text:en_spring:1:0' }));
+    const rows = s.historyInfo().entries.length;
+    // The typing goes on in the same step, then a command bolds it and another takes the bold off again: two steps more.
+    await ok(s.apply({ operations: [text(['Typing on']), text(['**Typing on**']), text(['Typing on'])], expectedRevision: s.revision }, { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }));
+    expect(s.historyInfo().entries.length).toBe(rows + 2);
+    const after = saved();
+    await ok(s.undo());
+    expect(saved()).toContain('"strong":true');
+    await ok(s.undo());
+    expect(saved()).toBe(after);
+    // The typing before the save and the typing it carried on are one step.
+    await ok(s.undo());
+    expect(saved()).toBe(original);
+  });
+
+  it('records steps that leave the text as it was, writing it again as it is (#2222)', async () => {
+    const { dir, s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    const text = (body: string[]): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
+    const file = join(dir, `${POSTS}/entries/en_spring.json`);
+    const before = readFileSync(file, 'utf8');
+    const rows = s.historyInfo().entries.length;
+    // Bold on, then off again: two steps, and the text as it was.
+    await ok(s.apply({ operations: [text(['**Twenty new makers.**']), text(['Twenty new **makers**.'])], expectedRevision: s.revision }, { label: 'Edit post text', steps: ['k1', 'k2'] }));
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(s.historyInfo().entries.length).toBe(rows + 2);
+    expect(new Set(s.historyInfo().entries.map((e) => e.id)).size).toBe(s.historyInfo().entries.length);
+    await ok(s.undo());
+    expect(readFileSync(file, 'utf8')).not.toBe(before);
+    await ok(s.undo());
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('refuses steps that are not entries’ fields, that do not match the batch, or that were not checked at a revision (#2222)', async () => {
+    const { s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    const text = (body: string[]): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
+    const before = { revision: s.revision, history: s.historyInfo() };
+    const refused = async (p: Promise<{ ok: boolean; error?: { code: string } }>) => expect((await p).error?.code).toBe('INVALID_ARGUMENT');
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])] }, { label: 'Edit', steps: ['a', 'b'] }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a'] }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', ''] }));
+    await refused(s.apply({ operations: [text(['One']), { type: 'site.update', name: 'Two' }], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'] }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], source: 'ai' }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], history: false }));
+    await refused(s.apply({ operations: [text(['One']), text(['Two']), text(['Three'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', , 'c'] as string[] }));
+    await refused(s.apply({ operations: [], expectedRevision: s.revision }, { label: 'Edit', steps: [] }));
+    expect({ revision: s.revision, history: s.historyInfo() }).toEqual(before);
+  });
+
   it('renames a category across its settings, its posts and a list of posts on a page as one step, undone and redone together (#396)', async () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: [...blog, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' }] }, { label: 'Start the blog' }));

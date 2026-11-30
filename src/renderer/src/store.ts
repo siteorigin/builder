@@ -1447,9 +1447,10 @@ export async function applyOps(operations: EditOperation[], label: string, coale
  * `replanStale`: an edit planned against `expectedRevision` that finds the project has moved on is answered quietly,
  * with the refusal itself (`ok: false`), for the caller to plan again against the project's own copy.
  */
-export async function commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts: { replanStale?: boolean } = {}): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+export async function commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts: { replanStale?: boolean; steps?: string[] } = {}): Promise<(ApplyResult & { workspaceKey: string }) | null> {
   // Asked for earlier and checked before it is applied (commitIfUnchanged), whose caller follows it until it lands.
-  if (checked) return applyChecked(checked, operations, label, coalesceKey, expectedRevision);
+  // Only such an edit is saved as steps (`steps`, one History step per operation: BuilderApi.project.apply).
+  if (checked) return applyChecked(checked, operations, label, opts.steps ? { steps: opts.steps } : { coalesceKey }, expectedRevision);
   // Followed until it lands, so saving and leaving the project wait for it and hear if it failed.
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
@@ -2107,7 +2108,8 @@ export type CheckedOutcome =
   | { kind: 'busy'; message?: string }
   /** The project it was asked for in is no longer open. */
   | { kind: 'closed' }
-  | { kind: 'failed'; message: string };
+  /** Not saved. `refused`: the project turned the change itself down (it is not valid), before saving any of it. */
+  | { kind: 'failed'; message: string; refused?: true };
 
 interface CheckedCommit {
   base: ProjectSnapshot;
@@ -2141,15 +2143,15 @@ export function commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, 
   return c.outcome ?? Promise.resolve({ kind: 'failed', message: 'That change could not be made.' });
 }
 
-function applyChecked(c: CheckedCommit, operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+function applyChecked(c: CheckedCommit, operations: EditOperation[], label: string, history: { coalesceKey?: string; steps?: string[] }, expectedRevision?: number): Promise<(ApplyResult & { workspaceKey: string }) | null> {
   // One edit per commit: a second one is never applied, checked or not.
   if (c.outcome) return Promise.resolve(null);
   let result: (ApplyResult & { workspaceKey: string }) | null = null;
-  c.outcome = checkAndApply(c, operations, label, coalesceKey, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
+  c.outcome = checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
   return c.outcome.then(() => result);
 }
 
-async function checkAndApply(c: CheckedCommit, operations: EditOperation[], label: string, coalesceKey: string | undefined, expectedRevision: number | undefined, done: (result: ApplyResult) => void): Promise<CheckedOutcome> {
+async function checkAndApply(c: CheckedCommit, operations: EditOperation[], label: string, history: { coalesceKey?: string; steps?: string[] }, expectedRevision: number | undefined, done: (result: ApplyResult) => void): Promise<CheckedOutcome> {
   const { base } = c;
   const reads = readFields(base.state, operations);
   if (!reads || reads.some((r) => !r.found)) return { kind: 'failed', message: 'That change could not be checked.' };
@@ -2174,13 +2176,13 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
     // Nothing is written to refuse a check made on a copy that is behind, so it is made on the project's own.
     if (!refusal && c.checkOnly && fresh) return { kind: 'unchanged', where };
     if (!refusal && !c.checkOnly) {
-      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, coalesceKey, opening: base.workspaceKey }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
+      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
       if (r.ok) {
         done(r);
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };
-      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: refusalNote(r.error, 'That change could not be applied.') };
+      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: refusalNote(r.error, 'That change could not be applied.'), ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {}) };
     }
     try {
       snap = await api.project.snapshot();

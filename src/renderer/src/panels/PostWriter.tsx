@@ -62,7 +62,7 @@ function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
     case 'closed':
       return { kind: 'closed' };
     default:
-      return { kind: 'failed', message: 'message' in o ? o.message : undefined };
+      return { kind: 'failed', message: 'message' in o ? o.message : undefined, ...(o.kind === 'failed' && o.refused ? { refused: true } : {}) };
   }
 }
 
@@ -377,22 +377,28 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           const el = root.current ?? rootEl.current;
           return el ? readArticle(el, getState().snapshot?.state ?? state) : agreed.current;
         },
-        save: async (read, step) => {
+        save: async (steps) => {
           const from = checkedBase();
           if (!from) return { kind: 'closed' };
           // Sent as the project stores it (a link's address trimmed, say), so the writer's own save never later looks
-          // like a change made somewhere else; text the project would refuse is said here, and kept.
-          let body: RichText;
+          // like a change made somewhere else; text the project would refuse is said here, and kept. Several steps go
+          // together or not at all: the draft then saves them one at a time, to say which was refused.
+          const bodies: RichText[] = [];
           try {
-            body = normalizeRichText(read, from.state, 'The post’s text', undefined, { entries: true });
+            for (const { body } of steps) bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { entries: true }));
           } catch (e) {
-            return { kind: 'failed', message: e instanceof EngineError ? e.message.replace(/^The post’s text: /, '') : undefined };
+            return { kind: 'failed', message: e instanceof EngineError ? e.message.replace(/^The post’s text: /, '') : undefined, refused: true };
           }
+          const body = bodies.at(-1)!;
           let committed: Promise<unknown> = Promise.resolve();
-          // One writer's steps are its own: a post opened again starts steps no earlier writer's typing joins.
-          const outcome = commitIfUnchanged(from, () => (committed = commitOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, body }], `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`, `post-text:${post.entryId}:${instance.current}:${step}`)));
-          // Followed as a save in flight: Save and leaving the project wait for it.
-          trackApply(outcome.then((o) => (o.kind === 'applied' || o.kind === 'unchanged' ? { ok: true } : { ok: false, message: o.kind === 'failed' ? o.message : undefined })));
+          // One writer's steps are its own: a post opened again starts steps no earlier writer's typing joins. Each step
+          // is one of the project's History, all saved at once (#2222).
+          const operations = bodies.map((b) => ({ type: 'entry.update' as const, collectionId: post.collectionId, entryId: post.entryId, body: b }));
+          const keys = steps.map(({ step }) => `post-text:${post.entryId}:${instance.current}:${step}`);
+          const outcome = commitIfUnchanged(from, () => (committed = commitOps(operations, `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})));
+          // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
+          // saved again one at a time, which says which one could not be.
+          trackApply(outcome.then((o) => (o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1) ? { ok: true } : { ok: false, message: o.kind === 'failed' ? o.message : undefined })));
           const o = await outcome;
           await committed.catch(() => undefined);
           if (o.kind === 'applied') agreed.current = body;
@@ -624,9 +630,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // A deleted entry's text is only kept to copy: nothing changes it.
     if (!el || draft.isComposing || unreadable || draft.problem?.kind === 'gone' || isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return;
     if (!el.contains(document.getSelection()?.anchorNode ?? null)) el.focus();
-    draft.checkpoint(false);
-    run();
-    draft.checkpoint(true);
+    // The typing before it is saved with the command's own step, in one save (#2222).
+    draft.checkpoint(false, false);
+    try {
+      run();
+    } finally {
+      draft.checkpoint(true);
+    }
   };
   commandRef.current = command;
   /**

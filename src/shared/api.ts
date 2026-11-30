@@ -1962,8 +1962,12 @@ export interface BuilderApi {
      * an edit refused because its file changed on disk can be checked against what is there.
      */
     reloadFromDisk(): Promise<{ ok: boolean; message?: string }>;
-    /** `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. */
-    apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; opening?: string }): Promise<ApplyResult>;
+    /**
+     * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
+     * each operation as a History step of its own, in one save, with one key per operation that joins its step to the
+     * one before as `coalesceKey` does (#2222).
+     */
+    apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult>;
     /** Wait for a generated page to be served by the current preview before opening it. Null while the preview starts. */
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
     /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
