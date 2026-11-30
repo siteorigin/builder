@@ -356,7 +356,7 @@ function PriceGroup(
             {!props.optional && <RequiredMark />}
           </>
         }
-        hint={`${code ? `${currencyName(code)}. ` : ''}The amount on its own, such as 129.50, or 0 when it is free.`}
+        hint={`${code ? `${currencyName(code)}. ` : ''}The amount on its own, such as 129.50, or 0 when it is free.${props.optional && !code && typeof stored.price === 'string' && stored.price ? ' Choose its currency, or the price is left out.' : ''}`}
         error={amount.error || undefined}
       >
         <div className="sd-row sd-price">

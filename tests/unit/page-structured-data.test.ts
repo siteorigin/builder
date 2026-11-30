@@ -256,7 +256,8 @@ describe('the typed entity in the page’s connected graph', () => {
     expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', offerUrl: 'https://example.com/tickets' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', url: 'https://example.com/tickets' });
     const unpriced = typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '25' });
     expect(node(graph(unpriced), `${SERVICES}#event`)).not.toHaveProperty('offers');
-    expect(inspectPageStructuredData(stored(unpriced))).toMatchObject({ ready: true, issues: [{ field: 'price', blocking: false }] });
+    expect(inspectPageStructuredData(stored(unpriced))).toMatchObject({ ready: true, issues: [] });
+    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', availability: 'SoldOut' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
     expect(node(event, `${SERVICES}#event`)).not.toHaveProperty('offers');
   });
 

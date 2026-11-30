@@ -316,6 +316,7 @@ describe('what an entry’s page is about', () => {
     expect(event(tickets({ type: 'Event', currency: 'EUR', fields }), values)?.offers).toEqual({ '@type': 'Offer', price: '20', priceCurrency: 'EUR', availability: 'https://schema.org/PreOrder', url: 'https://example.com/book' });
     // No currency: the price is left out, the booking address stays.
     expect(event(tickets({ type: 'Event', fields }), values)?.offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/PreOrder', url: 'https://example.com/book' });
+    expect(event(tickets({ type: 'Event', fields }), { starts: '2027-06-01', venue: 'Mill Hall', status: 'SoldOut' })?.offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
     expect(event(tickets({ type: 'Event', currency: 'EUR', fields }), { starts: '2027-06-01', venue: 'Mill Hall', cost: 0 })?.offers).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'EUR' });
   });
 
