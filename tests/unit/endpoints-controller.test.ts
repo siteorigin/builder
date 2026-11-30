@@ -101,6 +101,21 @@ describe('the Endpoints panel', () => {
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
   });
 
+  it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    const file = 'src/routes/api/search/+server.js';
+    expect(await c.deleteEndpoint(file, 'x', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    await updateSettings({ developerMode: true });
+    expect((await c.createEndpoint('/api/search', 'js', opening)).ok).toBe(true);
+    const read = await c.readEndpoint(file, opening);
+    if (!read.ok) throw new Error(read.message);
+    expect(await c.deleteEndpoint(file, read.hash, 'another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect(await c.deleteEndpoint(file, read.hash, opening)).toEqual({ ok: true, removed: ['src/routes/api/search', 'src/routes/api'] });
+    expect(existsSync(join(dir, file))).toBe(false);
+    expect(await c.listEndpoints(opening)).toEqual({ ok: true, endpoints: [] });
+  });
+
   it('lands a new or saved endpoint through the preview’s hold, and answers once the preview runs it (#2234)', async () => {
     await updateSettings({ developerMode: true });
     const { c, dir, opening } = await opened();
@@ -197,6 +212,10 @@ describe('the Endpoints panel', () => {
     expect(viewer.c.session?.readOnly).toBeTruthy();
     expect(await viewer.c.listEndpoints(viewer.opening)).toMatchObject({ ok: true, endpoints: [{ route: '/api/search' }] });
     expect(await viewer.c.createEndpoint('/api/other', 'ts', viewer.opening)).toMatchObject({ ok: false });
+    const kept = await viewer.c.readEndpoint('src/routes/api/search/+server.ts', viewer.opening);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(await viewer.c.deleteEndpoint('src/routes/api/search/+server.ts', kept.hash, viewer.opening)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, 'src/routes/api/search/+server.ts'))).toBe(true);
     expect(await viewer.c.changeEndpointVariable({ name: 'KEY', declare: true }, viewer.opening)).toMatchObject({ ok: false });
     expect(existsSync(join(dir, 'src/routes/api/other'))).toBe(false);
     expect(existsSync(join(dir, 'src/env-names.json'))).toBe(false);

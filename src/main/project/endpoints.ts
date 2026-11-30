@@ -8,10 +8,10 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
+import { endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
 import { atomicWrite, safeJoin } from './fsutil';
 
-export type { EndpointWrite };
+export type { EndpointDelete, EndpointWrite };
 
 const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
 /** How deep below src/routes the list looks, and how many endpoints it lists at most. */
@@ -229,4 +229,72 @@ export async function createEndpoint(dir: string, route: string, language: Endpo
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
   return outcome ?? { ok: false, message: 'The endpoint could not be made.' };
+}
+
+/**
+ * Delete an endpoint the author has open, only while it still holds the text whose hash is `expected` (one changed
+ * meanwhile is a conflict, and nothing goes), then the folders it leaves empty on the way up to src/routes (kept): a
+ * folder with anything else in it stays, as does anything reached through a link.
+ */
+export async function deleteEndpoint(dir: string, file: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointDelete> {
+  const no = await endpointRefusal(dir, file);
+  if (no) return { ok: false, message: no };
+  let outcome = null as EndpointDelete | null;
+  try {
+    const wrote = await fence(async () => {
+      const { abs } = plainFile(dir, file);
+      const now = await readEndpointText(dir, file).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+      if (now === null) {
+        outcome = { ok: false, message: `${file} was removed outside SiteOrigin Builder.`, conflict: true };
+        return;
+      }
+      if (endpointHash(now) !== expected) {
+        outcome = { ok: false, message: `${file} changed outside SiteOrigin Builder since it was opened. Open it again to see the change.`, conflict: true };
+        return;
+      }
+      await fs.unlink(abs);
+      outcome = { ok: true, removed: await removeEmptyFolders(dir, file) };
+    });
+    if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+  return outcome ?? { ok: false, message: `${file} could not be deleted.` };
+}
+
+/**
+ * The folders above `file` that are now empty, removed from the deepest up and stopping at the first that is not (or
+ * is not a plain folder), never src/routes itself. Returns the folders removed, relative to the project.
+ */
+async function removeEmptyFolders(dir: string, file: string): Promise<string[]> {
+  const removed: string[] = [];
+  const parts = file.split('/').slice(0, -1);
+  while (parts.length > 2) {
+    const rel = parts.join('/');
+    if (lookPlainFolder(dir, rel) !== 'folder') break;
+    try {
+      // rmdir removes only an empty folder: one that gained a file meanwhile stays.
+      await fs.rmdir(safeJoin(dir, rel));
+    } catch {
+      break;
+    }
+    removed.push(rel);
+    parts.pop();
+  }
+  return removed;
+}
+
+/** Whether `rel` below `root` is a folder reached through plain folders, looked at part by part without following a link. */
+function lookPlainFolder(root: string, rel: string): 'folder' | 'other' {
+  let at = root;
+  for (const part of rel.split('/')) {
+    at = join(at, part);
+    try {
+      const st = lstatSync(at);
+      if (st.isSymbolicLink() || !st.isDirectory()) return 'other';
+    } catch {
+      return 'other';
+    }
+  }
+  return 'folder';
 }

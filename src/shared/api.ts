@@ -1,5 +1,5 @@
 import type { PaletteScheme } from './color-scheme';
-import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
+import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
@@ -2241,6 +2241,8 @@ export interface BuilderApi {
     saveEndpoint(file: string, text: string, hash: string, opening: string): Promise<EndpointWrite>;
     /** Make a new endpoint at an address under /api/, with a starter GET and POST. */
     createEndpoint(route: string, language: EndpointLanguage, opening: string): Promise<EndpointWrite>;
+    /** Delete an endpoint while it still holds what was read (`hash`), with the folders it leaves empty under src/routes. */
+    deleteEndpoint(file: string, hash: string, opening: string): Promise<EndpointDelete>;
     /** Send one test request to the project's preview server, calling off any still under way. */
     sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
     /** Call off the test request under way. */

@@ -132,6 +132,7 @@ const HOST_ONLY_METHODS = [
   'project.readEndpoint',
   'project.saveEndpoint',
   'project.createEndpoint',
+  'project.deleteEndpoint',
   'project.sendEndpointRequest',
   'project.stopEndpointRequest',
   'project.endpointEnvironment',

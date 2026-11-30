@@ -1065,6 +1065,7 @@ function registerIpc() {
   handle('project:readEndpoint', (file: unknown, opening: unknown) => controller.readEndpoint(file, opening));
   handle('project:saveEndpoint', (file: unknown, text: unknown, hash: unknown, opening: unknown) => controller.saveEndpoint(file, text, hash, opening));
   handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
+  handle('project:deleteEndpoint', (file: unknown, hash: unknown, opening: unknown) => controller.deleteEndpoint(file, hash, opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown) => controller.sendEndpointRequest(req, opening));
   handle('project:stopEndpointRequest', () => controller.stopEndpointRequest());
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
