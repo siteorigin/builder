@@ -13,6 +13,8 @@ import { SCOPE_LABELS, STATE_LABELS, captureStyle, changeLabel, changeSize, past
 import { chosenReach } from '../lib/item-reach';
 import { CONTAINER_SCOPES, isContainerScope, styleScopeKey, type StyleState } from '@shared/types';
 import { allSizesReach } from '../lib/style-source';
+import { isRemoteOpening } from '../lib/remote-snapshot';
+import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { describeStyleValue, isStyleLink, styleLabel, styleSwatch } from './StyleControls';
 
 /** Copy style: take the style changes the selection carries now (one card's own, when Apply to is "This card"). */
@@ -256,7 +258,9 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const keeping = [...new Map(changing.flatMap((r) => (r.kept ?? []).map((k) => [k.id, k.name] as const))).values()];
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
-  const canPaste = !!plans && operations.length > 0 && !moved && !busy && !readOnly && !aiBusy;
+  // A guest's edit in a live session carries at most so many operations: one paste onto many layers can carry more.
+  const overLimit = isRemoteOpening(opening) && operations.length > LIVE_BATCH_MAX_OPERATIONS;
+  const canPaste = !!plans && operations.length > 0 && !overLimit && !moved && !busy && !readOnly && !aiBusy;
   const close = () => !busy && setState({ modal: null });
   const show = (r: PasteRow, v: StyleValue) => (Object.hasOwn(STYLE_PROP_MAP, r.property) ? describeStyleValue(STYLE_PROP_MAP[r.property], v, tokens) : String(v));
   const paste = async () => {
@@ -475,7 +479,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const projectHold = useProjectBlock('paste');
   const hold = changing.length ? projectHold : null;
   const heldId = useId();
-  const blocked = hold ?? (destination && !changing.length ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty } : null);
+  const blocked = hold ?? (overLimit ? { icon: <Info aria-hidden="true" />, text: `Too many changes for one edit in a live session. Leave some out${several ? ' or select fewer layers' : ''}.` } : destination && !changing.length ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty } : null);
   const showSkipped = skippedOpen ?? !listed.length;
   // The copy is gone, or the selection takes no style now: there is nothing to review, only the reason and a way out.
   const gone = !copy
