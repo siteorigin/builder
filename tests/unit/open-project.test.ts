@@ -112,14 +112,33 @@ describe('opening a received project', () => {
     // Asked for by its folder (a Recent projects card), the folder above is still just not found.
     expect((await c.open(holder)).nearby).toBeUndefined();
     // The offer opens the project like any other: it asks for trust.
-    expect((await c.open(dir)).needsTrust).toEqual({ dir, name: 'Fynbos and Fern', reason: 'new' });
+    expect((await c.open(dir)).needsTrust).toEqual({ dir, name: 'Fynbos and Fern', reason: 'new', summary: expect.any(Object) });
+  });
+
+  it('answers a folder or file dropped on Welcome as one chosen in the picker, offering the project it is in (#2406)', async () => {
+    const holder = tmp('so-dropped-');
+    const dir = join(holder, 'fynbos-and-fern');
+    mkdirSync(join(dir, 'siteorigin'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Fynbos and Fern' }));
+    writeFileSync(join(dir, 'siteorigin', 'notes.txt'), 'x');
+    const c = new Controller(() => null);
+    const pickers = vi.mocked(dialog.showOpenDialog).mock.calls.length;
+    for (const dropped of [holder, join(dir, 'siteorigin'), join(dir, 'siteorigin', 'notes.txt')]) {
+      expect(await c.open(dropped, { dropped: true }), dropped).toEqual({ ok: false, message: expect.stringContaining('“Fynbos and Fern”'), nearby: { dir, name: 'Fynbos and Fern' } });
+    }
+    // Not dropped, the same path is a listed project's folder that has gone: nothing is offered.
+    expect((await c.open(holder)).nearby).toBeUndefined();
+    // The project's own folder, dropped, asks for trust as Open project… does.
+    expect((await c.open(dir, { dropped: true })).needsTrust).toMatchObject({ dir, name: 'Fynbos and Fern', reason: 'new' });
+    // A drop names its path: no picker is shown for it.
+    expect(vi.mocked(dialog.showOpenDialog).mock.calls.length).toBe(pickers);
   });
 
   it('still asks for trust on a healthy manifest, naming the project', async () => {
     const dir = tmp('so-healthy-');
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
     const r = await new Controller(() => null).open(dir);
-    expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new' });
+    expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new', summary: expect.any(Object) });
   });
 });
 
@@ -193,7 +212,8 @@ describe('opening a project ZIP file (#263)', () => {
     chooseFolder(parent);
     const c = new Controller(() => null);
     const r = await c.open(zip);
-    expect(r).toEqual({ ok: false, needsTrust: { dir: join(parent, 'cafe'), name: 'Cafe', reason: 'unpacked' } });
+    // What it holds is said beside the trust prompt's warning (#2406), read from the unpacked copy before it is trusted.
+    expect(r).toEqual({ ok: false, needsTrust: { dir: join(parent, 'cafe'), name: 'Cafe', reason: 'unpacked', summary: expect.objectContaining({ pages: 1, codeComponents: 0, endpoints: 0, headCode: 'none' }) } });
     // The project is at the top of its folder, with its pages and media as exported, and nothing else is left beside it.
     expect(readdirSync(parent)).toEqual(['cafe']);
     expect(JSON.parse(readFileSync(join(parent, 'cafe', 'siteorigin.project.json'), 'utf8')).name).toBe('Cafe');
@@ -206,7 +226,7 @@ describe('opening a project ZIP file (#263)', () => {
     expect((await loadSettings()).recents.some((x) => x.dir.startsWith(parent))).toBe(false);
     expect(hash(zip)).toBe(before);
     // Cancelling the trust prompt keeps the working copy; opening it later asks again.
-    expect((await c.open(join(parent, 'cafe'))).needsTrust).toEqual({ dir: join(parent, 'cafe'), name: 'Cafe', reason: 'new' });
+    expect((await c.open(join(parent, 'cafe'))).needsTrust).toEqual({ dir: join(parent, 'cafe'), name: 'Cafe', reason: 'new', summary: expect.any(Object) });
   });
 
   it('unpacks nothing into a folder whose path the preview cannot run under, saying which, and does into one it can (#1366)', async () => {
@@ -330,7 +350,7 @@ describe('opening a project ZIP file (#263)', () => {
     const dir = join(tmp('so-parent-'), 'studio.zip');
     mkdirSync(dir);
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Studio' }));
-    expect((await new Controller(() => null).open(dir)).needsTrust).toEqual({ dir, name: 'Studio', reason: 'new' });
+    expect((await new Controller(() => null).open(dir)).needsTrust).toEqual({ dir, name: 'Studio', reason: 'new', summary: expect.any(Object) });
   });
 
   it('leaves nothing behind when the recipient cancels choosing a folder', async () => {

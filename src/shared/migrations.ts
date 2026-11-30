@@ -569,7 +569,7 @@ export function matchesLock(hash: string | undefined, def: ComponentDefinition):
 /** Every document of a project, which each carry their own `schemaVersion`. */
 function documents(project: ProjectState): Array<{ schemaVersion: number }> {
   const collections = Object.values(project.collections ?? {}).flatMap((c) => [c.settings, ...Object.values(c.entries)]);
-  return [project.manifest, project.site, project.tokens, project.assets, project.themeLock, ...Object.values(project.pages), ...Object.values(project.components), ...collections, ...(project.brief ? [project.brief] : []), ...(project.tasks ? [project.tasks] : []), ...Object.values(project.sources ?? {})];
+  return [project.manifest, project.site, project.tokens, project.assets, project.themeLock, ...Object.values(project.pages), ...Object.values(project.components), ...collections, ...(project.brief ? [project.brief] : []), ...(project.tasks ? [project.tasks] : []), ...(project.handover ? [project.handover] : []), ...Object.values(project.sources ?? {})];
 }
 
 /** A missing or malformed version counts as the first format: migrations leave current documents unchanged. */

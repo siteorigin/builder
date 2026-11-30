@@ -223,7 +223,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Open a project someone sent me as a ZIP file',
     start: 'Welcome, with an editable project ZIP exported from another copy',
-    routes: ['welcome:Open project', 'menu:File > Open Project…', 'dialog:Choose where the working copy goes'],
+    routes: ['welcome:Open project', 'welcome:Drop a project folder or ZIP file on the window', 'menu:File > Open Project…', 'dialog:Choose where the working copy goes'],
     outcome: 'The ZIP unpacks into a new folder where the recipient chose, asks for trust and opens with its pages and media; a second open makes a second copy; cancelling while it unpacks leaves nothing; a website ZIP is explained instead',
     scenario: 'Business starter · none',
     proof: [
@@ -233,8 +233,12 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'a website ZIP is explained, with how to ask for the editable version' },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Open Project… opens the ZIP file into a chosen folder' },
       { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'unpacks an editable project ZIP into a new folder where the recipient chooses, then asks for trust' },
+      { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'answers a folder or file dropped on Welcome as one chosen in the picker' },
+      { test: 'tests/unit/open-outline-browser.test.ts', kind: 'unit', step: 'opens a project ZIP file dropped on Welcome as Open project… does' },
+      { test: 'tests/unit/open-outline-browser.test.ts', kind: 'unit', step: 'opens nothing for several things dropped at once' },
       { test: 'tests/unit/unzip.test.ts', kind: 'unit' }
-    ]
+    ],
+    gaps: [{ missing: 'No e2e script drops a ZIP file on the built app’s Welcome window', owner: 'projects' }]
   },
   {
     id: 'projects.trust',
@@ -242,14 +246,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Decide whether to trust a project I was given',
     start: 'A project from elsewhere chosen in Open project, with or without another project open',
     routes: ['dialog:Trust this project? › Trust', 'dialog:Trust this project? › Cancel'],
-    outcome: 'Declined, the project is not opened and the open project or Welcome stays as it was; trusted, it opens',
+    outcome: 'Declined, the project is not opened and the open project or Welcome stays as it was; trusted, it opens. The prompt says how many pages the project has and what code of its own it brings, read before it is trusted',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'its trust is declined, and the project open stays' },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'opened again from its manifest, the copy is trusted and opens' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'a project that needs trust is asked about over the open project, and Cancel leaves it as it was' },
       { test: 'tests/e2e/find-moved-project.mjs', kind: 'e2e', step: 'the moved folder asks for trust; Cancel keeps the card' },
-      { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'still asks for trust on a healthy manifest, naming the project' }
+      { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'still asks for trust on a healthy manifest, naming the project' },
+      { test: 'tests/unit/project-trust-summary.test.ts', kind: 'unit', step: 'finds each kind of code a project brings' },
+      { test: 'tests/unit/project-trust-summary.test.ts', kind: 'unit', step: 'says what it could not read, and still counts the rest' }
     ]
   },
   {
@@ -399,6 +405,22 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'unit fixtures · none',
     proof: [{ test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' }],
     gaps: [{ missing: 'No e2e script opens the Project tab or writes a brief', owner: 'projects' }]
+  },
+  {
+    id: 'projects.handover',
+    area: 'projects',
+    intent: 'Leave a welcome note for the client I hand the project to, and read it when a project is handed to me',
+    start: 'A project open; or a project received from another computer opening for the first time',
+    routes: ['panel:Project › Handover note', 'panel:Project › Show welcome card', 'dialog:Welcome to the site › Start editing', 'dialog:Welcome to the site › Connect an AI provider', 'dialog:Welcome to the site › Export the site'],
+    outcome: 'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no note at all' },
+      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'carry the handover note in an editable export, where the private brief stays behind' },
+      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'is written in the Project panel and never greets its author' },
+      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'greets whoever opens a project with a note not seen here' }
+    ],
+    gaps: [{ missing: 'No e2e script hands a project with a note from one app profile to another', owner: 'projects' }]
   },
   {
     id: 'projects.tasks',
