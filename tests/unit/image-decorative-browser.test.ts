@@ -204,11 +204,12 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
     expect(errors).toEqual([]);
   });
 
-  const mount = (start: ImageValue) => page.evaluate(([s, v]) => (globalThis as unknown as { image(s: unknown, v: unknown): void }).image(s, v), [library() as unknown, start] as const);
+  const mount = (start: ImageValue, state = library()) => page.evaluate(([s, v]) => (globalThis as unknown as { image(s: unknown, v: unknown): void }).image(s, v), [state as unknown, start] as const);
   const settled = () => page.evaluate<ImageValue>('window.value()');
-  const kept = () => page.getByText('Kept from the previous image');
-  const replaceWithOwn = async (start: ImageValue) => {
-    await mount(start);
+  // The note under the description, not the announcement read out with it.
+  const kept = () => page.locator('.insp-check');
+  const replaceWithOwn = async (start: ImageValue, state?: ProjectState) => {
+    await mount(start, state);
     await page.getByRole('button', { name: start.assetId ? 'Change…' : 'Choose image…', exact: true }).click();
     await page.locator('.insp-image-pop [role="option"]', { hasText: 'Our clinic' }).or(page.getByRole('option', { name: /^Our clinic/ })).first().click();
     await expect.poll(settled).toMatchObject({ assetId: 'own' });
@@ -222,6 +223,13 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
 
   it('drops it from a starter made without its photos, whose picture has the words and no file', async () => {
     await replaceWithOwn({ assetId: null, alt: SAMPLE });
+    expect((await settled()).alt).toBe('');
+  });
+
+  it('drops it from the sample photo when the library no longer suggests those words for it', async () => {
+    const state = library();
+    delete state.assets.assets.a_hero.altSuggestion;
+    await replaceWithOwn({ assetId: 'a_hero', alt: SAMPLE }, state);
     expect((await settled()).alt).toBe('');
   });
 

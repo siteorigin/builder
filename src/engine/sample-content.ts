@@ -79,10 +79,15 @@ export function sampleFixtures(state: ProjectState): string[] {
   return allTrees(state).flatMap((t) => Object.keys(t.tree.nodes).map((id) => fixtureKey(t.owner, id)));
 }
 
-/** `diagnostics` without the sample findings the author kept as they are, nor those about the showcase's own placements. */
+/**
+ * `diagnostics` without the sample findings the author kept as they are, nor those about the showcase's own placements.
+ * A sample photo's description on a picture of the author's is named on those too: the showcase never puts one there
+ * (its bundled photos are described by their own words), so the author did, by replacing or relinking the photo.
+ */
 export function withoutKeptSamples(diagnostics: Diagnostic[], kept: ReadonlySet<string>, fixtures: ReadonlySet<string>): Diagnostic[] {
   if (!kept.size && !fixtures.size) return diagnostics;
-  const left = diagnostics.filter((d) => !isSampleFinding(d) || !(kept.has(keptSampleKey(d)) || (d.owner && d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId)))));
+  const fixture = (d: Diagnostic) => d.code !== 'SAMPLE_STARTER_ALT' && !!d.owner && !!d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId));
+  const left = diagnostics.filter((d) => !isSampleFinding(d) || !(kept.has(keptSampleKey(d)) || fixture(d)));
   return left.length === diagnostics.length ? diagnostics : left;
 }
 
@@ -205,17 +210,21 @@ export function starterPhotoFor(alt: unknown): StarterAsset | undefined {
 
 /**
  * Whether `alt`, on a use of `assetId` (or of no picture), is a description that came with the picture rather than one
- * written for the use: the library's suggestion for it, or the bundled sample photo's own (#2288). A picture chosen to
- * replace it takes its own suggestion, or none, as asset.replace does, rather than keeping words about another photo.
+ * written for the use: the library's suggestion for it, or the bundled sample photo's own on that photo, or on a
+ * picture the Business starter left empty (#2288). A picture chosen to replace it takes its own suggestion, or none, as
+ * asset.replace does, rather than keeping words about another photo.
  */
 export function suppliedDescription(state: ProjectState, assetId: string | null | undefined, alt: unknown): boolean {
   const text = typeof alt === 'string' ? alt.trim() : '';
   if (!text) return false;
   const record = assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
   if (record?.kind === 'image' && typeof record.altSuggestion === 'string' && record.altSuggestion.trim() === text) return true;
-  // A Business starter made without its photos fills its pictures' descriptions all the same.
   const sample = starterPhotoFor(text);
-  return !!sample && (!assetId || sample.id === assetId);
+  if (!sample) return false;
+  if (assetId) return sample.id === assetId;
+  // A Business starter made without its photos fills its pictures' descriptions all the same; anywhere else a
+  // description with no picture (kept after Remove) is the author's.
+  return typeof state.manifest.starterSiteName === 'string' && !!state.manifest.starterSiteName.trim();
 }
 
 /** The bundled starter photos still in the library, by ID: a file the author picked to replace one (a relink) has its name. */
@@ -397,7 +406,10 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const walk = (v: unknown, path: Array<string | number>) => {
       if (Array.isArray(v)) {
         const ids = v.map((x) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined));
-        return v.forEach((x, i) => walk(x, [...path, ids[i] && ids.filter((id) => id === ids[i]).length === 1 ? ids[i]! : i]));
+        // Counted once, so a long list is walked in one pass.
+        const count = new Map<string, number>();
+        for (const id of ids) if (id) count.set(id, (count.get(id) ?? 0) + 1);
+        return v.forEach((x, i) => walk(x, [...path, ids[i] && count.get(ids[i]!) === 1 ? ids[i]! : i]));
       }
       if (!v || typeof v !== 'object') return;
       const id = (v as { assetId?: unknown }).assetId;

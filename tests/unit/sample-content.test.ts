@@ -618,8 +618,9 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     expect(found.map((d) => d.message)).toEqual(['Home: Split hero’s Image still has the description of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Describe your own picture, or keep it as it is.']);
     expect(found[0].nodeId).toBe(hero.nodeId);
     expect(placeOf(found[0])).toEqual({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
+    expect(found[0].severity).toBe('warning');
     expect(found[0].sample).toEqual({ what: 'Image description', words: HERO.alt });
-    expect(destinationForDiagnostic(s, found[0])).toMatchObject({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
+    expect(destinationForDiagnostic(s, found[0])).toMatchObject({ kind: 'prop', owner: home(s), nodeId: hero.nodeId, prop: 'image' });
     // The words with space around them are still the sample's.
     expect(samples(swapped(`  ${HERO.alt} `).s, 'SAMPLE_STARTER_ALT')).toHaveLength(1);
   });
@@ -659,6 +660,22 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     expect(withoutKeptSamples(validateState(s), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toEqual([]);
     const other = setPropsAt(s, hero, { image: { assetId: 'a_own', alt: PORTRAIT.alt } });
     expect(withoutKeptSamples(validateState(other), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+    // The same words on another picture of the author's are named again too.
+    s.assets.assets.a_other = { ...s.assets.assets.a_own, id: 'a_other', name: 'Our reception' } as AssetRecord;
+    const moved = setPropsAt(s, hero, { image: { assetId: 'a_other', alt: HERO.alt } });
+    expect(withoutKeptSamples(validateState(moved), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+  });
+
+  it('names it on the Component showcase’s own placement once its photo is relinked to a file of the author’s', () => {
+    const showcase = createStarterState('showcase', 'Showcase', true);
+    for (const a of STARTER_ASSETS) showcase.assets.assets[a.id] = structuredClone(business().assets.assets[a.id]);
+    const fixtures = new Set(sampleFixtures(showcase));
+    const health = (st: ProjectState) => withoutKeptSamples(validateState(st), new Set(), fixtures).filter((d) => d.code.startsWith('SAMPLE_'));
+    expect(health(showcase)).toEqual([]);
+    showcase.assets.assets.a_hero = { ...showcase.assets.assets.a_hero, originalName: 'clinic.jpg' } as AssetRecord;
+    expect(validateState(showcase).some((d) => d.code === 'SAMPLE_STARTER_ALT')).toBe(true);
+    expect(health(showcase).map((d) => d.code)).toContain('SAMPLE_STARTER_ALT');
+    expect(health(showcase).every((d) => d.code === 'SAMPLE_STARTER_ALT')).toBe(true);
   });
 });
 
@@ -672,9 +689,15 @@ describe('a description that came with a picture (#2288)', () => {
     expect(suppliedDescription(s, 'own', ' A sunny reception desk ')).toBe(true);
     // A starter made without its photos: no picture, and the sample's words.
     expect(suppliedDescription(s, null, HERO.alt)).toBe(true);
+    // The sample photo with no suggestion left for it still came with its own words.
+    delete s.assets.assets.a_hero.altSuggestion;
+    expect(suppliedDescription(s, 'a_hero', HERO.alt)).toBe(true);
     // Words of the author's, none at all, or one sample's words on another photo, are the author's to check.
     expect(suppliedDescription(s, 'a_hero', 'Our waiting room')).toBe(false);
     expect(suppliedDescription(s, 'a_hero', '')).toBe(false);
     expect(suppliedDescription(s, 'a_kitchen', HERO.alt)).toBe(false);
+    // In a project the Business starter did not make, those words kept with no picture (after Remove) are the author's.
+    const blank = createStarterState('blank', 'Test Studio', false);
+    expect(suppliedDescription(blank, null, HERO.alt)).toBe(false);
   });
 });
