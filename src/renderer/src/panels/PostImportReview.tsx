@@ -379,15 +379,15 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
         }
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1}>
-          The posts are in, but {plural(notes.length, 'picture', 'pictures')} could not be added
+          The import is done, but {plural(notes.length, 'picture', 'pictures')} could not be added
           {missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} left out during review` : ''}, so{' '}
-          {notes.length + missing.length === 1 ? 'its post shows without it' : 'their posts show without them'}.
+          {notes.length + missing.length === 1 ? 'its post or page shows without it' : 'their posts and pages show without them'}.
         </p>
         {(done.addedToNavigation !== undefined || done.addedToFooter !== undefined) && <p className="import-result-steps">{blogMenuSaid(done, offer)}</p>}
         <p className="import-result-steps">
           {notes.length === 1
-            ? `To put it back, fix the file as described below, add it to Assets, then place it in ${notes[0].posts.length > 1 ? 'each listed post' : 'its post'}. Or undo the import, fix the file, and import again.`
-            : 'To put them back, fix each file as described below, add it to Assets, then place it in each listed post. Or undo the import, fix the files, and import again.'}
+            ? `To put it back, fix the file as described below, add it to Assets, then place it in ${notes[0].posts.length > 1 ? 'each listed post or page' : 'its post or page'}. Or undo the import, fix the file, and import again.`
+            : 'To put them back, fix each file as described below, add it to Assets, then place it in each listed post or page. Or undo the import, fix the files, and import again.'}
         </p>
         <section className="import-review-group" aria-labelledby="post-import-not-added">
           <ReviewHeading id="post-import-not-added">{plural(notes.length, 'picture', 'pictures')} not added</ReviewHeading>

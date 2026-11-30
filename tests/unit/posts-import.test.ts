@@ -2781,7 +2781,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const again = planPostImport(moved, await read(file, moved), '2026-11-24');
     expect(again.problems).toEqual([]);
     // As updating it would leave it, at its own address: the export's title and text.
-    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2 }]]);
+    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2, galleries: [], textGaps: [0], rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1'] }]]);
     const preview = postImportPreview('r', again);
     // Updating it would keep its WordPress address working (#2276), but the author's page has it now.
     expect(preview.pages).toEqual([{ title: 'Membership', from: 'Membership', route: '/join/', draft: false, draftHere: false, oldPath: '/membership/', lostAddress: '/membership/', existing: true, notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.'] }]);
@@ -3057,6 +3057,54 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(updated[2].props.images).toEqual(made[2].props.images);
     });
 
+    it('keeps the text of an updated page between the galleries the import made, wherever its text grows or shrinks', async () => {
+      const s = site();
+      const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);
+      const img = `<img src="${upload('a.jpg')}" alt="A">`;
+      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      // Its first text gone: the text after the gallery stays after it.
+      const first = commit(s, await read(visit(`<p>A.</p>${img}<p>B.</p>`), s)).after;
+      expect(layout(commit(first, await read(visit(`${img}<p>B2.</p>`), first), 'update').after)).toEqual(['intro.page', 'gallery', 'B2.']);
+      // Text new before a gallery the page starts with goes before it.
+      const leading = commit(s, await read(visit(`${img}<p>B.</p>`), s)).after;
+      expect(layout(leading)).toEqual(['intro.page', 'gallery', 'B.']);
+      expect(layout(commit(leading, await read(visit(`<p>A.</p>${img}<p>B2.</p>`), leading), 'update').after)).toEqual(['intro.page', 'A.', 'gallery', 'B2.']);
+      // A picture the first import could not find made no gallery, and parts nothing: its text stays in one section.
+      const gone = `<img src="${upload('gone.jpg')}" alt="Gone">`;
+      const missing = commit(s, await read(visit(`<p>A.</p>${gone}<p>B.</p>`), s)).after;
+      expect(layout(missing)).toEqual(['intro.page', 'A. B.']);
+      const again = commit(missing, await read(visit(`<p>A2.</p>${gone}<p>B2.</p>`), missing), 'update');
+      expect([layout(again.after), again.plan.pages[0].sections.length]).toEqual([['intro.page', 'A2. B2.'], 1]);
+    });
+
+    it('shares pictures evenly within a gallery’s least and most, refuses one that takes none, and keeps text past the most galleries', async () => {
+      const s = site();
+      const theirs = catalogueComponent(s.site.themeId, 'media.gallery')!;
+      const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
+      const shaped = (min: number, max: number) => {
+        const t = site();
+        t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min, max } } };
+        return t;
+      };
+      const ten = Array.from({ length: 10 }, (_, i) => `p${i}.jpg`);
+      const file = withUploads(wxr([page(10, live('Work', 'work', 'https://old.example/work/'), ten.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ten);
+      const t = shaped(2, 3);
+      const even = planPostImport(t, await read(file, t), '2026-11-24');
+      expect([even.problems, even.pages[0].sections.map((x) => x.length), even.pages[0].notes]).toEqual([[], [3, 3, 2, 2], []]);
+      const none = shaped(0, 0);
+      expect(planPostImport(none, await read(file, none), '2026-11-24').pageGallery).toBeNull();
+      // Nine runs of pictures: the ninth past the most galleries is left out, and the text either side goes on as one.
+      const runs = `<img src="${upload('p0.jpg')}" alt="A">` + Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('p0.jpg')}" alt="A">`).join('') + '<p>End.</p>';
+      const many = withUploads(wxr([page(11, live('Runs', 'runs', 'https://old.example/runs/'), runs)]), ['p0.jpg']);
+      const { plan } = commit(s, await read(many, s));
+      const [paged] = plan.pages;
+      expect([paged.draft, paged.notes, paged.sections.filter((x) => !x.every((b) => b.type === 'image')).map((x) => text(x).join(' '))]).toEqual([
+        false,
+        ['A picture past the 8 galleries a page is given was left out.'],
+        ['Part 0.', 'Part 1.', 'Part 2.', 'Part 3.', 'Part 4.', 'Part 5.', 'Part 6.', 'Part 7. End.']
+      ]);
+    });
+
     it('leaves a page’s pictures out, and says so, where the design has no gallery', async () => {
       const s = site();
       const gallery = Object.values(s.components).find((c) => c.componentId === 'media.gallery');
@@ -3089,7 +3137,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const { plan } = commit(s, await read(file, s));
       const [parts] = plan.pages;
       expect(parts.sections.map((x) => (x.every((b) => b.type === 'image') ? 'gallery' : x.length))).toEqual([1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery']);
-      expect([parts.draft, parts.notes]).toEqual([true, ['Its text was longer than a page holds, so it ends after 16 of its 517 paragraphs and pictures.']]);
+      expect([parts.draft, parts.notes]).toEqual([true, ['Its text was longer than a page holds, so it ends after 8 of its 509 paragraphs.']]);
     });
   });
 });

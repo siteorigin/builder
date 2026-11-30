@@ -40,6 +40,8 @@ const PAGE_TITLE_MAX = 80;
 const MAX_PAGE_SECTIONS = 8;
 /** The node an imported page's `i`th text section is, so updating the page finds the sections the import made (#2276). */
 const importedTextNodeId = (i: number) => `n_wptext${i + 1}`;
+/** The node an imported page's `i`th gallery is (#2230), so updating the page knows where its text was parted. */
+const importedGalleryNodeId = (i: number) => `n_wpgallery${i + 1}`;
 /** The theme's section an imported page's text goes in, under the page's introduction with its title. */
 const PAGE_TEXT_SECTION = 'content.text';
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
@@ -120,6 +122,11 @@ export interface PlannedPage {
    * pages, or, holding only pictures (their assetIds media keys), a gallery (see isGallerySection).
    */
   sections: RichText[];
+  /**
+   * A page already here: for each of its sections (text alone), how many runs of pictures the source has before it, so
+   * it takes the place of the text the import put between the same galleries (#2230).
+   */
+  textGaps?: number[];
   /** The picture a new page is shared with on social media, as a media key (#2230). */
   socialImage?: string;
   /** The search settings the new page is given, or that updating puts over the page's own, within the project's limits. */
@@ -129,9 +136,22 @@ export interface PlannedPage {
    * selectPlan). `draft` is the page's own. `textNodes`: the text sections the import made that it still has, in
    * order, and `textIndex` where on the page more go, named `newTextNodes`; `introNodeId`: the introduction that shows
    * its title, while it still shows the page's own. `unread`: its text could not be read this time, and `kept`: it is
-   * the Home page, which the source has as a draft; either way it is never put over the page.
+   * the Home page, which the source has as a draft; either way it is never put over the page. `galleries`: the runs of
+   * galleries the import made that it still has (#2230), each its nodes in order; `textGaps`: how many of them come
+   * before each of `textNodes`; `rootIds`: the page's sections as they are, which new text is placed among.
    */
-  existing?: { draft: boolean; textNodes: string[]; newTextNodes: string[]; textIndex: number; introNodeId?: string; unread?: true; kept?: true };
+  existing?: {
+    draft: boolean;
+    textNodes: string[];
+    newTextNodes: string[];
+    textIndex: number;
+    introNodeId?: string;
+    unread?: true;
+    kept?: true;
+    galleries: string[][];
+    textGaps: number[];
+    rootIds: string[];
+  };
   notes: string[];
 }
 
@@ -688,13 +708,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageTexts = sourcePages.map((p) => {
     if (pagesHere.has(p.key) && p.unread) {
       if (opts.consume) (p as { body: RichText }).body = [];
-      return { sections: [], cut: false, notes: [], linked: [] };
+      return { sections: [], gaps: [], cut: false, notes: [], linked: [] };
     }
     const notes: string[] = [];
     const linked = pageLinksOf(p.body);
     // A page already here takes the source's text alone: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const text = planPageText(p, pageIds, notes, gallerySection && !here ? { media, missing, ...gallerySection } : null, here ? 'updating a page already here changes only its text' : undefined);
+    const text = planPageText(p, pageIds, notes, gallerySection && !here ? { media, missing, ...gallerySection } : null, here ? { why: 'updating a page already here changes only its text', found: (k) => !!media.get(k)?.path } : undefined);
     if (opts.consume) (p as { body: RichText }).body = [];
     return { ...text, notes, linked };
   });
@@ -1238,7 +1258,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
  * and as updating it leaves it, its title, status, search settings and text the source's. Only the text sections the
  * import made are its text: those the author added stay. The website's Home page stays published.
  */
-function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, text: { sections: RichText[]; cut: boolean; notes: string[]; linked: string[] }, draftPageNotes: (linked: Iterable<string>) => string[]): PlannedPage {
+function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, text: { sections: RichText[]; gaps: number[]; cut: boolean; notes: string[]; linked: string[] }, draftPageNotes: (linked: Iterable<string>) => string[]): PlannedPage {
   const here = state.pages[pageId];
   /** Whether top-level node `id` is a section of the theme's component `componentId`. */
   const sectionOf = (id: string, componentId: string) => {
@@ -1249,12 +1269,29 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
   // into another kind of section is the author's now.
   const textNodes = here.rootIds.filter((id) => /^n_wptext\d+$/.test(id) && !!sectionOf(id, PAGE_TEXT_SECTION));
   const last = textNodes.length ? here.rootIds.indexOf(textNodes[textNodes.length - 1]) + 1 : here.rootIds.length;
-  // Names for more of them, none any node of the page has.
+  // The galleries the import made (#2230), those one after another a run, and how many runs come before each text section.
+  const galleries: string[][] = [];
+  const textGaps: number[] = [];
+  let previous: 'text' | 'gallery' | null = null;
+  for (const id of here.rootIds) {
+    if (textNodes.includes(id)) {
+      textGaps.push(galleries.length);
+      previous = 'text';
+    } else if (/^n_wpgallery\d+$/.test(id) && sectionOf(id, PAGE_GALLERY_SECTION)) {
+      if (previous === 'gallery') galleries[galleries.length - 1].push(id);
+      else galleries.push([id]);
+      previous = 'gallery';
+    }
+  }
+  // Names for more of them, none any node of the page has: as many as the source's text has more of between two runs.
+  const wanted = (sections: number[], gap: number) => sections.filter((g) => Math.min(g, galleries.length) === gap).length;
+  let more = 0;
+  for (let g = 0; g <= galleries.length; g++) more += Math.max(0, wanted(text.gaps, g) - wanted(textGaps, g));
   const newTextNodes: string[] = [];
-  for (let n = 0; newTextNodes.length < Math.max(0, text.sections.length - textNodes.length); n++) if (!Object.hasOwn(here.nodes, importedTextNodeId(n))) newTextNodes.push(importedTextNodeId(n));
+  for (let n = 0; newTextNodes.length < more; n++) if (!Object.hasOwn(here.nodes, importedTextNodeId(n))) newTextNodes.push(importedTextNodeId(n));
   // The introduction showing the page's title as it is now, unless its words were changed.
   const intro = here.rootIds.find((id) => sectionOf(id, 'intro.page')?.props.heading === here.title);
-  const existing = { draft: !!here.draft, textNodes, newTextNodes, textIndex: last, ...(intro ? { introNodeId: intro } : {}), ...(p.unread ? { unread: true as const } : {}) };
+  const existing = { draft: !!here.draft, textNodes, newTextNodes, textIndex: last, galleries, textGaps, rootIds: [...here.rootIds], ...(intro ? { introNodeId: intro } : {}), ...(p.unread ? { unread: true as const } : {}) };
   const base = { key: p.key, from: p.from, pageId, route: here.route, ...(p.oldPath ? { oldPath: p.oldPath } : {}) };
   if (p.unread) return { ...base, title: here.title, draft: !!here.draft, sections: [], existing, notes: ['Its text could not be read this time, so updating leaves the page already here as it is.'] };
   const notes = [...p.notes];
@@ -1269,7 +1306,7 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
   if (draft && pageId === state.site.homePageId)
     return { ...base, title: here.title, draft: !!here.draft, sections: [], existing: { ...existing, kept: true }, notes: [`It is the website’s Home page, which can’t be a draft, and ${draftReason ?? 'the export has it as one'}: updating leaves it as it is.`] };
   if (!draft) notes.push(...draftPageNotes(text.linked));
-  return { ...base, title: title.text, draft, ...(draftReason ? { draftReason } : {}), sections: text.sections, ...(seo && Object.keys(seo).length ? { seo } : {}), existing, notes };
+  return { ...base, title: title.text, draft, ...(draftReason ? { draftReason } : {}), sections: text.sections, textGaps: text.gaps, ...(seo && Object.keys(seo).length ? { seo } : {}), existing, notes };
 }
 
 /**
@@ -1533,7 +1570,8 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
   const def = catalogueComponent(state.site.themeId, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
-  if (!props || images?.type !== 'list' || images.fields.image?.type !== 'image') return null;
+  // A gallery that fills itself, or takes no pictures of its own, has no room for the page's.
+  if (!props || images?.type !== 'list' || images.feed || images.fields.image?.type !== 'image' || images.max === 0) return null;
   const caption = images.fields.caption;
   const max = Math.max(1, images.max ?? 24);
   const min = Math.max(1, images.min ?? 1);
@@ -1584,8 +1622,8 @@ function planPageText(
   pageIds: Map<string, string>,
   notes: string[],
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
-  noGallery?: string
-): { sections: RichText[]; cut: boolean } {
+  noGallery?: { why: string; found: (key: string) => boolean }
+): { sections: RichText[]; gaps: number[]; cut: boolean } {
   const relink = pageRelinker(pageIds, notes);
   const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing) : null;
   let unplaced = 0;
@@ -1599,8 +1637,8 @@ function planPageText(
     const last = runs[runs.length - 1];
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
-      // Updating a page, its text still parts where its pictures were, as the galleries already there part it.
-      if (!pictures && noGallery && last && 'text' in last) runs.push({ pictures: [] });
+      // Updating a page, its text still parts where pictures found were, as the galleries the import made part it.
+      if (!pictures && noGallery?.found(b.assetId) && !(last && 'pictures' in last)) runs.push({ pictures: [] });
       const kept = pictures?.keep(b);
       if (!kept) continue;
       if (last && 'pictures' in last) last.pictures.push(kept);
@@ -1633,15 +1671,14 @@ function planPageText(
         }
   );
   pictures?.noted(notes);
-  if (unplaced) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: ${noGallery ?? `the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in`}.`);
+  if (unplaced) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: ${noGallery?.why ?? `the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in`}.`);
   if (tables) notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
   if (nested) notes.push('Lists inside its lists became items of the lists around them.');
   if (rules) notes.push(`${rules === 1 ? 'Its dividing line was' : `Its ${rules} dividing lines were`} left out: a page’s text holds none.`);
   if (parted) notes.push(`${parted === 1 ? 'A paragraph or list' : `${parted} paragraphs or lists`} longer than a text section holds ${parted === 1 ? 'was' : 'were'} parted in two or more: check where.`);
   if (renumbered) notes.push(`${renumbered === 1 ? 'A numbered list' : `${renumbered} numbered lists`} longer than a text section holds ${renumbered === 1 ? 'was' : 'were'} parted, so ${renumbered === 1 ? 'its' : 'their'} numbers start again in the next section.`);
-  const total = parts.reduce((n, r) => n + ('text' in r ? r.text.length : r.pictures.length), 0);
-  const withPictures = parts.some((r) => 'pictures' in r && r.pictures.length);
+  const total = parts.reduce((n, r) => n + ('text' in r ? r.text.length : 0), 0);
   // Each run of pictures in as few galleries as hold it, shared out evenly; one with fewer than the gallery shows is left out.
   let few = 0;
   let captioned = 0;
@@ -1653,38 +1690,48 @@ function planPageText(
       const { caption, ...rest } = b;
       return gallery!.captions ? { ...rest, caption: clip(caption, gallery!.captions).text } : rest;
     });
-    const size = Math.ceil(pics.length / Math.ceil(pics.length / gallery!.max));
+    const count = Math.ceil(pics.length / gallery!.max);
     const out: ImageBlock[][] = [];
-    for (let i = 0; i < pics.length; i += size) out.push(pics.slice(i, i + size));
+    // The first `pics.length % count` a picture more than the rest.
+    for (let i = 0, at = 0; i < count; i++) {
+      const n = Math.floor(pics.length / count) + (i < pics.length % count ? 1 : 0);
+      out.push(pics.slice(at, (at += n)));
+    }
     return out.filter((x) => x.length >= gallery!.min || ((few += x.length), false));
   });
   if (few) notes.push(`${few === 1 ? 'A picture in its text was' : `${few} pictures in its text were`} left out: the site’s gallery shows at least ${gallery!.min} pictures together.`);
   if (captioned) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
-  // The text either side of pictures left out goes on as one, but where a page being updated had them.
+  // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
+  // on as one, but where a page being updated had them.
   const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] }> = [];
+  let placed = 0;
+  let over = 0;
   for (const [at, r] of parts.entries()) {
     const last = laid[laid.length - 1];
     if ('pictures' in r) {
-      if (shares[at].length || !r.pictures.length) laid.push({ galleries: shares[at] });
+      const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
+      over += shares[at].slice(fit.length).flat().length;
+      placed += fit.length;
+      if (fit.length || !r.pictures.length) laid.push({ galleries: fit });
     } else if (last && 'text' in last) last.text.push(...r.text);
     else laid.push({ text: [...r.text] });
   }
   const sections: RichText[] = [];
+  /** For each text section, how many runs of pictures come before it. */
+  const gaps: number[] = [];
+  let gap = 0;
   let texts = 0;
-  let galleries = 0;
   let kept = 0;
   let cut = false;
+  const pushText = (section: RichText) => {
+    sections.push(section);
+    gaps.push(gap);
+    texts++;
+  };
   run: for (const r of laid) {
     if ('galleries' in r) {
-      for (const shown of r.galleries) {
-        if (galleries >= MAX_PAGE_GALLERIES) {
-          cut = true;
-          break run;
-        }
-        sections.push(shown);
-        galleries++;
-        kept += shown.length;
-      }
+      sections.push(...r.galleries);
+      gap++;
       continue;
     }
     let current: RichText = [];
@@ -1702,8 +1749,7 @@ function planPageText(
             cut = true;
             break run;
           }
-          sections.push(current);
-          texts++;
+          pushText(current);
         }
         current = heading ? [heading] : [];
         chars = heading ? blockChars(heading) : 0;
@@ -1725,11 +1771,11 @@ function planPageText(
       cut = true;
       break;
     }
-    sections.push(current);
-    texts++;
+    pushText(current);
   }
-  if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} ${withPictures ? 'paragraphs and pictures' : 'paragraphs'}.`);
-  return { sections, cut };
+  if (over) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
+  if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
+  return { sections, gaps, cut };
 }
 
 /** The characters a block of text holds, as the engine counts them against MAX_RICH_CHARS. */
@@ -1824,6 +1870,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   for (const p of pages) {
     const owner = { kind: 'page', id: p.pageId };
     let texts = 0;
+    let galleries = 0;
     for (const body of p.sections) {
       if (!isGallerySection(body)) {
         ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
@@ -1835,19 +1882,41 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
         return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}) }] : [];
       });
-      if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
+      if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', newNodeId: importedGalleryNodeId(galleries++), owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
     }
   }
-  // Each text section the import made takes the source's text in turn; more go after the last of them, under names
-  // none of them has, and those left over go.
+  // Each text section the import made takes the source's text in turn, between the same runs of galleries the import
+  // made (#2230): more go after the last of them there, under names none of them has, and those left over go.
   for (const p of pagesHere) {
     const owner = { kind: 'page', id: p.pageId };
-    const { textNodes, newTextNodes, textIndex } = p.existing!;
-    p.sections.forEach((body, i) => {
-      if (i < textNodes.length) ops.push({ type: 'instance.setProp', owner, nodeId: textNodes[i], prop: 'body', value: body } as EditOperation);
-      else ops.push({ type: 'node.insert', newNodeId: newTextNodes[i - textNodes.length], owner, index: textIndex + i - textNodes.length, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
-    });
-    for (const nodeId of textNodes.slice(p.sections.length)) ops.push({ type: 'node.remove', owner, nodeId } as EditOperation);
+    const { textNodes, newTextNodes, textIndex, galleries, textGaps, rootIds } = p.existing!;
+    const order = [...rootIds];
+    const runs = galleries.length;
+    const wanted = p.textGaps ?? p.sections.map(() => 0);
+    let fresh = 0;
+    for (let g = 0; g <= runs; g++) {
+      const bodies = p.sections.filter((_, i) => Math.min(wanted[i], runs) === g);
+      const have = textNodes.filter((_, i) => textGaps[i] === g);
+      let after: string | null = have.length ? null : g > 0 ? galleries[g - 1][galleries[g - 1].length - 1] : null;
+      bodies.forEach((body, i) => {
+        if (i < have.length) {
+          ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'body', value: body } as EditOperation);
+          after = have[i];
+          return;
+        }
+        const nodeId = newTextNodes[fresh++];
+        // After the text placed before it here, else the run of galleries before, else before the first run (or where
+        // the import's text ended, on a page with none).
+        const index = after !== null ? order.indexOf(after) + 1 : runs ? order.indexOf(galleries[0][0]) : Math.min(textIndex, order.length);
+        ops.push({ type: 'node.insert', newNodeId: nodeId, owner, index, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
+        order.splice(index, 0, nodeId);
+        after = nodeId;
+      });
+      for (const nodeId of have.slice(bodies.length)) {
+        ops.push({ type: 'node.remove', owner, nodeId } as EditOperation);
+        order.splice(order.indexOf(nodeId), 1);
+      }
+    }
   }
   const body = (p: PlannedPost): RichText =>
     p.body.flatMap((b): RichBlock[] => {
