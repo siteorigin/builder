@@ -116,10 +116,11 @@ export interface PlannedPage {
   /**
    * It was imported before and is still in the project, at `route`: skipped, or updated in place (#2276, see
    * selectPlan). `draft` is the page's own. `textNodes`: the text sections the import made that it still has, in
-   * order, and `textIndex` where on the page more go; `introNodeId`: the section that shows its title, while it still
-   * shows the page's own. `unread`: its text could not be read this time, so it is never put over the page.
+   * order, and `textIndex` where on the page more go, named `newTextNodes`; `introNodeId`: the introduction that shows
+   * its title, while it still shows the page's own. `unread`: its text could not be read this time, so it is never put
+   * over the page.
    */
-  existing?: { draft: boolean; textNodes: string[]; textIndex: number; introNodeId?: string; unread?: true };
+  existing?: { draft: boolean; textNodes: string[]; newTextNodes: string[]; textIndex: number; introNodeId?: string; unread?: true };
   notes: string[];
 }
 
@@ -260,12 +261,21 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
   if (seoTitle?.cut) notes.push(`Its search title was shortened to ${TEXT_LIMITS.seoTitle} characters.`);
   const description = from.description ? clip(from.description, TEXT_LIMITS.pageDescription) : undefined;
   if (description?.cut) notes.push(`Its search description was shortened to ${TEXT_LIMITS.pageDescription} characters.`);
-  return { ...(seoTitle ? { title: seoTitle.text } : {}), ...(description ? { description: description.text } : {}), ...(from.canonical ? { canonical: from.canonical } : {}), ...(from.noindex ? { noindex: true as const } : {}) };
+  return { ...(seoTitle ? { title: seoTitle.text } : {}), ...(description ? { description: description.text } : {}), ...(from.canonical !== undefined ? { canonical: from.canonical } : {}), ...(from.noindex !== undefined ? { noindex: from.noindex } : {}) };
 }
 
-/** The search settings `seo` gives, as the fields of an `entry.update`, `entry.create` or `page.update`. */
-function seoFields(seo: SourceSeo | undefined): Record<string, unknown> {
-  return { ...(seo?.title ? { seoTitle: seo.title } : {}), ...(seo?.description ? { description: seo.description } : {}), ...(seo?.canonical ? { canonical: seo.canonical } : {}), ...(seo?.noindex ? { noindex: true } : {}) };
+/** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
+export const bringsSeo = (seo: SourceSeo | undefined) => !!(seo && (seo.title || seo.description || seo.canonical || seo.noindex));
+
+/**
+ * The search settings `seo` gives, as the fields of an `entry.create`, `entry.update` or `page.update`. With `resets`
+ * (updating a post or page already here, #2276), a canonical address naming its own and listing it put back the
+ * project's defaults over any it has.
+ */
+function seoFields(seo: SourceSeo | undefined, resets = false): Record<string, unknown> {
+  const canonical = seo?.canonical !== undefined && (seo.canonical || resets);
+  const noindex = seo?.noindex !== undefined && (seo.noindex || resets);
+  return { ...(seo?.title ? { seoTitle: seo.title } : {}), ...(seo?.description ? { description: seo.description } : {}), ...(canonical ? { canonical: seo!.canonical } : {}), ...(noindex ? { noindex: seo!.noindex } : {}) };
 }
 
 /** Why an old address something already holds can't keep working for an imported post. */
@@ -674,12 +684,24 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const p = sourcePages[i];
     return pagesHere.has(key) ? !!state.pages[pageIds.get(key)!].draft : p.draft || pageTexts[i].cut;
   };
-  /** What a published text says of the imported pages it links to that arrive as drafts. */
+  /** Whether imported page `key` is a draft once the pages already here are updated (#2276): the Home page never is. */
+  const pageUpdatedDraft = (key: string) => {
+    const i = sourcePageAt.get(key);
+    if (i === undefined || !pagesHere.has(key) || sourcePages[i].unread) return pageDraft(key);
+    return (sourcePages[i].draft || pageTexts[i].cut) && pageIds.get(key) !== state.site.homePageId;
+  };
+  /** What a published text says of the imported pages it links to that arrive as drafts, skipping or updating those here. */
   const draftPageNotes = (linked: Iterable<string>) =>
     [...new Set(linked)].flatMap((key) => {
       const i = sourcePageAt.get(key);
-      if (i === undefined || !pageDraft(key)) return [];
-      return [`It links to the page “${clip(sourcePages[i].title, 200).text}”, which ${pagesHere.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that page, or change the link, before the website is exported.`];
+      if (i === undefined) return [];
+      const title = clip(sourcePages[i].title, 200).text;
+      const now = pageDraft(key);
+      const updated = pageUpdatedDraft(key);
+      if (now && !updated) return [`It links to the page “${title}”, which is a draft unless the pages already here are updated: publish that page, or change the link, before the website is exported.`];
+      if (now) return [`It links to the page “${title}”, which ${pagesHere.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that page, or change the link, before the website is exported.`];
+      if (updated) return [`It links to the page “${title}”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.`];
+      return [];
     });
 
   const redirects = new Map<string, string>();
@@ -739,12 +761,18 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     termsOf[i] = { terms, notes };
     if (!e) for (const tax of Object.keys(TAXONOMIES) as TaxonomyId[]) overNew[tax] = over[tax].size;
   }
+  // The posts and pages already here, by their entry and page, as the import knows them.
+  const keyOfEntry = new Map([...already].map(([key, e]) => [e.id, key]));
+  const keyOfPage = new Map(sourcePages.flatMap((p) => (pagesHere.has(p.key) ? [[pageIds.get(p.key)!, p.key] as const] : [])));
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
     // A published post linking to one that arrives as a draft: the website can't be exported until one of them changes.
     // A draft already here that updating publishes is told of its links too, for when it is.
     if (!arrivesDraft.get(p.key) || updatePublishes.has(p.key)) {
-      for (const key of texts[i].linked) {
+      // A post already here that its text links to by its entry (an old address of it, or its ID) is one of the
+      // posts the import brings, whose status updating may change; so is a page already here linked to by its ID.
+      const linkedHere = [...texts[i].linkedEntries].flatMap((id) => (keyOfEntry.has(id) ? [keyOfEntry.get(id)!] : []));
+      for (const key of new Set([...texts[i].linked, ...linkedHere])) {
         const target = byKey.get(key);
         if (!target) continue;
         if (updatePublishes.has(key)) notes.push(`It links to “${clip(target.title, 200).text}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`);
@@ -752,11 +780,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         else if (updateDrafts.has(key)) notes.push(`It links to “${clip(target.title, 200).text}”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.`);
       }
       for (const id of texts[i].linkedEntries) {
+        if (keyOfEntry.has(id)) continue;
         const e = findEntry(state, id)?.entry;
         if (e?.draft) notes.push(`It links to “${clip(e.title, 200).text}”, which is a draft: publish that post, or change the link, before the website is exported.`);
       }
-      notes.push(...draftPageNotes(texts[i].linkedPages));
+      notes.push(...draftPageNotes([...texts[i].linkedPages, ...[...texts[i].projectPages].flatMap((id) => (keyOfPage.has(id) ? [keyOfPage.get(id)!] : []))]));
       for (const id of texts[i].projectPages) {
+        if (keyOfPage.has(id)) continue;
         const pg = state.pages[id];
         if (pg.draft && id !== state.site.homePageId) notes.push(`It links to the page “${clip(pg.title, 200).text}”, which is a draft: publish that page, or change the link, before the website is exported.`);
       }
@@ -962,43 +992,58 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       notes
     };
   });
-  // A post already here whose source gives it an address it did not have when it was imported (its permalink changed
-  // since): that address sent on to it when it is updated (#2276), once every new post and page has its own, so it
-  // never takes one of theirs. One something else holds can't keep working, and its note says why.
-  const aliases = new Set<string>();
+  // A post or page already here whose source gives it an address it did not have when it was imported (its permalink
+  // changed since): that address sent on to it when it is updated (#2276), once every new post and page has its own,
+  // so it never takes one of theirs. One something else holds can't keep working, and its note says why; one the
+  // author let go of stays gone.
+  const aliases = new Map<string, { post?: PlannedPost; page?: PlannedPage }>();
+  const alias = (at: string, own: string, owner: { post?: PlannedPost; page?: PlannedPage }, kept: (o: RouteOwner) => boolean, dropped: boolean) => {
+    const k = lower(at);
+    const held = taken.get(k);
+    if (k === lower(own) || dropped || (held && kept(held))) return;
+    const device = at.slice(1, -1).split('/').find(isDeviceName);
+    const why =
+      at === '/' || validateRoute(at)
+        ? `${validateRoute(at) ?? 'it is the Home page'}`
+        : normalizeRoute(at) !== at
+          ? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`
+          : archived && k === lower(route)
+            ? `it is the address of the ${name} collection`
+            : held
+              ? heldBy(held)
+              : planned.has(k)
+                ? 'an imported post has that address'
+                : pageRoutes.has(k)
+                  ? 'an imported page has that address'
+                  : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
+                    ? 'another imported post or page had it too'
+                    : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                      ? 'it is kept for a collection’s archive pages'
+                      : device
+                        ? `“${device}” can’t be the name of a folder on every computer`
+                        : (redirectSourceProblem(at) ?? '');
+    const target = (owner.post ?? owner.page)!;
+    if (why === '') {
+      target.redirectFrom = at;
+      aliases.set(k, owner);
+    } else {
+      target.lostAddress = target.oldPath;
+      target.notes.push(`Its old address (${target.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
+    }
+  };
+  const sentTo = (o: RouteOwner, route: string) => o.kind === 'redirect' && 'to' in o && typeof o.to === 'string' && lower(o.to) === lower(route);
   source.posts.forEach((p, i) => {
     const was = already.get(p.key);
     const at = was && !p.unread && p.oldPath ? onWebsite(mount, p.oldPath) : null;
     if (at === null) return;
-    const k = lower(at);
     const post = posts[i];
-    if (k === lower(post.route)) return;
-    const held = taken.get(k);
-    // Already sent on to it, by an earlier import or by hand.
-    if (held?.kind === 'redirect' && (held.entryId === was!.id || ('to' in held && typeof held.to === 'string' && lower(held.to) === lower(post.route)))) return;
-    const why =
-      at === '/' || validateRoute(at)
-        ? `${validateRoute(at) ?? 'it is the Home page'}`
-        : archived && k === lower(route)
-          ? `it is the address of the ${name} collection`
-          : held
-            ? heldBy(held)
-            : planned.has(k)
-              ? 'an imported post has that address'
-              : pageRoutes.has(k)
-                ? 'an imported page has that address'
-                : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
-                  ? 'another imported post or page had it too'
-                  : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
-                    ? 'it is kept for a collection’s archive pages'
-                    : (redirectSourceProblem(at) ?? '');
-    if (why === '') {
-      post.redirectFrom = at;
-      aliases.add(k);
-    } else {
-      post.lostAddress = p.oldPath;
-      post.notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
-    }
+    alias(at, post.route, { post }, (o) => (o.kind === 'redirect' && o.entryId === was!.id) || sentTo(o, post.route), isDroppedAddress(state, at, { entryId: was!.id }));
+  });
+  sourcePages.forEach((p, i) => {
+    const at = pagesHere.has(p.key) && !p.unread ? oldAt(p) : null;
+    if (at === null) return;
+    const page = pages[i];
+    alias(at, page.route, { page }, (o) => (o.kind === 'redirect' && o.pageId === page.pageId) || sentTo(o, page.route), isDroppedAddress(state, at, { pageId: page.pageId }));
   });
   // The old addresses kept working for a post, by the website's route: the new posts' own, then any an earlier import
   // kept (or the author did) for an entry with a page of its own.
@@ -1074,7 +1119,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       if (from === null) return lose(outside(mount));
       const k = lower(from);
       // An imported post's own old address goes on to that post.
-      if (redirects.has(k) || aliases.has(k)) return null;
+      if (redirects.has(k)) return null;
       if (pageRoutes.has(k) || pageRedirects.has(k)) return lose('it is the address of an imported page');
       const problem = redirectSourceProblem(from);
       if (problem) return lose(problem.replace(/\.$/, ''));
@@ -1117,6 +1162,17 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       if (from && archiveRedirects.find((r) => lower(r.from) === lower(from))?.pending) row.pending = true;
     }
   }
+  // An old category's or tag's address a post or page already here now has (its permalink changed to it) goes on to
+  // the term's archive, which the posts bring whichever way the import goes: the post or page doesn't keep it.
+  for (const r of archiveRedirects) {
+    const owner = aliases.get(lower(r.from));
+    const target = owner?.post ?? owner?.page;
+    if (!target) continue;
+    delete target.redirectFrom;
+    target.lostAddress = target.oldPath;
+    target.notes.push(`Its old address (${target.oldPath}) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.`);
+    if (owner!.post) delete postAddresses[lower(r.from)];
+  }
   const plan: PostImportPlan = {
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
@@ -1152,14 +1208,21 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
  */
 function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, text: { sections: RichText[]; cut: boolean; notes: string[]; linked: string[] }, draftPageNotes: (linked: Iterable<string>) => string[]): PlannedPage {
   const here = state.pages[pageId];
-  const textNodes = here.rootIds.filter((id) => /^n_wptext\d+$/.test(id) && Object.hasOwn(here.nodes, id));
-  const last = textNodes.length ? here.rootIds.indexOf(textNodes[textNodes.length - 1]) + 1 : here.rootIds.length;
-  // The section showing the page's title as it is now: the introduction the import made, unless its words were changed.
-  const intro = here.rootIds.find((id) => {
+  /** Whether top-level node `id` is a section of the theme's component `componentId`. */
+  const sectionOf = (id: string, componentId: string) => {
     const n = Object.hasOwn(here.nodes, id) ? here.nodes[id] : undefined;
-    return n?.kind === 'instance' && !textNodes.includes(id) && n.props.heading === here.title;
-  });
-  const existing = { draft: !!here.draft, textNodes, textIndex: last, ...(intro ? { introNodeId: intro } : {}), ...(p.unread ? { unread: true as const } : {}) };
+    return n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) && state.components[n.definitionId].componentId === componentId ? n : undefined;
+  };
+  // The text sections the import made, still text sections at the top of the page: one wrapped in another or changed
+  // into another kind of section is the author's now.
+  const textNodes = here.rootIds.filter((id) => /^n_wptext\d+$/.test(id) && !!sectionOf(id, PAGE_TEXT_SECTION));
+  const last = textNodes.length ? here.rootIds.indexOf(textNodes[textNodes.length - 1]) + 1 : here.rootIds.length;
+  // Names for more of them, none any node of the page has.
+  const newTextNodes: string[] = [];
+  for (let n = 0; newTextNodes.length < Math.max(0, text.sections.length - textNodes.length); n++) if (!Object.hasOwn(here.nodes, importedTextNodeId(n))) newTextNodes.push(importedTextNodeId(n));
+  // The introduction showing the page's title as it is now, unless its words were changed.
+  const intro = here.rootIds.find((id) => sectionOf(id, 'intro.page')?.props.heading === here.title);
+  const existing = { draft: !!here.draft, textNodes, newTextNodes, textIndex: last, ...(intro ? { introNodeId: intro } : {}), ...(p.unread ? { unread: true as const } : {}) };
   const base = { key: p.key, from: p.from, pageId, route: here.route, ...(p.oldPath ? { oldPath: p.oldPath } : {}) };
   if (p.unread) return { ...base, title: here.title, draft: !!here.draft, sections: [], existing, notes: ['Its text could not be read this time, so updating leaves the page already here as it is.'] };
   const notes = [...p.notes];
@@ -1561,7 +1624,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // address and old addresses stay.
   const pagesHere = plan.pages.filter((p) => p.existing && !p.existing.unread);
   for (const p of pagesHere) {
-    ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, ...(p.draft !== p.existing!.draft ? { draft: p.draft } : {}), ...seoFields(p.seo) } as EditOperation);
+    ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, ...(p.draft !== p.existing!.draft ? { draft: p.draft } : {}), ...seoFields(p.seo, true) } as EditOperation);
     if (p.existing!.introNodeId) ops.push({ type: 'instance.setProp', owner: { kind: 'page', id: p.pageId }, nodeId: p.existing!.introNodeId, prop: 'heading', value: p.title } as EditOperation);
   }
   for (const p of pages) p.sections.forEach((body, i) => ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(i), owner: { kind: 'page', id: p.pageId }, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation));
@@ -1569,11 +1632,10 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // none of them has, and those left over go.
   for (const p of pagesHere) {
     const owner = { kind: 'page', id: p.pageId };
-    const { textNodes, textIndex } = p.existing!;
-    const free = Array.from({ length: textNodes.length + p.sections.length }, (_, i) => importedTextNodeId(i)).filter((id) => !textNodes.includes(id));
+    const { textNodes, newTextNodes, textIndex } = p.existing!;
     p.sections.forEach((body, i) => {
       if (i < textNodes.length) ops.push({ type: 'instance.setProp', owner, nodeId: textNodes[i], prop: 'body', value: body } as EditOperation);
-      else ops.push({ type: 'node.insert', newNodeId: free[i - textNodes.length], owner, index: textIndex + i - textNodes.length, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
+      else ops.push({ type: 'node.insert', newNodeId: newTextNodes[i - textNodes.length], owner, index: textIndex + i - textNodes.length, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
     });
     for (const nodeId of textNodes.slice(p.sections.length)) ops.push({ type: 'node.remove', owner, nodeId } as EditOperation);
   }
@@ -1623,13 +1685,14 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
         terms: p.terms,
         body: body(p),
-        ...seoFields(p.seo)
+        ...seoFields(p.seo, true)
       } as EditOperation);
     } else if (p.linksEntries) ops.push({ type: 'entry.update', collectionId: c.id, entryId: p.entryId, body: body(p) } as EditOperation);
   }
   for (const p of pages) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
-  // The address a post already here has at the source now, which nothing sent on to it before.
+  // The address a post or page already here has at the source now, which nothing sent on to it before.
   for (const p of plan.posts) if (p.existing && p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId } as EditOperation);
+  for (const p of pagesHere) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
   // Each the collection's own, so it follows the collection's moves, even before its archive is there.
   for (const r of plan.archiveRedirects) ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id } as EditOperation);
   return ops;

@@ -1,7 +1,7 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
 import type { PostImportPreview } from '@shared/api';
 import { isImageBlock } from '@shared/richtext';
-import { selectPlan, type PostImportPlan } from './plan';
+import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.map((m) => m.path)).size;
@@ -79,7 +79,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     redirectsPending: plan.posts.filter((p) => !p.existing && p.redirectFrom && p.draft).length,
     redirectsLost: plan.posts.filter((p) => !p.existing && p.lostAddress).length,
     // The new posts': one already here takes those its source gives only when it is updated.
-    searchSettings: plan.posts.filter((p) => !p.existing && p.seo).length,
+    searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,

@@ -301,15 +301,19 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     }
     canonicalRefused = undefined;
     const url = new URL(check.url);
-    // Its own old address: the new page tells search engines its new one.
-    if (own && sameAddress(url, own)) break;
+    // Its own old address: the new page tells search engines its new one, putting back any other one it had (#2276).
+    if (own && sameAddress(url, own)) {
+      seo.canonical = '';
+      break;
+    }
     seo.canonical = check.url;
     if (siteOrigin && url.origin === siteOrigin) notes.push(`Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`);
     break;
   }
   if (canonicalRefused) notes.push(canonicalRefused);
   const r = robots(item);
-  if (r.noindex) seo.noindex = true;
+  // Listing it said outright too, so an update clears a noindex the post or page has (#2276).
+  if (r.noindex !== undefined) seo.noindex = r.noindex;
   if (r.conflict) notes.push('Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.');
   return { ...(Object.keys(seo).length ? { seo } : {}), notes };
 }

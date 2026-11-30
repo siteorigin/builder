@@ -442,7 +442,16 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   const routinePages = newPages.filter((p) => !pagesToCheck.includes(p));
   // Updating a post puts what reading it changed over the one already here: those are shown in full.
   const updatedToCheck = updating ? already.filter((p) => !p.unread && needsCheck(p)) : [];
-  const updatedPagesToCheck = updating ? pagesHere.filter((p) => !p.unread && pageNeedsCheck(p)) : [];
+  // An unread page shows why updating leaves it as it is.
+  const updatedPagesToCheck = updating ? pagesHere.filter((p) => p.unread || pageNeedsCheck(p)) : [];
+  const unreadPages = pagesHere.filter((p) => p.unread).length;
+  const pagesHereLabel = `${plural(pagesHere.length, 'page is', 'pages are')} already in the project${
+    !updating
+      ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be ${leftAs(pagesHere.length)}`
+      : !unreadPages
+        ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be updated from ${fromSource}`
+        : `: ${pageUpdates.toLocaleString()} will be updated from ${fromSource}, and ${unreadPages.toLocaleString()} whose text could not be read will be ${leftAs(unreadPages)}`
+  }`;
   const posts = (
     <>
       {toCheck.length > 0 && (
@@ -508,7 +517,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
           );
         })()}
       {pagesHere.length > 0 && (
-        <ReviewDisclosure className="import-review-group" summary={`${plural(pagesHere.length, 'page is', 'pages are')} already in the project, so ${pagesHere.length === 1 ? 'it' : 'they'} will be ${updating ? `updated from ${fromSource}` : leftAs(pagesHere.length)}`} testId="post-import-pages-existing">
+        <ReviewDisclosure className="import-review-group" summary={pagesHereLabel} testId="post-import-pages-existing">
           {updatedPagesToCheck.length > 0 && (
             <ul className="import-review">
               {updatedPagesToCheck.map((p, i) => (

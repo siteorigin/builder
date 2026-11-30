@@ -39,9 +39,10 @@ export function importedFolderId(realRoot: string): string {
 export interface SourceSeo {
   title?: string;
   description?: string;
-  /** An absolute http(s) address, checked as an entry's is. */
+  /** An absolute http(s) address, checked as an entry's is; "" when the plugin names the item's own (#2276). */
   canonical?: string;
-  noindex?: true;
+  /** `false` when the plugin says to list it: updating a post or page already here clears its own noindex (#2276). */
+  noindex?: boolean;
 }
 
 export interface SourcePost {
