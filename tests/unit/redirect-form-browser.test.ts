@@ -150,6 +150,41 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \(\/about\/\)\s+Added by you\s+Draft “Studio rewrite” takes it over once published$/);
   });
 
+  it('adds a temporary redirect to an address with a query, and refuses a query on its own (#2238)', async () => {
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await page.getByRole('textbox', { name: 'Old address' }).fill('/annual-gpu-plans/');
+    await page.getByRole('radio', { name: 'An address' }).check();
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/pricing/?term=annual');
+    await page.getByRole('radio', { name: 'Temporary (302)' }).check();
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual', temporary: true }]);
+    await page.evaluate('window.answer()');
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await page.getByRole('textbox', { name: 'Old address' }).fill('/b/');
+    await page.getByRole('radio', { name: 'An address' }).check();
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('?term=annual');
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await expect.poll(saves).toBe(1);
+    // Sent as typed for the engine to refuse: never taken for Home's query.
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.add', from: '/b/', to: '?term=annual' }]);
+  });
+
+  it('opens a temporary redirect as temporary (#2238)', async () => {
+    const state = applyOperations(before, [{ type: 'redirect.add', from: '/latest/', to: '/about/', temporary: true }]).state;
+    await page.evaluate((s) => {
+      const w = globalThis as unknown as { after: unknown; take: () => void };
+      w.after = s;
+      w.take();
+    }, state);
+    expect(await page.locator('[data-from="/latest/"] .so-redirect-meta').first().innerText()).toBe('Added by you · Temporary (302)');
+    await page.getByRole('button', { name: 'Edit the redirect from /latest/' }).click();
+    expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.update', from: '/latest/', to: '/about/', temporary: true }]);
+  });
+
   it('closes once its own add is answered', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/old-services/');

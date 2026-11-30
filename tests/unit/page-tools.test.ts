@@ -14,6 +14,7 @@ import { checkAuthority, type Authority } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
 import { redirectRecords } from '@shared/redirects';
+import { redirectsRead } from '@agent/context';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];
@@ -181,6 +182,22 @@ describe('manage_redirects', () => {
     expect((await tool(h, 'manage_redirects', { action: 'add', from: '/kiln/', entryId: 'en_kiln' })).content).toMatchObject({ ok: true });
     expect(redirectRecords(session.state).find((r) => r.from === '/kiln/')).toMatchObject({ entryId: 'en_kiln' });
     expect((await tool(h, 'manage_redirects', { action: 'update', from: '/kiln/', entryId: 'en_kiln' })).content).toMatchObject({ ok: true });
+  });
+
+  it('makes a redirect temporary, and keeps it so until told otherwise (#2238)', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const kept = () => redirectRecords(session.state).find((r) => r.from === '/latest/');
+    expect((await tool(h, 'manage_redirects', { action: 'add', from: '/latest/', to: '/about/?v=2#team', temporary: true })).content).toMatchObject({ ok: true });
+    expect(kept()).toMatchObject({ to: '/about/?v=2#team', temporary: true });
+    await tool(h, 'manage_redirects', { action: 'update', from: '/latest/', to: '/contact/' });
+    expect(kept()).toMatchObject({ to: '/contact/', temporary: true });
+    await tool(h, 'manage_redirects', { action: 'update', from: '/latest/', to: '/contact/', temporary: false });
+    expect(kept()).not.toHaveProperty('temporary');
+    expect((await tool(h, 'manage_redirects', { action: 'remove', from: '/latest/', temporary: false })).content).toMatchObject({ ok: false });
+    expect(kept()).toBeDefined();
+    await tool(h, 'manage_redirects', { action: 'update', from: '/latest/', to: '/about/?v=2#team', temporary: true });
+    expect(redirectsRead(session.state).redirects).toContainEqual(expect.objectContaining({ from: '/latest/', temporary: true, leadsTo: '/about/?v=2#team' }));
   });
 
   it('refuses a target it cannot send to as asked, and names the old addresses it keeps for one it does not', async () => {

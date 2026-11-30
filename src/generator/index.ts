@@ -91,7 +91,7 @@ import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
-import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
+import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
@@ -5943,9 +5943,14 @@ export function publishedState(state: ProjectState): ProjectState {
   if (!drafts.size && !draftEntries && !shell) return state;
   // Each followed to where it ends, so one leading to a draft through other old addresses is left out with it, and kept
   // as leading straight there: what is left of a chain still arrives.
-  const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] =>
-    r.page ? (drafts.has(r.page.id) ? [] : [{ from: r.from, pageId: r.page.id }]) : r.entry ? (unpublished(r.entry.entry) ? [] : [{ from: r.from, entryId: r.entry.entry.id }]) : [{ from: r.from, to: r.to, ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}) }]
-  );
+  // One that sends visitors on with a query or a section keeps them, so it names the address rather than what is there.
+  const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] => {
+    if (r.page ? drafts.has(r.page.id) : r.entry && unpublished(r.entry.entry)) return [];
+    const temporary = r.temporary ? { temporary: true as const } : {};
+    if (!r.query && !r.hash && r.page) return [{ from: r.from, pageId: r.page.id, ...temporary }];
+    if (!r.query && !r.hash && r.entry) return [{ from: r.from, entryId: r.entry.entry.id, ...temporary }];
+    return [{ from: r.from, to: r.to + r.query + r.hash, ...temporary, ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}) }];
+  });
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;
@@ -6005,6 +6010,9 @@ export function redirectPages(state: ProjectState): LiveRedirect[] {
   return liveRedirects(state).filter((r) => !isFileAddress(r.from));
 }
 
+/** What a redirect says beyond where it leads, for its files' keys: "" for a permanent one with no query or section. */
+const redirectSaid = (r: Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>) => (r.temporary || r.query || r.hash ? `${r.temporary ? 302 : 301}${r.query}${r.hash}:` : '');
+
 export function redirectFile(from: string): string {
   return `src/routes/${routeDir(from)}/+page.svelte`;
 }
@@ -6015,13 +6023,26 @@ export function redirectFile(from: string): string {
  * as soon as its link has been read, and keeps the query and the section the old link asked for; without them, a
  * meta refresh goes to the page. Either way it works from the prerendered HTML alone, on any static host.
  *
+ * A query or section the redirect names is used in place of the old link's. A temporary redirect names no canonical
+ * address, since the old one is to be asked for again.
+ *
  * The script that goes sits in the body, after the link, never in the head (#1502): WebKit can stop reading the old
  * document once the navigation starts, so a script in the head could leave a page with no body at all while the new
  * page was slow to come. The link it leaves behind already carries the query and the section.
  */
-export function generateRedirect(state: ProjectState, from: string, page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>): string {
+export function generateRedirect(state: ProjectState, from: string, page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>, rule: Partial<Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>> = {}): string {
   const base = publicUrl(state.site);
-  const canonical = base ? `\n\t<link rel="canonical" href={${js(base + routeUrl(page.route))}} />` : '';
+  const query = encodedSuffix(rule.query ?? '', '');
+  const hash = encodedSuffix('', rule.hash ?? '');
+  const canonical = base && !rule.temporary ? `\n\t<link rel="canonical" href={${js(base + routeUrl(page.route) + query)}} />` : '';
+  // Where the script goes: `to` unless the redirect names a query or section, which then replaces the old link's.
+  const named = query || hash;
+  const resolved = `resolve(${js(page.route)})`;
+  const declared = !named ? `const to = ${resolved};` : `const address = ${resolved};\n\tconst to = address + ${js(query + hash)};`;
+  const start = !named ? 'to' : query ? `address + ${js(query)}` : 'address';
+  // Written into a string of its own, so the section is quoted with double quotes (it can hold none itself).
+  const inScript = `${query ? '' : ' + location.search'}${hash ? ` + ${JSON.stringify(hash)}` : ' + location.hash'}`;
+  const onGo = `${query ? '' : ' + location.search'}${hash ? ` + ${js(hash)}` : ' + location.hash'}`;
   // The link says where it leads in the language of the page it leads to. The address itself is the site's language's
   // (it is no page), so the link is marked with its own language and direction when they differ from the site's.
   const language = pageLanguage(state.site, page);
@@ -6036,14 +6057,14 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 
-	const to = resolve(${js(page.route)});
+	${declared}
 	/** @type {HTMLAnchorElement} */
 	let link;
 	// Runs while the HTML is read, just after the link: the link takes the query and section, then the page goes.
-	const go = '<' + 'script>var u = ' + JSON.stringify(to).replace(/</g, '\\\\u003c') + ' + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>';
+	const go = '<' + 'script>var u = ' + JSON.stringify(${start}).replace(/</g, '\\\\u003c') + '${inScript}; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>';
 	// Reached by a link inside the running site instead, the script above never runs: go from here.
 	onMount(() => {
-		const u = to + location.search + location.hash;
+		const u = ${start}${onGo};
 		link.href = u;
 		location.replace(u);
 	});
@@ -6113,30 +6134,46 @@ export function nodeRedirectLocation(state: ProjectState, to: string): string {
 }
 
 /**
+ * Where that server sends a request for the old address with the query `asked` ("?…" or ""): a move within the site
+ * takes the query along unless the redirect names its own, then goes to the section the redirect names.
+ */
+export function nodeRedirectAnswer(state: ProjectState, r: Pick<LiveRedirect, 'to' | 'query' | 'hash'>, asked: string): string {
+  const location = nodeRedirectLocation(state, r.to);
+  return isExternalRedirect(r.to) ? location : location + (encodedSuffix(r.query, '') || asked) + encodedSuffix('', r.hash);
+}
+
+/**
  * The route module beside an old address's page on a website built as a Node.js server (shared/deploy-target.ts): the
- * server answers the address with a permanent redirect (HTTP 301) to where it leads now, as the static hosts' rules do
- * (./host-redirects), instead of with the page. The address is not prerendered, so adapter-node passes it to SvelteKit
- * rather than sending a file, and answers it with or without its trailing slash. Within the site the query goes along,
- * and a browser keeps the section the old link asked for, since the new address names none. Another site's address is
- * sent as written, without them (nodeRedirectLocation).
+ * server answers the address with a redirect to where it leads now, permanent (HTTP 301) or temporary (302), as the
+ * static hosts' rules do (./host-redirects), instead of with the page. The address is not prerendered, so adapter-node
+ * passes it to SvelteKit rather than sending a file, and answers it with or without its trailing slash. Within the
+ * site the query goes along unless the redirect names one, and a browser keeps the section the old link asked for
+ * unless the redirect names one. Another site's address is sent as written, without them (nodeRedirectLocation).
  *
  * The editor's preview, and a link followed inside the running site, still show the page, which sends visitors on.
  */
-export function generateRedirectModule(state: ProjectState, from: string, to: string): string {
-  const location = nodeRedirectLocation(state, to);
-  const target = isExternalRedirect(to) ? `${js(location)}, { external: [${js(new URL(to).origin)}] }` : `${js(location)} + url.search`;
+export function generateRedirectModule(state: ProjectState, from: string, r: Pick<LiveRedirect, 'to' | 'query' | 'hash' | 'temporary'>): string {
+  const location = nodeRedirectLocation(state, r.to);
+  const query = encodedSuffix(r.query, '');
+  const hash = encodedSuffix('', r.hash);
+  const target = isExternalRedirect(r.to)
+    ? `${js(location)}, { external: [${js(new URL(r.to).origin)}] }`
+    : query
+      ? js(location + query + hash)
+      : `${js(location)} + url.search${hash ? ` + ${js(hash)}` : ''}`;
+  const status = r.temporary ? 302 : 301;
   return `// Generated by SiteOrigin Builder from siteorigin/site.json. ${from} is an old address, kept working for old links
-// and bookmarks: the Node.js server answers it with a permanent redirect (HTTP 301) to where it leads now.
+// and bookmarks: the Node.js server answers it with a ${r.temporary ? 'temporary redirect (HTTP 302)' : 'permanent redirect (HTTP 301)'} to where it leads now.
 import { redirect } from '@sveltejs/kit';
 import { browser, dev } from '$app/env';
 
 export const prerender = false;
 export const trailingSlash = 'ignore';
 
-export function load({ url }) {
+export function load(${isExternalRedirect(r.to) || query ? '' : '{ url }'}) {
 	// The editor's preview, and a link followed inside the running site, show the page, which sends visitors on.
 	if (dev || browser) return;
-	redirect(301, ${target});
+	redirect(${status}, ${target});
 }
 `;
 }
@@ -6599,12 +6636,15 @@ export { ${SITE_HANDLE} as handle } from './lib/siteorigin/runtime/${SITE_HANDLE
 ${handleError}`;
 }
 
-/** Each old file address kept working, as the server hook looks it up: its decoded path, then where it goes. */
-function fileRedirects(state: ProjectState): Array<[path: string, answer: [location: string, keepsQuery: boolean]]> {
+/**
+ * Each old file address kept working, as the server hook looks it up: its decoded path, then where it goes, with what
+ * nodeRedirectAnswer adds there: the query asked for unless the redirect names its own, then its section.
+ */
+function fileRedirects(state: ProjectState): Array<[path: string, answer: [location: string, keepsQuery: boolean, hash: string, status: 301 | 302]]> {
   const mount = siteMount(state.site);
   return liveRedirects(state)
     .filter((r) => isFileAddress(r.from))
-    .map((r) => [decodeURI(mount + routeUrl(r.from)), [nodeRedirectLocation(state, r.to), !isExternalRedirect(r.to)]]);
+    .map((r) => [decodeURI(mount + routeUrl(r.from)), [nodeRedirectLocation(state, r.to) + encodedSuffix(r.query, ''), !isExternalRedirect(r.to) && !r.query, encodedSuffix('', r.hash), r.temporary ? 302 : 301]]);
 }
 
 /**
@@ -6621,8 +6661,8 @@ function fileRedirects(state: ProjectState): Array<[path: string, answer: [locat
  * languages, so it never depends on another generated file for them. A site in one language has the not-found part
  * alone.
  *
- * While the site keeps a file's old address (isFileAddress), the hook also answers it with a permanent redirect (HTTP
- * 301), as a Node.js server needs: it has no page to send visitors on from.
+ * While the site keeps a file's old address (isFileAddress), the hook also answers it with its redirect (HTTP 301, or
+ * 302 for a temporary one), as a Node.js server needs: it has no page to send visitors on from.
  */
 export function generateSiteHandle(state: ProjectState): string {
   const usage = `// src/hooks.server.js runs it; a server hook of the project's own (src/hooks.server.ts) runs it beside its own:
@@ -6651,7 +6691,8 @@ const preload = ({ type, filename }) => type === 'js' || type === 'css' || (type
   const redirects = moved.length
     ? `
 /**
- * Old addresses of files, as a browser's path reads once decoded: where each goes, and whether the query goes along.
+ * Old addresses of files, as a browser's path reads once decoded: where each goes, whether the query goes along, the
+ * section that follows it, and the redirect's status.
  * Each is matched exactly, capitals included.
  */
 const FILES = new Map(${js(moved)});
@@ -6672,8 +6713,8 @@ function fileRedirect(event) {
 	const found = FILES.get(path);
 	if (!found) return null;
 	if (building) return new Response(null, { status: 204 });
-	const [location, keepsQuery] = found;
-	return new Response(null, { status: 301, headers: { location: keepsQuery ? location + event.url.search : location } });
+	const [location, keepsQuery, hash, status] = found;
+	return new Response(null, { status, headers: { location: location + (keepsQuery ? event.url.search : '') + hash } });
 }
 `
     : '';
@@ -6969,16 +7010,19 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
     files.set(entryFile(route), file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)));
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
-  for (const { from, to, page, entry } of redirectPages(state)) {
-    if (page) files.set(redirectFile(from), file(`redirect:${page.id}:${from}`, (s) => generateRedirect(s, from, s.pages[page.id])));
+  for (const { from, to, page, entry, query, hash, temporary } of redirectPages(state)) {
+    // What the redirect itself says goes into each key: the tracked state is not read for it.
+    const rule = { query, hash, temporary };
+    const said = redirectSaid({ query, hash, temporary });
+    if (page) files.set(redirectFile(from), file(`redirect:${page.id}:${said}${from}`, (s) => generateRedirect(s, from, s.pages[page.id], rule)));
     else if (entry) {
       const cid = entry.collection.settings.id;
       const eid = entry.entry.id;
       // The entry's address is read from the tracked state, so a later rename of the entry makes this file again.
-      files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! })));
+      files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${said}${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! }, rule)));
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
-    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }))));
+    else files.set(redirectFile(from), file(`redirect:to:${said}${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule))));
   }
   // Each collection's index and category archives. A page of one reads its series (which entries it lists, and the
   // pages before and after it) and those entries, so a post published, backdated or turned back into a draft makes
@@ -6993,7 +7037,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // generateRedirectModule); a static host reads the same moves from its rules (./host-redirects). Not where an
   // archive page took the address over.
   if (runsOnNode(state.site))
-    for (const { from, to } of redirectPages(state)) if (!archived.has(redirectFile(from))) files.set(redirectModuleFile(from), file(`redirect-module:${from}:${to}`, (s) => generateRedirectModule(s, from, to)));
+    for (const r of redirectPages(state)) if (!archived.has(redirectFile(r.from))) files.set(redirectModuleFile(r.from), file(`redirect-module:${redirectSaid(r)}${r.from}:${r.to}`, (s) => generateRedirectModule(s, r.from, r)));
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
   // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.

@@ -264,7 +264,7 @@ function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' }>): st
 /**
  * Every old address the site keeps, as read_project's redirects section gives it: the author's and the ones moves
  * recorded (site.redirects), then each address an export delivered for a page or entry that has left it since, each
- * with what it names (pageId, entryId or to) and where it sends visitors on the website now, worked out as the website
+ * with what it names (pageId, entryId or to), `temporary` when it is a 302, and where it sends visitors on the website now, worked out as the website
  * does (resolveRedirects, publishedState): a draft holds no address there, and a redirect ending at one is left out
  * until it is published. One that sends visitors nowhere says why; one the website leaves out says that instead. Each
  * is changed or removed by its from, whichever kind it is. A long list comes a part at a time, from `offset`, each part
@@ -296,6 +296,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       from: rule.from,
       ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
       source: kept ? 'published' : rule.custom ? 'author' : 'move',
+      ...(rule.temporary ? { temporary: true } : {}),
       ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
     };
     // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
@@ -326,7 +327,8 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       const at = liveAt.get(key);
       const problem = problemAt.get(key);
       if (at) {
-        Object.assign(row, { leadsTo: at.to, title: at.title, ...(at.hops ? { via: at.via } : {}) });
+        // A permanent redirect that leads through a temporary one is sent as temporary.
+        Object.assign(row, { leadsTo: at.to + at.query + at.hash, title: at.title, ...(at.hops ? { via: at.via } : {}), ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {}) });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
         else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
       } else if (problem) row.problem = redirectProblemText(problem);

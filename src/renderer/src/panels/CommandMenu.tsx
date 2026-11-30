@@ -191,7 +191,7 @@ const SITE_SECTIONS: { id: string; label: string; keywords: string; section: str
   { id: 'site-endpoints', label: 'API endpoints', keywords: 'api endpoints server functions', section: 'site-endpoints', icon: <ShieldCheck />, gate: 'endpoints' },
   { id: 'site-visitor-text', label: 'Visitor text', keywords: 'translations wording labels messages strings copy', section: 'site-visitor-text', icon: <MessageSquareText /> },
   { id: 'site-not-found', label: 'Not-found page', keywords: '404 not found error page missing', section: 'site-not-found', icon: <FileQuestion /> },
-  { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', section: 'site-redirects', focus: '.so-redirect-form input, #site-redirects-add', icon: <ArrowRightLeft /> }
+  { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301 302 temporary', section: 'site-redirects', focus: '.so-redirect-form input, #site-redirects-add', icon: <ArrowRightLeft /> }
 ];
 
 export function CommandMenu() {

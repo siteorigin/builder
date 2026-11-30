@@ -32,6 +32,7 @@ import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
 import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from './schema';
 import { isCarouselTrack } from '@generator/card-links';
+import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
@@ -181,7 +182,7 @@ export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid'
       return {
         severity: 'warning',
         code: 'REDIRECT_CHAIN',
-        message: `The old address ${p.from} reaches ${p.to} through ${listed(p.hops > p.via.length ? [...p.via, `${p.hops - p.via.length} more`] : p.via)}. The website sends visitors straight to ${p.to}; send ${p.from} there in Site settings, under Redirects, so it keeps arriving if ${p.hops === 1 ? 'that address changes' : 'one of those addresses changes'}.`,
+        message: `The old address ${p.from} reaches ${p.to} through ${listed(p.hops > p.via.length ? [...p.via, `${p.hops - p.via.length} more`] : p.via)}. The website sends visitors straight to ${p.to}; send ${p.from} there${p.temporary ? ', as a temporary redirect (302),' : ''} in Site settings, under Redirects, so it keeps arriving if ${p.hops === 1 ? 'that address changes' : 'one of those addresses changes'}.`,
         site
       };
   }
@@ -319,6 +320,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   // Where each leads as the website has it, followed through other old addresses (one kept at a draft's address too):
   // one that never arrives is left out of the website. One that is not an address of the site is named above.
   for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid') out.push(redirectDiagnostic(p));
+  for (const from of overlongHostRules(publishedState(state))) out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
   // Collections and their entries hold addresses of their own, in the same namespace.
   out.push(...collectionDiagnostics(state, routes));
   out.push(...sourceDiagnostics(state));

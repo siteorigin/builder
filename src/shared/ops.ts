@@ -464,7 +464,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 /**
@@ -991,18 +991,20 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('redirect.add'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
       ...REDIRECT_TARGET,
+      temporary: z.boolean().optional().describe('true for one that is only for now (HTTP 302), which browsers and search engines do not remember; otherwise it is permanent (HTTP 301).'),
       archiveOf: z
         .string()
         .max(60)
         .optional()
         .describe('With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category\'s or tag\'s archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet.')
     })
-    .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301). Give exactly one of pageId, entryId or to.'),
+    .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'),
   'redirect.update': z
     .object({
       type: z.literal('redirect.update'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.'),
-      ...REDIRECT_TARGET
+      ...REDIRECT_TARGET,
+      temporary: z.boolean().optional().describe('true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was.')
     })
     .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
   'shell.localize': z

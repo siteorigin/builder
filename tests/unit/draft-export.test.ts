@@ -390,6 +390,21 @@ describe('exporting a project with a draft', () => {
     expect(source.warnings.filter((w) => /section|Video/.test(w))).toEqual(lines);
   });
 
+  it('names a rule too long for Cloudflare Pages in the website’s export and the editable project’s (#2238)', async () => {
+    const dir = temp('project');
+    const long = 'x'.repeat(440);
+    const from = `/${'a'.repeat(60)}/${'b'.repeat(60)}/`;
+    const state = applyOperations(createStarterState('business', 'Bookshop', false), [
+      { type: 'redirect.add', from: '/next/', to: `/about/#${long}` },
+      { type: 'redirect.add', from, to: `/next/?q=${long}` }
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    const said = expect.stringContaining(`The rule for the old address ${from} is too long for Cloudflare Pages`);
+    expect((await c.buildStaticTo(join(temp('out'), 'site'))).warnings).toContainEqual(said);
+    expect((await c.exportSourceTo(join(temp('out'), 'handoff'))).warnings).toContainEqual(said);
+  });
+
   it('publishes the hosts’ 301 rules for the published redirects only, with vercel.json at the website’s root (#581)', async () => {
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
