@@ -11,6 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { exportBaseName } from '@shared/project-name';
 import { escapeHtml } from '@shared/status-page';
 import { renameReplacing, syncDir } from './project/fsutil';
 import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewCopy, type ReviewEditionManifest, type ReviewWidth } from '@shared/review-edition';
@@ -23,6 +24,23 @@ export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus,
 
 /** What the sheet says beside a draft page (#1848): the page was a draft when it was captured. */
 export const REVIEW_DRAFT_WORDS = 'Draft';
+
+/** The most bytes a file name can hold on the file systems the sheet is saved to. */
+const MAX_FILE_NAME_BYTES = 255;
+
+/**
+ * The name the sheet of `m` is offered under: the site's (as it is called now), the round's when the edition has one,
+ * and the edition's ID. A long round name is cut so the whole name still fits a file system.
+ */
+export function reviewSheetName(siteName: string, m: Pick<ReviewEditionManifest, 'editionId' | 'round'>): string {
+  const head = `${exportBaseName(siteName)}-review-`;
+  const tail = `${m.editionId}.html`;
+  let round = m.round ? exportBaseName(m.round, '') : '';
+  const room = MAX_FILE_NAME_BYTES - Buffer.byteLength(head) - Buffer.byteLength(tail) - 1;
+  while (Buffer.byteLength(round) > room) round = Array.from(round).slice(0, -1).join('');
+  round = round.replace(/-+$/, '');
+  return `${head}${round ? `${round}-` : ''}${tail}`;
+}
 
 /** When the edition was made, said the same way wherever the sheet is opened (UTC). */
 function madeAt(iso: string): string {
@@ -42,6 +60,10 @@ main{max-width:1520px;margin:0 auto;padding:32px 16px 64px}
 h1{font-size:28px;line-height:1.2;margin:0 0 4px}
 h2{font-size:21px;margin:0}
 .meta{color:var(--soft);margin:0 0 16px}
+.round{font-size:19px;font-weight:600;margin:0 0 4px;overflow-wrap:anywhere}
+.reviewer-note{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 16px;max-width:72ch;overflow-wrap:anywhere}
+.reviewer-note strong{display:block}
+.reviewer-note p{margin:0;white-space:pre-wrap}
 .meta code,.ident code{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .note{background:var(--note);border:1px solid var(--note-line);border-radius:8px;padding:12px 16px;margin:0 0 24px}
 .note strong{display:block}
@@ -141,13 +163,15 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta name="siteorigin-review-edition" content="${escapeHtml(m.editionId)}">`,
-    `<title>${escapeHtml(`${name} – review ${m.editionId}`)}</title>`,
+    `<title>${escapeHtml(`${name} – ${m.round ? `${m.round} – ` : ''}review ${m.editionId}`)}</title>`,
     `<style>${STYLE}</style>`,
     '</head>',
     '<body>',
     '<main>',
     `<h1>${escapeHtml(name)}</h1>`,
+    ...(m.round ? [`<p class="round" dir="auto">${escapeHtml(m.round)}</p>`] : []),
     `<p class="meta">Review edition <code>${escapeHtml(m.editionId)}</code> · made ${escapeHtml(madeAt(m.createdAt))} · ${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}, ${shots} ${shots === 1 ? 'picture' : 'pictures'}</p>`,
+    ...(m.note ? [`<div class="reviewer-note" role="note" aria-label="Note for reviewers"><strong>Note for reviewers</strong><p dir="auto">${escapeHtml(m.note)}</p></div>`] : []),
     `<div class="note" role="note"><strong>Pictures, not the live website</strong>${escapeHtml(REVIEW_SHEET_NOTE)}</div>`,
     toc
   ].join('\n');

@@ -224,6 +224,10 @@ export interface ReviewEditionManifest {
   createdAt: string;
   /** The site's name when the edition was made: what its offline sheet is titled, whatever the site is called since. */
   siteName: string;
+  /** The author's name for the review round ("Round 2: Updated pricing"), on one line; absent when none was given. */
+  round?: string;
+  /** The author's note to the reviewer, its lines kept; absent when none was given. */
+  note?: string;
   /** The project revision the review build was made from. */
   revision: number;
   /** The site's base path the build was served under ('' at the root). */
@@ -298,6 +302,9 @@ export type ReviewCaptureStep = { phase: 'build' } | { phase: 'capture'; done: n
 /** What saving an edition's offline sheet (#1134) came to: the file written, or why there is none (no message: the chooser was closed). */
 export type ReviewSheetResult = { ok: true; path: string; message: string } | { ok: false; message?: string };
 
+/** A tablet's width, offered beside the defaults. */
+export const TABLET_REVIEW_WIDTH: ReviewWidth = { label: 'Tablet', width: 834 };
+
 /** The widths captured when none are asked for: a desktop browser and a phone. */
 export const DEFAULT_REVIEW_WIDTHS: readonly ReviewWidth[] = [
   { label: 'Desktop', width: 1440 },
@@ -324,6 +331,30 @@ export function reviewWidths(asked: unknown): ReviewWidth[] | { error: string } 
   }
   return out;
 }
+
+/** The most characters of a round's name and of the note to the reviewer. */
+export const MAX_REVIEW_ROUND = 80;
+export const MAX_REVIEW_NOTE = 600;
+
+/** A review round's name and the note to the reviewer, each absent when there is none. */
+export type ReviewRoundWords = Pick<ReviewEditionManifest, 'round' | 'note'>;
+
+/**
+ * The round name and note asked for, checked and tidied: the name on one line, the note with its own lines kept and
+ * no more than one blank line between them. Blank or absent means none.
+ */
+export function reviewRoundWords(round: unknown, note: unknown): ReviewRoundWords | { error: string } {
+  if (round !== undefined && typeof round !== 'string') return { error: 'The round name must be text.' };
+  if (note !== undefined && typeof note !== 'string') return { error: 'The note to the reviewer must be text.' };
+  const name = (round ?? '').replace(/\s+/g, ' ').trim();
+  const words = (note ?? '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (name.length > MAX_REVIEW_ROUND) return { error: `The round name can be up to ${MAX_REVIEW_ROUND} characters.` };
+  if (words.length > MAX_REVIEW_NOTE) return { error: `The note to the reviewer can be up to ${MAX_REVIEW_NOTE} characters.` };
+  return { ...(name ? { round: name } : {}), ...(words ? { note: words } : {}) };
+}
+
+/** What deleting an edition came to: done, or why it is still there. */
+export type ReviewDeleteResult = { ok: true; message: string } | { ok: false; message: string };
 
 /** The routes asked for, as a list of distinct addresses, or what is wrong with them. */
 export function reviewRoutes(asked: unknown): string[] | { error: string } {
@@ -352,10 +383,12 @@ export function pickReviewPages(available: readonly ReviewPage[], routes: readon
 }
 
 /** What the content digest is taken of, in a fixed order with nothing that differs between two runs of the same capture. */
-export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 'siteDigest' | 'basePath' | 'routes' | 'widths' | 'captures'>): string {
+export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 'round' | 'note' | 'siteDigest' | 'basePath' | 'routes' | 'widths' | 'captures'>): string {
   return JSON.stringify([
     'siteorigin-review-edition',
     m.siteName,
+    m.round ?? '',
+    m.note ?? '',
     m.siteDigest,
     m.basePath,
     m.routes.map((p) => [p.route, p.title, p.draft === true]),
