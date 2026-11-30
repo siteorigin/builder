@@ -251,6 +251,8 @@ function syncChanges(name: string, r: Extract<SourceSyncResult, { ok: true }>): 
     r.kept && `${r.kept} kept that the source no longer has`,
     r.images && `${r.images} ${r.images === 1 ? 'picture' : 'pictures'} added to the library`
   ].filter(Boolean);
+  // Only the order changed: the records came in another order, and the collection lists them as they came (#2245).
+  if (!parts.length && r.reordered) return `Synced “${name}”: its entries now follow the source’s order${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
   if (!parts.length) return `“${name}” is up to date: ${r.unchanged} ${r.unchanged === 1 ? 'entry' : 'entries'} unchanged.`;
   return `Synced “${name}”: ${parts.join(', ')}${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
 }

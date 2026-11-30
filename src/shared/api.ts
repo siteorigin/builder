@@ -1844,7 +1844,20 @@ export interface SourceSyncStatus {
 
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
-  | { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number; droppedLinks?: SourceDroppedLinks }
+  | {
+      ok: true;
+      revision: number;
+      created: number;
+      updated: number;
+      unchanged: number;
+      unpublished: number;
+      removed: number;
+      kept: number;
+      images: number;
+      /** The collection's order was written to follow the order the source gave its records in (#2245). */
+      reordered?: boolean;
+      droppedLinks?: SourceDroppedLinks;
+    }
   | { ok: false; message: string; code?: string };
 
 /**

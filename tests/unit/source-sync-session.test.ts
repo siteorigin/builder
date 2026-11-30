@@ -208,7 +208,7 @@ describe('syncing a source into a project', () => {
     const file = entryFile(dir, 'vatten');
     const text = readFileSync(file, 'utf8');
     world.records = [person('skagerak', 'Skagerak', { featuredImage: undefined }), person('vatten', 'Vatten', { featuredImage: undefined }), person('kattegat', 'Kattegat', { featuredImage: undefined })];
-    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 3 });
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 3, reordered: true });
     expect(s.revision).toBeGreaterThan(revision);
     expect(orderedEntries(s.state.collections.team).map((e) => e.title)).toEqual(['Skagerak', 'Vatten', 'Kattegat']);
     expect(orderedEntries((await readState(dir)).collections.team).map((e) => e.title)).toEqual(['Skagerak', 'Vatten', 'Kattegat']);
@@ -217,7 +217,9 @@ describe('syncing a source into a project', () => {
     expect(s.historyInfo().entries.length).toBe(history);
     // In that order already: nothing to write.
     const now = s.revision;
-    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, unchanged: 3, revision: now });
+    const same = await syncSource(deps, 'people');
+    expect(same).toMatchObject({ ok: true, unchanged: 3, revision: now });
+    expect(same).not.toHaveProperty('reordered');
   });
 
   it('writes nothing when the project changed while the source was read, or the source sent back a secret', async () => {

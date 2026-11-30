@@ -140,7 +140,8 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const byRecord = new Map<string, string>([...index, ...plan.creates.map((p): [string, string] => [p.record.externalId, p.entryId])]);
   const removed = new Set(plan.remove);
   const listed = records.map((r) => byRecord.get(r.externalId)!);
-  const kept = orderedEntries(c).map((e) => e.id).filter((id) => !removed.has(id) && !seen.has(c.entries[id].source!.externalId));
+  // Each once, however a hand-edited order lists them.
+  const kept = [...new Set(orderedEntries(c).map((e) => e.id))].filter((id) => !removed.has(id) && !seen.has(c.entries[id].source!.externalId));
   const order = [...listed, ...kept];
   const now = c.settings.entryOrder;
   if (!Array.isArray(now) || now.length !== order.length || now.some((id, i) => id !== order[i])) plan.order = order;

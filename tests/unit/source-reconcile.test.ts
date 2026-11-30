@@ -187,6 +187,9 @@ describe('the order of a synced collection (#2245)', () => {
     expect(validateState(next).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
     // Told to the assistant as the source's order, not one an author chose.
     expect(collectionsSummary(next).find((c) => c.id === 'team')).toMatchObject({ readOnly: true, order: 'source' });
+    // Dated, the source's order still wins over newest first.
+    const dated = sync(project(), [rec('x', { title: 'Oldest', publishedAt: '2026-01-01' }), rec('y', { title: 'Newest', publishedAt: '2026-03-01' }), rec('z', { title: 'Middle', publishedAt: '2026-02-01' })]).next;
+    expect(titles(dated)).toEqual(['Oldest', 'Newest', 'Middle']);
   });
 
   it('follows the source when it reorders its records, with nothing else changed, and plans nothing once it matches', () => {
@@ -208,6 +211,22 @@ describe('the order of a synced collection (#2245)', () => {
     const removed = sync(removing, [undated('c', 'C'), undated('a', 'A')], LATER).next;
     expect(titles(removed)).toEqual(['C', 'A']);
     expect(validateState(removed).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
+    // Several gone, in the order they had, whichever way their IDs sort.
+    for (const had of [['E', 'B'], ['B', 'E']]) {
+      const before = sync(project(), [...had.map((t) => undated(t.toLowerCase(), t)), undated('a', 'A')]).next;
+      expect(titles(sync(before, [undated('a', 'A')], LATER).next)).toEqual(['A', ...had]);
+    }
+  });
+
+  it('syncs a collection whose order was damaged by hand, listing each entry once', () => {
+    const first = sync(project(), [undated('a', 'A'), undated('b', 'B')]).next;
+    const [a, b] = ['a', 'b'].map((x) => syncedEntryId('people', x, () => false));
+    const damaged = structuredClone(first);
+    // Another value naming the same entry, as a hand edit could leave it.
+    damaged.collections.team.settings.entryOrder = [a, [a] as unknown as string, b];
+    const { plan, next } = sync(damaged, [undated('b', 'B')], LATER);
+    expect(plan.order).toEqual([b, a]);
+    expect(titles(next)).toEqual(['B', 'A']);
   });
 });
 
