@@ -491,11 +491,14 @@ function SeoViewPostSettings({ state, subject, preview, on, action }: { state: P
 function SeoViewEntryAddress({ state, collection, entry, post }: { state: ProjectState; collection: Collection; entry: EntryDoc; post: { collectionId: string; entryId: string } }) {
   const [error, setError] = useState<string | null>(null);
   const noun = entryNounLower(collection);
+  // A post's address is the host's in a live session: no guest's role writes it (shared/live/capabilities.ts, #2187).
+  const hostOnly = useStore(guestSeoScope) !== 'all';
   return (
-    <Field label="Address" error={error} hint={`The last part of ${entryRoute(collection, entry) ?? ''}`}>
+    <Field label="Address" error={hostOnly ? null : error} hint={hostOnly ? `A ${noun}’s address is the host’s to change in a live session.` : `The last part of ${entryRoute(collection, entry) ?? ''}`}>
       <DraftInput
         id="seo-view-address"
         value={entry.slug}
+        readOnly={hostOnly}
         keep={seoSlugKey(post)}
         // While the post still has a page of its own, so a row in the view: else its text is offered to copy.
         keepWhile={() => !!seoDocument(getState().snapshot?.state, { kind: 'entry', ...post })}
@@ -531,7 +534,7 @@ function SettingsHead({ id, action, children }: { id: string; action?: ReactNode
  * comes back wherever the field shows next. While they are away, nothing typed is laid over the previews.
  */
 function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: ProjectState; pageId: string; on: TypedSeoOn; preview: DocumentPreview | null; action: ReactNode }) {
-  // A page's structured data is the host's in a live session (#2187).
+  // A page's structured data is the host's in a live session, and its address a collaborator's at most (#2187).
   const outer = useLockedFields();
   const scope = useStore(guestSeoScope);
   const locked = outer || scope !== 'all';
@@ -552,7 +555,7 @@ function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: Pr
           upd={upd}
           id="seo-view-address"
           lockedBecause={
-            content ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}` : scope !== 'all' ? 'A page’s address is the host’s to change in a live session.' : undefined
+            content ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}` : scope === 'text' || scope === 'none' ? 'A page’s address is the host’s to change in a live session.' : undefined
           }
         />
         {/* Typed in the page's language, as the Inspector's are (#2215). */}

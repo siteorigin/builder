@@ -43,6 +43,7 @@ const ENTRY = [
   '};',
   'window.hold = () => { window.held = new Promise((resolve) => { window.release = () => { window.held = null; resolve(); }; }); };',
   'window.choose = (seoSubject) => useStore.setState({ seoSubject });',
+  "window.copyEditor = () => { const snap = useStore.getState().snapshot; flushSync(() => useStore.setState({ snapshot: { ...snap, readOnly: { reason: 'You’re a copy editor.', canUnlock: false, copyOnly: { props: {}, paused: false } } } })); };",
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   'window.writer = () => { const host = document.body.appendChild(document.createElement("div")); host.id = "writer"; flushSync(() => createRoot(host).render(h(PostWriter, { hidden: false }))); };',
   'window.editor = () => {',
@@ -95,6 +96,7 @@ interface Win {
   hold(): void;
   release(): void;
   choose(s: unknown): void;
+  copyEditor(): void;
   set(patch: unknown): void;
   writer(): void;
   saveWriter(): Promise<boolean>;
@@ -364,6 +366,21 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const page = await open(services, content);
     expect(await page.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     const archive = await open(category, content);
+    expect(await toggle(archive).isDisabled()).toBe(true);
+  });
+
+  it('keeps a copy editor to search text: no page address, post slug or archive switch to change', async () => {
+    const copyEditor = async (subject: unknown): Promise<Page> => {
+      const page = await open(subject);
+      await page.evaluate(() => (globalThis as unknown as Win).copyEditor());
+      return page;
+    };
+    const pageView = await copyEditor(services);
+    expect(await pageView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
+    expect(await pageView.locator('#seo-view-title').getAttribute('readonly')).toBeNull();
+    const postView = await copyEditor(spring);
+    expect(await postView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
+    const archive = await copyEditor(category);
     expect(await toggle(archive).isDisabled()).toBe(true);
   });
 });
