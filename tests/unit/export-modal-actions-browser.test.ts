@@ -401,6 +401,25 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('reminds of open project tasks before the export, leading to the to-do list (#2315)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const state: ProjectState = { ...blank, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Replace the quote', done: false }, { id: 'task_bbbb', title: 'Legal page', done: false }, { id: 'task_cccc', title: 'Done one', done: true }] } };
+    await open(1480, 920, { quiet: true, state });
+    const line = page.getByTestId('export-tasks-summary');
+    expect(await line.locator('span').first().innerText()).toBe('2 open tasks are still on your project to-do list.');
+    // Nothing stops the export.
+    expect(await inReach()).toEqual([true, true]);
+    await line.getByRole('button', { name: 'View tasks' }).click();
+    expect(await page.evaluate(() => [(window as any).__modal, (window as any).__rightTab])).toEqual([null, 'project']);
+  });
+
+  it('shows no task reminder once every task is done (#2315)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const state: ProjectState = { ...blank, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } };
+    await open(1480, 920, { quiet: true, state });
+    expect(await page.getByTestId('export-tasks-summary').count()).toBe(0);
+  });
+
   it('puts what keeps visitors away in one box, and the rest of Project health on one line (#1288)', async () => {
     await open(1480, 920);
     // Export is in view as the dialog opens, before anything is scrolled.
