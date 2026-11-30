@@ -246,7 +246,7 @@ export function contentFields(state: ProjectState): ContentField[] {
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
-function settingField(key: unknown[], owner: SiteOwner | OwnerRef, nodeId: string, value: string, where: string, section: string, label: string, setting: ContentSetting, destination: EditorDestination): ContentField {
+function settingField(key: unknown[], owner: SiteOwner | OwnerRef, nodeId: string, value: unknown, where: string, section: string, label: string, setting: ContentSetting, destination: EditorDestination): ContentField {
   return { key: JSON.stringify(key), owner, nodeId, kind: 'text', value, rich: false, richLinks: false, direct: false, where, section, label, setting, destination };
 }
 
@@ -273,24 +273,25 @@ const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, 'openingHours'>, string]>
 ];
 
 /**
- * The publisher's name and contact details, and a local business's opening periods (one field, a period to a line, so
- * a period removed or merged is reviewed as a change of the hours, not of the next period), as stored: a file edited
- * by hand can hold anything, and only text is read. Hours another kind of publisher keeps are not published, so not found.
+ * The publisher's name and contact details, and a local business's opening periods, as stored: a file edited by hand
+ * can hold anything, and only text is read. The periods are one field holding the list (each searched on its own),
+ * so a period removed or merged is reviewed as a change of the hours, not of the next period. Hours another kind of
+ * publisher keeps are not published, so not found.
  */
 function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
   const raw: unknown = state.site.identity;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   const identity = raw as Partial<Record<string, unknown>>;
   const destination: EditorDestination = { kind: 'site', field: 'identity' };
-  const field = (name: IdentityTextField, value: string, label: string) => settingField(['site', 'identity', name], owner, 'site', value, 'Site details', 'Published by', label, { kind: 'identity', field: name }, destination);
+  const field = (name: IdentityTextField, value: unknown, label: string) => settingField(['site', 'identity', name], owner, 'site', value, 'Site details', 'Published by', label, { kind: 'identity', field: name }, destination);
   const out: ContentField[] = [];
   for (const [name, label] of IDENTITY_TEXT) {
     const value = identity[name];
     if (typeof value === 'string' && value.trim()) out.push(field(name, value, label));
   }
-  const hours = identity.kind === 'LocalBusiness' && Array.isArray(identity.openingHours) ? identity.openingHours : [];
-  const periods = hours.filter((v): v is string => typeof v === 'string' && !!v.trim());
-  if (periods.length) out.push(field('openingHours', periods.join('\n'), 'Opening hours'));
+  // One period written by hand as text, not a list, is published as the list of it.
+  const hours: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(identity.openingHours) ? identity.openingHours : typeof identity.openingHours === 'string' ? [identity.openingHours] : [];
+  if (hours.some((v) => typeof v === 'string' && v.trim())) out.push(field('openingHours', hours, 'Opening hours'));
   return out;
 }
 
@@ -597,11 +598,17 @@ function richOf(f: ContentField): RichText {
 }
 
 /** The runs of a field that search reads. */
+/** A list of lines (the publisher's opening periods), each searched on its own, so no match runs from one into the next. */
+const hoursParts = (lines: unknown[]): Part[] => lines.flatMap((text, i): Part[] => (typeof text === 'string' && text.trim() ? [{ path: `h${i}`, kind: 'text', text }] : []));
+/** A list of lines as the review shows it, each line's end marked. */
+const shownLines = (lines: unknown[]) => hoursParts(lines).map((p) => shownText(p.text)).join(' / ');
+
 function partsOf(state: ProjectState, f: ContentField): Part[] {
   if (f.kind === 'link') {
     const p = isLink(f.value) ? linkPart(state, f.value, 'l') : null;
     return p ? [p] : [];
   }
+  if (!f.rich && Array.isArray(f.value)) return hoursParts(f.value);
   if (!f.rich) return typeof f.value === 'string' ? [{ path: 't', kind: 'text', text: f.value }] : [];
   const parts: Part[] = [];
   richOf(f).forEach((b, block) => {
@@ -953,6 +960,15 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     if (sameLink(next, f.value)) return null;
     return { value: next, changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }], ids: ms.map((m) => m.id) };
   }
+  if (!f.rich && Array.isArray(f.value)) {
+    const lines = f.value;
+    const next = lines.map((line, i) => {
+      const ms = byPart.get(`h${i}`);
+      return ms && typeof line === 'string' ? spliceText(line, ms, replacement) : line;
+    });
+    if (JSON.stringify(next) === JSON.stringify(lines)) return null;
+    return { value: next, changes: [{ field: f, kind: 'text', before: shownLines(lines), after: shownLines(next) }], ids: [...byPart.values()].flat().map((m) => m.id) };
+  }
   if (!f.rich) {
     const ms = byPart.get('t');
     if (typeof f.value !== 'string' || !ms) return null;
@@ -1065,7 +1081,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
   const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
   const siteEdit: { name?: string; description?: string } = {};
-  const identityEdit: Partial<Record<IdentityTextField, string>> = {};
+  const identityEdit: Partial<Record<Exclude<IdentityTextField, 'openingHours'>, string>> & { openingHours?: unknown[] } = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
     const f = ms[0].field;
@@ -1081,7 +1097,10 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (f.setting) {
       const st = f.setting;
       if (st.kind === 'site') siteEdit[st.field] = next.value as string;
-      else if (st.kind === 'identity') identityEdit[st.field] = next.value as string;
+      else if (st.kind === 'identity') {
+        if (st.field === 'openingHours') identityEdit.openingHours = next.value as unknown[];
+        else identityEdit[st.field] = next.value as string;
+      }
       else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
     } else if (owner.kind === 'entry') {
       // One edit per entry, so its title, excerpt and text change together.
@@ -1119,7 +1138,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const tooLong = (what: string, max: number) => `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
   // The site first: renaming it carries the new name into the header and footer that show it, and a header given the
   // new name before the rename would be taken for a label of the author's own, which no later rename changes.
-  const site: { name?: string; description?: string; identity?: IdentityPatch } = {};
+  const site: { name?: string; description?: string } = {};
   if (siteEdit.name !== undefined) {
     const name = siteNameText(siteEdit.name);
     if (!name) return { operations: [], changes: [], error: 'Replacing would leave the site without a name. Use other words, or leave that match out.', skipped };
@@ -1132,15 +1151,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // Spaces alone are no description: pages without their own then have none, as the review says.
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
   }
-  // The publisher's details change in the same edit, checked as Published by checks them (by the edit itself, below).
+  // The publisher's details, checked as Published by checks them (by the edit itself, below).
   const { openingHours: hours, ...texts } = identityEdit;
   const identity: IdentityPatch = { ...texts };
-  if (hours !== undefined) {
-    const stored: unknown = state.site.identity?.openingHours;
-    // The whole list, a period to a line, one left empty removed as Site details removes it. Anything but text a
-    // hand edit left in it stays, so the edit refuses it rather than dropping it unseen.
-    identity.openingHours = [...hours.split('\n').filter((line) => line.trim()), ...(Array.isArray(stored) ? stored.filter((v) => typeof v !== 'string') : [])];
-  }
+  // The whole list, a period left empty removed as Site details removes it. Anything but text a hand edit left in it
+  // stays, so the edit refuses it rather than dropping it unseen.
+  if (hours !== undefined) identity.openingHours = hours.filter((line) => typeof line !== 'string' || line.trim()) as string[];
   // A detail Published by would store as it is (spaced differently, say) changes nothing, and is not listed.
   const asStored = patchIdentity(state.site.identity, identity, () => true);
   if (asStored.ok) {
@@ -1150,14 +1166,18 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       unplanned(JSON.stringify(['site', 'identity', key]));
     }
   }
-  if (Object.keys(identity).length) Object.assign(site, { identity });
-  if (Object.keys(site).length) operations.unshift({ type: 'site.update', ...site });
+  // The publisher's details change before the site's name: a header a rename gives the new name never reads as the
+  // old address or number, which the details' change would carry into it.
+  const siteOps: EditOperation[] = [];
+  if (Object.keys(identity).length) siteOps.push({ type: 'site.update', identity });
+  if (Object.keys(site).length) siteOps.push({ type: 'site.update', ...site });
+  operations.unshift(...siteOps);
   // A change of the publisher's details carries into the sections that show them, their links too (#1368): a link
   // kept alongside a chosen text is kept as that change leaves it, not as it was before.
   let carried = state;
-  if (site.identity) {
+  if (Object.keys(identity).length) {
     try {
-      carried = applyOperations(state, [operations[0]]).state;
+      carried = applyOperations(state, siteOps).state;
     } catch {
       // Refused: the dry run below says why.
     }
