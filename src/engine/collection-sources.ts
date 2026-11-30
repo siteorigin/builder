@@ -47,7 +47,7 @@ const UNQUERIED = new Set(['entryLink']);
 const queryable = (collection: Collection, field: string) => QUERY_ONLY.has(field) || (!UNQUERIED.has(field) && !isLinkedForm(field) && !!rowFieldSchema(collection, field));
 
 /** Which collection a query reads where it is placed: the one it names, or for `$current` the one whose layout it is in. */
-function queryCollectionOf(state: ProjectState, owner: OwnerRef, query: Pick<CollectionQuery, 'collectionId'>): Collection | undefined {
+export function queryCollectionOf(state: ProjectState, owner: OwnerRef, query: Pick<CollectionQuery, 'collectionId'>): Collection | undefined {
   const id = query.collectionId === CURRENT_COLLECTION ? (owner.kind === 'template' || owner.kind === 'archive' ? owner.id : undefined) : query.collectionId;
   return id !== undefined ? own(state.collections, id) : undefined;
 }

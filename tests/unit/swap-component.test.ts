@@ -212,6 +212,60 @@ describe('instance.swapComponent', () => {
     expect(newErrors(s, r.state)).toEqual([]);
   });
 
+  it('moves a list’s collection connection to the list its items go to, and names the connection it drops (#2199)', () => {
+    const { s: base, find } = project();
+    const id = find('features.grid');
+    const query = { collectionId: 'services', sort: [{ field: 'title' }], limit: 6 };
+    const s = applyOperations(base, [
+      { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { summary: { type: 'string', label: 'Summary' } } },
+      { type: 'entry.create', collectionId: 'services', entryId: 'en_plan', title: 'Planning', draft: false, values: { summary: 'Drawings and permits.' } },
+      { type: 'instance.setListSource', owner: owner(base), nodeId: id, prop: 'items', source: { query, fields: { title: 'title', description: 'field.summary' } } }
+    ] as EditOperation[]).state;
+    const steps = swapTarget(s, { componentId: 'content.steps' })!;
+    const plan = planSwap(s, owner(s), home(s), inst(s, id), steps);
+    expect(plan.problems).toEqual([]);
+    expect(plan.listSources).toEqual({ steps: { query, fields: { description: 'field.summary', title: 'title' } } });
+    // The cards' links have no place among the steps; the connection does.
+    const r = swap(s, id, { componentId: 'content.steps' }, true);
+    expect(inst(r.state, id).listSources).toEqual({ steps: { query, fields: { description: 'field.summary', title: 'title' } } });
+    expect(r.results[0].kept).toContain('Steps from Services');
+    expect(newErrors(s, r.state)).toEqual([]);
+    // Steps with pictures, as reported.
+    const media = swap(s, id, { componentId: 'content.steps-media' }, true);
+    expect(inst(media.state, id).listSources).toEqual({ steps: { query, fields: { description: 'field.summary', title: 'title' } } });
+    expect(newErrors(s, media.state)).toEqual([]);
+
+    // A design with no list for the cards drops the connection with them, said, and refused unless allowed.
+    const hero = swapTarget(s, { componentId: 'hero.centered' })!;
+    expect(planSwap(s, owner(s), home(s), inst(s, id), hero).dropped).toContainEqual({ label: 'Cards from Services', reason: 'the new design has no list to show the collection' });
+    expect(() => swap(s, id, { componentId: 'hero.centered' })).toThrow(/Cards from Services \(the new design has no list to show the collection\)/);
+    const gone = swap(s, id, { componentId: 'hero.centered' }, true);
+    expect(inst(gone.state, id).listSources).toBeUndefined();
+    expect(newErrors(s, gone.state)).toEqual([]);
+  });
+
+  it('keeps a connected list the site fills connected in a design filling it the same way, and names entry fields with no place (#2199)', () => {
+    const { s: base, find } = project();
+    const grid = find('features.grid');
+    const r0 = applyOperations(base, [
+      { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { summary: { type: 'string', label: 'Summary' } } },
+      { type: 'node.insert', owner: owner(base), parentId: null, componentId: 'blog.grid' }
+    ] as EditOperation[]);
+    const posts = r0.results[1].nodeId as string;
+    const query = { collectionId: 'services' };
+    const s = applyOperations(r0.state, [
+      { type: 'instance.setListSource', owner: owner(base), nodeId: posts, prop: 'items', source: { query, fields: { title: 'title', excerpt: 'field.summary' }, browse: true } },
+      { type: 'instance.setListSource', owner: owner(base), nodeId: grid, prop: 'items', source: { query, fields: { title: 'title', linkLabel: 'field.summary' } } }
+    ] as EditOperation[]).state;
+    const list = swap(s, posts, { componentId: 'blog.list' });
+    expect(inst(list.state, posts).listSources).toEqual({ items: { query, fields: { excerpt: 'field.summary', title: 'title' }, browse: true } });
+    expect(newErrors(s, list.state)).toEqual([]);
+    // The steps have no link label to show the summary in: that goes, said, while the titles stay connected.
+    const steps = planSwap(s, owner(s), home(s), inst(s, grid), swapTarget(s, { componentId: 'content.steps' })!);
+    expect(steps.listSources).toEqual({ steps: { query, fields: { title: 'title' } } });
+    expect(steps.dropped).toContainEqual({ label: 'Cards from Services → Link label', reason: 'the new design’s Steps have no place for it' });
+  });
+
   it('swaps to a project component by its definition ID', () => {
     const { s, find } = project();
     const id = find('hero.split');
