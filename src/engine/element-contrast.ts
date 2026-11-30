@@ -642,10 +642,13 @@ function treeContrast(
         const position = at.position;
         const offset = at.inset !== undefined && position !== undefined && position !== 'static';
         if (position === 'absolute' || position === 'fixed' || offset || ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)) [next.ground, next.picture] = [null, null];
+        /** A shipped section's own rule paints an opaque background here, covering what the author chose around it. */
+        let coveredOwn = false;
         if (at.background !== undefined) {
           if (picked(size, 'background')) next.chosen = true;
           next.bgProp = followed.background;
           const bg = typeof at.background === 'string' && isGradient(at.background) ? null : read(at.background);
+          coveredOwn = !!mine && !picked(size, 'background') && !!bg && bg.a >= 1;
           // A colour over a bare picture covers it, or lets it show through: either way it is measured as it is. Over a
           // gradient overlay, only one that covers it can be.
           next.ground = !bg ? null : next.picture === 'gradient' && bg.a < 1 ? null : over(bg, next.picture === 'bare' ? ANY : next.ground);
@@ -694,6 +697,9 @@ function treeContrast(
             next.weight = Number.isFinite(w) ? w : 700;
           }
         }
+        // Repainted by its own rules alone, text colour and background both (a section's panel), its text shows nothing
+        // the author chose around it: the theme's own colours are its pairs' to check.
+        if (coveredOwn && at.color !== undefined && !picked(size, 'color') && !picked(size, 'backgroundImage')) next.chosen = false;
         if (fontReach.size || (fontReach.anySize && at.fontSize === undefined && at.textStyle === undefined)) next.px = null;
         if (fontReach.weight || (fontReach.anyWeight && at.fontWeight === undefined && at.textStyle === undefined)) next.weight = null;
         out.set(key, next);
@@ -760,7 +766,13 @@ function treeContrast(
     const label = inst.name ?? def.name;
     const value = (prop: string) => (Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : Object.hasOwn(def.properties, prop) ? def.properties[prop].default : undefined);
     type Item = { list: string; id: string; row: Record<string, unknown> };
-    const walk = (node: PaintNode, paints: Paints, root: boolean, item?: Item): void => {
+    /** The root's option classes, which the stylesheets' rules name around its elements (`.hero--tone-inverse .hero__lead`). */
+    const optionClasses = axesOf(def).map(([axis]) => `${model.classes[0]}--${axis}-${option(axis)}`);
+    /**
+     * `above` is the classes of the elements around: a rule may name one of them around this element, which the reach
+     * checks read only on the element itself, so they are given it too (it then only reads as reached more often).
+     */
+    const walk = (node: PaintNode, paints: Paints, root: boolean, above: string[], item?: Item): void => {
       if (++work > MAX_WORK) return;
       if (node.each && item?.list !== node.each) {
         // A list of the placement's own items; one filled from a collection or computed (posts) comes and goes.
@@ -770,41 +782,42 @@ function treeContrast(
         const rows = value(list);
         for (const row of Array.isArray(rows) ? rows : []) {
           if (work > MAX_WORK) return;
-          if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string') walk(node, paints, root, { list, id: (row as { id: string }).id, row: row as Record<string, unknown> });
+          if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string') walk(node, paints, root, above, { list, id: (row as { id: string }).id, row: row as Record<string, unknown> });
         }
         return;
       }
       const own = paintStyles(node.rules, option);
       if (!own) return;
       // The classes the markup writes: its own, the options' at the root, then the hooks the placement gives its part.
-      const classes = [...node.classes, ...(root ? axesOf(def).map(([axis]) => `${node.classes[0]}--${axis}-${option(axis)}`) : [])];
+      const classes = [...node.classes, ...(root ? optionClasses : [])];
       const layers: StyleLayer[] = [{ styles: own, strength: 1 }];
       const pid = node.part;
       if (pid && Object.hasOwn(inst.overrides ?? {}, pid)) {
         classes.push(overrideClass(inst.id, pid));
-        layers.push({ styles: inst.overrides![pid], strength: 3, wideColumns: true });
+        layers.push({ styles: inst.overrides![pid], strength: 3, wideColumns: true, unhides: [own] });
       }
       const entry = pid && item ? liveItemStyles(def, inst, pid) : undefined;
       const mine = entry && entry.list === item!.list && Object.hasOwn(entry.items, item!.id) ? entry.items[item!.id] : undefined;
       if (mine && typeof mine === 'object') {
         classes.push(itemOverrideClass(inst.id, pid!, item!.id));
-        layers.push({ styles: keepWeakerHides(def, inst, pid!, mine), strength: 4, wideColumns: true });
+        layers.push({ styles: keepWeakerHides(def, inst, pid!, mine), strength: 4, wideColumns: true, unhides: [own, inst.overrides?.[pid!]] });
       }
       if (root) classes.push(...detachedClasses(inst));
+      const reach = [...classes, ...above.filter((c) => !classes.includes(c)), ...(root ? [] : optionClasses.filter((c) => !above.includes(c)))];
       const picked = node.text?.tagProp ? value(node.text.tagProp) : node.tag;
       const tag = typeof picked === 'string' && (!node.text || TEXT_TAG_SET.has(picked)) ? picked : undefined;
       const rich = !!node.text?.rich;
       const el = (node.text ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich } : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }) as GraphNode & { kind: 'element' | 'text' };
-      const paints2 = inside(el, paints, { classes, tag, layers, follow: () => undefined, authored: 1 });
+      const paints2 = inside(el, paints, { classes: reach, tag, layers, follow: () => undefined, authored: 1 });
       if (!paints2 || [...paints2.values()].every((p) => p.off)) return;
       if (node.text) {
         const words = node.text.field ? item?.row[node.text.field] : node.text.prop ? value(node.text.prop) : undefined;
         return check(el as GraphNode & { kind: 'text' }, { text: words, rich, tag }, paints2, { inst, def, label, items: item ? [item.id] : [] });
       }
       if (node.slot) return slotChildren(inst, node.slot).forEach((c) => visit(c, paints2, slotPath));
-      node.children?.forEach((c) => walk(c, paints2, false, item));
+      node.children?.forEach((c) => walk(c, paints2, false, reach, item));
     };
-    walk(model, around, true);
+    walk(model, around, true, []);
     return true;
   };
   const walkPlacement = (inst: InstanceNode, def: ComponentDefinition, design: NodeTree, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
