@@ -180,6 +180,11 @@
   .export-hosting-guide > svg { margin-top: 2px; }
   .export-hosting-guide .export-note-body { gap: 2px; }
   .export-hosting-guide strong { color: var(--text); }
+  /* Website changes its last export left out (#2137): said as information, beside the intro, before the choice. */
+  .export-unexported { padding: 10px 12px; }
+  .export-unexported > svg { margin-top: 2px; }
+  .export-unexported .export-note-body { gap: 2px; min-width: 0; }
+  .export-unexported strong { color: var(--text); }
   .scope-note.shared.export-result { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
   .scope-note.shared.export-result .export-note-body { gap: 2px; }
   .scope-note.shared.export-result .export-note-body > span:not(.export-path) { color: var(--text-2); }

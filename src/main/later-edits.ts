@@ -1,50 +1,133 @@
+import { createHash } from 'node:crypto';
 import { publishedState } from '@generator/index';
-import type { AssetRecord, ProjectState, PublishedDoc } from '@shared/types';
+import type { UnexportedChanges } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 
 /**
- * What a website is built from, as visitors get it, with the export's record of published addresses taken as `record`:
- * the published pages and entries, the shell, components, tokens, theme and the library files they use. Left out is
- * what visitors never get (the private brief, the manifest, a source's settings, which reach the website only as the
- * entries they sync) and what the app keeps for itself: the record an export writes once it is delivered, and the
- * copies made of an image after it was added, which follow its file and content.
+ * What a website is built from, as visitors get it, in parts that can each be said to have changed: every published
+ * page and entry, each collection's own settings, each component, the header, the footer, the site's settings, its
+ * styles and each library file. Left out is what visitors never get (the private brief and to-do list, the manifest, a
+ * source's settings, which reach the website only as the entries they sync, the drafts) and what the app keeps for
+ * itself: the record an export writes once it is delivered, and the copies made of an image after it was added, which
+ * follow its file and content.
+ *
+ * Each part is kept as a digest of its content with the name to call it by, so the print of a delivered website can be
+ * kept beside the project (#2137) and compared with the project as it is now, weeks later, without a second copy of it.
  */
-function websiteInputs(state: ProjectState, record: PublishedDoc | undefined, library: ReadonlySet<string>) {
-  const { manifest: _manifest, brief: _brief, sources: _sources, published: _published, assets, site, ...rest } = publishedState({ ...state, published: record });
-  void [_manifest, _brief, _sources, _published];
+export type WebsitePrint = Record<string, PrintedPart>;
+
+export interface PrintedPart {
+  /** The digest of the part's content. */
+  h: string;
+  /** What the author calls it: a page's or entry's title, a component's or collection's name. */
+  n?: string;
+  /** The collection an entry is in. */
+  c?: string;
+  /** A font, which the website's styles offer whether or not anything uses it (shared/fonts). */
+  f?: true;
+}
+
+/** Digests of documents already worked out, by the document: an edit makes a new one, so unchanged parts are never read twice. */
+const digests = new WeakMap<object, string>();
+
+/** The digest of `value`: objects key by key, in order, with a key holding `undefined` the same as a missing one. */
+function digest(value: unknown): string {
+  const keyed = typeof value === 'object' && value !== null;
+  if (keyed) {
+    const known = digests.get(value);
+    if (known) return known;
+  }
+  const h = createHash('sha256')
+    .update(JSON.stringify(value) ?? 'undefined')
+    .digest('base64')
+    .slice(0, 22);
+  if (keyed) digests.set(value, h);
+  return h;
+}
+
+const prints = new WeakMap<ProjectState, WebsitePrint>();
+
+/** The print of the website `state` would build now (see WebsitePrint). */
+export function websitePrint(state: ProjectState): WebsitePrint {
+  const known = prints.get(state);
+  if (known) return known;
+  const live = publishedState(state);
+  const print: WebsitePrint = {};
+  for (const id of Object.keys(live.pages)) {
+    const page = live.pages[id];
+    print[`page:${id}`] = { h: digest(page), n: page.title };
+  }
+  for (const [cid, collection] of Object.entries(live.collections ?? {})) {
+    if (!collection || typeof collection !== 'object') continue;
+    const { entries, settings } = collection;
+    print[`collection:${cid}`] = { h: digest(settings), n: settings?.name || cid };
+    for (const [eid, entry] of Object.entries(entries ?? {})) print[`entry:${eid}`] = { h: digest(entry), n: typeof entry?.title === 'string' ? entry.title : eid, c: cid };
+  }
+  for (const [id, component] of Object.entries(live.components)) print[`component:${id}`] = { h: digest(component), n: component?.name || id };
   // The old addresses as the site keeps them, which the website's redirects and archive pages are worked out from:
   // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
   // change how the same ones read.
-  const { redirects: _redirects, ...ownSite } = site;
+  const { shell, redirects: _redirects, ...site } = live.site;
   void _redirects;
-  const redirects = state.site.redirects ?? [];
-  // An image or a document added to the library reaches the website only once something links to or shows it, which is
-  // an edit of its own; one removed is taken off what showed it. So only those both projects hold are compared. Every
-  // font the library holds is offered by the website's styles (shared/fonts), so a font added or removed counts.
-  const files: Record<string, Omit<AssetRecord, 'variants' | 'copiesPending'>> = {};
-  for (const [id, asset] of Object.entries(assets.assets)) {
-    if (asset.kind !== 'font' && !library.has(id)) continue;
+  print.header = { h: digest(shell.header) };
+  print.footer = { h: digest(shell.footer) };
+  print.site = { h: digest(JSON.stringify({ ...site, redirects: state.site.redirects ?? [] })) };
+  print.styles = { h: digest(JSON.stringify({ tokens: live.tokens, themeLock: live.themeLock })) };
+  const { assets, ...library } = live.assets;
+  print.library = { h: digest(JSON.stringify(library)) };
+  for (const [id, asset] of Object.entries(assets)) {
+    if (!asset || typeof asset !== 'object') continue;
     const { variants: _variants, copiesPending: _pending, ...own } = asset;
     void [_variants, _pending];
-    files[id] = own;
+    print[`asset:${id}`] = { h: digest(JSON.stringify(own)), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
-  return { ...rest, site: ownSite, redirects, assets: { ...assets, assets: files } };
+  prints.set(state, print);
+  return print;
 }
 
 /**
- * Whether two plain values hold the same content: objects key by key, in order (the order of a collection's categories
- * is the order the website lists them in), with a key holding `undefined` the same as a missing one; arrays item by
- * item, in order.
+ * The parts whose content differs between the website printed `then` and the one printed `now`, by key. An image or a
+ * document added to the library reaches the website only once something links to or shows it, which is an edit of its
+ * own; one removed is taken off what showed it. So only files both prints hold are compared, apart from fonts.
  */
-function sameContent(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameContent(v, b[i]));
-  const x = a as Record<string, unknown>;
-  const y = b as Record<string, unknown>;
-  const keys = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined);
-  const kx = keys(x);
-  const ky = keys(y);
-  return kx.length === ky.length && kx.every((k, i) => k === ky[i] && sameContent(x[k], y[k]));
+export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
+  const changed: string[] = [];
+  const asset = (a: PrintedPart | undefined, b: PrintedPart | undefined) => (a && b ? a.h !== b.h : !!(a?.f || b?.f));
+  for (const key of new Set([...Object.keys(then), ...Object.keys(now)])) {
+    const a = Object.hasOwn(then, key) ? then[key] : undefined;
+    const b = Object.hasOwn(now, key) ? now[key] : undefined;
+    if (key.startsWith('asset:') ? asset(a, b) : a?.h !== b?.h) changed.push(key);
+  }
+  return changed;
+}
+
+/**
+ * What the website the project would build now has that the one printed `then` does not, said in parts the author
+ * knows: the pages and entries by title (those gone from the website said to be), and the rest by what it is. Null when
+ * nothing a visitor gets has changed, as after an edit is undone.
+ */
+export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<UnexportedChanges, 'exportedAt' | 'path' | 'format'> | null {
+  const keys = changedParts(then, now);
+  if (!keys.length) return null;
+  const pages: UnexportedChanges['pages'] = [];
+  const entries: UnexportedChanges['entries'] = [];
+  const shared: UnexportedChanges['shared'] = [];
+  let media = false;
+  for (const key of keys) {
+    const part = (Object.hasOwn(now, key) ? now[key] : undefined) ?? then[key];
+    const removed = !Object.hasOwn(now, key);
+    const added = !Object.hasOwn(then, key);
+    const id = key.slice(key.indexOf(':') + 1);
+    const change = { ...(removed ? { removed: true as const } : added ? { added: true as const } : {}) };
+    if (key.startsWith('page:')) pages.push({ id, title: part.n ?? id, ...change });
+    else if (key.startsWith('entry:')) entries.push({ id, title: part.n ?? id, collectionId: part.c ?? '', ...change });
+    else if (key.startsWith('component:')) shared.push({ kind: 'component', id, name: part.n ?? id });
+    else if (key.startsWith('collection:')) shared.push({ kind: 'collection', id, name: part.n ?? id });
+    else if (key.startsWith('asset:') || key === 'library') media = true;
+    else if (key === 'header' || key === 'footer' || key === 'site' || key === 'styles') shared.push({ kind: key });
+  }
+  if (media) shared.push({ kind: 'media' });
+  return { pages, entries, shared };
 }
 
 /**
@@ -55,6 +138,5 @@ function sameContent(a: unknown, b: unknown): boolean {
  */
 export function laterWebsiteEdits(snapshot: ProjectState, now: ProjectState): boolean {
   if (snapshot === now) return false;
-  const library = new Set(Object.keys(snapshot.assets.assets).filter((id) => Object.hasOwn(now.assets.assets, id)));
-  return !sameContent(websiteInputs(snapshot, snapshot.published, library), websiteInputs(now, snapshot.published, library));
+  return changedParts(websitePrint(snapshot), websitePrint(now)).length > 0;
 }

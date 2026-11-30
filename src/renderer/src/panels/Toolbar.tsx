@@ -60,6 +60,8 @@ export function Toolbar() {
   const hasConflict = useStore((s) => (s.snapshot?.conflicts.length ?? 0) > 0);
   // A save that failed, until one succeeds again (or, when it did not finish, until the project is reopened).
   const saveFailure = useStore((s) => s.snapshot?.saveFailure ?? null);
+  // The website has changes its last export from this computer left out (#2137): Saved is not published.
+  const unexported = useStore((s) => !!s.snapshot?.unexported);
   // An edit made while the AI worked: being applied (after stopping the AI), or waiting for the author.
   const handoff = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying'));
   const stoppingForEdit = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying' && !!h.stopping));
@@ -541,8 +543,15 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
             <ShareControl compact={tier !== 'full'} />
-            <button className="btn btn-primary btn-sm export-btn" title={`Export your website (${keys('⌘E')})`} onClick={() => setState({ modal: { kind: 'export' } })}>
+            <button
+              className="btn btn-primary btn-sm export-btn"
+              title={unexported ? `Website changes not exported yet. Export your website (${keys('⌘E')})` : `Export your website (${keys('⌘E')})`}
+              aria-description={unexported ? 'Website changes not exported yet' : undefined}
+              data-unexported={unexported || undefined}
+              onClick={() => setState({ modal: { kind: 'export' } })}
+            >
               <Upload /> Export
+              {unexported && <span className="export-unexported-dot" aria-hidden />}
             </button>
           </>
         )}
