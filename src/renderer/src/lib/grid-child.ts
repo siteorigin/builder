@@ -5,7 +5,7 @@
 import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
 import { CONTAINER_SCOPES, isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import { cascadeStyles, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
@@ -134,8 +134,9 @@ function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyA
   if (node.kind === 'element') {
     const layers = boxLayers(walk, frame, node);
     const styles = cascadeStyles(layers);
-    // Editing a container width: a parent that is a grid in any container width may be one where this one holds.
-    return sizes.some((size) => styles[size]?.layout === 'grid') || (ranged && layers.some((l) => CONTAINER_SCOPES.some((c) => l.styles?.[c]?.layout === 'grid')));
+    // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
+    // this one's width holds.
+    return sizes.some((size) => styles[size]?.layout === 'grid' || (ranged && CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')));
   }
   // Repeats and slot outlets render no element of their own.
   if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);

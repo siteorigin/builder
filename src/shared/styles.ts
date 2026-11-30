@@ -1612,6 +1612,11 @@ export interface StyleLayer {
   unhides?: Array<ResponsiveStyles | undefined>;
   /** A design's own change to a placed code component, which reads each `hidden: false` of it as the marker that shows its root. */
   marks?: boolean;
+  /**
+   * Layers from different definitions' stylesheets, each written whole before the next: between two as strong, the
+   * later block wins whatever the media or container query. Read where a container width is in play (styleWinnerInRange).
+   */
+  block?: number;
 }
 
 const CASCADE_SIZES = ['phone', 'tablet', 'desktop'] as const;
@@ -1643,7 +1648,7 @@ export function styleDeclOrder(prop: string): number {
  */
 export const SELECTED_STATE_BOOST = 100;
 
-type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; index: number; seq: number };
+type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; block: number; index: number; seq: number };
 
 /** Every declaration layers of rules write for one element, and how they rank, as the generated CSS cascades them. */
 function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertShows?: boolean; range?: ContainerScope } = {}) {
@@ -1651,7 +1656,9 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
   layers.forEach((layer, index) => {
     const raw = layer.styles;
     if (!raw) return;
-    const push = (prop: string, value: StyleValue, bucket: Bucket) => decls.push({ prop, value, bucket, strength: layer.strength, index, seq: decls.length });
+    // Stylesheet blocks are told apart only with a container width in play, where a definition's container rules come
+    // after its screen sizes but before the next definition's block.
+    const push = (prop: string, value: StyleValue, bucket: Bucket) => decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
     const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
@@ -1678,7 +1685,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     !b ||
     a.strength > b.strength ||
     (a.strength === b.strength &&
-      (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] || (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))));
+      (a.block > b.block ||
+        (a.block === b.block && (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] || (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
   // One shown-again result per hide a layout overrides, so a value for every size is recognised at each size too.
   const unhidden = new Map<CascadeDecl, CascadeDecl>();
   const winners = (applies: (bucket: Bucket) => boolean) => {

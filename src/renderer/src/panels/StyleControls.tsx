@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import type { ContainerScope, PropSchema, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, containerStyleError, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, containerStyleError, styleWinnerInRange, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -613,22 +613,24 @@ export function StyleControls({
   const focusEditor = (p: StylePropDef, label: string, value: StyleValue | undefined, rowUnder: StyleValue | undefined) => {
     const own = image?.own ?? styles;
     const below = image?.below ?? (inherited ? [[inherited]] : []);
-    // In a container width, its rules are read as the previewed size's, which they beat in their own layer: its fit and
-    // aspect ratio shape the crop shown.
-    const inRange = <T extends ResponsiveStyles | undefined>(l: T): T => (range && l?.[range] ? ({ ...l, [preview]: { ...l[preview], ...l[range] } } as T) : l);
-    const tiers = [[own], ...below].map((t) => t.map(inRange));
+    const tiers = [[own], ...below];
+    // In a container width, its fit and aspect ratio as every layer cascades them with that width's rules in play.
+    const inRange = (z: Size, prop: string) => (range ? styleWinnerInRange(cascadeLayers, z, range, prop)?.value : undefined);
     const validFocus = (v: StyleValue) => parseFocus(v) !== null;
     // Under All sizes the crop shown is the previewed size's, unless that size keeps its own focus: then the
     // first size the all-sizes value does reach. When every size keeps its own, it reaches none.
     const keepsOwn = (z: Size) => own?.[z]?.[p.id] !== undefined && validFocus(own[z]![p.id]!);
     const fitAt = (z: Size) => {
-      const v = cascadedStyle(tiers, z, 'objectFit');
+      const v = inRange(z, 'objectFit') ?? cascadedStyle(tiers, z, 'objectFit');
       return typeof v === 'string' ? v.trim() : v;
     };
     // The ratio the browser applies: a declaration it can't read is skipped, as it skips it; "auto" or a ratio
     // with a zero in it keeps the picture's own shape.
     const readable = (v: StyleValue) => /^(auto|\d+(\.\d+)?(\s*\/\s*\d+(\.\d+)?)?)$/.test(String(v).trim());
-    const declaredAt = (z: Size) => parseRatio(cascadedStyle(tiers, z, 'aspectRatio', readable));
+    const declaredAt = (z: Size) => {
+      const v = inRange(z, 'aspectRatio');
+      return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));
+    };
     const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => [z, 'base' as const].some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
     const sourceRatio = image?.width && image.height ? image.width / image.height : null;

@@ -10,7 +10,7 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_SCOPES, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { CONTAINER_QUERIES, MEDIA_QUERIES, containerVisibilityKept, flattenContainers, styleSetFor, styleToCss } from '@shared/styles';
+import { CONTAINER_QUERIES, MEDIA_QUERIES, containerVisibilityKept, flattenContainers, styleSetFor, styleToCss, styleWinnerInRange } from '@shared/styles';
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@engine/validate';
@@ -176,6 +176,18 @@ describe('what shows through in a container width the Inspector edits (#2339)', 
     // A design's narrow value surviving in its own layer beats its desktop one there.
     const design = { desktop: { gap: '16px' }, 'cq-narrow': { gap: '4px' } };
     expect(containerUnder({ prop: 'gap', range: 'cq-narrow', preview: 'desktop', styles: {}, layers: [{ styles: design, strength: 1 }, { styles: {}, strength: 3 }], ownLayer: 1 })).toEqual({ value: '4px', from: 'design' });
+    // Between two definitions' stylesheets as strong, the later block wins whatever the query: a nested component's
+    // look (an earlier block) loses its narrow value to the enclosing look's desktop one.
+    const blocks = [
+      { styles: { 'cq-narrow': { opacity: 0.3 } }, strength: 2, block: 0 },
+      { styles: { desktop: { opacity: 0.6 } }, strength: 2, block: 1 }
+    ];
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'desktop', styles: {}, layers: [...blocks, { styles: {}, strength: 3 }], ownLayer: 2 })).toEqual({ value: 0.6, from: 'design' });
+    expect(containerUnder({ prop: 'opacity', range: 'cq-narrow', preview: 'tablet', styles: {}, layers: [...blocks, { styles: {}, strength: 3 }], ownLayer: 2 })).toEqual({ value: 0.3, from: 'design' });
+    // Columns and Column sizes write one CSS property: in the same narrow rule, Column sizes (written later) wins.
+    const grid = { 'cq-narrow': { columns: 3, gridTemplate: '1fr 2fr' } };
+    expect(styleWinnerInRange([{ styles: grid, strength: 1 }], 'desktop', 'cq-narrow', 'columns')).toBeUndefined();
+    expect(styleWinnerInRange([{ styles: grid, strength: 1 }], 'desktop', 'cq-narrow', 'gridTemplate')).toEqual({ value: '1fr 2fr', layer: 0, scope: 'cq-narrow' });
     // A placement's several columns for all sizes skip phones, so there its design's narrow count is what shows, and
     // the reset names the design even though the two counts match.
     const placement = { base: { columns: 3 } };
