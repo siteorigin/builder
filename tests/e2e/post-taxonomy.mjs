@@ -100,7 +100,7 @@ const inserted = await apply([{ type: 'node.insert', owner: { kind: 'page', id: 
 const gridId = inserted.results[0].nodeId;
 
 step('the list narrowed by category, by Published or Drafts, and by its words');
-const byCategory = win.getByLabel('Filter by category');
+const byCategory = win.getByLabel('Filter by categories and tags');
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln'], 'only the category’s posts, drafts too'));
 await win.getByRole('radio', { name: 'Published 1' }).click();
@@ -108,15 +108,15 @@ await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'onl
 await win.getByRole('radio', { name: 'Drafts 1' }).click();
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans'], 'only its drafts'));
 await win.getByRole('radio', { name: 'All 2' }).click();
-await win.getByLabel('Find a post by title, address, author or excerpt').fill('kiln');
+await win.getByLabel('Find a post by its words, groupings or fields').fill('kiln');
 await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'its words narrow it further'));
-await win.getByLabel('Find a post by title, address, author or excerpt').fill('glaze');
+await win.getByLabel('Find a post by its words, groupings or fields').fill('glaze');
 await eventually(async () => assert.match(await win.locator('.posts-panel .posts-none').innerText(), /No post matches these filters\./, 'a post outside the category is not found'));
-await win.getByLabel('Find a post by title, address, author or excerpt').fill('');
+await win.getByLabel('Find a post by its words, groupings or fields').fill('');
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 await byCategory.selectOption({ label: 'Craft' });
 await eventually(async () => assert.deepEqual(await titles(), ['Glaze night'], 'another category narrows to its posts'));
-await byCategory.selectOption({ label: 'All categories' });
+await byCategory.selectOption({ label: 'All posts' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln', 'Glaze night']));
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
@@ -138,7 +138,7 @@ await eventually(async () => assert.match(await manager.locator('.term-row[data-
 const s1 = await snapshot();
 assert.equal(s1.state.pages[home].nodes[gridId].props.category, 'workshop-news', 'the list on Home still chooses it');
 await manager.getByRole('button', { name: 'Done' }).click();
-await eventually(async () => assert.equal(await byCategory.inputValue(), 'workshop-news', 'the list’s filter follows the rename'));
+await eventually(async () => assert.equal(await byCategory.inputValue(), 'categories/workshop-news', 'the list’s filter follows the rename'));
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 assert.equal(await byCategory.locator('option:checked').innerText(), 'Workshop news');
 

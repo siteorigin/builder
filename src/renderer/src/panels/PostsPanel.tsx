@@ -9,7 +9,7 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, newPostOps, postAt, postCounts, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceSyncNote } from './SourceSyncNote';
@@ -25,6 +25,13 @@ import { saveOpenPost, startOpenPost } from '../lib/post-draft';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
 import { todayArticleDate } from '@shared/articles';
+
+/** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
+const groupKeyOf = (taxonomyId: string, termId: string) => `${taxonomyId}/${termId}`;
+const groupKeyToFilter = (key: string): PostGrouping | undefined => {
+  const at = key.indexOf('/');
+  return at > 0 ? { taxonomyId: key.slice(0, at), termId: key.slice(at + 1) } : undefined;
+};
 
 /**
  * Save the post open in the writer before another takes its place. False, said in a notice, when its text could not
@@ -423,7 +430,8 @@ export function PostsPanel() {
   const [deleting, setDeleting] = useState<PostRef | null>(null);
   const [reading, setReading] = useState(false);
   const [status, setStatus] = useState<PostStatus>('all');
-  const [category, setCategory] = useState('');
+  /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
+  const [group, setGroup] = useState('');
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<string | null>(null);
   const [addingCollection, setAddingCollection] = useState(false);
@@ -447,7 +455,7 @@ export function PostsPanel() {
    */
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const anchor = useRef<string | null>(null);
-  const pickedNow = useRef<{ collectionId: string | null; ids: string[]; shown: string[]; query: string; sort: PostSort; filter: { status: PostStatus; category: string } }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all', category: '' } });
+  const pickedNow = useRef<{ collectionId: string | null; ids: string[]; shown: string[]; query: string; sort: PostSort; filter: { status: PostStatus; grouping?: PostGrouping } }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all' } });
   /** The picked posts' categories and tags being changed, in a dialog. */
   const [filing, setFiling] = useState<string[] | null>(null);
   /** A change to the picked posts on its way: one at a time. */
@@ -497,22 +505,25 @@ export function PostsPanel() {
   useEffect(() => {
     if (listedBefore.current === listedId) return;
     listedBefore.current = listedId;
-    setCategory('');
+    setGroup('');
     setStatus('all');
     setQuery('');
   }, [listedId]);
-  const categories = termsOf(collection, 'categories');
-  // A category renamed, deleted or undone away, or one of another collection, filters nothing.
-  const categoryId = categories.some((c) => c.id === category) ? category : '';
+  // Every grouping with terms to choose (categories, tags, the collection's own), each a group of the filter's options.
+  const filterGroups = (collection ? postTaxonomies(collection) : []).map((g) => ({ ...g, terms: termsOf(collection, g.id) })).filter((g) => g.terms.length > 0);
+  // A term renamed, deleted or undone away, or one of another collection, filters nothing.
+  const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
+  const grouping = groupKeyToFilter(groupKey);
   // Forgotten once gone (deleted, undone away), so a later category given the same address is never chosen on its own;
   // one renamed to is kept while the project's copy with it is on its way.
   const known = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const ids = new Set(categories.map((c) => c.id));
-    if (category && !ids.has(category) && known.current.has(category)) setCategory('');
+    const ids = new Set(filterGroups.flatMap((g) => g.terms.map((t) => groupKeyOf(g.id, t.id))));
+    if (group && !ids.has(group) && known.current.has(group)) setGroup('');
     known.current = ids;
   });
-  const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, category: categoryId }) : []), [collection, query, sort, status, categoryId]);
+  const projectCollections = state?.collections;
+  const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -553,9 +564,8 @@ export function PostsPanel() {
     if (!e) return;
     const draft = e.draft !== false;
     if ((status === 'published' && draft) || (status === 'drafts' && !draft)) setStatus('all');
-    const filed: unknown = e.terms?.categories;
-    if (categoryId && !(Array.isArray(filed) && filed.includes(categoryId))) setCategory('');
-    if (query.trim() && !postRows(collection, query, sort).some((r) => r.id === post.entryId)) setQuery('');
+    if (grouping && !filedUnder(e, grouping)) setGroup('');
+    if (query.trim() && !postRows(collection, query, sort, {}, state?.collections).some((r) => r.id === post.entryId)) setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post?.entryId, shownId]);
   // Its row is then brought into view without taking focus from the writer, once it is drawn; scrolling the list by
@@ -579,12 +589,12 @@ export function PostsPanel() {
   }, [addingCollection]);
   /** Said once when the last filter goes, whichever control cleared it; the polite region is otherwise quiet then. */
   const [restored, setRestored] = useState(false);
-  const isFiltered = !!query.trim() || status !== 'all' || !!categoryId;
+  const isFiltered = !!query.trim() || status !== 'all' || !!groupKey;
   const wasFiltered = useRef(false);
   useEffect(() => {
     setRestored(wasFiltered.current && !isFiltered);
     wasFiltered.current = isFiltered;
-  }, [isFiltered, query, status, categoryId]);
+  }, [isFiltered, query, status, groupKey]);
   // Said for that moment only: another collection, or a post added or deleted, is not the filter coming off.
   const total = collection ? Object.keys(collection.entries).length : 0;
   const shownKey = collection?.settings.id;
@@ -608,18 +618,18 @@ export function PostsPanel() {
   });
   if (!snap || !state) return null;
   const all = collection ? Object.keys(collection.entries).length : 0;
-  // The status filter counts what the other filters leave (the words found, the category chosen), so a pill never
+  // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
   // promises more rows than choosing it shows.
   const counts = !collection
     ? { all: 0, published: 0, drafts: 0 }
-    : query.trim() || categoryId
+    : query.trim() || grouping
       ? (() => {
-          const kept = postRows(collection, query, sort, { category: categoryId });
+          const kept = postRows(collection, query, sort, { grouping }, state.collections);
           const drafts = kept.filter((r) => r.draft).length;
           return { all: kept.length, published: kept.length - drafts, drafts };
         })()
       : postCounts(collection);
-  const filtered = !!query.trim() || status !== 'all' || !!categoryId;
+  const filtered = !!query.trim() || status !== 'all' || !!groupKey;
   const collections = contentRows(state);
   const language = state.site.language;
   const isBlog = collection?.settings.id === POSTS_COLLECTION_ID;
@@ -655,7 +665,7 @@ export function PostsPanel() {
       // Let go of the entry and show the collection in one change, so nothing names the old one in between.
       setState({ post: null, postView: 'write', postReveal: null, contentCollection: id });
     } else setState({ contentCollection: id });
-    setCategory('');
+    setGroup('');
     setStatus('all');
     setQuery('');
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
@@ -938,7 +948,7 @@ export function PostsPanel() {
   const chosen = picked ? rows.filter((r) => picked.has(r.id)).map((r) => r.id) : [];
   // What the panel shows and has picked as of its last render, for an action that waited (a save, a question) to see
   // whether it still acts on what is picked.
-  pickedNow.current = { collectionId: collection?.settings.id ?? null, ids: chosen, shown: rows.map((r) => r.id), query, sort, filter: { status, category: categoryId } };
+  pickedNow.current = { collectionId: collection?.settings.id ?? null, ids: chosen, shown: rows.map((r) => r.id), query, sort, filter: { status, ...(grouping ? { grouping } : {}) } };
   /**
    * Pick with Shift (the range from the anchor) or Cmd/Ctrl (one more, or one less), as in a file manager. The first
    * pick starts from the open post, the list's selection until then. A pick is a choice too: an entry still opening
@@ -995,7 +1005,7 @@ export function PostsPanel() {
     const live = g.snapshot?.state;
     const listedNow = live ? listedCollection(live, g.contentCollection, g.post)?.settings.id : undefined;
     const c = live && listedNow === collectionId && Object.hasOwn(live.collections, collectionId) ? live.collections[collectionId] : undefined;
-    const shown = new Set(c ? postRows(c, now.query, now.sort, now.filter).map((r) => r.id) : []);
+    const shown = new Set(c ? postRows(c, now.query, now.sort, now.filter, live?.collections).map((r) => r.id) : []);
     const same = now.collectionId === collectionId && now.ids.length === ids.length && ids.every((id) => now.ids.includes(id) && shown.has(id));
     if (!same) toast(`The ${pluralNoun(noun)} picked changed meanwhile, so nothing was changed. Choose again.`, 'error');
     return same;
@@ -1315,8 +1325,9 @@ export function PostsPanel() {
   };
 
   /**
-   * What matched, when it is not in the title: the byline, the address or the excerpt, from a little before the first
-   * match so the words are in view on a narrow row. `text` is the same words, for the row's description.
+   * What matched, when it is not in the title: the byline, the address, the excerpt, the post's own text, a term it is
+   * filed under or a field's value (each of the last two after its name), from a little before the first match so the
+   * words are in view on a narrow row. `text` is the same words, for the row's description.
    */
   const reason = (r: PostRow): { node: React.ReactNode; text: string } | null => {
     if (!finding || !r.matched || r.matched === 'title' || !r.matchedText) return null;
@@ -1333,7 +1344,8 @@ export function PostsPanel() {
       from = b >= 0 ? hit - LEAD + b + (r.matched === 'route' ? 0 : 1) : hit - LEAD;
     }
     const shown = chars.slice(from).join('');
-    const lead = r.matched === 'author' ? 'By ' : '';
+    const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : '';
+    const said = r.matched === 'author' ? 'By' : r.matched === 'route' ? 'Address' : r.matched === 'excerpt' ? 'Excerpt' : r.matched === 'body' ? 'Text' : (r.matchedLabel ?? 'Field');
     return {
       node: (
         <>
@@ -1342,7 +1354,7 @@ export function PostsPanel() {
           <Marked text={shown} words={words} />
         </>
       ),
-      text: `${r.matched === 'author' ? 'By' : r.matched === 'route' ? 'Address' : 'Excerpt'}: ${full}`
+      text: `${said}: ${full}`
     };
   };
 
@@ -1427,7 +1439,7 @@ export function PostsPanel() {
               ref={findInput}
               className="input"
               placeholder={`Find among ${all} ${plural(all)}`}
-              aria-label={`Find ${withArticle(noun)} by title, address, author or excerpt`}
+              aria-label={`Find ${withArticle(noun)} by its words, groupings or fields`}
               aria-controls={`${uid}-list`}
               value={query}
               spellCheck={false}
@@ -1457,14 +1469,25 @@ export function PostsPanel() {
                 )
               }))}
             />
-            {categories.length > 0 && (
-              <select className="select sm posts-category" aria-label="Filter by category" value={categoryId} onChange={(e) => setCategory(e.target.value)}>
-                <option value="">All categories</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
+            {filterGroups.length > 0 && (
+              // One term of any grouping: each grouping a group of options when there are several.
+              <select className="select sm posts-category" aria-label={`Filter by ${filterGroups.length === 1 ? filterGroups[0].label.toLowerCase() : termsManagerTitle(collection).toLowerCase()}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">All {plural(2)}</option>
+                {filterGroups.length === 1
+                  ? filterGroups[0].terms.map((t) => (
+                      <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>
+                        {t.label}
+                      </option>
+                    ))
+                  : filterGroups.map((g) => (
+                      <optgroup key={g.id} label={g.label}>
+                        {g.terms.map((t) => (
+                          <option key={t.id} value={groupKeyOf(g.id, t.id)}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
               </select>
             )}
           </div>
@@ -1478,7 +1501,7 @@ export function PostsPanel() {
         {syncingHere ? `Syncing ${heading} from ${source?.name ?? 'its source'}…` : ''}
       </span>
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
-      {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => tax === 'categories' && category === from && setCategory(to)} />}
+      {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
       <div className="panel-body">
@@ -1553,19 +1576,19 @@ export function PostsPanel() {
         )}
         {all > 0 && filtered && !rows.length && (
           <div className="posts-none">
-            <p>{query.trim() && status === 'all' && !categoryId ? `No ${noun} has “${query.trim()}” in its title, address, author or excerpt.` : `No ${noun} matches these filters.`}</p>
-            {(status !== 'all' || categoryId || query.trim()) && (
-              <button className="btn btn-sm" onClick={() => (setStatus('all'), setCategory(''), setQuery(''), findInput.current?.focus())}>
+            <p>{query.trim() && status === 'all' && !groupKey ? `No ${noun} has “${query.trim()}” in its words, groupings or fields.` : `No ${noun} matches these filters.`}</p>
+            {(status !== 'all' || groupKey || query.trim()) && (
+              <button className="btn btn-sm" onClick={() => (setStatus('all'), setGroup(''), setQuery(''), findInput.current?.focus())}>
                 Show all {plural(2)}
               </button>
             )}
           </div>
         )}
-        {rows.length > 0 && (finding || !!categoryId || sort !== 'newest') && (
+        {rows.length > 0 && (finding || !!groupKey || sort !== 'newest') && (
           // What narrows or orders the list beyond what the filter row shows: the count found, and a sort other than
           // newest first (chosen in the options menu).
           <p className="posts-count" aria-hidden="true">
-            {[(finding || categoryId) && `${rows.length} of ${all} ${plural(all)}`, sort !== 'newest' && `Sorted by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`].filter(Boolean).join(' · ')}
+            {[(finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`, sort !== 'newest' && `Sorted by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`].filter(Boolean).join(' · ')}
           </p>
         )}
         {!readOnly && chosen.length > 0 && (

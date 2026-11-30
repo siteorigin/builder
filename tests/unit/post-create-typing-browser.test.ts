@@ -292,7 +292,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await typeTitle('Post 2');
     await page.keyboard.press('Enter');
     await page.keyboard.type('MARKER-8', { delay: 20 });
-    const find = page.getByLabel('Find a post by title, address, author or excerpt');
+    const find = page.getByLabel('Find a post by its words, groupings or fields');
     await find.click();
     // A find the new post does not match: opening it would take the find away.
     await page.keyboard.type('oldest');
@@ -301,7 +301,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await expect.poll(toasts).toContain('What you typed is saved in “Post 2”.');
     // Find kept its words and its focus, and the post open stays.
     expect(await find.inputValue()).toBe('oldest');
-    expect(await focused()).toBe('Find a post by title, address, author or excerpt');
+    expect(await focused()).toBe('Find a post by its words, groupings or fields');
     expect(await open()).toBe('Post 1');
     expect(await page.locator('#writer .post-hold').getAttribute('inert')).toBeNull();
   });

@@ -478,17 +478,95 @@ describe('the Posts list', () => {
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news', 'craft'] } });
     const c = s.collections.posts;
     const ids = (filter: PostFilter, q = '') => postRows(c, q, 'newest', filter).map((r) => r.id);
+    const cat = (termId: string) => ({ taxonomyId: 'categories', termId });
     expect(ids({})).toEqual(['en_autumn', 'en_spring', 'en_winter']);
     expect(ids({ status: 'all' })).toEqual(['en_autumn', 'en_spring', 'en_winter']);
     expect(ids({ status: 'published' })).toEqual(['en_spring']);
     expect(ids({ status: 'drafts' })).toEqual(['en_autumn', 'en_winter']);
-    expect(ids({ category: 'craft' })).toEqual(['en_autumn', 'en_spring']);
-    expect(ids({ category: 'news' })).toEqual(['en_spring']);
-    expect(ids({ category: 'craft', status: 'drafts' })).toEqual(['en_autumn']);
-    expect(ids({ category: 'craft' }, 'spring')).toEqual(['en_spring']);
-    expect(ids({ category: 'news' }, 'autumn')).toEqual([]);
-    expect(ids({ category: 'gone' })).toEqual([]);
+    expect(ids({ grouping: cat('craft') })).toEqual(['en_autumn', 'en_spring']);
+    expect(ids({ grouping: cat('news') })).toEqual(['en_spring']);
+    expect(ids({ grouping: cat('craft'), status: 'drafts' })).toEqual(['en_autumn']);
+    expect(ids({ grouping: cat('craft') }, 'spring')).toEqual(['en_spring']);
+    expect(ids({ grouping: cat('news') }, 'autumn')).toEqual([]);
+    expect(ids({ grouping: cat('gone') })).toEqual([]);
     expect(postCounts(c)).toEqual({ all: 3, published: 1, drafts: 2 });
+  });
+
+  it('finds posts by their text, the terms they are filed under and their field values (#2224)', () => {
+    const long = `${'Before the change, '.repeat(20)}the doublewrite buffer keeps torn pages out. ${'After it, more words. '.repeat(20)}`;
+    let s = run(
+      blog(),
+      { type: 'collection.update', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } }, tags: { label: 'Tags', terms: { 'memory-models': { label: 'Concurrency' } } } } },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_essay', title: 'On storage engines', publishedAt: '2027-02-01', terms: { tags: ['memory-models'] } }
+    );
+    s = withBody(s, [{ type: 'p', spans: [{ text: long }] }], 'en_essay');
+    s = withBody(s, ARTICLE, 'en_spring');
+    const c = s.collections.posts;
+    const found = (q: string) => postRows(c, q, 'newest').map((r) => [r.id, r.matched, r.matchedLabel]);
+    // The post's own text, the part around the words given to show (never the whole of it).
+    expect(found('doublewrite')).toEqual([['en_essay', 'body', undefined]]);
+    const text = postRows(c, 'DOUBLEWRITE', 'newest')[0].matchedText!;
+    expect(text).toMatch(/^….*the doublewrite buffer keeps torn pages out.*…$/);
+    expect(text.length).toBeLessThan(200);
+    // Rich text's lists, headings and picture captions too.
+    expect(found('at the workshop')).toEqual([['en_spring', 'body', undefined]]);
+    expect(postRows(c, 'at the workshop', 'newest')[0].matchedText).toBe('We open the doors. At the workshop Saturday at the studio. Clay Glaze');
+    // A term by its name, or by its address said beside its name.
+    expect(found('concurrency')).toEqual([['en_essay', 'terms', 'Tags']]);
+    expect(postRows(c, 'memory-models', 'newest').map((r) => [r.id, r.matchedText])).toEqual([['en_essay', 'Concurrency (memory-models)']]);
+    // The title still comes first.
+    expect(found('storage')).toEqual([['en_essay', 'title', undefined]]);
+  });
+
+  it('finds records by their field values, the entries they name by their titles (#2224)', () => {
+    let s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'team', kind: 'structured' },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_mara', title: 'Mara Lind', publishedAt: '2026-01-01' },
+      { type: 'collection.create', collectionId: 'workshops', kind: 'structured' }
+    );
+    s = run(
+      s,
+      {
+        type: 'collection.update',
+        collectionId: 'workshops',
+        taxonomies: { level: { label: 'Skill Level', terms: { beginner: { label: 'Beginner' }, advanced: { label: 'Advanced' } } } },
+        fields: {
+          sku: { type: 'string', label: 'SKU', default: '' },
+          glaze: { type: 'enum', label: 'Glaze', default: 'celadon', options: [{ value: 'celadon', label: 'Celadon' }, { value: 'tenmoku', label: 'Tenmoku' }] },
+          seats: { type: 'number', label: 'Seats', default: 0 },
+          notes: { type: 'richtext', label: 'Notes', default: [] },
+          instructor: { type: 'reference', label: 'Instructor', collection: 'team', default: '' },
+          booked: { type: 'boolean', label: 'Booked', default: false }
+        }
+      },
+      { type: 'entry.create', collectionId: 'workshops', entryId: 'en_bowls', title: 'Throwing bowls', publishedAt: '2027-01-01', terms: { level: ['beginner'] } },
+      { type: 'entry.create', collectionId: 'workshops', entryId: 'en_vases', title: 'Tall vases', publishedAt: '2027-01-02', terms: { level: ['advanced'] } }
+    );
+    s = run(
+      s,
+      { type: 'entry.update', collectionId: 'workshops', entryId: 'en_bowls', values: { sku: 'WS-1042', glaze: 'tenmoku', seats: 12, instructor: 'en_mara', notes: [{ type: 'p', spans: [{ text: 'Bring an apron and a towel.' }] }] } },
+      { type: 'entry.update', collectionId: 'workshops', entryId: 'en_vases', values: { sku: 'WS-2001' } }
+    );
+    const c = s.collections.workshops;
+    const found = (q: string) => postRows(c, q, 'newest', {}, s.collections).map((r) => [r.id, r.matched, r.matchedLabel, r.matchedText]);
+    expect(found('ws-1042')).toEqual([['en_bowls', 'values', 'SKU', 'WS-1042']]);
+    expect(found('tenmoku')).toEqual([['en_bowls', 'values', 'Glaze', 'Tenmoku']]);
+    expect(found('mara')).toEqual([['en_bowls', 'values', 'Instructor', 'Mara Lind']]);
+    expect(found('apron')).toEqual([['en_bowls', 'values', 'Notes', 'Bring an apron and a towel.']]);
+    expect(found('advanced')).toEqual([['en_vases', 'terms', 'Skill Level', 'Advanced']]);
+    // A value an entry never set is its default, which is not its own: nothing finds the vases by their glaze.
+    expect(found('celadon')).toEqual([]);
+    // Without the project's collections, a reference names nothing to find.
+    expect(postRows(c, 'mara', 'newest').map((r) => r.id)).toEqual([]);
+    // A renamed entry is found by its new title.
+    const renamed = run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_mara', title: 'Mara Ekström' });
+    expect(postRows(renamed.collections.workshops, 'ekstrom', 'newest', {}, renamed.collections).map((r) => r.id)).toEqual(['en_bowls']);
+    // Narrowed to a term of the collection's own grouping, together with its words.
+    expect(postRows(c, '', 'newest', { grouping: { taxonomyId: 'level', termId: 'advanced' } }).map((r) => r.id)).toEqual(['en_vases']);
+    expect(postRows(c, 'ws-', 'newest', { grouping: { taxonomyId: 'level', termId: 'beginner' } }).map((r) => r.id)).toEqual(['en_bowls']);
+    // The same term ID in another grouping is another term.
+    expect(postRows(c, '', 'newest', { grouping: { taxonomyId: 'tags', termId: 'advanced' } }).map((r) => r.id)).toEqual([]);
   });
 
   it('creates the blog with the first post, and puts later ones in the collection shown', () => {
