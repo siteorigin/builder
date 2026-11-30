@@ -10,7 +10,9 @@ vi.mock('@sveltejs/kit/vite', () => ({ sveltekit: (options: Record<string, unkno
 vi.mock('@sveltejs/adapter-node', () => ({ default: () => ({ name: 'node' }) }));
 vi.mock('@sveltejs/adapter-static', () => ({ default: () => ({ name: 'static' }) }));
 
-const { default: config } = (await import('../../templates/sveltekit-brochure/files/vite.config.js')) as { default: (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => UserConfig & { test?: { exclude?: string[] } } };
+// The starter's own file, untyped: what a project made from it runs.
+const starterConfig = new URL('../../templates/sveltekit-brochure/files/vite.config.js', import.meta.url).href;
+const { default: config } = (await import(/* @vite-ignore */ starterConfig)) as { default: (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => UserConfig & { test?: { exclude?: string[] } } };
 
 /** The config as Vite resolves it for `env`, and the options it gave SvelteKit. */
 const resolve = (env: { command: 'serve' | 'build'; mode: string }) => {
