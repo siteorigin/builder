@@ -368,7 +368,8 @@ const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
 /** Marks around words, each opening and closing on one line: bold, italic, code, a struck word and a link or picture. */
 const INLINE_MARKS = [
   /\*\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*\*/,
-  /(?<![\w\\])__[^\s_](?:[^_\n]{0,1000}?[^\s_])?__(?!\w)/,
+  // Not touching a dot, as a file's name is (`__init__.py`).
+  /(?<![\w.])__[^\s_](?:[^_\n]{0,1000}?[^\s_])?__(?![\w.])/,
   /(?<![*\w])\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*(?![*\w])/,
   /`[^`\n]{1,1000}`/,
   /~~[^\s~](?:[^~\n]{0,1000}?[^\s~])?~~/,
@@ -392,8 +393,8 @@ export function looksLikeMarkdown(text: string): boolean {
     if (LIST_LINE.test(line) && ++items >= 2) return true;
     if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && lines[i + 1].includes('-') && TABLE_RULE.test(lines[i + 1])) return true;
   }
-  // Escaped marks are the writer's own characters, never Markdown's.
-  const words = text.replace(/\\[!-/:-@[-`{-~]/g, '');
+  // Escaped marks are the writer's own characters, never Markdown's, and a bare address's are the address's.
+  const words = text.replace(/\\[!-/:-@[-`{-~]/g, '').replace(/(?<![(<\w])(?:https?:\/\/|www\.)[^\s<>]+/gi, ' ');
   return INLINE_MARKS.some((re) => re.test(words));
 }
 

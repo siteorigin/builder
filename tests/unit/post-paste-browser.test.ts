@@ -53,7 +53,7 @@ async function paste(html: string, clip: string, from: number, to?: number, plai
     const [b, bo] = point(to);
     // A selection made backwards, from its end to its start, as dragging leftwards makes it.
     getSelection().setBaseAndExtent(b, bo, a, ao);
-    const ok = postDom.pasteArticle(el, postDom.pastedArticle(clip, state, 'http://127.0.0.1:5199/'), state, null, plain);
+    const ok = postDom.pasteArticle(el, postDom.pastedClipboard(clip, plain, state, 'http://127.0.0.1:5199/'), state, null, plain);
     return { ok, body: postDom.readArticle(el, state), html: el.innerHTML };
   })()`);
 }
@@ -245,9 +245,90 @@ if (a) {
     expect(await page.evaluate<string>(`document.getElementById('body').innerHTML`)).toBe('<p>abcd</p><h2>X</h2><p>y<br>!</p>');
   });
 
+  it('reads a Markdown draft copied as plain text into blocks (#2220)', async () => {
+    const md = [
+      '## Spring classes',
+      '',
+      'Some **bold**, *italic*, `code` and [our story](/about).',
+      '',
+      '```',
+      'npm run dev',
+      '  --open',
+      '```',
+      '',
+      '- One',
+      '  - Inside',
+      '- Two',
+      '',
+      '| Day | Time |',
+      '| --- | ---- |',
+      '| Mon | 9am |'
+    ].join('\n');
+    const { ok, body } = await paste('<p><br></p>', '', 0, undefined, md);
+    expect(ok).toBe(true);
+    expect(body).toEqual(MARKDOWN_BLOCKS);
+  });
+
+  it('puts Markdown marked words pasted as plain text among the words at the caret (#2220)', async () => {
+    const { ok, body } = await paste('<p>Hello world</p>', '', 6, undefined, 'a **bold** step ');
+    expect(ok).toBe(true);
+    expect(body).toEqual([{ type: 'p', spans: [{ text: 'Hello a ' }, { text: 'bold', strong: true }, { text: ' step world' }] }]);
+  });
+
+  it('leaves plain text that is not Markdown, and HTML written in Markdown, as the words they are (#2220)', async () => {
+    for (const plain of ['snake_case_name and 5 * 3 * 2', 'Visit https://example.com/a_b or mail me@example.com', '- just one dash', 'line one\nline two', '<p>Some <b>HTML</b></p>', '\\*\\*not bold\\*\\*']) {
+      const { ok, html } = await paste('<p>ab</p>', '', 1, undefined, plain);
+      expect(ok, plain).toBe(false);
+      expect(html, plain).toBe('<p>ab</p>');
+    }
+    const { body } = await paste('<p><br></p>', '', 0, undefined, '**Kept** <b>raw</b> <script>alert(1)</script>\n\n<div>block</div>');
+    expect(body).toEqual([
+      { type: 'p', spans: [{ text: 'Kept', strong: true }, { text: ' <b>raw</b> <script>alert(1)</script>' }] },
+      p('<div>block</div>')
+    ]);
+  });
+
+  it('takes the copy’s HTML before its plain text, and keeps a block of code’s plain text as written (#2220)', async () => {
+    const fromHtml = await paste('<p><br></p>', '<p>From <b>HTML</b></p>', 0, undefined, '## From Markdown');
+    expect(fromHtml.body).toEqual([{ type: 'p', spans: [{ text: 'From ' }, { text: 'HTML', strong: true }] }]);
+    const inCode = await paste('<pre>ab</pre>', '', 1, undefined, '## Heading\n\n**bold**');
+    expect(inCode.ok).toBe(false);
+  });
+
   it('carries on typing where the paste ended', async () => {
     await paste('<p>Hello world</p>', '<h2>Head</h2><p>tail</p>', 6);
     await page.keyboard.type('!');
     expect(await page.evaluate<string>(`document.getElementById('body').innerHTML`)).toBe('<p>Hello </p><h2>Head</h2><p>tail!world</p>');
   });
 });
+
+/** The blocks the Markdown draft above is read into: as the same draft copied as HTML would be. */
+const MARKDOWN_BLOCKS: RichText = [
+  { type: 'h2', spans: [{ text: 'Spring classes' }] },
+  {
+    type: 'p',
+    spans: [
+      { text: 'Some ' },
+      { text: 'bold', strong: true },
+      { text: ', ' },
+      { text: 'italic', em: true },
+      { text: ', ' },
+      { text: 'code', code: true },
+      { text: ' and ' },
+      { text: 'our story', link: { type: 'page', target: 'about' } },
+      { text: '.' }
+    ]
+  },
+  { type: 'pre', spans: [{ text: 'npm run dev\n  --open' }] },
+  { type: 'ul', items: [[{ text: 'One' }]] },
+  { type: 'ul', items: [[{ text: 'Inside' }]], depth: 1 },
+  { type: 'ul', items: [[{ text: 'Two' }]] },
+  {
+    type: 'table',
+    rows: [
+      [[{ text: 'Day' }], [{ text: 'Time' }]],
+      [[{ text: 'Mon' }], [{ text: '9am' }]]
+    ],
+    head: true
+  }
+];
