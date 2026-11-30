@@ -115,6 +115,21 @@ describe('the HTML reader', () => {
     ]);
   });
 
+  it('keeps each picture’s own caption in a block-editor gallery of figures (#2230)', () => {
+    const figure = (src: string, alt: string, caption: string) => `<!-- wp:image --><figure class="wp-block-image"><a href="/${src}"><img src="${src}" alt="${alt}"/></a>${caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : ''}</figure><!-- /wp:image -->`;
+    const gallery = `<figure class="wp-block-gallery has-nested-images">${figure('a.jpg', 'A', 'First <em>one</em>')}${figure('b.jpg', 'B', '')}${figure('c.jpg', 'C', 'Third')}<figcaption class="blocks-gallery-caption">The whole gallery</figcaption></figure>`;
+    expect(htmlToRichText(gallery, opts())).toEqual([
+      { type: 'image', assetId: 'm:a.jpg', alt: 'A', caption: 'First one' },
+      { type: 'image', assetId: 'm:b.jpg', alt: 'B' },
+      { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
+    ]);
+    // Pictures sharing one figure share no caption.
+    expect(htmlToRichText('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>Both</figcaption></figure>', opts())).toEqual([
+      { type: 'image', assetId: 'm:a.jpg', alt: 'A' },
+      { type: 'image', assetId: 'm:b.jpg', alt: 'B' }
+    ]);
+  });
+
   it('keeps an embedded video as a link to it', () => {
     const report = emptyReport();
     const blocks = htmlToRichText('<!-- wp:embed --><figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">\nhttps://www.youtube.com/watch?v=abc\n</div></figure><!-- /wp:embed -->', opts(), report);

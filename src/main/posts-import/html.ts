@@ -652,7 +652,10 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
     } else if (tag === 'figure') {
       const imgs = descendants(node, 'img');
-      if (imgs.length) {
+      // A block-editor gallery: a figure of figures, each picture with a caption of its own (#2230).
+      const own = imgs.length > 1 ? descendants(node, 'figure').filter((f) => descendants(f, 'img').length === 1 && !descendants(f, 'figure').length) : [];
+      if (own.length && own.length === imgs.length) out.push(...convert(own, opts, report, pre, places));
+      else if (imgs.length) {
         // Several pictures share no caption: it is left out, and so is what it held.
         const caption = imgs.length === 1 ? oneLine(descendants(node, 'figcaption').map((c) => lineText(c, report)).join(' ')) : '';
         for (const img of imgs) {
