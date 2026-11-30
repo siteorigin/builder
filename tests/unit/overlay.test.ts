@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
@@ -18,7 +17,6 @@ import { UTIL_JS } from '@generator/runtime-files';
 import { getTheme } from '@catalogue/index';
 import { P, eq, prop, uiState, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
-import { MIGRATIONS } from '@shared/migrations';
 import { executeTool } from '@agent/tools';
 import { turnIntoSlotOp, turnIntoSlotPreflight } from '../../src/renderer/src/lib/turn-into-slot';
 
@@ -424,20 +422,5 @@ describe('the stylesheets', () => {
     // The surface takes the page's own ink, in a dark section too, and a design's radius for a drawer wins.
     expect(FOUNDATION_BASE_CSS).toMatch(/, \.so-overlay\n\) \{ --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; \}/);
     expect(FOUNDATION_BASE_CSS).toContain('.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }');
-  });
-});
-
-describe('the document format', () => {
-  it('marks it with a version-only step, so an older editor opens a project with dialogs read-only', () => {
-    const step = MIGRATIONS.find((m) => m.id === 'managed-overlays')!;
-    expect(step).toBeDefined();
-    expect(MIGRATIONS.indexOf(step) + 2).toBe(17);
-    expect(MIGRATIONS.indexOf(step)).toBe(MIGRATIONS.findIndex((m) => m.id === 'color-schemes') + 1);
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length + 1);
-    const s = fresh();
-    bookingDef(s);
-    const out = structuredClone(s);
-    step.migrate(out as never, () => true);
-    expect(out).toEqual(s);
   });
 });

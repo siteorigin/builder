@@ -17,7 +17,7 @@ import { validateState, type Diagnostic } from '@engine/validate';
 import { keptSampleKey, sampleContentDiagnostics, sampleFixtures, samplePlace, suppliedDescription, withoutKeptSamples } from '@engine/sample-content';
 import { freshKeeper } from '@engine/validation-cache';
 import { themeUpdates } from '@engine/theme-updates';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';

@@ -943,21 +943,6 @@ export function filterCategories(rows, field, options) {
 
 /** Rich text blocks as paragraph strings, for code components written against that older form. */
 /**
- * Rich text shown as one list of \`kind\`, for a design that lists a value it shares with places showing it as
- * paragraphs: paragraphs and items of that kind of list become its items. Anything else shows as written.
- */
-export function richList(value, kind) {
-	if (!Array.isArray(value)) return value;
-	const items = [];
-	for (const b of value) {
-		if (b && b.type === 'p' && Array.isArray(b.spans)) items.push(b.spans);
-		else if (b && b.type === kind && Array.isArray(b.items) && !b.depth) items.push(...b.items);
-		else return value;
-	}
-	return items.length ? [{ type: kind, items }] : value;
-}
-
-/**
  * Rich text for code that reads paragraph strings: one string per paragraph or list item, with **bold** and *italic*.
  * Given \`fields\`, the value is a list and only those fields of its items are converted; without them, every field
  * of a list's items is, as code generated before rich text forms were declared expects.

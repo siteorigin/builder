@@ -14,8 +14,6 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { MIGRATIONS } from '@shared/migrations';
-import { SCHEMA_VERSION } from '@shared/types';
 import { usedIcons } from '@generator/runtime-files';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
@@ -490,14 +488,4 @@ describe('the exported site', () => {
     expect(usedIcons(next)).toContain('trees');
   });
 
-  it('is a format of its own: an older editor opens a project that may have bands read-only', () => {
-    const step = MIGRATIONS.find((m) => m.id === 'divider-shapes')!;
-    expect(MIGRATIONS.indexOf(step)).toBe(MIGRATIONS.findIndex((m) => m.id === 'project-brief') + 1);
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length + 1);
-    // Nothing in the documents changes.
-    const { s } = site();
-    const before = structuredClone(s);
-    step.migrate(s as never, () => true);
-    expect(s).toEqual(before);
-  });
 });

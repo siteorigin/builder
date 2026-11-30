@@ -14,7 +14,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { normalizePropSchema } from '@engine/schema';
 import { EngineError } from '@engine/tree';
 import { contractConflicts, themeUpdates } from '@engine/theme-updates';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { foundationDesign, restorePacks } from './fixtures/packs';
 
 const table = (): TableProp => ({ type: 'table', label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] } });

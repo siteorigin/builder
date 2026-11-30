@@ -213,7 +213,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     await c.close();
     expect((await listed(root)).map((r) => r.dir).sort()).toEqual([copy, original].sort());
 
-    // The moved folder is in a newer format: it opens read-only, unlisted, and the missing entry stays.
+    // The moved folder is in a newer format: it is refused, and the missing entry stays.
     rmSync(original, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(copy, 'siteorigin.project.json'), 'utf8'));
     rmSync(join(copy, 'siteorigin.project.json'));
@@ -221,8 +221,8 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     mkdirSync(join(root, 'moved'));
     renameSync(copy, moved);
     writeFileSync(join(moved, 'siteorigin.project.json'), JSON.stringify({ ...manifest, schemaVersion: SCHEMA_VERSION + 1 }));
-    expect(await c.trustAndOpen(moved, { replaces: original })).toEqual({ ok: true });
-    expect(c.session?.readOnly).toBeTruthy();
+    expect(await c.trustAndOpen(moved, { replaces: original })).toMatchObject({ ok: false, message: expect.stringContaining('from a newer version of SiteOrigin Builder') });
+    expect(c.session).toBeFalsy();
     expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([
       [copy, true],
       [original, true]

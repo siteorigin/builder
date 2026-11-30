@@ -183,15 +183,14 @@ const offers = (def: ComponentDefinition | undefined, axis: string, option: stri
 /**
  * Choices that a change of definitions alone leaves naming nothing: a placement keeps its own option, which its
  * definition offered before, but no longer offers (a component file put back from an older copy, say). The
- * placement would quietly show the default instead. A placement whose own choice changed is not counted, nor one in a
- * document `skip` names by owner ("page:<id>", "shell:header", "component:<id>").
+ * placement would quietly show the default instead. A placement whose own choice changed is not counted.
  */
-export function choicesLost(before: ProjectState, after: ProjectState, skip: (owner: string) => boolean = () => false): string[] {
+export function choicesLost(before: ProjectState, after: ProjectState): string[] {
   const out: string[] = [];
   const was = placingTrees(before);
   for (const [key, { label, tree }] of placingTrees(after)) {
     const old = was.get(key)?.tree;
-    if (!old || skip(key)) continue;
+    if (!old) continue;
     for (const node of Object.values(tree.nodes)) {
       if (node.kind !== 'instance' || !node.variants) continue;
       const prev = Object.hasOwn(old.nodes, node.id) ? old.nodes[node.id] : undefined;

@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { SCHEMA_VERSION } from '@shared/types';
 import { Orchestrator } from '@agent/orchestrator';
 import { ProjectLockedError, ProjectSession } from '../../src/main/project/session';
-import { newestStoredVersion, ProjectFormatError } from '../../src/main/project/documents';
+import { foreignDocument, ProjectFormatError } from '../../src/main/project/documents';
 import { inProcessGit, useTestGit } from './fixtures/git-in-process';
 
 // Versions in Git (#1153) are read as the app reads them; a test turns saving to Git on when it needs a populated one.
@@ -70,9 +70,11 @@ function lockByAnother(dir: string) {
   writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
 }
 
-function makeNewer(dir: string) {
-  const path = join(dir, 'siteorigin.project.json');
-  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), schemaVersion: SCHEMA_VERSION + 1 }, null, 2));
+/** Records a theme copy this app does not have, so the project opens for inspection only, with nothing to unlock. */
+function makeThemeUnavailable(dir: string) {
+  const path = join(dir, 'siteorigin/theme-lock.json');
+  const lock = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...lock, theme: { ...lock.theme, digest: `sha256:${'0'.repeat(64)}` } }, null, 2));
 }
 
 function orchestratorFor(session: ProjectSession) {
@@ -98,6 +100,13 @@ async function openReadOnly(dir: string): Promise<ProjectSession> {
   return session;
 }
 
+/** Open for inspection as the controller does a project it cannot generate, with no writable open tried first. */
+async function inspect(dir: string): Promise<ProjectSession> {
+  const session = await ProjectSession.openReadOnly(dir, { reason: 'Its theme is not available.', canUnlock: false });
+  sessions.push(session);
+  return session;
+}
+
 async function exercise(session: ProjectSession, chat: boolean) {
   const orchestrator = orchestratorFor(session);
   const loaded = await orchestrator.loadConversations();
@@ -111,7 +120,7 @@ async function exercise(session: ProjectSession, chat: boolean) {
   await orchestrator.newConversation();
   await orchestrator.clearHistory();
   // An edit is refused outright. A question is taken only while another app holds the project (#203): it writes
-  // nothing, so the project stays byte-identical either way. A newer format is not read here at all.
+  // nothing, so the project stays byte-identical either way. One that cannot be unlocked takes none.
   expect(await orchestrator.send('Change the title', { pageId: session.state.site.pageOrder[0] } as never)).toMatchObject({ ok: false });
   const asked = await orchestrator.send('What is the title?', { pageId: session.state.site.pageOrder[0], mode: 'ask' } as never);
   expect(asked.ok).toBe(!!session.readOnly?.canUnlock);
@@ -141,11 +150,11 @@ describe('read-only opens leave the project byte-identical', () => {
       expect(existsSync(join(dir, CHAT))).toBe(chat);
     });
 
-    it(`newer format, ${label}`, async () => {
+    it(`theme not available, ${label}`, async () => {
       const dir = await makeProject(chat);
-      makeNewer(dir);
+      makeThemeUnavailable(dir);
       const before = snapshotTree(dir);
-      const session = await openReadOnly(dir);
+      const session = await inspect(dir);
       expect(session.readOnly?.canUnlock).toBe(false);
       await exercise(session, chat);
       expect(snapshotTree(dir)).toEqual(before);
@@ -158,14 +167,12 @@ describe('read-only opens leave saved versions in Git as they are (#1153)', () =
   it('of a project with no .siteorigin folder at all, Git snapshots on', async () => {
     const dir = await makeProject(false);
     rmSync(join(dir, '.siteorigin'), { recursive: true });
-    makeNewer(dir);
+    makeThemeUnavailable(dir);
     git.enabled = true;
     try {
       const calls = git.calls.length;
       const before = snapshotTree(dir);
-      const err = await ProjectSession.open(dir, 'me').catch((e) => e);
-      expect(err).toBeInstanceOf(ProjectFormatError);
-      const session = await openReadOnly(dir);
+      const session = await inspect(dir);
       expect(session.versionsInfo()).toEqual({ list: [], bytes: 0 });
       expect((await session.saveVersion('Nope')).ok).toBe(false);
       await exercise(session, false);
@@ -231,7 +238,7 @@ describe('read-only opens leave saved versions in Git as they are (#1153)', () =
   });
 });
 
-describe('a newer format is found even behind a broken document', () => {
+describe('another format is found even behind a broken document', () => {
   it('refuses a normal open before writing anything, and the read-only open fails too', async () => {
     const dir = await makeProject(false);
     rmSync(join(dir, '.siteorigin'), { recursive: true, force: true });
@@ -244,26 +251,25 @@ describe('a newer format is found even behind a broken document', () => {
     const before = snapshotTree(dir);
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
     expect(err).toBeInstanceOf(ProjectFormatError);
-    expect(err.readOnly).toBe(true);
+    expect(err.message).toMatch(new RegExp(`is in format ${SCHEMA_VERSION + 1}, from a newer version`));
     expect(err).not.toBeInstanceOf(ProjectLockedError);
-    // The controller then opens it for inspection, which cannot read the broken page either.
     await expect(ProjectSession.openReadOnly(dir, { reason: err.message, canUnlock: false })).rejects.toThrow(/aaa-broken/);
     expect(snapshotTree(dir)).toEqual(before);
     expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
   });
 });
 
-describe('a newer document anywhere is found', () => {
+describe('a document of another format anywhere is found', () => {
   it('in a manifest whose format is a fraction above this one, before anything is written', async () => {
     const dir = await makeProject(false);
     rmSync(join(dir, '.siteorigin'), { recursive: true, force: true });
     const path = join(dir, 'siteorigin.project.json');
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), schemaVersion: SCHEMA_VERSION + 0.5 }, null, 2));
-    expect(await newestStoredVersion(dir)).toBe(SCHEMA_VERSION + 0.5);
+    expect(await foreignDocument(dir)).toEqual({ path: 'siteorigin.project.json', version: SCHEMA_VERSION + 0.5 });
     const before = snapshotTree(dir);
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
     expect(err).toBeInstanceOf(ProjectFormatError);
-    expect(err.readOnly).toBe(true);
+    expect(err.message).toMatch(/siteorigin\.project\.json is in format/);
     expect(snapshotTree(dir)).toEqual(before);
     expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
   });
@@ -274,10 +280,10 @@ describe('a newer document anywhere is found', () => {
     mkdirSync(join(doc, '..'), { recursive: true });
     writeFileSync(doc, JSON.stringify({ id: 'c_newer', schemaVersion: SCHEMA_VERSION + 1 }));
     writeFileSync(join(dir, 'siteorigin/pages/aaa-broken.json'), '{ not json');
-    expect(await newestStoredVersion(dir)).toBe(SCHEMA_VERSION + 1);
+    expect(await foreignDocument(dir)).toEqual({ path: 'siteorigin/components/c_newer/component.json', version: SCHEMA_VERSION + 1 });
     const before = snapshotTree(dir);
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
-    expect(err.readOnly).toBe(true);
+    expect(err.message).toMatch(/c_newer\/component\.json is in format/);
     expect(snapshotTree(dir)).toEqual(before);
   });
 
@@ -289,7 +295,7 @@ describe('a newer document anywhere is found', () => {
     const before = snapshotTree(dir);
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
     expect(err).toBeInstanceOf(ProjectFormatError);
-    expect(err.readOnly).toBe(true);
+    expect(err.message).toMatch(/__proto__\.json is in format/);
     expect(snapshotTree(dir)).toEqual(before);
   });
 });

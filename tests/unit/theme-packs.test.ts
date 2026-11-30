@@ -20,7 +20,6 @@ import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build'
 import { loadPackDir } from '../../src/main/packs/loader';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
-import { ProjectFormatError } from '../../src/main/project/documents';
 import { editedGeneratedFile } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
@@ -320,8 +319,7 @@ describe('pinning an installed pack', () => {
     const theme = readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8');
     withInstalled('d2', { baseCss: 'body { color: red; }' });
     const err = await ProjectSession.open(d, 'test').catch((e) => e);
-    expect(err).toBeInstanceOf(ProjectFormatError);
-    expect((err as ProjectFormatError).readOnly).toBe(true);
+    expect(err).toBeInstanceOf(ThemeUnavailableError);
     expect(readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8')).toBe(theme);
     withInstalled('d1');
     await (await ProjectSession.open(d, 'test')).close();
@@ -335,8 +333,7 @@ describe('pinning an installed pack', () => {
     const theme = readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8');
     withInstalled('d0', { version: '1.1.0', baseCss: 'body { color: red; }' });
     const err = await ProjectSession.open(d, 'test').catch((e) => e);
-    expect(err).toBeInstanceOf(ProjectFormatError);
-    expect((err as ProjectFormatError).readOnly).toBe(true);
+    expect(err).toBeInstanceOf(ThemeUnavailableError);
     expect((err as Error).message).toMatch(/needs "studio" 1\.2\.0 or newer, but the installed copy is 1\.1\.0/);
     expect(readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8')).toBe(theme);
     // A newer release opens it.

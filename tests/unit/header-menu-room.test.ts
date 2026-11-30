@@ -9,7 +9,7 @@ import { applyOperations } from '@engine/apply';
 import { headerMenu, headerMenuRoom, headerMenuSlot } from '@engine/tree';
 import { themeUpdates } from '@engine/theme-updates';
 import { connectedList } from '@generator/collection-loops';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const menu = (s: ProjectState) => (headerMenu(s)!.node.props.links ?? []) as ListItem[];

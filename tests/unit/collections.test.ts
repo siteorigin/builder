@@ -14,7 +14,6 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
-import { MIGRATIONS, migrateProject } from '@shared/migrations';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
 import { todayArticleDate } from '@shared/articles';
 import { publishedState, resolveLink } from '@generator/index';
@@ -739,37 +738,6 @@ describe('collections', () => {
     const offered = JSON.stringify([toolDefinitions(), toolDefinitions({ codeEnabled: false }), toolDefinitions({ codeEnabled: false, definitionOps: true }), toolDefinitions({ codeEnabled: true, definitionOps: true })]);
     expect(offered).toContain('"page.create"');
     for (const t of ['collection.create', 'collection.update', 'collection.remove', 'entry.create', 'entry.update', 'entry.reorder', 'entry.remove']) expect(offered).not.toContain(`"${t}"`);
-  });
-});
-
-describe('collections format', () => {
-  it('is format 8, which stamps collection and entry documents like any other', () => {
-    // Released as the seventh migration, upgrading format 7 to 8; the later UI state (8 to 9), style state (9 to 10)
-    // and entry address (10 to 11) steps only change the version, collection templates (11 to 12) give a
-    // collection without a layout the one its entries had, and entry articles (12 to 13), repeat filters (13 to 14),
-    // style strength (14 to 15), color schemes (15 to 16), managed overlays (16 to 17), project brief (17 to 18) and divider shapes (18 to 19) only change the version.
-    expect(MIGRATIONS.findIndex((m) => m.id === 'collections') + 1).toBe(7);
-    expect(MIGRATIONS.slice(7).map((m) => m.id)).toEqual(['ui-state', 'style-states', 'entry-addresses', 'collection-templates', 'entry-articles', 'repeat-filters', 'style-strength', 'color-schemes', 'managed-overlays', 'project-brief', 'divider-shapes']);
-    expect(SCHEMA_VERSION).toBe(19);
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['**Bold** [link](entry:en_winter)'], terms: {}, author: 'Ana' });
-    for (const d of [s.manifest, s.site, s.tokens, s.assets, s.themeLock, ...Object.values(s.pages), ...Object.values(s.components)]) d.schemaVersion = 7;
-    s.collections.posts.settings.schemaVersion = 7;
-    s.collections.posts.entries.en_spring.schemaVersion = 7;
-    const r = migrateProject(s)!;
-    expect(r).toMatchObject({ from: 7, to: 19, applied: ['collections', 'ui-state', 'style-states', 'entry-addresses', 'collection-templates', 'entry-articles', 'repeat-filters', 'style-strength', 'color-schemes', 'managed-overlays', 'project-brief', 'divider-shapes'] });
-    expect(r.state.collections.posts.settings.schemaVersion).toBe(19);
-    expect(r.state.collections.posts.entries.en_spring.schemaVersion).toBe(19);
-    expect(r.state.tokens.schemaVersion).toBe(19);
-    // The palettes step changes nothing in the tokens document but its version.
-    expect(r.state.tokens).not.toHaveProperty('colorSchemeMode');
-    expect(r.state.tokens).not.toHaveProperty('darkOverrides');
-    // Nothing else changes.
-    expect({ ...r.state.collections.posts.entries.en_spring, schemaVersion: 7 }).toEqual(s.collections.posts.entries.en_spring);
-    expect({ ...r.state.collections.posts.settings, schemaVersion: 7 }).toEqual(s.collections.posts.settings);
-    // A newer entry alone makes the whole project newer than this app.
-    const newer = blog();
-    newer.collections.posts.entries.en_winter.schemaVersion = SCHEMA_VERSION + 1;
-    expect(migrateProject(newer)).toBeNull();
   });
 });
 

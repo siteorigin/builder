@@ -2,8 +2,6 @@
  * The contact form's service settings (issue #18): the inspector shows only the setting the selected service needs,
  * with how to get it and why the form cannot send without it, and keeps the other services' values for a switch back.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -16,6 +14,7 @@ import {
   PROJECT_ENDPOINT_STATIC,
   PROJECT_ENDPOINT_WORDS,
   PROJECT_SERVICE_SOURCE,
+  SERVICE_SOURCE,
   formConnectionProblem as connectionProblemOn,
   formServiceSetup as serviceSetupOn,
   projectEndpointPath,
@@ -27,10 +26,10 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 
-/** The contact form as a v1 project saved it, before the form refused clashing field names. */
-const LEGACY: ComponentDefinition = JSON.parse(readFileSync(join(__dirname, 'fixtures/v1-project/siteorigin/components/foundation.contact.form/component.json'), 'utf8'));
 /** Foundation's contact form, as the app loads it. */
 const contactForm = getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!;
+/** The same form reading its endpoint as a full HTTPS address only, as a customised copy may be written. */
+const httpsOnly: ComponentDefinition = { ...contactForm, source: contactForm.source!.replace(PROJECT_SERVICE_SOURCE, SERVICE_SOURCE) };
 const STATIC: FormSite = {};
 const NODE: FormSite = { deployTarget: 'node' };
 /** The settings as the inspector sorts them on a static website, unless another site is named. */
@@ -153,8 +152,8 @@ describe('contact form service settings', () => {
     expect(formConnectionProblem({ ...contactForm, properties: rest }, { provider: 'web3forms', accessKey: 'abc-123' })).toBe(FORM_SERVICES.web3forms.missing);
   });
 
-  it('sorts the settings of forms saved by earlier versions and of project copies', () => {
-    expect(formServiceSetup(LEGACY, { provider: 'web3forms' })).toMatchObject({ prop: 'accessKey', hidden: ['endpoint', 'formName'] });
+  it('sorts the settings of a form that takes only an HTTPS address, and of project copies', () => {
+    expect(formServiceSetup(httpsOnly, { provider: 'web3forms' })).toMatchObject({ prop: 'accessKey', hidden: ['endpoint', 'formName'] });
     const { s, node } = withForm({ provider: 'web3forms' });
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const after = applyOperations(s, [{ type: 'component.makeUnique', owner, nodeId: node.id }]).state;
@@ -225,9 +224,9 @@ describe('contact form service settings', () => {
         expect(readsFormServices(def)).toBe(true);
         expect(sendsToProjectEndpoints(def)).toBe(true);
       }
-      // A form saved before it takes only a full HTTPS address, and is still sorted by service.
-      expect(readsFormServices(LEGACY)).toBe(true);
-      expect(sendsToProjectEndpoints(LEGACY)).toBe(false);
+      // A form that takes only a full HTTPS address is still sorted by service.
+      expect(readsFormServices(httpsOnly)).toBe(true);
+      expect(sendsToProjectEndpoints(httpsOnly)).toBe(false);
     });
 
     it('takes a plain path under /api/, and nothing that could leave the site', () => {
@@ -256,9 +255,9 @@ describe('contact form service settings', () => {
     });
 
     it('leaves a copy whose code takes only an HTTPS address asking for one', () => {
-      expect(formConnectionProblem(LEGACY, { provider: 'endpoint', endpoint: '/api/contact' }, NODE)).toBe(FORM_SERVICES.endpoint.invalid);
-      expect(formServiceSetup(LEGACY, {}, NODE)).toMatchObject({ setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing });
-      expect(formServiceSetup(LEGACY, {}, NODE)).not.toHaveProperty('projectEndpoints');
+      expect(formConnectionProblem(httpsOnly, { provider: 'endpoint', endpoint: '/api/contact' }, NODE)).toBe(FORM_SERVICES.endpoint.invalid);
+      expect(formServiceSetup(httpsOnly, {}, NODE)).toMatchObject({ setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing });
+      expect(formServiceSetup(httpsOnly, {}, NODE)).not.toHaveProperty('projectEndpoints');
       // Nor does one whose endpoint check was changed.
       const edited = { ...contactForm, source: contactForm.source!.replace("part === '..')) return resolve(address);", "part === '..')) return address;") };
       expect(edited.source).not.toBe(contactForm.source);

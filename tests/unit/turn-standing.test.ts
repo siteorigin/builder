@@ -3,7 +3,7 @@
  * the step was applied or undone when it lets it go, so a chat turn never claims the opposite of the site.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, promises as fsp, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, promises as fsp, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -101,21 +101,6 @@ describe('AI turn standing in History (issue 276)', () => {
     expect(reopened.state.site.name).toBe('First');
   });
 
-  it('keeps where each turn stood when History from an older format is dropped on opening', async () => {
-    const { dir, s } = await make();
-    await ai(s, 'run_on', 'On');
-    await ai(s, 'run_off', 'Off');
-    await ok(s.undoGroup('run_off'));
-    await s.close();
-    const file = join(dir, '.siteorigin/history/history.json');
-    const h = JSON.parse(readFileSync(file, 'utf8'));
-    writeFileSync(file, JSON.stringify({ ...h, schemaVersion: SCHEMA_VERSION - 1, droppedRuns: { run_gone: 'undone', run_bad: 'maybe' } }));
-    const again = await reopen(dir);
-    expect(again.historyInfo().entries).toEqual([]);
-    expect(again.historyInfo().droppedRuns).toEqual({ run_gone: 'undone', run_on: 'applied', run_off: 'undone' });
-    expect(again.state.site.name).toBe('On');
-  });
-
   it('keeps History as saved when the trimmed History cannot be saved', async () => {
     const { s } = await make();
     await ai(s, 'run_gone', 'Gone');
@@ -140,38 +125,17 @@ describe('AI turn standing in History (issue 276)', () => {
     expect(s.state.site.name).toBe('Turns');
   });
 
-  it('carries over only what an older History says for sure', async () => {
-    const { dir, s } = await make();
-    await s.close();
-    const file = join(dir, '.siteorigin/history/history.json');
-    const step = (runId: string) => ({ id: runId, label: 'AI', source: 'ai', time: '', revision: 1, docs: {}, runId });
-    const read = async (h: unknown) => {
-      writeFileSync(file, JSON.stringify(h));
-      const again = await reopen(dir);
-      const dropped = again.historyInfo().droppedRuns;
-      await again.close();
-      return dropped;
-    };
-    // A malformed step is skipped where it stands: the one after the undo position is still undone.
-    expect(await read({ schemaVersion: SCHEMA_VERSION - 1, entries: [null, step('run_b')], cursor: 1 })).toEqual({ run_b: 'undone' });
-    // The first format had no version, and is older.
-    expect(await read({ entries: [step('run_a'), step('run_b')], cursor: 1 })).toEqual({ run_a: 'applied', run_b: 'undone' });
-    // An undo position that does not fit, or a newer format, says nothing sure.
-    expect(await read({ schemaVersion: SCHEMA_VERSION - 1, entries: [step('run_a')], cursor: 3 })).toBeUndefined();
-    expect(await read({ schemaVersion: SCHEMA_VERSION - 1, entries: [step('run_a')] })).toBeUndefined();
-    expect(await read({ schemaVersion: SCHEMA_VERSION + 1, entries: [step('run_a')], cursor: 1 })).toBeUndefined();
-  });
-
   it('lets go of the oldest notes past its limit', async () => {
     const { dir, s } = await make();
     await s.close();
     const file = join(dir, '.siteorigin/history/history.json');
-    const entries = Array.from({ length: 205 }, (_, i) => ({ id: `h${i}`, label: 'AI', source: 'ai', time: '', revision: i, docs: {}, runId: `run_${i}` }));
-    writeFileSync(file, JSON.stringify({ schemaVersion: SCHEMA_VERSION - 1, entries, cursor: 205 }));
+    // Far more steps than History keeps: the next edit lets all but its own and the newest 99 go.
+    const entries = Array.from({ length: 305 }, (_, i) => ({ id: `h${i}`, label: 'AI', source: 'ai', time: '', revision: i, docs: {}, runId: `run_${i}` }));
+    writeFileSync(file, JSON.stringify({ schemaVersion: SCHEMA_VERSION, entries, cursor: 305 }));
     const again = await reopen(dir);
+    await edit(again, 'One more');
     const kept = Object.keys(again.historyInfo().droppedRuns ?? {});
-    expect(kept).toHaveLength(200);
-    expect(kept[0]).toBe('run_5');
-    expect(kept.at(-1)).toBe('run_204');
+    expect(kept).toEqual(Array.from({ length: 200 }, (_, i) => `run_${i + 6}`));
+    expect(new Set(Object.values(again.historyInfo().droppedRuns!))).toEqual(new Set(['applied']));
   });
 });

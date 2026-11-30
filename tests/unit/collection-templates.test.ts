@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ElementNode, GraphNode, InstanceNode, LinkNode, NodeTree, OwnerRef, ProjectState, TextNode } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -17,7 +16,6 @@ import { missingSectionLinks, publicationPlan } from '@generator/checks';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { entryMetadata } from '@generator/seo-metadata';
 import { entryFieldSchemas, entryFieldValue, readingMinutes } from '@shared/entry-fields';
-import { migrateProject } from '@shared/migrations';
 import { keepTemplateValid, sampleEntries, shownView, viewAt } from '../../src/renderer/src/lib/template-view';
 import { keepViewValid, parseCtx, treeFor } from '../../src/renderer/src/lib/model';
 
@@ -531,43 +529,6 @@ describe('a cached run', () => {
     // The other collection's neighbours follow its own order.
     s = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall01', title: 'Great hall' });
     expect(made().filter((k) => k.startsWith('entry:'))).toEqual(['entry:projects:en_barn01#clean', 'entry:projects:en_barn01#dev', 'entry:projects:en_hall01#clean', 'entry:projects:en_hall01#dev']);
-  });
-});
-
-describe('collections stored before layouts', () => {
-  it('get the layout their entries had, the same every time, with node IDs of their own', () => {
-    const s = blog();
-    const old = structuredClone(s);
-    for (const c of Object.values(old.collections)) delete (c.settings as { template?: unknown }).template;
-    old.collections.posts.settings.schemaVersion = 11;
-    const a = migrateProject(old)!;
-    const b = migrateProject(old)!;
-    expect(a.applied).toEqual(['collection-templates', 'entry-articles', 'repeat-filters', 'style-strength', 'color-schemes', 'managed-overlays', 'project-brief', 'divider-shapes']);
-    const t = a.state.collections.posts.settings.template;
-    expect(t).toEqual(b.state.collections.posts.settings.template);
-    expect(a.state.collections.posts.settings.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(validateState(a.state).filter((d) => d.severity === 'error')).toEqual([]);
-    const page = pageOf(generateProject(publishedState(a.state)), 'winter-workshop');
-    expect(page).toContain('{"Winter workshop"}</h1>');
-    expect(page).toContain('<time datetime={"2026-01-12"}>{"January 12, 2026"}</time>');
-    expect(page).toContain('{"Ana Ruiz"}');
-    // Two collections migrated together never share an element, so a style set in one never reaches the other.
-    const two = structuredClone(old);
-    two.collections.costarring = structuredClone(old.collections.posts);
-    two.collections.costarring.settings.id = 'costarring';
-    two.collections.costarring.settings.route = '/costarring/';
-    two.collections.costarring.entries = {};
-    two.collections.liquid = structuredClone(two.collections.costarring);
-    two.collections.liquid.settings.id = 'liquid';
-    two.collections.liquid.settings.route = '/liquid/';
-    const migrated = migrateProject(two)!.state;
-    const ids = (id: string) => Object.keys(migrated.collections[id].settings.template.nodes);
-    const all = [...ids('costarring'), ...ids('liquid'), ...ids('posts')];
-    expect(new Set(all).size).toBe(all.length);
-    // A collection that already has a layout keeps it.
-    const kept = structuredClone(s);
-    kept.collections.posts.settings.schemaVersion = 11;
-    expect(migrateProject(kept)!.state.collections.posts.settings.template).toEqual(s.collections.posts.settings.template);
   });
 });
 

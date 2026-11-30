@@ -22,7 +22,7 @@ import {
   type PackageFile,
   type PackageImageMime
 } from '@shared/component-package';
-import { importSpecifiers, importedCode, migratePackage, planComponentPackage, type ComponentImport } from '@engine/component-package';
+import { importSpecifiers, importedCode, planComponentPackage, type ComponentImport } from '@engine/component-package';
 import { RUNTIME_DIR, defFile } from '@generator/index';
 import { PACKAGE_SECTIONS, declaredPackages, moduleFiles, packageOf, withoutQuery } from '../codecheck';
 import { landPackageFiles, readCodeFile } from './code-files';
@@ -65,7 +65,7 @@ export async function buildComponentPackage(projectDir: string, state: ProjectSt
   if (Buffer.byteLength(text) > MAX_PACKAGE_BYTES) throw new Error(`The package would be larger than ${MAX_PACKAGE_BYTES / MB} MB. Use smaller images first.`);
   // Only a package this app can read again is written, and only one another project can import (#1417): code the
   // author's project saves with warnings may be what an import, holding a package's code to a stricter policy, refuses.
-  await trialImport(migratePackage(decodeComponentPackage(text)), state.site.themeId, await readIfExists(join(projectDir, 'package.json')).catch(() => null));
+  await trialImport(decodeComponentPackage(text), state.site.themeId, await readIfExists(join(projectDir, 'package.json')).catch(() => null));
   return { text, notes, pkg };
 }
 
@@ -254,7 +254,7 @@ export async function readComponentPackage(path: string): Promise<ComponentPacka
   } catch (e) {
     throw new PackageError(`That component package could not be read: ${(e as Error).message}`);
   }
-  return migratePackage(decodeComponentPackage(buf.toString('utf8')));
+  return decodeComponentPackage(buf.toString('utf8'));
 }
 
 /** A package ready to land: the import its operation names, and the library records its new images need. */

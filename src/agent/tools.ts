@@ -3,7 +3,7 @@ import type { AssetRecord, ComponentDefinition, ElementRef, NodeTree, OwnerRef, 
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
-import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
+import { EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
@@ -2285,10 +2285,6 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   // Its own checks name each problem by its path, and keep the call for a repair that sends only what was wrong.
   if (name === 'upsert_managed_component') return runManagedComponent(parsed, host, callId, (host.macros ??= newMacroMemory()));
   const schema = TOOL_ARGS[name as ToolName];
-  // Checked before parsing, which drops fields the schema does not name.
-  const raw = name === 'apply_operations' && parsed && typeof parsed === 'object' ? (parsed as { operations?: unknown }).operations : undefined;
-  const legacy = Array.isArray(raw) ? raw.map(legacyShellError).find(Boolean) : null;
-  if (legacy) return toolError('INVALID_ARGUMENT', legacy);
   // A dated article's fields, which parsing would drop and so make a plain page of a request for news (#2318).
   const retired = name === 'upsert_page_with_sections' && parsed && typeof parsed === 'object' ? RETIRED_PAGE_ARGS.filter((k) => Object.hasOwn(parsed as object, k)) : [];
   if (retired.length) return toolError('INVALID_ARGUMENT', `${retired.join(', ')}: dated article pages are no longer made, so the page tool takes none of these. ${NEWS_IS_POSTS} Nothing was changed.`);

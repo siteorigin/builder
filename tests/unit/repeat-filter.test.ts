@@ -22,7 +22,6 @@ import { FILTER_OFF_CLASS, defFile, generateComponentsCss, generateProject, gene
 import { UTIL_JS } from '@generator/runtime-files';
 import { P, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
-import { MIGRATIONS } from '@shared/migrations';
 import { partReach } from '@agent/scope';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LANGUAGES, visitorTextFor } from '@shared/visitor-text';
 
@@ -534,12 +533,4 @@ describe('editing designs that filter', () => {
     expect(partReach(def, 'wrap').itemFields.get('items')?.has('category')).toBe(true);
   });
 
-  it('marks the format with a version-only step', () => {
-    const step = MIGRATIONS.find((m) => m.id === 'repeat-filters')!;
-    expect(MIGRATIONS.indexOf(step)).toBe(MIGRATIONS.findIndex((m) => m.id === 'entry-articles') + 1);
-    const s = fresh();
-    const out = structuredClone(s);
-    step.migrate(out as never, () => true);
-    expect(out).toEqual(s);
-  });
 });

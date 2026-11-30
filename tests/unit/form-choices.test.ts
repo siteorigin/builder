@@ -3,28 +3,39 @@
  * as while its label changes, the editor shows a field only the settings its type uses, a question with nothing to
  * choose from is reported, and forms from before choices existed keep working and can take the update.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ChoiceOption, ComponentDefinition, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { createStarterState } from '@catalogue/starters';
+import { themeUpdates } from '@engine/theme-updates';
+import { generateProject } from '@generator/index';
+import { formFieldKey } from '@shared/form-contract';
 import { getTheme } from '@catalogue/index';
-import { formFieldKey, formFieldSettingsHidden, formRefusesUnchoosable, formUnchoosable, offersFormChoices } from '@shared/form-contract';
+import { formFieldSettingsHidden, formRefusesUnchoosable, formUnchoosable, offersFormChoices } from '@shared/form-contract';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
-import { themeUpdates } from '@engine/theme-updates';
 import { validateState } from '@engine/validate';
 import { MAX_CHOICES, normalizeChoices } from '@engine/values';
 import { EngineError } from '@engine/tree';
-import { generateProject } from '@generator/index';
 import { renderedContent } from '@generator/checks';
 import { applyChoiceAction, staleRename } from '../../src/renderer/src/lib/choices';
 
 /** Foundation's contact form as the app loads it. */
 const contactForm = getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!;
-const LEGACY: ComponentDefinition = JSON.parse(readFileSync(join(__dirname, 'fixtures/v1-project/siteorigin/components/foundation.contact.form/component.json'), 'utf8'));
+/** The same form with fields that hold no choices, as a customised copy may declare them. */
+const withoutChoices: ComponentDefinition = (() => {
+  const def = structuredClone(contactForm);
+  delete (def.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options;
+  return def;
+})();
+/** And one offering only the plain field types. */
+const plainTypes: ComponentDefinition = (() => {
+  const def = structuredClone(withoutChoices);
+  const type = (def.properties.fields as unknown as { fields: { type: { options: Array<{ value: string }> } } }).fields.type;
+  type.options = type.options.filter((o) => ['text', 'email', 'tel', 'textarea'].includes(o.value));
+  return def;
+})();
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
@@ -258,7 +269,11 @@ describe('editing a form’s questions', () => {
     expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file]);
     for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
     expect(offersFormChoices(contactForm)).toBe(true);
-    expect(offersFormChoices(LEGACY)).toBe(false);
+    expect(offersFormChoices(withoutChoices)).toBe(false);
+    // Choices to hold are not enough without a type that asks for one.
+    const noChoiceType = structuredClone(plainTypes);
+    (noChoiceType.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options = (contactForm.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options;
+    expect(offersFormChoices(noChoiceType)).toBe(false);
     // A copy whose code no longer names fields the theme's way is custom code: its fields are its own business.
     expect(offersFormChoices({ ...contactForm, source: contactForm.source!.replace("'subject', ", '') })).toBe(false);
   });
@@ -340,16 +355,15 @@ describe('editing a form’s questions', () => {
   });
 });
 
-describe('forms from before choices', () => {
-  const OLD_FIELDS = [
+describe('a form whose fields hold no choices', () => {
+  const PLAIN_FIELDS = [
     { id: 'item-1', label: 'Name', name: 'name', type: 'text', required: true, placeholder: '' },
     { id: 'item-2', label: 'Message', name: 'message', type: 'textarea', required: true, placeholder: '' }
   ];
 
-  it('keep working as they are, and take the update with their fields unchanged', () => {
-    const { s, nodeId, defId } = withForm(OLD_FIELDS, LEGACY);
-    expect(LEGACY.properties.fields.type === 'list' && 'options' in LEGACY.properties.fields.fields).toBe(false);
-    // The older form offers neither new type, and nothing about it is reported.
+  it('works as it is, and takes the theme’s update with its fields unchanged', () => {
+    const { s, nodeId, defId } = withForm(PLAIN_FIELDS, plainTypes);
+    // It offers no choosing type, and nothing about it is reported.
     rejects(() => edit(s, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }), /must be one of text, email, tel, textarea/);
     expect(validateState(s).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
     expect(generateProject(s).size).toBeGreaterThan(0);

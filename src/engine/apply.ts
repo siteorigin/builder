@@ -33,7 +33,6 @@ import type {
 } from '@shared/types';
 import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
-import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
@@ -4434,8 +4433,7 @@ function copyDefinition(state: ProjectState, def: ComponentDefinition, name: str
   copy.provenance = { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' };
   if (copy.kind === 'code') {
     copy.sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${copy.id.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;
-    // The copy starts from what the theme's code renders, which gives links their relationships (see withAuthoredRel).
-    copy.source = def.owner === 'theme' ? withAuthoredRel(copy.source ?? '') : (copy.source ?? '');
+    copy.source ??= '';
     // The controls a release part offers are partly derived from its being the release's (partStyleControls): the copy
     // keeps them, written into its parts, since no tree says what its code draws.
     if (def.owner === 'theme') {

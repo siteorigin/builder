@@ -1,6 +1,6 @@
 // Read-only opens in the built app (spec 16.6, 18.1) leave the whole project folder byte-identical, node_modules
-// included: a project another app is editing previews from a private copy, a project from a newer version shows no
-// preview at all, and Unlock is the only path that changes the folder.
+// included: a project another app is editing previews from a private copy, a project of another document format is
+// refused, one whose theme is not here shows no preview at all, and Unlock is the only path that changes the folder.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
@@ -104,11 +104,27 @@ await closeProject();
 await eventually(() => assert.deepEqual(stages(), [], 'the private copy is removed'));
 assertSameTree(snapshotTree(dir), before, 'after a locked preview');
 
-step('a project from a newer version shows no preview and nothing to retry');
+step('a project of another document format, newer or older, is refused and nothing is written');
 rmSync(join(dir, '.siteorigin/lock.json'));
 const manifestPath = join(dir, 'siteorigin.project.json');
 const manifestText = readFileSync(manifestPath, 'utf8');
-writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(manifestText), schemaVersion: JSON.parse(manifestText).schemaVersion + 1 }, null, 2));
+for (const [offset, which] of [[1, 'newer'], [-1, 'older']]) {
+  writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(manifestText), schemaVersion: JSON.parse(manifestText).schemaVersion + offset }, null, 2));
+  before = snapshotTree(dir);
+  const r = await win.evaluate((d) => window.builder.projects.open(d), dir);
+  assert.equal(r.ok, false, `a ${which} format is refused`);
+  assert.match(r.message, new RegExp(`from an? ${which} version`), 'the refusal names the mismatch');
+  assert.equal(await win.locator('.editor').count(), 0, 'no editor');
+  assert.deepEqual(stages(), [], 'no copy is made');
+  assertSameTree(snapshotTree(dir), before, `after refusing a ${which} format`);
+}
+writeFileSync(manifestPath, manifestText);
+
+step('a project whose theme is not here shows no preview and nothing to retry');
+const lockPath = join(dir, 'siteorigin/theme-lock.json');
+const lockText = readFileSync(lockPath, 'utf8');
+const themeLock = JSON.parse(lockText);
+writeFileSync(lockPath, JSON.stringify({ ...themeLock, theme: { ...themeLock.theme, digest: `sha256:${'0'.repeat(64)}` } }, null, 2));
 before = snapshotTree(dir);
 await openReadOnly(false);
 await win.getByRole('heading', { name: 'Preview unavailable' }).waitFor({ timeout: 30000 });
@@ -120,8 +136,11 @@ assert.deepEqual(stages(), [], 'no copy is made');
 await win.evaluate(() => window.builder.project.retryPreview());
 assert.equal((await win.evaluate(() => window.builder.project.snapshot())).runtime.state, 'unavailable', 'retrying changes nothing');
 await closeProject();
-assertSameTree(snapshotTree(dir), before, 'after a newer-format open');
-writeFileSync(manifestPath, manifestText);
+// A theme that is not here is learnt only under the lock, which touches the app's own folder: its times aside.
+const { '.siteorigin': _now, ...after } = snapshotTree(dir);
+const { '.siteorigin': _then, ...was } = before;
+assertSameTree(after, was, 'after an open with no theme');
+writeFileSync(lockPath, lockText);
 
 step('Unlock is the one path that changes the folder');
 lockByAnother(dir);

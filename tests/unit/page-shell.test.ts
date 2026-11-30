@@ -2,7 +2,7 @@
 // contact details without the header's menu, while the pages around it keep their own choices.
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
-import { validateOperation, type EditOperation } from '@shared/ops';
+import { validateOperation } from '@shared/ops';
 import { pageShowing, pagesShowing, partsShown, showsPart } from '@shared/page-shell';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -11,7 +11,6 @@ import { generateProject } from '@generator/index';
 import { missingSectionLinks, pageIds, sharedPageIds, shellPageLinks } from '@generator/checks';
 import { unlinkedButtonWarnings } from '../../src/main/export';
 import { pageDetail, projectSummary } from '@agent/context';
-import { executeTool, type ToolHost } from '@agent/tools';
 import { readField } from '../../src/renderer/src/lib/held';
 import { changeTarget } from '../../src/renderer/src/lib/result';
 import { placementsOn, shellPageNames, shellReach } from '../../src/renderer/src/lib/model';
@@ -79,14 +78,11 @@ describe('choosing the shared header and footer per page', () => {
     expect(copied.pages[copy]).toMatchObject({ showHeader: true, showFooter: false });
   });
 
-  it('accepts the two settings as booleans and refuses the old single setting', () => {
+  it('accepts the two settings as booleans', () => {
     expect(validateOperation({ type: 'page.update', pageId: 'pg_x', showHeader: false }).ok).toBe(true);
     expect(validateOperation({ type: 'page.update', pageId: 'pg_x', showHeader: true, showFooter: false }).ok).toBe(true);
     expect(validateOperation({ type: 'page.update', pageId: 'pg_x', showFooter: 'false' }).ok).toBe(false);
     expect(validateOperation({ type: 'page.update', pageId: 'pg_x', showHeader: 0 }).ok).toBe(false);
-    const old = validateOperation({ type: 'page.update', pageId: 'pg_x', shell: 'none' });
-    expect(old).toMatchObject({ ok: false, message: expect.stringContaining('showHeader and showFooter') });
-    expect(validateOperation({ type: 'page.update', pageId: 'pg_x', shell: 'default' }).ok).toBe(false);
   });
 
   it('renders each combination: the layout guards the header and the footer by their own page lists', () => {
@@ -313,18 +309,6 @@ describe('choosing the shared header and footer per page', () => {
     odd.pages[about].title = '  ';
     expect(shellPageNames(odd, 'header').text).toBe('Home and /about/');
     expect(shellPageNames(s, 'sidebar')).toEqual({ text: '', all: '' });
-  });
-
-  it('refuses the old single setting from the assistant instead of dropping it', async () => {
-    const { s, about } = site();
-    const applied: EditOperation[][] = [];
-    const host = { state: () => s, revision: () => 1, diagnostics: () => [], apply: async (ops: EditOperation[]) => (applied.push(ops), { ok: true, revision: 2 }) } as unknown as ToolHost;
-    const old = await executeTool('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.update', pageId: about, title: 'About us' }, { type: 'page.update', pageId: about, shell: 'none' }] }), host, 'c1');
-    expect(old).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('showHeader and showFooter') } } });
-    expect(applied).toEqual([]);
-    const now = await executeTool('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.update', pageId: about, showHeader: false }] }), host, 'c2');
-    expect(now.ok).toBe(true);
-    expect(applied).toEqual([[{ type: 'page.update', pageId: about, showHeader: false }]]);
   });
 
   it('tells the assistant what each page shows', () => {

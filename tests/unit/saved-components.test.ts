@@ -4,6 +4,7 @@
  * package; a saved component that would bring code into the project open is marked so Insert hides it without
  * Developer mode, and inserting one always asks first, whatever its card says.
  */
+import { SCHEMA_VERSION } from '@shared/types';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -458,7 +459,7 @@ describe('the library through the app (#372)', () => {
     // A package the editor imports takes its helper files away again when it does not land, and keeps them when it does.
     const tide = join(dir, 'src', 'lib', 'tide.ts');
     const handMade = (source: string) => {
-      const def = { schemaVersion: 1, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
+      const def = { schemaVersion: SCHEMA_VERSION, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
       const path = join(tmp('so-lib-hand-'), 'tide.socomponent.json');
       writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: "export const tide = 'High';\n" }] }));
       return path;

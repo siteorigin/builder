@@ -23,7 +23,7 @@ import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
-import { keepUnshownLinks, storedEdit } from './richtext';
+import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
@@ -1071,7 +1071,6 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   const typed = text;
   // A repeated item without the field shows the field's default, which is what the edit started from.
   const current = shownOrDefault(snapshot.state, ref, target.value);
-  text = storedEdit(r.node as GraphNode | undefined, current, text);
   // The links the page showed as words alone come back on them: the edit could not carry them (#2278).
   if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state));
   // A copyright line showing the current year keeps its `{year}` where the edit left the year it showed.

@@ -12,7 +12,7 @@ import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { applyOperations } from '@engine/apply';
 import { themeUpdates } from '@engine/theme-updates';
 import { Orchestrator } from '@agent/orchestrator';

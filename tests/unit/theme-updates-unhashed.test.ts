@@ -24,7 +24,7 @@ vi.resetModules();
 await (await import('../../src/main/packs/installed')).loadBundledPacks(resolve(import.meta.dirname, '..', '..'));
 const { createStarterState } = await import('@catalogue/starters');
 const header = (await import('@catalogue/index')).getTheme('foundation').components.find((c) => c.componentId === 'shell.header')!;
-const { definitionHash } = await import('@shared/migrations');
+const { definitionHash } = await import('@shared/definition-hash');
 const { themeUpdates } = await import('@engine/theme-updates');
 
 describe('theme updates (#966)', () => {

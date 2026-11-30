@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { makeInstance } from '@engine/install';
 import { blocksSaving, validateState } from '@engine/validate';
 import { themeUpdates } from '@engine/theme-updates';
-import { definitionHash } from '@shared/migrations';
+import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
 import { headingLevelOps, headingTarget, levelField, pageOutline } from '../../src/renderer/src/lib/outline';

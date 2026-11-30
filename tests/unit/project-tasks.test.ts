@@ -20,7 +20,7 @@ const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { generateProject } = await import('@generator/index');
-const { isCanonicalPath, newestStoredVersion, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
+const { isCanonicalPath, foreignDocument, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { docChanges } = await import('../../src/main/project/turn-review');
 const { copyProjectSource, isPrivateProjectFile, isProjectTasks } = await import('../../src/main/export');
@@ -187,9 +187,9 @@ describe('the to-do list on disk', () => {
     const dir = temp('disk');
     write(dir, docs);
     expect((await readState(dir)).tasks).toEqual(s.tasks);
-    // A list written by a newer editor is seen before the project is read, like every other document.
+    // A list in another format is seen before the project is read, like every other document.
     writeFileSync(join(dir, TASKS_FILE), JSON.stringify({ ...s.tasks, schemaVersion: SCHEMA_VERSION + 1 }));
-    expect(await newestStoredVersion(dir)).toBe(SCHEMA_VERSION + 1);
+    expect(await foreignDocument(dir)).toEqual({ path: TASKS_FILE, version: SCHEMA_VERSION + 1 });
   });
 
   it('stops the read, naming the file, when the list is damaged', async () => {

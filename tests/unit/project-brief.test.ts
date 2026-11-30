@@ -19,8 +19,7 @@ const { BRIEF_FILE, storedBriefDescription } = await import('@shared/brief');
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
-const { migrateProject, newestDocumentVersion, MIGRATIONS } = await import('@shared/migrations');
-const { isCanonicalPath, newestStoredVersion, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
+const { isCanonicalPath, foreignDocument, readState, stateToDocs, ProjectFormatError } = await import('../../src/main/project/documents');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { docChanges } = await import('../../src/main/project/turn-review');
 const { copyProjectSource, isProjectBrief } = await import('../../src/main/export');
@@ -93,9 +92,9 @@ describe('the brief on disk', () => {
     // A field left out of the file stays out (it reads as empty); one that is not text stops the read, naming the file.
     writeFileSync(join(dir, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, notes: NOTES }));
     expect((await readState(dir)).brief).toEqual({ schemaVersion: SCHEMA_VERSION, notes: NOTES });
-    // A brief written by a newer editor is seen even before the project is read, like every other document.
+    // A brief in another format is seen even before the project is read, like every other document.
     writeFileSync(join(dir, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, notes: NOTES }));
-    expect(await newestStoredVersion(dir)).toBe(SCHEMA_VERSION + 1);
+    expect(await foreignDocument(dir)).toEqual({ path: BRIEF_FILE, version: SCHEMA_VERSION + 1 });
     writeFileSync(join(dir, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, notes: ['not', 'text'] }));
     await expect(readState(dir)).rejects.toThrow(ProjectFormatError);
     await expect(readState(dir)).rejects.toThrow(/siteorigin\/brief\.json has a notes that is not text/);
@@ -103,25 +102,6 @@ describe('the brief on disk', () => {
     await expect(readState(dir)).rejects.toThrow(/siteorigin\/brief\.json is not a project brief/);
   });
 
-  it('is a document of the project’s format: an older editor is kept from editing a project that has one', () => {
-    // The brief's step follows the managed overlays' one; later formats add steps after it.
-    expect(MIGRATIONS.findIndex((m) => m.id === 'project-brief')).toBe(MIGRATIONS.findIndex((m) => m.id === 'managed-overlays') + 1);
-    const s = apply(fresh(), [{ type: 'brief.update', notes: NOTES }]);
-    expect(migrateProject(s)).toBeNull();
-    // A brief written by a newer editor makes the project one this editor cannot edit, like any other document.
-    s.brief!.schemaVersion = SCHEMA_VERSION + 1;
-    expect(newestDocumentVersion(s)).toBe(SCHEMA_VERSION + 1);
-    expect(migrateProject(s)).toBeNull();
-    // A project from before the brief existed migrates as it did, and gains none.
-    const old = fresh();
-    // The format the brief's step upgrades from (its place in the list plus one).
-    const before = MIGRATIONS.findIndex((m) => m.id === 'project-brief') + 1;
-    expect(before).toBe(17);
-    for (const doc of [old.manifest, old.site, old.tokens, old.assets, old.themeLock, ...Object.values(old.pages), ...Object.values(old.components)]) doc.schemaVersion = before;
-    const migrated = migrateProject(old);
-    expect(migrated?.applied).toEqual(['project-brief', 'divider-shapes']);
-    expect(migrated?.state.brief).toBeUndefined();
-  });
 });
 
 describe('the brief in a project session', () => {
