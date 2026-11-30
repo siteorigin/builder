@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
+import { flattenStrapi, sanityImageUrls, wordpressView } from '../../src/main/sources/adapters';
 
 const PORTABLE = [
   { _type: 'block', _key: 'a', style: 'h1', children: [{ _type: 'span', text: 'Spring planting', marks: [] }], markDefs: [] },
@@ -104,12 +105,37 @@ describe('Portable Text', () => {
     expect(portableText(doc, { base: 'https://old.example/blog/post/', dropped: 0 })).toEqual([{ type: 'p', spans: [{ text: 'Visit', link: { type: 'url', target: 'https://old.example/visit/' } }] }]);
   });
 
+  it('counts a link it cannot keep once, however many runs of text it marks, and an annotation that is no link never', () => {
+    const read: LinkRead = { dropped: 0 };
+    const doc = [
+      {
+        _type: 'block',
+        markDefs: [
+          { _key: 'bad', _type: 'link', href: 'javascript:alert(1)' },
+          { _key: 'hi', _type: 'highlight', colour: 'yellow' }
+        ],
+        children: [
+          { _type: 'span', text: 'one ', marks: ['bad', 'strong'] },
+          { _type: 'span', text: 'link', marks: ['bad'] },
+          { _type: 'span', text: ' and ', marks: [] },
+          { _type: 'span', text: 'again', marks: ['bad'] },
+          { _type: 'span', text: ' bright', marks: ['hi'] }
+        ]
+      }
+    ];
+    expect(portableText(doc, read)).toEqual([{ type: 'p', spans: [{ text: 'one', strong: true }, { text: ' link and again bright' }] }]);
+    expect(read.dropped).toBe(2);
+  });
+
   it('is told apart from Strapi Blocks and other lists', () => {
     expect(isPortableText(PORTABLE)).toBe(true);
     expect(isPortableText(STRAPI)).toBe(false);
     expect(isPortableText([{ _type: 'image' }])).toBe(false);
     expect(isPortableText(['a', 'b'])).toBe(false);
     expect(isPortableText([])).toBe(false);
+    // One block among things that are none is no Portable Text.
+    expect(isPortableText([PORTABLE[0], { title: 'x' }])).toBe(false);
+    expect(isPortableText([PORTABLE[0], 'text'])).toBe(false);
   });
 });
 
@@ -146,5 +172,36 @@ describe('Strapi Blocks', () => {
     expect(isStrapiBlocks(PORTABLE)).toBe(false);
     expect(isStrapiBlocks([{ type: 'paragraph' }])).toBe(false);
     expect(isStrapiBlocks([{ type: 'video', children: [] }])).toBe(false);
+    expect(isStrapiBlocks([])).toBe(false);
+    expect(isStrapiBlocks([STRAPI[0], { type: 'video', children: [] }])).toBe(false);
+  });
+});
+
+describe('what the CMSs send', () => {
+  it('keeps a Strapi Blocks link where the site sends it, making only a file’s address whole', () => {
+    const flat = flattenStrapi({ body: [{ type: 'paragraph', children: [{ type: 'link', url: '/about', children: [{ type: 'text', text: 'About' }] }] }], cover: { url: '/uploads/a.jpg' } }, 'https://cms.example') as {
+      body: Array<{ children: Array<{ url: string }> }>;
+      cover: { url: string };
+    };
+    expect(flat.body[0].children[0].url).toBe('/about');
+    expect(flat.cover.url).toBe('https://cms.example/uploads/a.jpg');
+  });
+
+  it('gives a Sanity picture named by its asset its address on Sanity’s CDN', () => {
+    const doc = sanityImageUrls(
+      { mainImage: { asset: { _ref: 'image-abc123-800x600-jpg', _type: 'reference' } }, body: [{ _type: 'image', asset: { _ref: 'image-def456-10x20-png' } }, { _type: 'image', asset: { _ref: 'file-xyz-pdf' } }, { _type: 'image', asset: { _ref: 'image-a-1x1-jpg', url: 'https://given.example/a.jpg' } }] },
+      { projectId: 'p1', dataset: 'production' }
+    ) as { mainImage: { asset: { url: string } }; body: Array<{ asset: { url?: string } }> };
+    expect(doc.mainImage.asset.url).toBe('https://cdn.sanity.io/images/p1/production/abc123-800x600.jpg');
+    expect(doc.body.map((b) => b.asset.url)).toEqual(['https://cdn.sanity.io/images/p1/production/def456-10x20.png', undefined, 'https://given.example/a.jpg']);
+  });
+
+  it('gives a WordPress post’s terms by grouping, its own included, and what Yoast tells search engines', () => {
+    const view = wordpressView({
+      id: 1,
+      _embedded: { 'wp:term': [[{ taxonomy: 'category', name: 'News' }], [{ taxonomy: 'post_tag', name: 'Beans' }], [{ taxonomy: 'genre', name: 'Mystery' }]] },
+      yoast_head_json: { title: 'Beans | Site', robots: { index: 'noindex' } }
+    });
+    expect(view).toMatchObject({ categories: ['News'], tags: ['Beans'], terms: { category: ['News'], post_tag: ['Beans'], genre: ['Mystery'] }, yoast: { title: 'Beans | Site', robots: { index: 'noindex' } } });
   });
 });

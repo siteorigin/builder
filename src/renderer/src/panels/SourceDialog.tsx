@@ -328,9 +328,15 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
     key: k,
     label: MAPPED_DETAILS.find((d) => d.key === k)!.label,
     from: k,
-    get: (e: Record<string, unknown>) => (e.seo && typeof e.seo === 'object' ? (e.seo as Record<string, unknown>)[own] : undefined)
+    // Hidden from search engines only when it says so: a shown row says "No" otherwise (see EntryTable).
+    get: (e: Record<string, unknown>) => {
+      const v = e.seo && typeof e.seo === 'object' ? (e.seo as Record<string, unknown>)[own] : undefined;
+      return own === 'noindex' ? (v === true ? true : undefined) : v;
+    }
   }))
 ];
+/** Whether a custom field is one a sync never fills (a reference, a gallery): shown as such, never counted as empty. */
+const unsynced = (f: unknown) => Object.hasOwn(UNSYNCED_FIELDS, String((f as { type?: unknown } | null)?.type));
 /** A collection's groupings, by ID, as the sample names an entry's terms. */
 type Groupings = [string, { label: string; terms: Record<string, { label: string }> }][];
 const entryTitle = (e: unknown) => {
@@ -342,13 +348,21 @@ const entryTitle = (e: unknown) => {
 function emptiesIn(entry: unknown, paths: Record<string, string> | undefined, fields: [string, unknown][], named: ReadonlySet<string>, given: ReadonlySet<string>): number {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
-  const details = ENTRY_DETAILS.filter((d) => (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
-  return details + fields.filter(([name]) => !named.has(name) && isEmpty(values[name])).length;
+  // Not being hidden from search engines is an answer, never an empty detail.
+  const details = ENTRY_DETAILS.filter((d) => d.key !== 'noindex' && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
+  return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
 }
 
 /** The details any of these entries has: each is then a row of every entry's table, empty where that one lacks it. */
-const givenDetails = (entries: unknown[]): ReadonlySet<string> =>
-  new Set(ENTRY_DETAILS.filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(e as Record<string, unknown>)))).map((d) => d.key));
+const givenDetails = (entries: unknown[]): ReadonlySet<string> => {
+  const own = (e: unknown) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {});
+  const terms = (e: unknown) => (own(e).terms && typeof own(e).terms === 'object' ? (own(e).terms as Record<string, unknown>) : {});
+  return new Set([
+    ...ENTRY_DETAILS.filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(own(e))))).map((d) => d.key),
+    // Each grouping any of them is filed under, as `terms.<grouping>`.
+    ...entries.flatMap((e) => Object.entries(terms(e)).flatMap(([tax, ids]) => (Array.isArray(ids) && ids.length ? [`terms.${tax}`] : [])))
+  ]);
+};
 
 /** A fold's summary: what it holds, then how many of its details are empty, said with a glyph and words. */
 const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; empty: number; more?: boolean }) => (
@@ -368,18 +382,18 @@ const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; 
  * One entry as a table of its details, in the form's order and words: what each holds, and (for details read by
  * path) the key in the record it came from. Every field of the collection is listed, so an empty one is seen.
  */
-function EntryTable({ entry, paths, given, named, fields, groupings, caption }: { entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string }][]; groupings: Groupings; caption: string }) {
+function EntryTable({ entry, paths, given, named, fields, groupings, caption }: { entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string; type?: string }][]; groupings: Groupings; caption: string }) {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   const terms = (e.terms && typeof e.terms === 'object' ? e.terms : {}) as Record<string, unknown>;
   const rows = [
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
-    ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' && paths?.[d.from] ? (d.get(e) ?? false) : d.get(e) })),
-    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name) })),
-    // A grouping's terms by their names, for each grouping read or given.
+    ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
+    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f) })),
+    // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
-      .filter(([tax]) => paths?.[`terms.${tax}`] || Array.isArray(terms[tax]))
-      .map(([tax, g]) => ({ key: `terms.${tax}`, label: g.label, from: paths?.[`terms.${tax}`], value: Array.isArray(terms[tax]) ? (terms[tax] as unknown[]).map((id) => (typeof id === 'string' && Object.hasOwn(g.terms, id) ? g.terms[id].label : String(id))) : undefined }))
+      .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
+      .map(([tax, g]) => ({ key: `terms.${tax}`, label: g.label, from: paths?.[`terms.${tax}`], value: Array.isArray(terms[tax]) ? (terms[tax] as unknown[]).map((id) => (typeof id === 'string' && Object.hasOwn(g.terms, id) ? g.terms[id].label : String(id))) : undefined, shared: true }))
   ];
   return (
     <table className="sd-entry">
@@ -401,6 +415,8 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
               <td className="sd-entry-value">
                 {text ? (
                   text
+                ) : 'never' in r && r.never ? (
+                  <span className="sd-entry-none">Not synced</span>
                 ) : 'shared' in r && r.shared ? (
                   <span className="sd-entry-none">Empty</span>
                 ) : (
@@ -964,7 +980,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                             id={`${uid}-map-values-${name}`}
                             className="input"
                             placeholder={why ? 'Not synced' : 'Not read'}
-                            disabled={!!why && !path.trim()}
+                            // Read-only rather than disabled: still reached by Tab, so what it says beside it is heard.
+                            readOnly={!!why && !path.trim()}
                             value={path}
                             onChange={(e) => set({ mapping: { ...form.mapping, [`values.${name}`]: e.target.value } })}
                           />

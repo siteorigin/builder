@@ -210,16 +210,25 @@ const pictureAddress = (v: unknown): string | undefined => {
 
 type PtNode = { _type?: unknown; _key?: unknown; style?: unknown; listItem?: unknown; level?: unknown; children?: unknown; markDefs?: unknown; text?: unknown; marks?: unknown };
 
+/** Whether a Portable Text block is one an entry's text reads: words, a block of code, or a picture with its asset. */
+const ptRead = (b: unknown): boolean => {
+  const o = b as { _type?: unknown; asset?: unknown };
+  return o._type === 'block' || o._type === 'code' || (o._type === 'image' && !!o.asset && typeof o.asset === 'object');
+};
+
 /**
- * Whether a value is Sanity's Portable Text: a list of blocks, each with a `_type`, at least one of them words (any of
- * them, when `given`: the source says it is, so a list of pictures alone is one).
+ * Whether a value is Sanity's Portable Text: a list of blocks, each with a `_type`, at least one of them a kind an
+ * entry's text reads (any of them, when `given`: the source says it is, so blocks of its own kinds alone are one).
  */
 export const isPortableText = (v: unknown, given = false): boolean =>
-  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && typeof (b as PtNode)._type === 'string') && (given || v.some((b) => (b as PtNode)._type === 'block'));
+  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && !Array.isArray(b) && typeof (b as PtNode)._type === 'string') && (given || v.some(ptRead));
 
 /** Whether a value is Strapi 5's Blocks: a list of nodes, each with a `type`, every one a kind Blocks has. */
 export const isStrapiBlocks = (v: unknown): boolean =>
   Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && STRAPI_BLOCKS.has(String((b as { type?: unknown }).type)) && Array.isArray((b as { children?: unknown }).children));
+
+/** Whether a Portable Text annotation goes somewhere: a web link, or a link to another document (`internalLink`, a reference). */
+const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean => def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
 
 const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
 
@@ -235,21 +244,28 @@ export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): R
   for (const b of value as PtNode[]) {
     if (!b || typeof b !== 'object') continue;
     if (b._type === 'block') {
-      const defs = new Map<string, { _type?: unknown; href?: unknown }>();
-      for (const d of Array.isArray(b.markDefs) ? (b.markDefs as Array<{ _key?: unknown; _type?: unknown; href?: unknown }>) : []) if (d && typeof d._key === 'string') defs.set(d._key, d);
-      // A mark that names a link is counted once per run of text it marks, kept or not.
+      const defs = new Map<string, { _type?: unknown; href?: unknown; reference?: unknown }>();
+      for (const d of Array.isArray(b.markDefs) ? (b.markDefs as Array<{ _key?: unknown; _type?: unknown; href?: unknown; reference?: unknown }>) : []) if (d && typeof d._key === 'string') defs.set(d._key, d);
+      // A link that cannot be kept is counted once, however many runs of text it marks one after another; an
+      // annotation that is no link (a highlight, a comment) is no link to count.
       const spans: RichSpan[] = [];
+      let dropping = new Set<string>();
       for (const c of Array.isArray(b.children) ? (b.children as PtNode[]) : []) {
         if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) continue;
         const marks = Array.isArray(c.marks) ? c.marks.filter((m): m is string => typeof m === 'string') : [];
         let link: LinkValue | undefined;
+        const dropped = new Set<string>();
         for (const m of marks) {
           const def = defs.get(m);
-          if (!def) continue;
+          if (!def || !isPtLink(def)) continue;
           const own = def._type === 'link' ? externalLink(def.href, false, read.base) : null;
           if (own) link = own;
-          else read.dropped++;
+          else {
+            dropped.add(m);
+            if (!dropping.has(m)) read.dropped++;
+          }
         }
+        dropping = dropped;
         spans.push({ text: c.text, ...(marks.includes('strong') ? { strong: true } : {}), ...(marks.includes('em') ? { em: true } : {}), ...(marks.includes('code') ? { code: true } : {}), ...(link ? { link } : {}) });
       }
       const clean = cleanSpans(spans);

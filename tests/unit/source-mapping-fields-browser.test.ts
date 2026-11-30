@@ -26,12 +26,13 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(SourceDialog, { collectionId: 'projects', onClose: () => {} })));"
 ].join('\n');
 
-/** The preload bridge: a Test answers with `window.__results`, one per call, and every other call answers nothing. */
+/** The preload bridge: a Test answers with `window.__results`, one per call, kept in `window.__tested`; every other call answers nothing. */
 const BRIDGE = `
   window.__results = [];
+  window.__tested = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'on' ? () => {} : undefined)
+    apply: (_, __, args) => (path === 'project.testSource' && window.__tested.push(args[0]), Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'on' ? () => {} : undefined))
   });
   window.builder = any('');
 `;
@@ -106,12 +107,14 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     for (const name of ['Sector', 'Region', 'Search title', 'Search description', 'Canonical address', 'Hidden from search engines', 'Client']) expect(await page.getByLabel(name, { exact: true }).isEnabled()).toBe(true);
     const formats = await page.getByLabel('Text is written in').locator('option').allTextContents();
     expect(formats).toEqual(expect.arrayContaining(['Sanity Portable Text', 'Strapi Blocks']));
-    // Never offered as a box to type in: what a sync does with it is said beside it.
+    // Never offered as a box to type in: what a sync does with it is said beside it, and Tab still reaches it.
     const lead = page.getByLabel('Lead', { exact: true });
-    expect(await lead.isDisabled()).toBe(true);
+    expect(await lead.isEditable()).toBe(false);
+    await lead.focus();
+    expect(await lead.evaluate((el) => el === document.activeElement)).toBe(true);
     expect(await lead.getAttribute('placeholder')).toBe('Not synced');
     expect(await page.locator(`[id="${await lead.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t fill in links to other entries.');
-    expect(await page.getByLabel('Photos', { exact: true }).isDisabled()).toBe(true);
+    expect(await page.getByLabel('Photos', { exact: true }).isEditable()).toBe(false);
     // Typed into, a grouping and a search setting are part of what is saved, and the Test shows what they read.
     await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
     await page.getByLabel('Sector', { exact: true }).fill('sectors');
@@ -125,6 +128,11 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     await expect.poll(() => row('Sector').count()).toBe(1);
     expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
     expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
+    // A field a sync never fills is said to be one, not an empty detail of this entry.
+    expect(await row('Lead').textContent()).toBe('LeadNot readNot synced');
+    // What was tested is the mapping typed.
+    const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
+    expect(tested.map((d) => d.mapping)).toEqual([{ noindex: 'hidden', terms: { sector: 'sectors' } }]);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -139,7 +147,7 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     expect(await client.inputValue()).toBe('client');
     expect(await page.locator(`[id="${await client.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t bring a gallery’s photos in. Clear it.');
     await client.fill('');
-    expect(await client.isDisabled()).toBe(true);
+    expect(await client.isEditable()).toBe(false);
     expect(errors).toEqual([]);
     await page.close();
   });

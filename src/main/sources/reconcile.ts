@@ -102,6 +102,13 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   for (const r of [...records].sort((a, b) => (a.externalId < b.externalId ? -1 : a.externalId > b.externalId ? 1 : 0))) {
     if (seen.has(r.externalId)) throw new SyncPlanError(`“${source.name}” sent two records with the same ID.`);
     seen.add(r.externalId);
+    // Before an unchanged record is passed over: a term deleted since it was written would otherwise stay missing from
+    // its entry for good, with every sync saying all is well.
+    for (const [tax, ids] of Object.entries(r.terms ?? {})) {
+      const t = Object.hasOwn(c.settings.taxonomies ?? {}, tax) ? c.settings.taxonomies![tax] : undefined;
+      if (!t) throw new SyncPlanError(`“${source.name}” files its records under a grouping the ${c.settings.name} collection does not have (${tax.slice(0, 60)}).`);
+      if (ids.some((id) => !Object.hasOwn(t.terms, id))) throw new SyncPlanError(`“${source.name}” files a record under a term ${t.label} does not have. Add it in Content, then sync again.`);
+    }
     const hash = recordHash(r);
     const entryId = index.get(r.externalId);
     if (entryId === undefined) {

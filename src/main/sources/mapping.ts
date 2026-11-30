@@ -127,12 +127,12 @@ const NOINDEX_YES = /^(true|1|yes|noindex)$/i;
 const NOINDEX_NO = /^(false|0|no|index)?$/i;
 
 /**
- * The terms a value names among a grouping's `terms` (names by ID), each once in the order given, or a string saying
- * why it cannot be read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its
- * `slug` or `id` as an ID, or its `name`, `title` or `label` as a name, which must all be the same term. Strapi's
- * `{ data: [...] }` is the list it holds.
+ * The terms a value names among a grouping's `terms` (names by ID), each once in the order given, or why it cannot be
+ * read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its `slug` as an ID,
+ * or its `name`, `title` or `label` as a name, never by its `id`, which is the source's own number for it. A value that
+ * names two different terms (one by ID, another by name) is `ambiguous`. Strapi 4's `{ data: [...] }` is what it holds.
  */
-function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown' | 'unread' {
+function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown' | 'ambiguous' | 'unread' {
   const byName = new Map<string, string>();
   for (const [id, label] of Object.entries(terms)) if (!byName.has(label.trim().toLowerCase())) byName.set(label.trim().toLowerCase(), id);
   const asId = (x: unknown) => {
@@ -140,22 +140,26 @@ function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown
     return t && Object.hasOwn(terms, t) ? t : undefined;
   };
   const asName = (x: unknown) => (typeof x === 'string' && x.trim() ? byName.get(x.trim().toLowerCase()) : undefined);
-  const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') ? (v as { data?: unknown }).data : v;
+  const named = (o: object) => ['slug', 'name', 'title', 'label'].some((k) => Object.hasOwn(o, k));
+  // A relation's wrapper, not a term that happens to have a `data` detail.
+  const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
   const out: string[] = [];
   for (const x of Array.isArray(list) ? list : [list]) {
     if (x === undefined || x === null || (typeof x === 'string' && !x.trim())) continue;
-    let found: Set<string>;
-    if (typeof x === 'string' || typeof x === 'number') found = new Set([asId(x) ?? asName(x)].filter((t): t is string => !!t));
+    let found: Array<string | undefined>;
+    if (typeof x === 'string' || typeof x === 'number') found = [asId(x), asName(x)];
     else if (typeof x === 'object' && !Array.isArray(x)) {
       // Strapi 4 keeps a related record's details in its `attributes`.
-      const o = (Object.hasOwn(x, 'attributes') && (x as { attributes?: unknown }).attributes && typeof (x as { attributes?: unknown }).attributes === 'object' ? { ...x, ...(x as { attributes: object }).attributes } : x) as Record<string, unknown>;
+      const a = (x as { attributes?: unknown }).attributes;
+      const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
       const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
-      if (![slug, o.id, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return 'unread';
-      found = new Set([asId(slug), asId(o.id), asName(o.name), asName(o.title), asName(o.label)].filter((t): t is string => !!t));
-      if (found.size > 1) return 'unknown';
+      if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return 'unread';
+      found = [asId(slug), asName(o.name), asName(o.title), asName(o.label)];
     } else return 'unread';
-    if (!found.size) return 'unknown';
-    const [id] = found;
+    const ids = new Set(found.filter((t): t is string => !!t));
+    if (ids.size > 1) return 'ambiguous';
+    if (!ids.size) return 'unknown';
+    const [id] = ids;
     if (!out.includes(id)) out.push(id);
   }
   return out;
@@ -281,6 +285,7 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     const ids = termIds(readPath(item, path), taxonomies[tax]);
     if (ids === 'unread') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
     if (ids === 'unknown') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term the grouping does not have: add it in Content, then sync again`);
+    if (ids === 'ambiguous') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`);
     if (ids.length > MAX_ENTRY_TERMS) throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
     if (ids.length) terms[tax] = ids;
   }

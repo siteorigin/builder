@@ -61,10 +61,11 @@ describe('the Connect dialog’s settings', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
     const draft = sourceDraft(
-      { ...form, adapter: 'sanity', projectId: 'abc123', dataset: 'production', groq: '*[_type == "post"]', bodyFormat: 'portabletext', mapping: { body: 'content', 'terms.categories': ' categories ', 'terms.tags': '', seoTitle: 'seo.title', noindex: 'seo.hidden' } },
+      { ...form, adapter: 'sanity', projectId: 'abc123', dataset: 'production', groq: '*[_type == "post"]', bodyFormat: 'portabletext', mapping: { body: 'content', 'terms.categories': ' categories ', 'terms.tags': '', seoTitle: 'seo.title', description: 'seo.summary', canonical: 'seo.canonical', noindex: 'seo.hidden' } },
       'team'
     );
-    expect(draft).toMatchObject({ mapping: { body: 'content', bodyFormat: 'portabletext', seoTitle: 'seo.title', noindex: 'seo.hidden', terms: { categories: 'categories' } } });
+    expect(draft).toMatchObject({ mapping: { body: 'content', bodyFormat: 'portabletext', seoTitle: 'seo.title', description: 'seo.summary', canonical: 'seo.canonical', noindex: 'seo.hidden', terms: { categories: 'categories' } } });
+    expect(typeof draft !== 'string' && Object.keys(draft.mapping ?? {}).sort()).toEqual(['body', 'bodyFormat', 'canonical', 'description', 'noindex', 'seoTitle', 'terms']);
     if (typeof draft === 'string') return;
     const saved = applyOperations(state, [{ ...draft, type: 'source.upsert' } as EditOperation]).state;
     expect(sourceDocProblem(saved.sources!.team, 'team')).toBeNull();
