@@ -201,6 +201,12 @@
   .trust-project { display: flex; flex-direction: column; gap: 6px; }
   .trust-name { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .trust-why { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+  /* What the project holds (#2406): plain facts under the warning, quieter than it. */
+  .trust-summary { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.45; color: var(--text); }
+  .trust-summary h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .trust-summary p { margin: 0; text-wrap: pretty; }
+  .trust-summary ul { margin: 0; padding-left: 20px; }
+  .trust-summary .trust-summary-partial { font-size: 12px; color: var(--text-2); }
   /* Titles that carry a project's name wrap rather than run under the close button. */
   .modal:has(> .modal-body > .setup) > .modal-head h2, .modal:has(> .modal-body > .unpack-body) > .modal-head h2 { min-width: 0; overflow-wrap: anywhere; }
 }

@@ -601,7 +601,26 @@ export type DuplicateProjectResult = { ok: true; dir: string; name: string } | {
  * (`new`), trusted it here before its setup files changed (`changed`), or has just unpacked it from a ZIP file into a
  * new folder (`unpacked`).
  */
-export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed' | 'unpacked' };
+/**
+ * What a project asked about holds (#2406), read before it is trusted (main/project/trust-summary.ts): its page
+ * documents, and the code of its own it brings. Each is null when it could not be read, never a guess.
+ */
+export interface ProjectTrustSummary {
+  pages: number | null;
+  /** Code components the project owns (a theme's own are not counted). */
+  codeComponents: number | null;
+  /** API endpoints: +server.js or +server.ts files under src/routes. */
+  endpoints: number | null;
+  /** External sources with a converter of their own. */
+  converters: number | null;
+  /** The site's own <head> markup: none, markup without scripts, or scripts. */
+  headCode: 'none' | 'markup' | 'scripts' | null;
+  /** npm packages beyond the website's own tools. */
+  packages: number | null;
+}
+
+/** A project to trust before it opens: `summary` says what it holds, when it could be read. */
+export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed' | 'unpacked'; summary?: ProjectTrustSummary };
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };

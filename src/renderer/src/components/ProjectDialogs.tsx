@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check, CircleAlert, CloudAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
-import type { DuplicateProjectResult, ProgressEvent, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
+import type { DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
+import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
 import { STARTERS as CATALOGUE_STARTERS, starterProblem, starterTakesSamples, type StarterId } from '@catalogue/starters';
@@ -325,11 +326,41 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
           <span className="sr-only">Project folder:</span>
           <PathReadout path={project.dir} className="trust-path" />
         </div>
+        {project.summary && <TrustSummary summary={project.summary} />}
         <p className="trust-why">
           {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, Builder won’t ask again for this folder unless its setup files change.
         </p>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * What the project holds (#2406), read before it is trusted: its pages, then the code of its own it brings, or that it
+ * brings none. Facts for the choice, under the warning, which stays as it is.
+ */
+function TrustSummary({ summary }: { summary: ProjectTrustSummary }) {
+  const text = trustSummaryText(summary);
+  return (
+    <section className="trust-summary" aria-labelledby="trust-summary-title">
+      <h3 id="trust-summary-title">What’s in it</h3>
+      {text.pages && <p>{text.pages}</p>}
+      {text.code.length > 0 && (
+        <>
+          <p>Code of its own, which runs when its preview is built:</p>
+          <ul>
+            {text.code.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {text.none && <p>{text.none}</p>}
+      {text.other.map((line) => (
+        <p key={line}>{line}.</p>
+      ))}
+      {text.partial && <p className="trust-summary-partial">{text.partial}</p>}
+    </section>
   );
 }
 

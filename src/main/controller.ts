@@ -89,6 +89,7 @@ import {
 } from '@shared/hosting';
 import { httpsGitTransport, type RemotePushTransport } from './remote/transport';
 import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
+import { trustSummary } from './project/trust-summary';
 import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
@@ -1934,7 +1935,9 @@ export class Controller {
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
       if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
-      return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
+      // What it holds is said beside the warning (#2406), read without running anything.
+      const [reason, summary] = await Promise.all([wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')), trustSummary(dir)]);
+      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary } };
     }
     return this.openTrusted(dir, { replaces, warm });
   }
@@ -2014,7 +2017,8 @@ export class Controller {
       if (this.unpacking === abort) this.unpacking = null;
       this.send('projects:unpacking', null);
     }
-    return { ok: false, needsTrust: { dir: canonicalDir(dir), name, reason: 'unpacked' } };
+    const unpacked = canonicalDir(dir);
+    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
   /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
