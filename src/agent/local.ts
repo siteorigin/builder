@@ -793,8 +793,12 @@ export class LocalAdapter implements AgentModelAdapter {
     // searched with only the tail before it, never the whole reply, which would copy the growing string every time.
     let answer: string | null = null;
     let tail = '';
-    // Until the reply shows a few characters, it may still open with an object or a fence.
-    let opening = !implicit;
+    // Until the reply shows a few characters, it may still open with an object or a fence. `head` is its opening,
+    // without leading blank space. A model that opens reasoning in the prompt answers directly only when the server
+    // sends that reasoning on its own (`reasoning_content`).
+    let opening = true;
+    let head = '';
+    let reasoned = false;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -846,6 +850,7 @@ export class LocalAdapter implements AgentModelAdapter {
           // A role-only chunk, a keep-alive or an empty fragment says nothing about progress.
           const progress = content || delta.reasoning_content || delta.reasoning || fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
           if (!finish && progress) arm(idleMs, 'idle');
+          if (delta.reasoning_content || delta.reasoning) reasoned = true;
           if (content) {
             raw += content;
             if (!constrained) {
@@ -853,14 +858,14 @@ export class LocalAdapter implements AgentModelAdapter {
               if (visible) yield { type: 'text', delta: visible };
             } else if (statusOpen) {
               if (answer !== null) answer += content;
-              else if (opening && opensWithAnswer(raw)) answer = raw;
+              else if (opening && (head = (head + content).trimStart()) && (!implicit || reasoned) && opensWithAnswer(head)) answer = raw;
               else {
                 const seen = tail + content;
                 const end = afterThinking(seen);
                 if (end >= 0) answer = seen.slice(end);
                 else tail = seen.slice(1 - '</think>'.length);
               }
-              if (opening) opening = raw.trimStart().length < 3;
+              if (opening) opening = head.length < 3;
               if (answer !== null && answer.length < 2000) {
                 const status = partialStatus(answer, 0);
                 if (status && status.text.length > shown.length) {

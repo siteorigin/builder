@@ -1190,6 +1190,15 @@ describe('constrained JSON', () => {
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
   });
 
+  it('shows the status of a reasoning model whose server sends the reasoning on its own', async () => {
+    const env = JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } });
+    const pieces = env.match(/.{1,4}/gs) ?? [];
+    server.script({ frames: [sseChunk({ role: 'assistant' }), sseChunk({ reasoning_content: 'Read it first.' }), ...pieces.map((content) => sseChunk({ content })), sseChunk({}, 'stop'), DONE] });
+    const events = await run(adapter({ model: 'qwen3.5:2b' }), { model: 'qwen3.5:2b' });
+    expect(textOf(events)).toBe('Reading');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
   it('stops looking for a status 2,000 characters into the answer', async () => {
     const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
     server.script(textReply(`Short plan.</think>\n${' '.repeat(2100)}${env}`, { size: 50 }));
