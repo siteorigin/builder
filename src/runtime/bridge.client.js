@@ -2412,7 +2412,9 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
-  const el = clicked || findAll(desc)[0];
+  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width (#2263).
+  const all = clicked ? [] : findAll(desc);
+  const el = clicked || all.find((e) => rectOf(e)) || all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,

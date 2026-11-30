@@ -19,6 +19,7 @@ const SITE = 'http://bridge.test';
 const FRAME = `<!doctype html><html><head><style>body{margin:0;font:16px/1.4 sans-serif}h2,h3,p{margin:4px 0}</style></head><body>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="svc" data-so-code="true">
   <section>
+    <h2 id="h0" style="display:none" data-so-text="heading">Our services</h2>
     <h2 id="h" data-so-text="heading">Our services</h2>
     <div id="body" class="so-rich" data-so-text="body"><p>What we do best.</p></div>
     <ul data-so-part="features"><li><h3 id="t1" data-so-text="features.title#a">Planning</h3></li><li><h3 id="t2" data-so-text="features.title#b">Building</h3></li></ul>
@@ -177,5 +178,11 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(async () => (await lastOf('rects'))?.selectedDesc).toEqual({ ctx: 'page:p', node: 'btn', items: '' });
     expect(await texts()).toBeUndefined();
     await post('track', { selected: null, hovered: null });
+
+    // Begun from Edit text (no double-click), the edit is of the copy that shows, not one hidden before it.
+    await post('beginTextEdit', { desc: desc('heading'), editId: 'k1', rich: false });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    expect(await editable('h0')).toBeNull();
+    await page.keyboard.press('Escape');
   });
 });
