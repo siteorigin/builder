@@ -1646,7 +1646,7 @@ export function openOutline(of?: string | { kind: 'template' | 'archive'; id: st
       const now = getState().templateMode;
       if (now?.collectionId !== of.id || !!now.archive !== (of.kind === 'archive')) return false;
     }
-  } else if (of || !s.templateMode) {
+  } else if (of || !s.templateMode || s.mode !== 'edit') {
     const target = of ?? s.definitionMode?.returnPageId ?? s.pageId;
     if (!target) return false;
     if (pageOutOfSight(s, target)) selectPage(target);

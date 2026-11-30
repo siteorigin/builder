@@ -954,6 +954,9 @@ describe('collection layouts (#2305)', () => {
       }
     };
     expect(headingWarnings(s)).toEqual([]);
+    // A list whose cards show no heading leaves the step from the index's title to judge.
+    (s.collections.team.settings.archiveTemplate.nodes.n_card as TextNode).tag = 'p';
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
   });
 
   it('counts the index’s own Heading 1 above an index layout', () => {

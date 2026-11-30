@@ -4096,6 +4096,16 @@ function enclosingPart(def: ComponentDefinition, nodeId: string): string | undef
   return undefined;
 }
 
+/** Whether anything inside a node could show a heading: heading text, rich text, or a placed component. */
+function mayShowHeadings(tree: NodeTree, n: GraphNode, seen = new Set<string>()): boolean {
+  if (seen.has(n.id)) return false;
+  seen.add(n.id);
+  if (n.kind === 'instance' || n.kind === 'slot') return true;
+  if (n.kind === 'text') return !!n.rich || !!levelOf(n.tag) || isBinding(n.tag);
+  const kids = 'children' in n && Array.isArray(n.children) ? n.children : [];
+  return kids.some((id) => Object.hasOwn(tree.nodes, id) && mayShowHeadings(tree, tree.nodes[id], seen));
+}
+
 /** The headings `trees` render in turn, as collectHeadings reads them, and whether code among them shows headings that cannot be read. */
 function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean; breaks: number[] } {
   const out: OutlineHeading[] = [];
@@ -4135,7 +4145,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
       },
       enter: (n) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        if (n.kind === 'repeat') breaks.push(out.length);
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
         const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
