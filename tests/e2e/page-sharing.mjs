@@ -150,21 +150,33 @@ step('Set the public URL, over the previews, goes to the Public URL');
 await view.locator('.seo-findings').getByRole('button', { name: 'Set the public URL' }).click();
 await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.id), 'site-public-url', 'the Public URL field has the cursor'));
 // Site details says under the site's own sharing image that a landscape card crops a tall one (#2166).
-const tallPath = join(WORK, 'tall-headshot.png');
-writeFileSync(tallPath, Buffer.from(await win.evaluate(() => {
-  const c = document.createElement('canvas');
-  c.width = 600;
-  c.height = 800;
-  c.getContext('2d').fillRect(0, 0, 600, 800);
-  return c.toDataURL('image/png').split(',')[1];
-}), 'base64'));
-const tallImport = await win.evaluate((p) => window.builder.project.importAssets([p]), tallPath);
-assert.equal(tallImport.ok, true, `the tall picture imports: ${tallImport.message}`);
+const importPlain = async (name, width, height) => {
+  const path = join(WORK, `${name}.png`);
+  writeFileSync(path, Buffer.from(await win.evaluate(([w, h]) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').fillRect(0, 0, w, h);
+    return c.toDataURL('image/png').split(',')[1];
+  }, [width, height]), 'base64'));
+  const imported = await win.evaluate((p) => window.builder.project.importAssets([p]), path);
+  assert.equal(imported.ok, true, `${name} imports: ${imported.message}`);
+  return imported.assetIds[0];
+};
+const tallId = await importPlain('tall-headshot', 600, 800);
+const wideId = await importPlain('wide-banner', 1200, 630);
 const siteHint = win.locator('#site-social-image-hint');
-await apply([{ type: 'site.update', socialImage: tallImport.assetIds[0] }], 'A tall site image');
-await eventually(async () => assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels. Landscape link cards may crop the top and bottom of this image.'));
+const CROPPED = 'Landscape link cards may crop the top and bottom of this image.';
+await apply([{ type: 'site.update', socialImage: wideId }], 'A wide site image');
+await eventually(async () => assert.match(await siteSocial().locator('.insp-image-name').innerText(), /wide.banner/i));
+assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels', 'nothing is said of a wide one');
+await apply([{ type: 'site.update', socialImage: tallId }], 'A tall site image');
+await eventually(async () => assert.equal(await siteHint.textContent(), `Wide, about 1200 × 630 pixels. ${CROPPED}`));
+// A page that shows the site's picture says it under its own field too.
+await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await openPage('About');
+await eventually(async () => assert.equal(await section().locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), 1, 'About inherits the tall site image'));
 await apply([{ type: 'site.update', socialImage: null }], 'No site image again');
-await eventually(async () => assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels'));
 await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 
 step('two pages with different photos, chosen from the visual picker');

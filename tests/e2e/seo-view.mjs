@@ -360,9 +360,10 @@ const CROPPED = 'Landscape link cards may crop the top and bottom of this image.
 const checkCards = async (d) => {
   const asset = assets[d.image];
   const shape = asset.width / asset.height;
+  assert.equal(shape < 1, d.cropped, `${d.title}: its fixture is the shape the check expects`);
   assert.equal(await view.locator('.share-card').count(), 5, 'a card for each platform');
   assert.match(await view.locator('.share-preview-image').innerText(), d.whose, `${d.title}: whose picture it is`);
-  assert.equal(/crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()), shape < 1, `${d.title}: a tall picture alone is said to be cropped`);
+  assert.equal(/crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()), d.cropped, `${d.title}: a tall picture alone is said to be cropped`);
   for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
     const where = `${d.title} on ${platform}`;
     assert.equal(await sample(platform).locator('.share-card-host').innerText(), 'riverside.example', `${where}: host`);
@@ -388,7 +389,7 @@ const checkCards = async (d) => {
     if (platform === 'Slack') assert.ok(Math.abs(v.width / v.card - Math.min(360, 500 * shape, asset.width) / v.natural) < 0.01, `${where}: shrunk within its bounds`);
   }
   // The Sharing image field beside the previews says the same of the picture it shows (#2166).
-  assert.equal(await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), shape < 1 ? 1 : 0, `${d.title}: the field says a tall picture is cropped`);
+  assert.equal(await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), d.cropped ? 1 : 0, `${d.title}: the field says a tall picture is cropped`);
 };
 const card = (platform) => sample(platform);
 const graphShown = view.getByTestId('seo-graph');
@@ -484,8 +485,8 @@ const bothScreensBothThemes = async (d) => {
   await screen('Computer').click();
 };
 const documents = [
-  { image: ownImport.assetIds[0], whose: /this page’s own sharing image\./, title: 'About', seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river', url: `https://riverside.example${about.route}`, trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}` },
-  { image: siteImage, whose: /the site’s sharing image\./, title: 'Spring open studio', dated: true, seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us', url: 'https://riverside.example/blog/spring-open-studio/', trail: 'riverside.example › blog › spring-open-studio' }
+  { image: ownImport.assetIds[0], cropped: true, whose: /this page’s own sharing image\./, title: 'About', seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river', url: `https://riverside.example${about.route}`, trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}` },
+  { image: siteImage, cropped: false, whose: /the site’s sharing image\./, title: 'Spring open studio', dated: true, seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us', url: 'https://riverside.example/blog/spring-open-studio/', trail: 'riverside.example › blog › spring-open-studio' }
 ];
 // The editor is dark from here on; the results page stays light until its own dark toggle is used.
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'dark' }));
@@ -739,6 +740,12 @@ await lastStep('Change post sharing image');
 await sharing.getByRole('button', { name: /Use the (featured|site’s) image/ }).click();
 await eventually(async () => assert.equal((await entryNow('en_spring')).seo.socialImage, undefined));
 await lastStep('Use the default sharing image');
+// A tall picture of the post's own is said to be cropped under its field, which is described by the note (#2166).
+await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: ownImport.assetIds[0] }], 'A tall post image');
+await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 1, 'the post field says its tall picture is cropped'));
+assert.equal(await sharing.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), CROPPED);
+await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: null }], 'The default again');
+await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 0, 'and nothing once it shows the wide default'));
 // Both visibility switches, which the structured data's status follows.
 await surface('Structured data').click();
 await eventually(async () => assert.equal(await view.locator('[data-status="search"] dd').innerText(), 'May list it'));

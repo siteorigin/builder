@@ -118,7 +118,9 @@ describe('LinkedIn’s card (#2166)', () => {
     expect(SHARE_PLATFORMS.map((p) => p.name)).toContain('LinkedIn');
     expect(shareCardLayout('linkedin', size(401, 600))).toMatchObject({ image: { at: 'top', fit: 'cover', width: 500, height: 500 / 1.91 }, note: 'A published post may show the picture as a small thumbnail.' });
     expect(shareCardLayout('linkedin', size(400, 600))).toMatchObject({ image: { at: 'side', width: 96, height: 96 }, note: 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.' });
-    expect(shareCardLayout('linkedin', size()).note).toMatch(/size isn’t known/);
+    expect(shareCardLayout('linkedin', size())).toMatchObject({ image: { at: 'side', width: 96, height: 96 }, note: expect.stringMatching(/size isn’t known/) });
+    // The width alone decides.
+    expect(slot('linkedin', 401)).toMatchObject({ at: 'top' });
     expect(shareCardLayout('linkedin', null)).toMatchObject({ image: null, note: null, titleLines: 2, descriptionLines: 0, host: 'below' });
   });
 });
@@ -127,7 +129,7 @@ describe('cropWarning (#2166)', () => {
   const crop = (width?: number, height?: number, mime = 'image/jpeg') => cropWarning({ mime, ...size(width, height) }, false);
 
   it('says a portrait, square or nearly square picture loses its top and bottom in a landscape card', () => {
-    for (const [w, h] of [[600, 800], [1080, 1350], [800, 800], [1200, 900], [1500, 1000], [1718, 1000]]) expect(crop(w, h), `${w} × ${h}`).toBe('Landscape link cards may crop the top and bottom of this image.');
+    for (const [w, h] of [[600, 800], [1080, 1350], [800, 800], [1200, 900], [1500, 1000], [1719, 1000]]) expect(crop(w, h), `${w} × ${h}`).toBe('Landscape link cards may crop the top and bottom of this image.');
   });
 
   it('says nothing of a landscape picture that loses under a tenth of its height', () => {
@@ -137,6 +139,8 @@ describe('cropWarning (#2166)', () => {
   it('says nothing where the size isn’t known, or where no card can show the picture', () => {
     expect(crop(undefined, 800)).toBeNull();
     expect(crop(600, undefined)).toBeNull();
+    // A side of zero or no number is no measurement.
+    for (const [w, h] of [[0, 800], [-600, 800], [600, Infinity]]) expect(crop(w, h), `${w} × ${h}`).toBeNull();
     expect(crop(600, 800, 'image/svg+xml')).toBeNull();
     expect(cropWarning({ mime: 'image/jpeg', ...size(600, 800) }, true)).toBeNull();
     expect(cropWarning(undefined, false)).toBeNull();

@@ -60,8 +60,9 @@ export function pictureWarning(picture: Pick<AssetRecord, 'mime'> | undefined, o
 /** The shape of the landscape card most platforms crop a large picture to. */
 const LANDSCAPE = 1.91;
 
-/** Cutting less than this share of a picture's height goes unsaid: 16:9 loses about 7%. */
-const CROP_ALLOWED = 0.1;
+/** The widest picture that card cuts a tenth or more of the height from (1.91 less a tenth). Wider ones go unsaid:
+ *  16:9 loses about 7%. Written out, as working it out in floating point misses the picture exactly this shape. */
+const TALL_FOR_LANDSCAPE = 1.719;
 
 /**
  * What to say of a picture tall enough (4:3 and 3:2, square, portrait) that a landscape card cuts a tenth or more
@@ -70,7 +71,7 @@ const CROP_ALLOWED = 0.1;
 export function cropWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize) | undefined, originalMissing: boolean): string | null {
   if (!picture || pictureWarning(picture, originalMissing)) return null;
   const { width, height } = picture;
-  if (!measured(width) || !measured(height) || width / height > LANDSCAPE * (1 - CROP_ALLOWED)) return null;
+  if (!measured(width) || !measured(height) || width / height > TALL_FOR_LANDSCAPE) return null;
   return 'Landscape link cards may crop the top and bottom of this image.';
 }
 
