@@ -45,7 +45,7 @@ describe.skipIf(!browserInstalled)('a long German word in a submenu link and a t
   });
 
   /**
-   * Lays `word` out in a German submenu link and in a table cell, each 180px wide, with `css` and then `extra`.
+   * Lays `word` out in a German submenu link and in a fixed-layout table's cell, each 180px wide, with `css` and then `extra`.
    * `index` is the first letter of `word` that starts a new line (-1 when it stays on one line), and `over` how far
    * the text reaches past the box's content edge.
    */
@@ -56,11 +56,11 @@ describe.skipIf(!browserInstalled)('a long German word in a submenu link and a t
         body { margin: 0; font-family: Arial, sans-serif; font-size: 16px; }
         ul { list-style: none; margin: 0; padding: 0; }
         a { display: block; box-sizing: border-box; width: 180px; padding: 4px 8px; }
-        table { border-collapse: collapse; }
-        td { box-sizing: border-box; width: 180px; max-width: 180px; padding: 4px 8px; }
+        table { border-collapse: collapse; table-layout: fixed; width: 180px; }
+        td { box-sizing: border-box; padding: 4px 8px; }
         ${extra}
       </style></head><body>
-        <header><nav><ul><li><a href="#">${word}</a></li></ul></nav></header>
+        <header><nav><ul class="so-header__sub"><li><a class="so-header__link" href="#">${word}</a></li></ul></nav></header>
         <table><tbody><tr><td>${word}</td></tr></tbody></table>
       </body></html>`,
     );
