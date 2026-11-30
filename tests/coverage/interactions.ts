@@ -591,6 +591,17 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.translation-review',
+    area: 'pages',
+    intent: 'See which translated pages fell behind another version, check them and mark them up to date',
+    start: 'Business site with a page linked to its translation',
+    routes: ['item:Pages:Review translation', 'inspector:Translation review › Mark up to date', 'panel:Project health › Translations needing review'],
+    outcome: 'Changing what one version says flags every other version for review in the saved project; marking a version up to date clears its flag; Project health lists each page needing review and leads to its Translation review; History takes a change back with its flags',
+    scenario: 'Business starter · none',
+    proof: [{ test: 'tests/unit/translation-review.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e script chooses Review translation from the Pages menu or marks a page up to date in the built app', owner: 'pages' }]
+  },
+  {
     id: 'pages.seo',
     area: 'pages',
     intent: 'Set how a page looks in search results and when its link is shared',
