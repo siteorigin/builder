@@ -31,7 +31,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { createGitClient } = await import('../../src/main/git/client');
 const { createGitService } = await import('../../src/main/git/service');
-const { PUBLISH_BRANCH, VERSIONS_BRANCH } = await import('../../src/main/git/protocol');
+const { GitError, PUBLISH_BRANCH, VERSIONS_BRANCH } = await import('../../src/main/git/protocol');
 const { captureSnapshotInventory } = await import('../../src/main/project/snapshot-inventory');
 const { httpsGitTransport } = await import('../../src/main/remote/transport');
 const { REMOTE_STATE_FILE } = await import('../../src/main/remote/binding');
@@ -236,7 +236,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
     expect(JSON.stringify([bound, prepared, pushed, status, sent, c.snapshot()])).not.toContain(TOKEN);
     // The binding the project keeps names the address alone.
     const kept = JSON.parse(readFileSync(join(dir, REMOTE_STATE_FILE), 'utf8'));
-    expect(kept.binding).toEqual({ id: expect.stringMatching(/^rb_[0-9a-f]{24}$/), provider: 'https-git', url: h.url, site: null });
+    expect(kept.binding).toEqual({ id: expect.stringMatching(/^rb_[0-9a-f]{24}$/), provider: 'https-git', url: h.url, branch: 'siteorigin-publish', site: null });
     // The credential file is private wherever a copy of it lands, and never part of a snapshot.
     for (const name of [REMOTE_CREDENTIALS_FILE, 'remote-credentials.json~', '.remote-credentials.json.swp', 'remote-credentials (1).json', 'Copy of remote-credentials.json', 'Remote-Credentials.JSON']) {
       expect(isPrivateFileName(name), name).toBe(true);
@@ -249,7 +249,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
     for (const name of ['remote-credentials (Bob (laptop) conflicted copy).json', 'remote-credentials (from old.json backup).json']) expect(isPrivateFileName(name), name).toBe(true);
     for (const name of ['remote-credentials-guide.json', 'api-keys.json(1).png']) expect(isPrivateFileName(name), name).toBe(false);
     // A token in the address or the site's name would be kept in the project: refused.
-    for (const opts of [{ url: `${h.url}/${TOKEN}` }, { url: h.url, site: TOKEN }])
+    for (const opts of [{ url: `${h.url}/${TOKEN}` }, { url: h.url, site: TOKEN }, { url: h.url, branch: `pages/${TOKEN}` }])
       expect(await c.bindRemote({ username: USER, token: TOKEN, ...opts })).toMatchObject({ ok: false, code: 'invalid' });
     // Escaped as an address escapes it, too; and a short token is no reason to refuse an ordinary address.
     expect(await c.bindRemote({ username: USER, token: 'tok/with+plus=1234', url: `${h.url}/${encodeURIComponent('tok/with+plus=1234')}` })).toMatchObject({ ok: false, code: 'invalid' });
@@ -411,7 +411,8 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
         await new Promise<void>((r) => (release = r));
         return { commit: request.commit, uploaded: true, reconciled: false, receipt: null };
       },
-      tip: async () => null
+      tip: async () => null,
+      compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const pushing = c.pushPublication();
     await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).binding.id).toBe('rb_ffffffffffffffffffffffff'));
@@ -442,5 +443,223 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
     expect(existsSync(join(dir, REMOTE_STATE_FILE))).toBe(false);
     expect(JSON.parse(readFileSync(join(env.userData, REMOTE_CREDENTIALS_FILE), 'utf8'))).toEqual({});
     expect(await c.pushPublication()).toMatchObject({ ok: false, code: 'not-bound' });
+  });
+});
+
+/** A commit of the host's own on its branch `ref`: a README alone, as a repository made with one has. */
+function readmeAt(h: GitHost, ref: string) {
+  const blob = h.git(['hash-object', '-w', '--stdin'], '# Our repository\n').trim();
+  const tree = h.git(['mktree'], `100644 blob ${blob}\tREADME.md\n`).trim();
+  const commit = h.git(['commit-tree', tree, '-m', 'Readme']).trim();
+  h.git(['update-ref', ref, commit]);
+  return commit;
+}
+
+describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git repository from the editor (#2289)', { timeout: 60_000 }, () => {
+  it('connects to a branch the author names, checks it, and publishes there, never sending the token back', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c, sent } = await open(dir, h.ca);
+    expect(await c.gitRemoteStatus()).toEqual({ ok: true, remote: null });
+    // A branch Git would not take, or given in full, is refused before anything is kept.
+    for (const branch of ['refs/heads/main', 'a..b', 'has space', '', 'pages\u00a0', 'docs/\ud800', `refs/heads/${TOKEN}`]) {
+      const refused = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch });
+      expect(refused, branch).toMatchObject({ ok: false, code: 'invalid' });
+      expect(JSON.stringify(refused), 'what was typed is never said back').not.toContain(TOKEN);
+    }
+    expect(existsSync(join(dir, REMOTE_STATE_FILE))).toBe(false);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    expect(connected).toEqual({ ok: true, remote: { bindingId: expect.stringMatching(/^rb_[0-9a-f]{24}$/), url: h.url, branch: 'main', acknowledged: null } });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    expect(h.requests, 'connecting sends nothing to the host').toEqual([]);
+    // Asked from an opening of the project since closed: nothing is prepared or sent.
+    expect(await c.gitRemotePublish({ opening: `${c.snapshot()!.workspaceKey}-gone`, bindingId })).toMatchObject({ ok: false, code: 'closed' });
+    expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
+
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'absent', tip: null });
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    expect(published).toEqual({ ok: true, commit: expect.stringMatching(/^[0-9a-f]{40}$/), uploaded: true, reconciled: false });
+    if (!published.ok) throw new Error(published.message);
+    // The host holds `main` alone, at the publication's commit, and the project's own publication branch is where it was made.
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(published.commit);
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit });
+    expect(await c.gitRemoteStatus()).toMatchObject({ ok: true, remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } } });
+    // Nothing changed: nothing is sent.
+    const posts = h.requests.filter((r) => r.method === 'POST').length;
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toEqual({ ok: true, commit: published.commit, uploaded: false, reconciled: false });
+    expect(h.requests.filter((r) => r.method === 'POST')).toHaveLength(posts);
+    // An edit to the website makes a publication after it, which moves `main` forward.
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] })).ok).toBe(true);
+    const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    expect(next).toMatchObject({ ok: true, uploaded: true });
+    if (!next.ok) throw new Error(next.message);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(next.commit);
+    expect(h.git(['rev-list', '--count', 'refs/heads/main']).trim()).toBe('2');
+    expect(JSON.stringify([connected, published, next, await c.gitRemoteStatus(), sent])).not.toContain(TOKEN);
+  });
+
+  it('leaves a branch that holds history of its own as it is, saying so before and when publishing', async () => {
+    const h = await host();
+    const readme = readmeAt(h, 'refs/heads/main');
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'diverged', tip: readme });
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toMatchObject({ ok: false, code: 'diverged', actual: readme, message: expect.stringMatching(/history of its own/) });
+    expect(h.requests.filter((r) => r.method === 'POST'), 'nothing was sent').toEqual([]);
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${readme}`);
+    // Another branch of the same repository is empty, and takes it.
+    const pages = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'gh-pages' });
+    if (!pages.ok || !pages.remote) throw new Error('not connected');
+    const onPages = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: pages.remote.bindingId });
+    expect(onPages).toMatchObject({ ok: true, uploaded: true });
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim().split('\n').sort()).toEqual([`refs/heads/gh-pages ${(onPages as { commit: string }).commit}`, `refs/heads/main ${readme}`]);
+  });
+
+  it('acts only for the connection the author was shown, and never signs in for a branch changed outside the app', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const first = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!first.ok || !first.remote) throw new Error('not connected');
+    // Connected again while a publish for the first connection waits its turn: that publish sends nothing.
+    const again = c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'pages' });
+    const stale = c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: first.remote.bindingId });
+    expect(await again).toMatchObject({ ok: true, remote: { branch: 'pages' } });
+    expect(await stale).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.gitRemoteCheck(first.remote.bindingId)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(h.requests).toEqual([]);
+    // The branch moved in the project's file by hand: the credential was kept for the branch connected to, so none is given.
+    const kept = JSON.parse(readFileSync(join(dir, REMOTE_STATE_FILE), 'utf8'));
+    writeFileSync(join(dir, REMOTE_STATE_FILE), JSON.stringify({ ...kept, binding: { ...kept.binding, branch: 'main' } }));
+    expect(await c.gitRemoteCheck(kept.binding.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: kept.binding.id })).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(h.requests, 'the host was never asked').toEqual([]);
+    // Disconnected, there is nothing to check or publish to, and the credential goes though its branch was changed by hand.
+    expect(await c.gitRemoteDisconnect()).toEqual({ ok: true, remote: null });
+    expect(readFileSync(join(env.userData, REMOTE_CREDENTIALS_FILE), 'utf8')).not.toContain(TOKEN);
+    expect(await c.gitRemoteCheck(kept.binding.id)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: kept.binding.id })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+});
+
+describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git repository sends (#2289)', { timeout: 60_000 }, () => {
+  it('never sends a publication prepared here that the host never took, with whatever it held', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    const first = await publish();
+    if (!first.ok) throw new Error(first.message);
+    // A page published with text that should not have gone out, prepared (as a publish stopped or refused at the host
+    // would leave it) but never sent; then made a draft, and the website published.
+    const SECRET_PAGE = 'Unannounced merger with Riverside Books';
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_merger', title: SECRET_PAGE, route: '/merger/' }] })).ok).toBe(true);
+    const unsent = await c.preparePublication();
+    if (!unsent.ok) throw new Error(unsent.message);
+    expect(unsent.changed).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_merger', draft: true }, { type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] })).ok).toBe(true);
+    const second = await publish();
+    if (!second.ok) throw new Error(second.message);
+    // The host's history is the first publication and this one, and nothing of the one never sent is anywhere there.
+    expect(h.git(['rev-list', 'refs/heads/main']).trim().split('\n')).toEqual([second.commit, first.commit]);
+    expect(allObjects(h).map((o) => o.body).join('\n')).not.toContain(SECRET_PAGE);
+    // The site as the host already holds it, with a publication prepared since: nothing is sent, and the branch here is back at the host's.
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_merger', draft: false }] })).ok).toBe(true);
+    expect((await c.preparePublication()).ok).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_merger', draft: true }] })).ok).toBe(true);
+    const posts = h.requests.filter((r) => r.method === 'POST').length;
+    expect(await publish()).toEqual({ ok: true, commit: second.commit, uploaded: false, reconciled: false });
+    expect(h.requests.filter((r) => r.method === 'POST')).toHaveLength(posts);
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
+  });
+
+  it('goes back to a branch it published to before, after publishing to another, as this project’s own', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const to = async (branch: string) => {
+      const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch });
+      if (!connected.ok || !connected.remote) throw new Error('not connected');
+      return connected.remote.bindingId;
+    };
+    const publishTo = async (bindingId: string) => {
+      const r = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+      if (!r.ok) throw new Error(r.message);
+      return r;
+    };
+    const first = await publishTo(await to('main'));
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Pages preview' }] })).ok).toBe(true);
+    const pages = await publishTo(await to('gh-pages'));
+    // The publication's branch here started again at gh-pages's commit, which does not follow main's.
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(pages.commit);
+    expect(h.git(['rev-list', 'refs/heads/gh-pages']).trim()).toBe(pages.commit);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome back' }] })).ok).toBe(true);
+    const main = await to('main');
+    expect(await c.gitRemoteCheck(main)).toEqual({ ok: true, relation: 'behind', tip: first.commit });
+    const again = await publishTo(main);
+    expect(again).toMatchObject({ uploaded: true });
+    expect(h.git(['rev-list', 'refs/heads/main']).trim().split('\n')).toEqual([again.commit, first.commit]);
+  });
+
+  it('stops before preparing anything when the branch holds history of its own or the host refuses the credential', async () => {
+    const h = await host();
+    readmeAt(h, 'refs/heads/main');
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    for (const token of [TOKEN, `${TOKEN}-wrong`]) {
+      const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token, branch: token === TOKEN ? 'main' : 'pages' });
+      if (!connected.ok || !connected.remote) throw new Error('not connected');
+      expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({ ok: false, code: token === TOKEN ? 'diverged' : 'auth-rejected' });
+      expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
+    }
+  });
+});
+
+describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, () => {
+  it('stops at the author’s word before anything is sent, and says a push stopped once sent as unknown', async () => {
+    const dir = await project();
+    const { c } = await open(dir, '');
+    const connected = await c.gitRemoteConnect({ url: 'https://git.example/site.git', username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    const pushed: string[] = [];
+    let after: 'cancelled' | 'outcome-unknown' = 'cancelled';
+    c.remoteTransport = {
+      push: (_root, request) =>
+        new Promise((_, reject) => {
+          pushed.push(request.ref);
+          request.signal?.addEventListener('abort', () => reject(new GitError(after, 'stopped')));
+        }),
+      tip: async () => null,
+      compare: async () => ({ relation: 'absent', tip: null, local: null })
+    };
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    // Each publish is prepared (the website staged and committed) before its push starts: seconds on a slow runner.
+    const PREPARED = { timeout: 30_000, interval: 50 };
+    let running = publish();
+    await vi.waitFor(() => expect(pushed).toEqual(['refs/heads/main']), PREPARED);
+    expect(await publish(), 'one at a time').toMatchObject({ ok: false, code: 'busy' });
+    c.gitRemoteCancel();
+    expect(await running).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' });
+    after = 'outcome-unknown';
+    running = publish();
+    await vi.waitFor(() => expect(pushed).toHaveLength(2), PREPARED);
+    c.gitRemoteCancel();
+    expect(await running).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    // The project closing stops it too, said as closed.
+    after = 'cancelled';
+    running = publish();
+    await vi.waitFor(() => expect(pushed).toHaveLength(3), PREPARED);
+    c.cancelSiteExports();
+    expect(await running).toMatchObject({ ok: false, code: 'closed' });
   });
 });

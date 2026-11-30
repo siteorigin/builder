@@ -1,0 +1,337 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
+import { ChevronRight, CircleAlert, CircleCheck, GitBranch, Info } from 'lucide-react';
+import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemoteRelation } from '@shared/git-publish';
+import { api, getState } from '../store';
+import { Spinner } from '../components/ui';
+import { settleEdits } from '../lib/leave';
+import { afterEditsSettle } from '../lib/pending';
+
+/** What the Git repository section is doing: connecting, asking the host, publishing, or disconnecting. */
+export type GitBusy = 'connect' | 'check' | 'publish' | 'disconnect';
+
+/** What the last action came to: news (`info`), a success, or a failure, said in the section. */
+type Outcome = { tone: 'ok' | 'info' | 'danger'; message: string; detail?: string };
+
+const shortCommit = (oid: string) => oid.slice(0, 7);
+
+/** When the host last took a publication: the time today, or the date and time on an earlier day. */
+function takenAt(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
+}
+
+/** What the host's branch holds, in the author's words, and what publishing would do to it (#2289). */
+export function relationText(relation: GitRemoteRelation, branch: string, tip: string | null): Outcome {
+  switch (relation) {
+    case 'absent':
+      return { tone: 'info', message: `The branch “${branch}” isn’t in the repository yet. Publishing makes it.` };
+    case 'current':
+      return { tone: 'ok', message: `The branch “${branch}” holds this project’s latest publication${tip ? ` (${shortCommit(tip)})` : ''}.`, detail: 'Edits made since go out the next time you publish.' };
+    case 'behind':
+      return { tone: 'info', message: `The branch “${branch}” holds an earlier publication of this project. Publishing moves it forward.` };
+    case 'diverged':
+      return {
+        tone: 'danger',
+        message: `The branch “${branch}” holds history of its own${tip ? ` (${shortCommit(tip)})` : ''}, which this project didn’t publish, so publishing will leave it as it is.`,
+        detail: 'Publish to a branch that is empty or holds only this project’s publications, such as gh-pages: connect again with that branch.'
+      };
+  }
+}
+
+/**
+ * Publishing to a Git repository in the Export dialog (#2289): the website, as a SvelteKit project, pushed over HTTPS to
+ * a branch of a repository the author names (`siteorigin-publish` unless they choose `main`, `gh-pages` or another),
+ * for a host that builds from it. A branch is only ever moved forward, from nothing or from this project's own
+ * publications: one with any other history is left as it is, and the section says so before and when publishing.
+ * The token goes to the main process once, to connect, and is never shown or sent back. Folded until opened, so the
+ * dialog's exports stay first.
+ */
+export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, onBusy, stopper }: { workspaceKey: string | undefined; readOnly: boolean; blocked: boolean; otherBusy: boolean; busy: GitBusy | null; onBusy: (b: GitBusy | null) => void; /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null> }) {
+  const bodyId = useId();
+  const formId = useId();
+  const [open, setOpen] = useState(false);
+  // undefined: not read yet; null: not connected.
+  const [remote, setRemote] = useState<GitRemote | null | undefined>(undefined);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [url, setUrl] = useState('');
+  const [branch, setBranch] = useState(DEFAULT_PUBLISH_BRANCH);
+  const [username, setUsername] = useState('');
+  const [token, setToken] = useState('');
+  const [tried, setTried] = useState(false);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  // The publish under way, each its own: whether the author asked to stop it (one whose edits are still being saved is
+  // then never asked for, even once another has started), whether it was asked of the main process, and how one still
+  // waiting on its edits is ended at once.
+  const attempt = useRef<{ stopped: boolean; asked: boolean; end: () => void } | null>(null);
+  // An answer for a project no longer open is never shown.
+  const key = useRef(workspaceKey);
+  key.current = workspaceKey;
+  const asked = useRef(0);
+  const load = async (opening = workspaceKey) => {
+    const n = ++asked.current;
+    const r = await api.project.gitRemoteStatus().catch(() => null);
+    if (key.current !== opening || n !== asked.current) return;
+    // Only an answer shaped as one is shown: anything else is no connection the section can name.
+    if (r?.ok === true && (r.remote === null || typeof r.remote?.bindingId === 'string')) setRemote(r.remote);
+    else {
+      setRemote(null);
+      if (r?.ok === false && typeof r.message === 'string') setOutcome({ tone: 'danger', message: r.message });
+    }
+  };
+  // Read again each time the section opens; what the last action said stays, folded or not, for this opening.
+  useEffect(() => {
+    setRemote(undefined);
+    if (open) void load();
+  }, [open, workspaceKey]);
+  const anyBusy = otherBusy || !!busy;
+  // Where focus goes once the work ends: the outcome to read.
+  const settle = useRef(false);
+  useEffect(() => {
+    if (busy || !settle.current) return;
+    settle.current = false;
+    outcomeRef.current?.focus();
+  }, [busy, outcome]);
+  const say = (o: Outcome | null) => {
+    settle.current = !!o;
+    setOutcome(o);
+  };
+  const branchProblem = publishBranchProblem(branch);
+  const missing = !url.trim() ? 'Give the repository’s https:// address.' : !username.trim() ? 'Give the username to sign in with.' : !token.trim() ? 'Give an access token that can push to the repository.' : null;
+  const formProblem = branchProblem ?? missing;
+
+  const connect = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (anyBusy || readOnly || formProblem) return;
+    const opening = workspaceKey;
+    onBusy('connect');
+    try {
+      const r = await api.project.gitRemoteConnect({ url: url.trim(), username: username.trim(), token, branch });
+      if (key.current !== opening) return;
+      if (r.ok) {
+        setRemote(r.remote);
+        // Kept by the main process alone from now on.
+        setToken('');
+        setTried(false);
+        say({ tone: 'ok', message: `Connected. Publishing sends the website to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before publishing to one with other history.' });
+      } else say({ tone: 'danger', message: r.message });
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be connected.' });
+    } finally {
+      onBusy(null);
+    }
+  };
+
+  const check = async () => {
+    if (anyBusy || !remote) return;
+    const opening = workspaceKey;
+    const shown = remote;
+    onBusy('check');
+    try {
+      const r: GitRemoteCheckResult = await api.project.gitRemoteCheck(shown.bindingId);
+      if (key.current !== opening) return;
+      say(r.ok ? relationText(r.relation, shown.branch, r.tip) : { tone: 'danger', message: r.message });
+      if (!r.ok && r.code === 'not-bound') void load(opening);
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be checked.' });
+    } finally {
+      onBusy(null);
+    }
+  };
+
+  const publish = async () => {
+    if (anyBusy || blocked || !remote) return;
+    const opening = workspaceKey;
+    const shown = remote;
+    const dialog = getState().modal;
+    onBusy('publish');
+    say(null);
+    const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' };
+    // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
+    const mine = { stopped: false, asked: false, end: () => undefined as void };
+    attempt.current = mine;
+    const waiting = new Promise<'stopped'>((resolve) => (mine.end = () => resolve('stopped')));
+    try {
+      // What is still being typed is saved first, so what is published is what is on screen.
+      const settled = afterEditsSettle(
+        () => settleEdits(),
+        async () => {
+          if (!opening || getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
+          // Stopped while the edits were saved: never asked for.
+          if (mine.stopped) return STOPPED_EARLY;
+          mine.asked = true;
+          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening });
+        }
+      );
+      const started = await Promise.race([settled, waiting]);
+      if (key.current !== opening) return;
+      if (started === 'stopped') {
+        say({ tone: 'info', message: STOPPED_EARLY.message });
+        return;
+      }
+      if (!started.ok) {
+        say({ tone: 'danger', message: 'The website wasn’t published, because a change isn’t saved yet. Save or discard it, then publish again.', detail: started.problems.join(' ') });
+        return;
+      }
+      const r = started.value;
+      if (!r) return;
+      if (r.ok) {
+        say({
+          tone: 'ok',
+          message: r.uploaded ? `Published to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this publication (${shortCommit(r.commit)}), so nothing was sent.`,
+          detail: r.reconciled ? 'The host’s reply was lost, but its branch shows the publication arrived.' : 'A host that builds from this branch publishes the website from it.'
+        });
+      } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
+      else say({ tone: 'danger', message: r.message, ...(r.code === 'diverged' ? { detail: relationText('diverged', shown.branch, r.actual ?? null).detail } : r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : {}) });
+      // What the host took, kept with the connection: read again.
+      void load(opening);
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'The website could not be published.' });
+    } finally {
+      if (attempt.current === mine) attempt.current = null;
+      onBusy(null);
+    }
+  };
+
+  // Stop publishing (or Escape, from the dialog): what was already sent to the host is said as unknown, never undone.
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    if (busy !== 'publish') setStopping(false);
+  }, [busy]);
+  const stop = () => {
+    if (busy !== 'publish' || stopping) return;
+    const current = attempt.current;
+    if (!current) return;
+    current.stopped = true;
+    setStopping(true);
+    if (!current.asked) return current.end();
+    void api.project.gitRemoteCancel().catch(() => setStopping(false));
+  };
+  if (stopper) stopper.current = stop;
+
+  const disconnect = async () => {
+    if (anyBusy || readOnly || !remote) return;
+    const opening = workspaceKey;
+    onBusy('disconnect');
+    try {
+      const r = await api.project.gitRemoteDisconnect();
+      if (key.current !== opening) return;
+      if (r.ok) {
+        setRemote(null);
+        say({ tone: 'info', message: 'Disconnected. The token saved for this repository was forgotten; nothing at the host was changed.' });
+      } else say({ tone: 'danger', message: r.message });
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be disconnected.' });
+    } finally {
+      onBusy(null);
+    }
+  };
+
+  const busyText = busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? 'Preparing the publication and sending it…' : busy === 'disconnect' ? 'Disconnecting…' : '';
+  const shownProblem = tried ? formProblem : branchProblem && branch ? branchProblem : null;
+
+  return (
+    <section className="git-publish" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
+      <h3 className="git-publish-title" id={`${bodyId}-title`}>
+        <button type="button" className="btn btn-sm btn-ghost git-publish-toggle" aria-expanded={open} aria-controls={bodyId} aria-disabled={(open && !!busy) || undefined} onClick={() => !(open && busy) && setOpen(!open)}>
+          <ChevronRight size={14} aria-hidden /> Publish to a Git repository
+        </button>
+      </h3>
+      <div className="git-publish-body" id={bodyId} hidden={!open}>
+        <p className="git-publish-intro">
+          Sends the website as a SvelteKit project to a branch of a Git repository over HTTPS, for a host that builds from it, such as Cloudflare Pages, GitLab Pages, Forgejo or your own server. A branch is only ever moved forward: one with history of its own is never overwritten.
+        </p>
+        {remote === undefined ? (
+          open && <p className="git-publish-empty">Loading…</p>
+        ) : remote ? (
+          <>
+            <dl className="git-publish-binding">
+              <dt>Repository</dt>
+              <dd>
+                <code>{remote.url}</code>
+              </dd>
+              <dt>Branch</dt>
+              <dd>
+                <GitBranch size={12} aria-hidden /> <code>{remote.branch}</code>
+              </dd>
+              <dt>Last confirmed</dt>
+              <dd>{remote.acknowledged ? `${shortCommit(remote.acknowledged.commit)}, ${takenAt(remote.acknowledged.at)}` : 'Not yet'}</dd>
+            </dl>
+            <div className="git-publish-actions">
+              <button type="button" className="btn btn-sm btn-primary" aria-disabled={anyBusy || blocked || undefined} onClick={() => void publish()}>
+                Publish
+              </button>
+              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
+                Check branch
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
+                Disconnect
+              </button>
+            </div>
+          </>
+        ) : (
+          <form id={formId} className="git-publish-form" onSubmit={(e) => void connect(e)} noValidate>
+            <fieldset disabled={anyBusy || readOnly}>
+              <div className="field">
+                <label htmlFor={`${formId}-url`}>Repository address</label>
+                <input id={`${formId}-url`} className="input" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://git.example.com/team/site.git" value={url} onChange={(e) => setUrl(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-branch`}>Branch</label>
+                <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
+                <span className="field-hint" id={`${formId}-branch-hint`}>
+                  “{DEFAULT_PUBLISH_BRANCH}” keeps the website on a branch of its own. A branch such as main, pages or gh-pages must be empty or hold only this project’s publications.
+                </span>
+              </div>
+              <div className="git-publish-pair">
+                <div className="field">
+                  <label htmlFor={`${formId}-user`}>Username</label>
+                  <input id={`${formId}-user`} className="input" autoComplete="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-token`}>Access token</label>
+                  <input id={`${formId}-token`} className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+                </div>
+              </div>
+              <span className="field-hint">The token is kept on this computer, outside the project, and is never shown again.</span>
+              {shownProblem && (
+                <p className="git-publish-problem" id={`${formId}-problem`} role="alert">
+                  <CircleAlert size={12} aria-hidden /> {shownProblem}
+                </p>
+              )}
+              <div className="git-publish-actions">
+                <button type="submit" className="btn btn-sm btn-primary" aria-disabled={anyBusy || readOnly || undefined}>
+                  Connect
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        <span className="git-publish-hint" role="status">
+          {busy && (
+            <>
+              <Spinner decorative /> {busyText}
+            </>
+          )}
+        </span>
+        {busy === 'publish' && (
+          <div className="git-publish-actions">
+            <button type="button" className="btn btn-sm" aria-disabled={stopping || undefined} onClick={stop}>
+              {stopping ? 'Stopping…' : 'Stop publishing'}
+            </button>
+          </div>
+        )}
+        {outcome && !busy && (
+          <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.tone === 'ok' ? 'shared' : outcome.tone === 'info' ? 'instance' : 'danger'} git-publish-outcome`} role={outcome.tone === 'danger' ? 'alert' : 'status'} data-testid="git-publish-outcome">
+            {outcome.tone === 'ok' ? <CircleCheck /> : outcome.tone === 'info' ? <Info /> : <CircleAlert />}
+            <div className="export-note-body">
+              <strong>{outcome.message}</strong>
+              {outcome.detail && <span>{outcome.detail}</span>}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

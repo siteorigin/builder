@@ -5,14 +5,16 @@
  * settings, an address, logs, exports or the editor's window.
  *
  * Each is kept for one remote binding (an opaque random ID that the project's own `.siteorigin/remote.json` holds) and
- * given out only for that binding of that very project, in that very folder, at that very repository address. A copy
- * of the project made outside the app carries the binding's ID and the project's, but not its folder, so it gets none;
- * a copy the app makes carries neither, and a binding moved to another address gets none until it is signed in again.
+ * given out only for that binding of that very project, in that very folder, at that very repository address and
+ * branch (#2289). A copy of the project made outside the app carries the binding's ID and the project's, but not its
+ * folder, so it gets none; a copy the app makes carries neither, and a binding moved to another address or branch gets
+ * none until it is signed in again.
  */
 import { promises as fs } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { atomicWrite } from '../project/fsutil';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, remoteAuthOk } from '../git/protocol';
+import { publishBranchOk } from '@shared/git-publish';
 
 /** The credential file's name in the app's data folder (private-files.ts keeps it, and copies of it, out of projects). */
 export const REMOTE_CREDENTIALS_FILE = 'remote-credentials.json';
@@ -25,11 +27,12 @@ export interface RemoteCredential {
   token: string;
 }
 
-/** What a credential is kept for: a project, the folder it is in (canonical), and the repository address it signs in to. */
+/** What a credential is kept for: a project, the folder it is in (canonical), and the repository address and branch it publishes to. */
 export interface CredentialOwner {
   projectId: string;
   dir: string;
   url: string;
+  branch: string;
 }
 
 type Entry = CredentialOwner & RemoteCredential;
@@ -40,8 +43,9 @@ export interface RemoteCredentialStore {
   /** Keep `credential` for binding `binding` of `owner`, in place of any kept for it. */
   set(binding: string, owner: CredentialOwner, credential: RemoteCredential): Promise<void>;
   /**
-   * Forget the credential kept for binding `binding`, only when it was kept for exactly `owner`: a copy of the project
-   * made outside the app carries the binding's ID, and disconnecting it leaves the original's credential as it is.
+   * Forget the credential kept for binding `binding`, only when it was kept for `owner`'s project in `owner`'s folder: a
+   * copy of the project made outside the app carries the binding's ID, and disconnecting it leaves the original's
+   * credential as it is. The address and branch need not match, so a binding changed on disk is still let go of whole.
    */
   forget(binding: string, owner: CredentialOwner): Promise<void>;
   /** The credential kept for binding `binding`, only when it was kept for exactly `owner`; null otherwise. */
@@ -56,13 +60,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 function ownerOk(o: unknown): o is CredentialOwner {
   const v = o as CredentialOwner;
-  if (!isRecord(v) || typeof v.projectId !== 'string' || !v.projectId || typeof v.dir !== 'string' || !isAbsolute(v.dir) || typeof v.url !== 'string') return false;
+  if (!isRecord(v) || typeof v.projectId !== 'string' || !v.projectId || typeof v.dir !== 'string' || !isAbsolute(v.dir) || typeof v.url !== 'string' || !publishBranchOk(v.branch)) return false;
   try {
     return approveEndpoint(v.url) === v.url;
   } catch {
     return false;
   }
 }
+
+const sameOwner = (a: CredentialOwner, b: CredentialOwner) => a.projectId === b.projectId && a.dir === b.dir && a.url === b.url && a.branch === b.branch;
 
 const entryOk = (e: unknown): e is Entry => ownerOk(e) && remoteAuthOk({ username: (e as Entry).username, password: (e as Entry).token });
 
@@ -106,11 +112,11 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
     set(binding, owner, credential) {
       // Checked before anything is read or written, so a refused credential leaves the saved one as it was.
       if (!BINDING_ID_RE.test(binding)) return Promise.reject(new RemoteCredentialError('A credential belongs to a remote binding.'));
-      if (!ownerOk(owner)) return Promise.reject(new GitError('invalid', 'A credential belongs to a project and a repository address.'));
+      if (!ownerOk(owner)) return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
       const token = typeof credential?.token === 'string' ? credential.token.trim() : '';
       const username = typeof credential?.username === 'string' ? credential.username.trim() : '';
       if (!remoteAuthOk({ username, password: token })) return Promise.reject(new GitError('invalid', `A credential is a username without a colon and an access token of ${MIN_REMOTE_TOKEN} characters or more, each on one line.`));
-      const entry: Entry = { projectId: owner.projectId, dir: owner.dir, url: owner.url, username, token };
+      const entry: Entry = { projectId: owner.projectId, dir: owner.dir, url: owner.url, branch: owner.branch, username, token };
       return change((all) => {
         all[binding] = entry;
       });
@@ -119,7 +125,7 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
       if (!BINDING_ID_RE.test(binding)) return Promise.resolve();
       return change((all) => {
         const e = Object.hasOwn(all, binding) ? all[binding] : null;
-        if (e && e.projectId === owner.projectId && e.dir === owner.dir && e.url === owner.url) delete all[binding];
+        if (e && e.projectId === owner.projectId && e.dir === owner.dir) delete all[binding];
       });
     },
     async resolve(binding, owner) {
@@ -127,7 +133,7 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
       if (!BINDING_ID_RE.test(binding)) return null;
       const all = await read();
       const e = Object.hasOwn(all, binding) ? all[binding] : null;
-      if (!e || e.projectId !== owner.projectId || e.dir !== owner.dir || e.url !== owner.url) return null;
+      if (!e || !sameOwner(e, owner)) return null;
       return { username: e.username, token: e.token };
     },
     async values() {

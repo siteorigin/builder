@@ -133,6 +133,13 @@ const HOST_ONLY_METHODS = [
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',
+  // Publishing to a Git repository over HTTPS, with the host's own credential (#2289).
+  'project.gitRemoteStatus',
+  'project.gitRemoteConnect',
+  'project.gitRemoteDisconnect',
+  'project.gitRemoteCheck',
+  'project.gitRemotePublish',
+  'project.gitRemoteCancel',
   // The host's own API endpoints and the environment they read (#1481).
   'project.listEndpoints',
   'project.readEndpoint',

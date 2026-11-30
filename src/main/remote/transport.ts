@@ -1,6 +1,6 @@
 /**
  * How a publication reaches a host (#1157), as the main process asks for it: a push of one prepared commit, pinned, to
- * the publication's branch at an approved address, fast-forward only. The HTTPS Git transport here sends it through
+ * the branch the project is connected to at an approved address (#2289), fast-forward only. The HTTPS Git transport here sends it through
  * the push worker (git/remote.ts); SiteOrigin Hosting can stand behind the same interface later, with a deployment
  * receipt of its own.
  *
@@ -9,7 +9,8 @@
  * commit, none, or no answer) leaves it unknown, since the host may still be taking it; pushing again settles it for
  * good, because a push the host already has sends nothing.
  */
-import { approveEndpoint, GitError, OID_RE, PUBLISH_BRANCH, type CallOptions, type Oid, type PushReply, type RemoteTarget } from '../git/protocol';
+import { approveEndpoint, GitError, OID_RE, type CallOptions, type Oid, type PushReply, type RemoteComparison, type RemoteTarget } from '../git/protocol';
+import { publishRefOk } from '@shared/git-publish';
 import type { DeploymentReceipt } from './binding';
 import type { RemoteCredential } from './credentials';
 
@@ -18,8 +19,8 @@ export interface PushRequest {
   endpoint: string;
   /** The remote binding the push is made for: opaque, never sent. */
   binding: string;
-  /** The one branch a publication is pushed to, there under the same name. No tag follows it; no other goes with it. */
-  ref: typeof PUBLISH_BRANCH;
+  /** The one branch at the host a publication is pushed to (`refs/heads/<name>`, publishRefOk). No tag follows it; no other goes with it. */
+  ref: `refs/heads/${string}`;
   /** The prepared commit: exactly this is sent, and only while it is the publication branch's commit. */
   commit: Oid;
   /** The credential for the approved address, asked for once it is approved; null to push without one. */
@@ -42,14 +43,17 @@ export interface PushOutcome {
 export interface RemotePushTransport {
   /** Push `request.commit` from the versions repository of the project at `root`; rejects with a GitError, moving nothing it was not asked to. */
   push(root: string, request: PushRequest): Promise<PushOutcome>;
-  /** The commit the host's publication branch is at, or null when it has none. */
+  /** The commit the host's branch is at, or null when it has none. */
   tip(request: Omit<PushRequest, 'commit'>): Promise<Oid | null>;
+  /** Where the host's branch stands against the publication's history of the project at `root`; moves nothing anywhere. */
+  compare(root: string, request: Omit<PushRequest, 'commit'>): Promise<RemoteComparison>;
 }
 
 /** What the transport needs of the push worker's client. */
 export interface RemoteGit {
   push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions): Promise<PushReply>;
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
+  compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
 }
 
 /** How long settling a lost reply may take: a look at the host's branches, not an upload. */
@@ -57,11 +61,11 @@ const LOOKUP_MS = 60_000;
 
 /** The request's target, checked, with the credential the callback gives for the approved address. */
 async function targetOf(request: Omit<PushRequest, 'commit'>): Promise<RemoteTarget> {
-  if (request.ref !== PUBLISH_BRANCH) throw new GitError('invalid', 'A website is only pushed to its publication branch.');
+  if (!publishRefOk(request.ref)) throw new GitError('invalid', 'A website is only pushed to a branch named as Git names one.');
   const url = approveEndpoint(request.endpoint);
   if (url !== request.endpoint) throw new GitError('invalid', 'A push needs an approved repository address.');
   const credential = await request.credentials(url);
-  return { url, ref: PUBLISH_BRANCH, auth: credential ? { username: credential.username, password: credential.token } : null };
+  return { url, ref: request.ref, auth: credential ? { username: credential.username, password: credential.token } : null };
 }
 
 export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number } = {}): RemotePushTransport {
@@ -85,6 +89,11 @@ export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number } = 
     async tip(request) {
       const target = await targetOf(request);
       return git.remoteTip(target, request.signal ? { signal: request.signal } : {});
+    },
+    async compare(root, request) {
+      const target = await targetOf(request);
+      // A look, not an upload: one that hangs is given up rather than holding the publications queued behind it.
+      return git.compareRemote(root, target, { timeoutMs: lookupMs, ...(request.signal ? { signal: request.signal } : {}) });
     }
   };
 }

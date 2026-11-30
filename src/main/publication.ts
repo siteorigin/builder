@@ -681,15 +681,25 @@ export type PublicationStatus = { ok: true; prepared: Oid | null; changed: boole
  * conflict rather than one built on unseen. A tree the same as `last`'s writes and moves nothing, once the branch is
  * seen to be at `last` still. A move whose outcome the worker lost is read back: it happened if the branch is at the
  * new commit, and is said as unknown otherwise.
+ *
+ * `after`, when given, is the publication the new one follows in place of `last` (#2289): the one the host holds (null:
+ * none), so publications prepared here and never sent (a publish stopped or refused) are left out of its history, and
+ * never reach the host with whatever they held. The branch still moves only from `last`; a tree the same as `after`'s
+ * moves it back to `after`, which the host already holds.
  */
-export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal } = {}): Promise<CommittedPublication> {
+export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid } | null } = {}): Promise<CommittedPublication> {
   const call = opts.signal ? { signal: opts.signal } : {};
+  const base = opts.after === undefined ? last : opts.after;
   const unchanged = async (tree: Oid): Promise<CommittedPublication> => {
+    if (base!.commit !== last?.commit) {
+      await repo.advanceRef(PUBLISH_BRANCH, base!.commit, last?.commit ?? null, call);
+      return { commit: base!.commit, tree, changed: true };
+    }
     const at = await repo.resolveRef(PUBLISH_BRANCH, call);
     if (at !== last!.commit) throw new GitError('conflict', 'The publication branch moved while this one was being prepared.', at);
     return { commit: last!.commit, tree, changed: false };
   };
-  if (last?.tree === treeOid(files)) return unchanged(last.tree);
+  if (base?.tree === treeOid(files)) return unchanged(base.tree);
   await repo.init(call);
   for (const f of files) {
     // Checked before it is written, so bytes other than those searched are never stored.
@@ -703,9 +713,9 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
   );
   // The tree as the repository named it: a name worked out here that differs (a name Git spells another way) only
   // costs a status that says the site changed.
-  if (tree === last?.tree) return unchanged(tree);
+  if (tree === base?.tree) return unchanged(tree);
   const who = publicationIdentity(opts.now);
-  const commit = await repo.writeCommit({ tree, parents: last ? [last.commit] : [], author: who, committer: who, message: opts.message ?? 'Publish the website' }, call);
+  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author: who, committer: who, message: opts.message ?? 'Publish the website' }, call);
   try {
     await repo.advanceRef(PUBLISH_BRANCH, commit, last?.commit ?? null, call);
   } catch (e) {

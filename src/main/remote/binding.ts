@@ -1,7 +1,8 @@
 /**
  * Where a project is published to, and what is known of it (#1157): `.siteorigin/remote.json`, the editor's own state,
  * which no snapshot, publication, export, duplicate or ZIP file carries. It holds the remote binding (an opaque random
- * ID, the provider, the approved repository address and an optional site ID of the provider's), never a credential
+ * ID, the provider, the approved repository address, the branch there it publishes to (#2289) and an optional site ID
+ * of the provider's), never a credential
  * (credentials.ts keeps those, by the binding's ID, outside the project), and three facts kept apart, since each can be
  * true without the others:
  *
@@ -15,6 +16,7 @@ import { dirname } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { approveEndpoint, OID_RE, type GitErrorCode, type Oid } from '../git/protocol';
 import { BINDING_ID_RE } from './credentials';
+import { publishBranchOk } from '@shared/git-publish';
 
 /** The file, relative to the project's folder. */
 export const REMOTE_STATE_FILE = '.siteorigin/remote.json';
@@ -30,6 +32,8 @@ export interface RemoteBinding {
   provider: RemoteProvider;
   /** The approved repository address (approveEndpoint). */
   url: string;
+  /** The branch there a publication is pushed to, by its short name (publishBranchOk): `siteorigin-publish` unless the author chose another. */
+  branch: string;
   /** The provider's own name for the site, opaque to the app, or null. */
   site: string | null;
 }
@@ -76,7 +80,7 @@ export function receiptOk(r: unknown): r is DeploymentReceipt {
 function stateOk(v: unknown): v is RemoteState {
   if (!isRecord(v)) return false;
   const b = v.binding;
-  if (!isRecord(b) || typeof b.id !== 'string' || !BINDING_ID_RE.test(b.id) || !PROVIDERS.includes(b.provider as string) || !urlOk(b.url) || !(b.site === null || opaqueOk(b.site))) return false;
+  if (!isRecord(b) || typeof b.id !== 'string' || !BINDING_ID_RE.test(b.id) || !PROVIDERS.includes(b.provider as string) || !urlOk(b.url) || !publishBranchOk(b.branch) || !(b.site === null || opaqueOk(b.site))) return false;
   const c = v.content;
   if (c !== null && !(isRecord(c) && (c.prepared === null || isOid(c.prepared)) && typeof c.changed === 'boolean' && isTime(c.at))) return false;
   const a = v.acknowledged;
@@ -100,7 +104,7 @@ export async function readRemoteState(dir: string): Promise<RemoteState | null> 
   }
   if (!stateOk(parsed)) throw damaged();
   const { binding: b, content, acknowledged, receipt } = parsed;
-  return { binding: { id: b.id, provider: b.provider, url: b.url, site: b.site }, content, acknowledged, receipt };
+  return { binding: { id: b.id, provider: b.provider, url: b.url, branch: b.branch, site: b.site }, content, acknowledged, receipt };
 }
 
 /** Write the project's remote state, or remove it (null). */
