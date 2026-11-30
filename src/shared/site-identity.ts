@@ -12,10 +12,10 @@ export const ENTITY_KIND_LABELS: Record<EntityKind, string> = { Organization: 'O
 export const isEntityKind = (v: unknown): v is EntityKind => typeof v === 'string' && (ENTITY_KINDS as readonly string[]).includes(v);
 
 /** The most each identity field holds. */
-export const IDENTITY_LIMITS = { name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, priceRange: 40 } as const;
+export const IDENTITY_LIMITS = { name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, areas: 20, areaLine: 100, priceRange: 40 } as const;
 
 /** The identity fields, in the order Site details shows them. */
-export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
 export type IdentityPatch = { [K in keyof SiteIdentity]?: SiteIdentity[K] | null };
@@ -250,6 +250,26 @@ export function checkHoursList(input: string | readonly unknown[]): Checked<stri
   return ok(out);
 }
 
+/**
+ * Where a local business works, one area per line or a list ("Cape Town Southern Suburbs"), each on one line and
+ * kept once, in order. A refusal names the line.
+ */
+export function checkAreaList(input: string | readonly unknown[]): Checked<string[]> {
+  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each service area is text, such as Cape Town Southern Suburbs.');
+  const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
+  const out: string[] = [];
+  for (const [i, line] of lines.entries()) {
+    const c = checkArea(line, lines.length > 1 ? `The service area on line ${i + 1}` : 'The service area');
+    if (!c.ok) return c;
+    if (c.value && !out.includes(c.value)) out.push(c.value);
+  }
+  if (out.length > IDENTITY_LIMITS.areas) return no(`List at most ${IDENTITY_LIMITS.areas} service areas.`);
+  return ok(out);
+}
+
+/** One service area, on one line. */
+const checkArea = (value: string, what = 'The service area') => checkLine(value, IDENTITY_LIMITS.areaLine, what);
+
 /** Short text on one line, up to `max` characters. */
 function checkLine(value: string, max: number, what: string): Checked<string> {
   const text = oneLine(value);
@@ -278,6 +298,8 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
       return checkTelephone(text);
     case 'email':
       return checkEmail(text);
+    case 'areaServed':
+      return Array.isArray(value) ? checkAreaList(value) : no('Service areas are a list.');
     case 'openingHours':
       return Array.isArray(value) ? checkHoursList(value) : no('Opening hours are a list.');
     case 'priceRange':
@@ -290,13 +312,13 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /** What only a local business has: kept only while the identity is one, so nothing hidden comes back with a later switch. */
-export const BUSINESS_FIELDS = ['openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /**
  * The identity once `patch` is applied to `current` (whatever was stored, even something edited into another shape
  * by hand), or why it can't be: each field given a value is checked, and one given null, "" or an empty list is
- * cleared. A patch of null clears the whole identity. Undefined when nothing is left. Opening hours, price range and
- * map position belong to a local business: another kind clears them, and refuses them in the same patch.
+ * cleared. A patch of null clears the whole identity. Undefined when nothing is left. Service areas, opening hours,
+ * price range and map position belong to a local business: another kind clears them, and refuses them in the same patch.
  */
 export function patchIdentity(current: unknown, patch: IdentityPatch | null, isImage: (id: string) => boolean): Checked<SiteIdentity | undefined> {
   if (patch === null) return ok(undefined);
@@ -316,7 +338,7 @@ export function patchIdentity(current: unknown, patch: IdentityPatch | null, isI
   }
   if (next.kind !== 'LocalBusiness') {
     const given = BUSINESS_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
-    if (given.length) return no('Opening hours, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
+    if (given.length) return no('Service areas, opening hours, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
     // Choosing another kind clears them; an edit of another field, or the same kind again, leaves whatever is stored alone.
     if (next.kind !== was) for (const key of BUSINESS_FIELDS) delete next[key];
   }
@@ -347,6 +369,7 @@ export interface Publisher {
   telephone?: string;
   email?: string;
   /** Said of a local business only. */
+  areaServed: string[];
   openingHours: string[];
   priceRange?: string;
   geo?: { latitude: number; longitude: number };
@@ -395,6 +418,7 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     ...opt('address', usable<string>('address', stored, isImage)),
     ...opt('telephone', usable<string>('telephone', stored, isImage)),
     ...opt('email', usable<string>('email', stored, isImage)),
+    areaServed: local ? usableList(stored.areaServed, (v) => checkArea(v)).slice(0, IDENTITY_LIMITS.areas) : [],
     openingHours: local ? usableList(stored.openingHours, checkOpeningHours).slice(0, IDENTITY_LIMITS.hours) : [],
     ...opt('priceRange', local ? usable<string>('priceRange', stored, isImage) : undefined),
     ...opt('geo', local ? usable<{ latitude: number; longitude: number }>('geo', stored, isImage) : undefined)

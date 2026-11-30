@@ -130,6 +130,7 @@ function publisherSection(node: GraphNode, text: Text): Section {
   g.say('Address', 'address');
   g.say('Telephone', 'telephone');
   g.say('Email', 'email');
+  g.say('Service area', 'areaServed');
   g.say('Opening hours', 'openingHours');
   g.say('Price range', 'priceRange');
   const geo = g.take('geo');

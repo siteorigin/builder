@@ -1377,7 +1377,7 @@ export type EntityKind = 'Organization' | 'LocalBusiness' | 'Person';
 
 /**
  * The site's publisher. Every field is optional; one left out says nothing. Contact details are said of any kind;
- * opening hours, price range and map position only of a local business, and choosing another kind clears them.
+ * service areas, opening hours, price range and map position only of a local business, and choosing another kind clears them.
  */
 export interface SiteIdentity {
   /** Absent: not chosen yet, and the site is described as an organization. */
@@ -1396,6 +1396,8 @@ export interface SiteIdentity {
   address?: string;
   telephone?: string;
   email?: string;
+  /** Where a local business works, one area per line ("Cape Town Southern Suburbs"), for one with no street address to give. */
+  areaServed?: string[];
   /** When a local business is open, one Schema.org period per line ("Mo-Fr 09:00-17:00"). */
   openingHours?: string[];
   /** A local business's price range ("$$", "R100–R400"). */

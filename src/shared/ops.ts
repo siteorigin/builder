@@ -949,13 +949,14 @@ export const OPERATION_SCHEMAS = {
         address: z.string().max(IDENTITY_LIMITS.address).nullable().optional().describe('Postal address on one line.'),
         telephone: z.string().max(IDENTITY_LIMITS.telephone).nullable().optional(),
         email: z.string().max(IDENTITY_LIMITS.email).nullable().optional(),
+        areaServed: z.array(z.string().max(IDENTITY_LIMITS.areaLine)).max(IDENTITY_LIMITS.areas).nullable().optional().describe('Local business only: the places it works, such as "Cape Town Southern Suburbs", for one with no street address to give. Replaces the list.'),
         openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursLine)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00". Replaces the list.'),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
         geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.')
       })
       .nullable()
       .optional()
-      .describe('Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Opening hours, price range and geo belong to a LocalBusiness: another kind clears them.')
+      .describe('Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, price range and geo belong to a LocalBusiness: another kind clears them.')
   }),
   'redirect.add': z
     .object({
