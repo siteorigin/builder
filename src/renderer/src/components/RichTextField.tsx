@@ -11,6 +11,7 @@ import { DraftInput, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
 import { api, getState, markDraft, type PendingEdit } from '../store';
 import { shortcutLabel } from '../lib/shortcut-keys';
+import { useProse } from '../lib/content-language';
 import { collectionIndexRoutes } from '@shared/archives';
 import './RichTextField.css';
 
@@ -242,6 +243,8 @@ interface LinkDraft {
 export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy, invalid, ariaLabel, placeholder, rows = 4, copyOnly, paragraphs }: { value: string; onCommit: (v: string, edit?: PendingEdit) => unknown; pages: RichPages; plainAs?: RichListType; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; rows?: number; /** A live session's copy editor's field (#1318): bold and italic only, never a link or a list changed. */ copyOnly?: boolean; /** Code is handed this text as paragraphs (see asCodeTakes): no subheading or quote would show. */ paragraphs?: boolean }) {
   // Locked (editing paused): the text is read-only, and no command changes it either.
   const locked = useLockedFields();
+  // The words are typed in the content's language, running its way (the link destination stays left to right).
+  const prose = useProse();
   const shows = (cmd: Command) => (copyOnly ? cmd === 'bold' || cmd === 'italic' : !paragraphs || (cmd !== 'h3' && cmd !== 'h4' && cmd !== 'blockquote'));
   const offered = (cmd: Command) => !locked && shows(cmd);
   const field = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -625,7 +628,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} handle={handle} inputRef={field} ariaLabel={ariaLabel} placeholder={placeholder} />
+      <DraftInput id={id} aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} handle={handle} inputRef={field} ariaLabel={ariaLabel} placeholder={placeholder} lang={prose.lang} dir={prose.dir} />
     </div>
   );
 }

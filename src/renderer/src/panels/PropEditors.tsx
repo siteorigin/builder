@@ -31,6 +31,7 @@ import { AssetOrderControls, shortName, useAssetSeries } from '../components/Ass
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
+import { ProseInput, useProse } from '../lib/content-language';
 import { LINK_REL_LABELS, LinkRelControls } from '../components/LinkRelControls';
 import { canonicalRels, withRels } from '@shared/link-rel';
 import { pageIds, planSectionPick, sharedPageIds } from '@generator/checks';
@@ -1363,7 +1364,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
             )
           }
         >
-          <DraftInput
+          <ProseInput
             id={altId}
             multiline
             rows={2}
@@ -2142,10 +2143,13 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
 export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, placeholder, everywhere, copyOnly }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean }) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
+  const prose = useProse();
   switch (schema.type) {
     case 'string':
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
-      return <DraftInput {...wired} multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
+      // Arabic) or an address, a key or a field's name, which stay left to right.
+      return <DraftInput {...wired} multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} lang={prose.lang} dir={prose.lang ? 'auto' : undefined} {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
     case 'richtext':
       return (
         <RichTextField

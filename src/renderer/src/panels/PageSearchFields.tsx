@@ -3,7 +3,8 @@ import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { pageAlive, type PageUpd } from '../lib/page-settings';
-import { DraftInput, Field, InfoTip, SwitchRow, useLockedFields } from '../components/ui';
+import { Field, InfoTip, SwitchRow, useLockedFields } from '../components/ui';
+import { ProseInput } from '../lib/content-language';
 import { CanonicalUrlField, RevisionDateField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, sharingView } from '../lib/sharing';
 import type { DocumentPreview } from '../lib/seo-preview';
@@ -33,10 +34,10 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
   return (
     <>
       <Field label="Search title" hint={<LengthMeter kind="title" doc={doc} />} info={page.seo.title ? `The title search results and the browser tab show. ${locked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.` : 'The title search results and the browser tab show.'}>
-        <DraftInput id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
+        <ProseInput id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
       </Field>
       <Field label="Description" hint={<LengthMeter kind="description" doc={doc} />}>
-        <DraftInput id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
+        <ProseInput id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
       </Field>
       {/* The page's own choice, or the site's while it has none: the picker shows both, and Use the site’s image returns to it. */}
       <div className="col seo-field-group" style={{ gap: 4 }} data-seo-field="socialImage">
