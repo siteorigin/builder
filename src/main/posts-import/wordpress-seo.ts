@@ -6,7 +6,7 @@
  */
 import { checkCanonicalUrl } from '@shared/seo';
 import { childElements, childText, type XmlElement } from './xml';
-import { decodeEntities } from './html';
+import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo } from './source';
 
 /** The most characters of a search title or description read: the plan shortens what it keeps to the project's limits, and says so. */
