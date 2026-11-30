@@ -109,7 +109,7 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type ExportNotesChoice, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
 import { siteMount } from '@shared/crawler-policy';
@@ -207,11 +207,11 @@ export async function copyFresh(from: string, to: string) {
 /**
  * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor or a file manager left beside it
  * (`brief.json~`, `.brief.json.swp`, `.#brief.json`, `#brief.json#`, `brief.json.bak`, `brief (1).json`,
- * `brief - Copy.json`, `Copy of brief.json`), which can hold notes the author has since taken out. A file named for
- * something else's brief (`client-brief.json`) is not one. Without case: on a case-insensitive disk, another spelling
+ * `Copy of brief.json`, `brief (conflicted copy).json`), which can hold notes the author has since taken out. A file
+ * named for something else's brief (`client-brief.json`) is not one. Without case: on a case-insensitive disk, another spelling
  * is the same file.
  */
-const BRIEF_COPY_RE = /^siteorigin\/(?:(?:\.?#|\.)?brief\.json(?:[~#]|\.[^/]+)?|(?:copy of )?brief(?: ?\(\d+\)| - copy(?: \(\d+\))?| copy(?: \d+)?)?\.json(?:[~#]|\.[^/]+)?)$/i;
+const BRIEF_COPY_RE = /^siteorigin\/[.#~$_]*(?:copy of )?brief(?![a-z])[^/]*\.json(?:[~#]|\.[^/]+)?$/i;
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
@@ -239,14 +239,14 @@ export function isPrivateProjectFile(root: string, p: string): boolean {
 
 /**
  * The brief and to-do list an editable export carries when its author asked for them (#2194), to hand the project on or
- * to back it up: exactly the ones the project holds, written into a copy that left both out (copyProjectSource), so no
+ * to back it up: only those asked for, exactly as the project holds them, written into a copy that left both out (copyProjectSource), so no
  * copy an editor left beside them ever goes out. Says what it wrote, for the export to say; null when the project holds
  * neither.
  */
-export async function writeExportedNotes(dest: string, state: ProjectState): Promise<string | null> {
+export async function writeExportedNotes(dest: string, state: ProjectState, asked: ExportNotesChoice): Promise<string | null> {
   const notes = [
-    { doc: state.brief, file: BRIEF_FILE, name: 'project brief' },
-    { doc: state.tasks, file: TASKS_FILE, name: 'to-do list' }
+    { doc: asked.brief ? state.brief : undefined, file: BRIEF_FILE, name: 'project brief' },
+    { doc: asked.tasks ? state.tasks : undefined, file: TASKS_FILE, name: 'to-do list' }
   ].filter((n) => !!n.doc);
   // Never through anything the copy already holds at that name.
   for (const n of notes) await fs.writeFile(join(dest, n.file), toJson(n.doc), { flag: 'wx' });

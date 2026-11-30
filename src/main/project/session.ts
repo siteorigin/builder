@@ -6406,11 +6406,11 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * The brief or to-do list whose file differs on disk from the loaded project (changed, added or removed outside the
+   * The first of `paths` (the brief, the to-do list) whose file differs on disk from the loaded project (changed, added or removed outside the
    * app, or no longer readable), or null.
    */
-  async unloadedNotes(): Promise<string | null> {
-    for (const path of [BRIEF_FILE, TASKS_FILE]) {
+  async unloadedNotes(paths: readonly string[]): Promise<string | null> {
+    for (const path of paths) {
       const held = this.docs.get(path);
       try {
         const disk = await this.diskContent(path);
