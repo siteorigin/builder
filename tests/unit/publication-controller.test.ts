@@ -165,6 +165,16 @@ async function reachable(repo: GitRepository, ref: string) {
 
 // Each preparation stages, projects and hashes the whole site: several in one test take a while on a busy machine.
 describe('preparing a publication', { timeout: 30_000 }, () => {
+  it('prepares a project with a client handover note, and leaves the note out (#2406)', async () => {
+    const dir = await project((s) => applyOperations(s, [{ type: 'handover.update', note: 'Hi Ana, start on the Classes page.' }]).state);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    const published = await reachable(repo, PUBLISH_BRANCH);
+    expect(published.paths.has('siteorigin/handover.json')).toBe(false);
+    expect(published.text).not.toContain('start on the Classes page');
+  });
+
   it('leaves a deleted draft page and its picture, saved in a version first, unreachable from the publication', async () => {
     const dir = await project();
     // A saved version of the project as it is, the draft and its picture included.

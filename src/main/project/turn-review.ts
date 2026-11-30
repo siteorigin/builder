@@ -10,6 +10,7 @@ import { displayName } from '@engine/tree';
 import { codeImports } from '@engine/code-imports';
 import { publicUrl } from '@shared/public-url';
 import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { TASKS_FILE } from '@shared/tasks';
 import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
@@ -309,6 +310,7 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
     return out.length ? out : existence('Project brief', 'Details');
   }
   if (path === TASKS_FILE) return taskChanges(a, b);
+  if (path === HANDOVER_FILE) return existence('Project', 'Handover note');
   if (path === `${DOC_DIR}/assets.json`) {
     const names = (d: Obj | null) => new Map(Object.values(isObj(d?.assets) ? d.assets : {}).flatMap((x) => (isObj(x) && typeof x.id === 'string' ? [[x.id, words(x.name) ?? x.id] as const] : [])));
     const [p, q] = [names(a), names(b)];

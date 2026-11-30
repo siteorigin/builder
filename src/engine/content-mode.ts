@@ -168,6 +168,8 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
     case 'entry.remove':
     // The project's private brief and to-do list never reach the site.
     case 'brief.update':
+    // Nor does the handover note (#2406), which a client may keep up to date for whoever comes next.
+    case 'handover.update':
     case 'task.add':
     case 'task.update':
     case 'task.setDone':

@@ -84,6 +84,8 @@ const BRIDGE = `
         (listeners[channel] ??= new Set()).add(cb);
         return () => listeners[channel].delete(cb);
       },
+      // A dropped file's path on disk: a stand-in folder for the file's name, none for a file named 'no-path'.
+      pathForFile: (file) => (file.name === 'no-path' ? '' : '/drops/' + file.name),
       menuReady: () => window.calls.push('menuReady'),
       menuReceived: (id) => window.calls.push('menuReceived:' + id),
       leaveResult() {},
@@ -489,5 +491,79 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
       const region = g.region;
       return !!region?.isConnected && region === g.document.querySelector('#status [role="status"]') && region.textContent;
     })).toBe('Starting the preview is taking longer than usual.');
+  });
+
+  /** Drag `names` (files, or text when none) over Welcome's main pane, and `drop` them where the cue then is. */
+  const drag = async (type: 'dragenter' | 'dragover' | 'dragleave' | 'drop', names: string[] | null, selector = '.welcome-main') => {
+    // Built in the page, whose DOM this file's own types (Node's) do not have.
+    const dataTransfer = await page.evaluateHandle(`(() => {
+      const dt = new DataTransfer();
+      const names = ${JSON.stringify(names)};
+      if (names) for (const name of names) dt.items.add(new File(['x'], name));
+      else dt.setData('text/plain', 'Some words');
+      return dt;
+    })()`);
+    await page.dispatchEvent(selector, type, { dataTransfer, bubbles: true, cancelable: true });
+  };
+
+  it('opens a project ZIP file dropped on Welcome as Open project… does, with a cue over the window while it is dragged (#2406)', async () => {
+    await so('packsReady');
+    await drag('dragenter', ['cafe-source.zip']);
+    await expect.poll(() => visible('.welcome-drop')).toBe(true);
+    expect(await text('.welcome-drop')).toContain('Drop to open');
+    // Over the cue itself, which stands over the side rail too, the drag goes on.
+    await drag('dragover', ['cafe-source.zip'], '.welcome-drop');
+    await drag('drop', ['cafe-source.zip'], '.welcome-drop');
+    await expect.poll(() => count('.welcome-drop')).toBe(0);
+    await expect.poll(opens).toEqual([['open', '/drops/cafe-source.zip', { dropped: true }]]);
+    // The trust prompt that follows says what the project holds, under its warning, which is as it always was.
+    await answerOpen({ ok: false, needsTrust: { dir: '/sites/cafe', name: 'Cafe', reason: 'unpacked', summary: { pages: 3, codeComponents: 0, endpoints: 1, converters: 0, headCode: 'markup', packages: 0 } } });
+    const dialog = page.getByRole('dialog').first();
+    await expect.poll(() => dialog.isVisible()).toBe(true);
+    const said = (await dialog.textContent()) ?? '';
+    expect(said).toContain('Trust and open lets this project run code on your computer to build its preview.');
+    expect(said).toContain('What’s in it');
+    expect(said).toContain('3 pages.');
+    expect(said).toContain('1 API endpoint');
+    expect(said).toContain('with no scripts');
+    expect(said).not.toContain('No code of its own');
+  });
+
+  it('opens nothing for several things dropped at once, a file with no path, or a drag of text, and says why', async () => {
+    await so('packsReady');
+    await drag('dragenter', null);
+    expect(await count('.welcome-drop')).toBe(0);
+    await drag('dragenter', ['a.zip', 'b.zip']);
+    await drag('drop', ['a.zip', 'b.zip'], '.welcome-drop');
+    await expect.poll(() => page.getByText('Drop one project at a time').count()).toBe(1);
+    await drag('dragenter', ['no-path']);
+    await drag('drop', ['no-path'], '.welcome-drop');
+    await expect.poll(() => page.getByText('That can’t be opened from here').count()).toBe(1);
+    expect(await opens()).toEqual([]);
+  });
+
+  it('takes the cue away when the drag leaves the window, and takes no drop while a project is on its way', async () => {
+    await so('packsReady');
+    await drag('dragenter', ['cafe-source.zip']);
+    await expect.poll(() => visible('.welcome-drop')).toBe(true);
+    // Left before the drag moved onto the cue: Chromium tells what it was over last, the pane under the cue.
+    await drag('dragleave', ['cafe-source.zip'], '.welcome-main');
+    await expect.poll(() => count('.welcome-drop')).toBe(0);
+    // Left from over the cue itself.
+    await drag('dragenter', ['cafe-source.zip']);
+    await expect.poll(() => visible('.welcome-drop')).toBe(true);
+    await drag('dragleave', ['cafe-source.zip'], '.welcome-drop');
+    await expect.poll(() => count('.welcome-drop')).toBe(0);
+    // An open on its way: a drop meanwhile starts no second one.
+    expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
+    await expect.poll(opens).toHaveLength(1);
+    await page.evaluate(`(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'cafe-source.zip'));
+      const welcome = document.querySelector('.welcome');
+      for (const type of ['dragenter', 'drop']) welcome.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    })()`);
+    expect(await count('.welcome-drop')).toBe(0);
+    expect(await opens()).toHaveLength(1);
   });
 });

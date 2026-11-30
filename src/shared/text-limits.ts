@@ -21,6 +21,8 @@ export const TEXT_LIMITS = {
   projectDescription: 320,
   /** The project brief's working notes. */
   projectNotes: 20000,
+  /** The client handover note (#2406): what the author leaves for whoever the project is handed to. */
+  handoverNote: 4000,
   /** A project task's title (#1927): one line saying what is left to do. */
   taskTitle: 200,
   /** A project task's note. */

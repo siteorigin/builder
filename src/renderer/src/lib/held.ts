@@ -22,6 +22,7 @@ import { notFoundLinks } from '@shared/not-found';
 import { BUSINESS_FIELDS, FOOD_FIELDS, coordinatesText, isFoodBusiness } from '@shared/site-identity';
 import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
+import { handoverNote } from '@shared/handover-note';
 import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
 import { integration, isIntegrationId, type IntegrationId } from '@shared/integrations';
@@ -322,6 +323,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
     case 'brief.update':
       // Each field of the brief is its own, read as the panel shows it: "" for one the project has not written.
       return found(Object.fromEntries(BRIEF_FIELDS.filter((k) => op[k] !== undefined).map((k) => [k, briefText(state.brief, k)])));
+    case 'handover.update':
+      return found({ note: handoverNote(state.handover) });
     case 'task.update': {
       // A task's title and note are typed, each its own field; where it leads is chosen, a gesture never held.
       if (op.target !== undefined) return null;
@@ -689,7 +692,7 @@ export function shownValue(v: unknown): string | null {
 /** What the author typed into a batch: the value its first operation writes, when that is plain text. */
 export function typedText(op: EditOperation): string | null {
   const o = op as Record<string, unknown>;
-  if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'asset.update' || op.type === 'entry.update' || op.type === 'brief.update' || op.type === 'task.update') {
+  if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'asset.update' || op.type === 'entry.update' || op.type === 'brief.update' || op.type === 'handover.update' || op.type === 'task.update') {
     const key = Object.keys(o).find((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined);
     if (key === 'font') return shownValue((o.font as { family?: unknown } | undefined)?.family);
     if (key === 'visitorText') {
@@ -757,7 +760,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
-  } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
+  } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'handover.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
   else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
@@ -803,6 +806,7 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   if (typeof o.assetId === 'string') return has(state.assets.assets, o.assetId)?.name ?? 'File';
   if (typeof o.definitionId === 'string') return has(state.components, o.definitionId)?.name ?? 'Component';
   if (op.type === 'brief.update') return 'Project brief';
+  if (op.type === 'handover.update') return 'Handover note';
   if (isTaskOp(op)) return 'Project tasks';
   if (op.type === 'collection.update') {
     const c = has(state.collections ?? {}, op.collectionId);

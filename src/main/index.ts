@@ -858,7 +858,8 @@ function registerIpc() {
   };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
-    return controller.open(dir ?? undefined, { folder: (opts as { folder?: unknown } | null | undefined)?.folder === true, replaces: replacing(opts) });
+    const o = opts as { folder?: unknown; dropped?: unknown } | null | undefined;
+    return controller.open(dir ?? undefined, { folder: o?.folder === true, replaces: replacing(opts), dropped: o?.dropped === true });
   });
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
