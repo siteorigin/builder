@@ -475,7 +475,7 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
             message:
               schema.feed === 'entries'
                 ? `"${a.prop}" fills itself from a collection's published entries; choose which with the collection, category, tag and count properties instead`
-                : `"${a.prop}" fills itself from the site's article pages; change those pages with page.update (articleDate, byline, excerpt, newsHidden) instead`
+                : `"${a.prop}" fills itself from the site's existing dated article pages, whose details are no longer changed; news is written as posts`
           }
         ],
         note

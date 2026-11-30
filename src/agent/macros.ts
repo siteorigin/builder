@@ -6,8 +6,8 @@
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { propBindingValue } from '@shared/bindings';
 import { z } from 'zod';
-import type { ComponentDefinition, Condition, GraphNode, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, SlotDef, VariantAxis } from '@shared/types';
-import { conditionHolds, conditionRef, slotChildren, stateInitial } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, SlotDef, VariantAxis } from '@shared/types';
+import { slotChildren } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
@@ -78,34 +78,8 @@ const SHOW_HEADER_DESCRIPTION = 'false hides the shared header on this page.';
 const SHOW_FOOTER_DESCRIPTION = 'false hides the shared footer on this page.';
 const STATIC_HTML_DESCRIPTION = 'Plain HTML without scripts while nothing on it needs them.';
 
-const ARTICLE_DATE_DESCRIPTION = 'YYYY-MM-DD: makes a dated announcement page, shown in News lists. Blog posts are entries of the "posts" collection, never dated pages.';
-/** Placed first on a new article unless the call places a header of its own: it shows the page's title and details. */
-const ARTICLE_HEADER = 'content.article';
-const ARTICLE_KEYS = ['articleDate', 'byline', 'excerpt', 'newsHidden'] as const;
-/** Whether a section is an Article header: the theme's, a copy of it, or a design that places one. */
-export function isArticleHeader(state: ProjectState, def: ComponentDefinition, props: Record<string, unknown> = {}, seen: Set<string> = new Set()): boolean {
-  if (def.componentId === ARTICLE_HEADER || def.provenance?.componentId === ARTICLE_HEADER) return true;
-  if (seen.has(def.id)) return false;
-  seen.add(def.id);
-  // A header placed under a condition counts while that condition holds for the props sent (or their defaults).
-  const value = (k: string) => {
-    const d = (def.properties[k] as { default?: unknown } | undefined)?.default;
-    if (!Object.hasOwn(props, k)) return d;
-    // An object sent in part keeps its default for the fields left out, as placing it does.
-    const v = props[k];
-    return def.properties[k]?.type === 'object' && v && typeof v === 'object' && !Array.isArray(v) && d && typeof d === 'object' ? { ...d, ...v } : v;
-  };
-  const present = (v: unknown) => (typeof v === 'string' ? !!v.trim() : Array.isArray(v) ? v.length > 0 : !!v);
-  const holds = (c: Condition | undefined, want: boolean) => {
-    const ref = c === undefined ? undefined : conditionRef(c);
-    // UI state reads as the value every placement starts with.
-    if (ref && '$state' in ref) return conditionHolds(c!, stateInitial(def, ref.$state), present) === want;
-    return !ref || !('$prop' in ref) || conditionHolds(c!, propBindingValue(value(ref.$prop), ref), present) === want;
-  };
-  return Object.values(def.tree?.nodes ?? {}).some(
-    (n) => n.kind === 'instance' && holds(n.when, true) && holds(n.unless, false) && Object.hasOwn(state.components, n.definitionId) && isArticleHeader(state, state.components[n.definitionId], n.props, seen)
-  );
-}
+/** A dated article's fields, which the page tool no longer takes (#2318): news is posts (see retired-articles.ts). */
+export const RETIRED_PAGE_ARGS = ['articleDate', 'byline', 'excerpt', 'newsHidden'] as const;
 
 /** Long enough for any valid route, also escaped as a browser copies it: four segments of up to 120 bytes, each
  *  escaped as three characters, and their slashes. */
@@ -132,10 +106,6 @@ export const UPSERT_ARGS = z.object({
   language: z.string().max(20).optional().describe(LANGUAGE_DESCRIPTION),
   translationOf: z.string().max(120).optional().describe(TRANSLATION_DESCRIPTION),
   structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION),
-  articleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe(ARTICLE_DATE_DESCRIPTION),
-  byline: z.string().max(80).optional().describe('Article byline.'),
-  excerpt: z.string().max(320).optional().describe('Article summary.'),
-  newsHidden: z.boolean().optional().describe('Article only: true leaves it out of News lists.'),
   addToHeaderNav: z.boolean().optional(),
   addToFooterNav: z.boolean().optional(),
   removeOtherSections: z.boolean().optional(),
@@ -437,7 +407,7 @@ export function checkProps(
         message:
           schema.feed === 'entries'
             ? `"${k}" fills itself from a collection's published entries. Leave it out; choose which with collection, category, tag and count instead.`
-            : `"${k}" fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}. Leave it out; set articleDate, byline and excerpt on the article pages instead.`
+            : `"${k}" fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}. Leave it out.`
       });
       continue;
     }
@@ -1114,8 +1084,6 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     opField.push(at);
   };
   // A language and a translation are set together, so a new version can join its translations in its own language.
-  // A dated article's details go as page.update takes them.
-  const article = Object.fromEntries(ARTICLE_KEYS.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
   const settings = {
     ...(!createOp && args.title && args.title.trim() !== page!.title ? { title: args.title.trim() } : {}),
     ...(args.navLabel !== undefined ? { navLabel: args.navLabel } : {}),
@@ -1131,8 +1099,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(args.structuredData !== undefined ? { structuredData: args.structuredData } : {}),
     ...(args.draft !== undefined ? { draft: args.draft } : {}),
     ...(args.language !== undefined ? { language: args.language.trim() } : {}),
-    ...(linkTranslationTo !== undefined ? { linkTranslationTo } : {}),
-    ...article
+    ...(linkTranslationTo !== undefined ? { linkTranslationTo } : {})
   };
   if (createOp) push(createOp);
   if (Object.keys(settings).length) push({ type: 'page.update', pageId, ...settings });
@@ -1226,9 +1193,6 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     });
   }
 
-  // A new article opens with its header, which shows the page's title, date, byline and excerpt, unless the call
-  // places one (the theme's or a copy of it) itself.
-  if (createOp && args.articleDate !== undefined && catalogueComponent(scratch.site.themeId, ARTICLE_HEADER) && !good.some((c) => isArticleHeader(scratch, c.def, c.props))) push({ type: 'node.insert', owner, index: 0, componentId: ARTICLE_HEADER });
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
   for (const [i, op] of ops.entries()) {
@@ -1452,10 +1416,6 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       language: { type: 'string', maxLength: 20, description: LANGUAGE_DESCRIPTION },
       ...(only ? {} : { translationOf: { type: 'string', maxLength: 120, description: TRANSLATION_DESCRIPTION } }),
       structuredData: structuredDataSchema(),
-      articleDate: { type: 'string', description: ARTICLE_DATE_DESCRIPTION },
-      byline: { type: 'string', maxLength: 80 },
-      excerpt: { type: 'string', maxLength: 320 },
-      newsHidden: { type: 'boolean' },
       addToHeaderNav: { type: 'boolean', description: 'true adds a header link if missing (a child page\'s goes under its parent\'s). false or omitted leaves navigation as it is.' },
       addToFooterNav: { type: 'boolean', description: 'true adds a footer link if missing. false or omitted leaves navigation as it is.' },
       removeOtherSections: { type: 'boolean', description: 'Remove existing sections (theme or project components) that are not in this list. Use it when a draft of the whole page replaces a title-only introduction or starter sample sections, or the user asks to replace the page; omit it to add to a page or to keep sections the author wrote. Hand-built layout stays.' },

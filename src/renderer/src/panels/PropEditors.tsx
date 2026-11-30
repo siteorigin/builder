@@ -12,7 +12,7 @@ import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
 import { readNumberDraft } from '../lib/number-draft';
 import type { ListPlace, TypedText } from '../lib/reveal';
-import { DisclosureMark, DraftInput, Field, FieldHome, InfoTip, missingNote, openMenus, openSection, RequiredMark, Switch, SwitchRow, useFieldHome, useLockedFields } from '../components/ui';
+import { DisclosureMark, DraftInput, Field, FieldHome, InfoTip, missingNote, openMenus, RequiredMark, Switch, SwitchRow, useFieldHome, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isSettling, refusedWithin, registerUnsent, savesInFlight } from '../lib/pending';
 import { announcementText } from '../lib/announce';
@@ -2923,17 +2923,14 @@ export function placedOnPage(ref: ElementRef | undefined): string | undefined {
   return ref && ref.owner.kind === 'page' ? ref.owner.id : undefined;
 }
 
-/**
- * Open a page's settings in the inspector, where an article's title, date, byline and excerpt are changed, at its
- * Article section: the one with its details on an article, the one with the "Dated article" switch on any other page.
- */
+/** Open a page's settings in the inspector, where its title is changed. */
 export function openPageSettings(pageId: string) {
-  const page = getState().snapshot?.state.pages[pageId];
   selectPage(pageId, null);
   setState({ rightTab: 'inspect', dockOpen: true });
-  // Once the page's settings are showing, open that section (it may have been collapsed) and bring it into view.
-  setTimeout(() => openSection(pageArticle(page) ? 'page-article' : 'page-article-off'), 120);
 }
+
+/** What a News list or Article header says of dated articles, which nothing makes or edits any more (#2318). */
+const RETIRED_ARTICLES = 'Dated articles are no longer made: write news as posts in Content, and list them with a blog section.';
 
 /** Open the Content panel, where a collection's entries are written and published, or a blog is started. */
 function openContentPanel() {
@@ -3242,10 +3239,10 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
         {page ? (
           <div className="computed-page">
             <div className="computed-page-title">{row?.title || page.title}</div>
-            <div className="computed-page-meta">{dated ? rowMeta(row.dateLabel, row.byline) : 'Not a dated article, so only its title shows. Turn on Dated article in its page settings to show a date too.'}</div>
+            <div className="computed-page-meta">{dated ? rowMeta(row.dateLabel, row.byline) : 'Not a dated article, so only its title shows.'}</div>
             {dated && row.excerpt?.trim() && <div className="computed-page-excerpt">{row.excerpt}</div>}
             <button type="button" className="btn btn-sm" onClick={() => openPageSettings(page.id)}>
-              {dated ? 'Edit in page settings' : 'Open page settings'}
+              Open page settings
             </button>
           </div>
         ) : (
@@ -3261,18 +3258,19 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
   // Why no article shows, from what keeps each one out (a draft, hidden from news lists, this page itself), and the
   // one step that would show one, when a single step would.
   const openPages: ComputedEmpty['action'] = { label: 'Open Pages', run: () => setState({ leftTab: 'pages' }) };
+  const openPosts: ComputedEmpty['action'] = { label: 'Open Content', run: openContentPanel };
   const newsEmpty = (): ComputedEmpty => {
     const articles = Object.values(state.pages).filter((p) => pageArticle(p));
-    if (!articles.length) return { text: 'This site has no dated articles yet. Add one in Pages with Add page → Dated article.', action: openPages };
+    if (!articles.length) return { text: `This site has no dated articles. ${RETIRED_ARTICLES}`, action: openPosts };
     const others = articles.filter((p) => p.id !== pageId);
-    if (!others.length) return { text: 'The only dated article is this page, and a news list leaves its own page out. Add another in Pages.', action: openPages };
+    if (!others.length) return { text: `The only dated article is this page, and a news list leaves its own page out. ${RETIRED_ARTICLES}`, action: openPosts };
     const draft = (p: PageDoc) => p.draft === true && p.id !== state.site.homePageId;
     const hidden = (p: PageDoc) => pageArticle(p)!.hidden === true;
     const one = others.length === 1;
     // “Other” only when this page is an article too.
     const other = others.length < articles.length ? ' other' : '';
     if (others.every((p) => draft(p) && !hidden(p))) return { text: `${one ? `The one${other} dated article is a draft. Publish it` : `All ${others.length}${other} dated articles are drafts. Publish one`} to show it here.`, action: one ? { label: 'Open page settings', run: () => openPageSettings(others[0].id) } : openPages };
-    if (others.every((p) => hidden(p) && !draft(p))) return { text: `${one ? `The one${other} dated article is hidden from news lists. Show it` : `All ${others.length}${other} dated articles are hidden from news lists. Show one`} in its page settings.`, action: one ? { label: 'Open page settings', run: () => openPageSettings(others[0].id) } : openPages };
+    if (others.every((p) => hidden(p) && !draft(p))) return { text: `${one ? `The one${other} dated article is hidden from news lists.` : `All ${others.length}${other} dated articles are hidden from news lists.`} ${RETIRED_ARTICLES}`, action: openPosts };
     return { text: 'No dated article can show here: drafts, articles hidden from news lists and this page itself are left out.', action: openPages };
   };
   const rows: ComputedRow[] = raw.map((r) => ({ id: r.id, title: r.title, meta: rowMeta(r.dateLabel, r.byline), open: () => openPageSettings(r.id) }));

@@ -1,4 +1,5 @@
 import type { PaletteScheme } from '@shared/color-scheme';
+import { retiredArticleProblem } from './retired-articles';
 import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
@@ -578,17 +579,17 @@ Answer in a few plain sentences, without headings. The site is ${JSON.stringify(
 const blogOf = (state: ProjectState) => (Object.hasOwn(state.collections ?? {}, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID] : undefined);
 
 /**
- * Where the author writes a blog post themselves (#1423): in the blog, the ready-made "posts" collection under Content,
- * never as pages made with the Article starter, which no Posts workspace, category or feed reaches. The steps are said
- * in words: an answer with arrows and no located field is sent back as made-up Inspector labels.
+ * Where the author writes a blog post, a news item or an announcement themselves (#1423, #2318): in the blog, the
+ * ready-made "posts" collection under Content, never as a page: dated article pages are no longer made. The steps are
+ * said in words: an answer with arrows and no located field is sent back as made-up Inspector labels.
  */
 function blogWhere(state: ProjectState): string {
-  const never = 'never as pages made with the Article starter';
+  const never = 'never as pages (dated article pages are no longer made)';
   const blog = blogOf(state);
-  if (!blog) return `\n- The site has no blog yet: the author starts one by opening Content in the left rail and choosing Blog posts (with Add a collection… once it lists another), then writes each post with New post, ${never}. Say these steps in words, without arrows.`;
+  if (!blog) return `\n- News, announcements and blog posts are posts, and the site has no blog yet: the author starts one by opening Content in the left rail and choosing Blog posts (with Add a collection… once it lists another), then writes each post with New post, ${never}. Say these steps in words, without arrows.`;
   const name = JSON.stringify(blog.settings.name?.trim() || 'Posts');
-  if (isSyncedCollection(blog.settings)) return `\n- The site's blog, ${name}, is synced from an external source: its posts are written there and arrive with the next sync, ${never}.`;
-  return `\n- A blog post is an entry of the site's blog: the author writes one by opening Content in the left rail, then ${name} and New ${(blog.settings.singularName?.trim() || 'post').toLowerCase()}, ${never}. Say these steps in words, without arrows.`;
+  if (isSyncedCollection(blog.settings)) return `\n- News, announcements and blog posts are posts of the site's blog, ${name}, which is synced from an external source: its posts are written there and arrive with the next sync, ${never}.`;
+  return `\n- A blog post, news item or announcement is an entry of the site's blog: the author writes one by opening Content in the left rail, then ${name} and New ${(blog.settings.singularName?.trim() || 'post').toLowerCase()}, ${never}. Say these steps in words, without arrows.`;
 }
 
 /**
@@ -858,21 +859,22 @@ function layoutGuidance(run: RunTools): string {
 }
 
 /**
- * What a site or page run is told about a blog (#1423): the ready-made "posts" collection, its posts written as entries,
- * never a /blog/ page with dated article pages under it, which the Posts workspace, categories and the feed never reach.
- * A run that cannot make the blog or write its posts asks to widen first; a small site run not asked for one hears nothing.
+ * What a site or page run is told about a blog (#1423) and news (#2318): the ready-made "posts" collection, its posts
+ * (blog posts, news items, announcements) written as entries, never a /blog/ page or dated article pages, which the
+ * Posts workspace, categories and the feed never reach. A run that cannot make the blog or write its posts asks to
+ * widen first; a small site run not asked for one hears nothing.
  */
 function blogGuidance(state: ProjectState, run: RunTools): string {
   const blog = blogOf(state);
   const has = !!blog;
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  const never = 'never pages (no /blog/ page, no dated article pages for its posts)';
+  const never = 'never pages (no /blog/ or /news/ page, no dated article pages: those are no longer made)';
   // A blog synced from an external source is written there: no tool here writes it, and widening makes none.
-  if (blog && isSyncedCollection(blog.settings)) return `\n- The blog, the "posts" collection, is synced from an external source (readOnly), so its posts are written there, ${never}: say so rather than writing one here.`;
-  if (has && offered('upsert_collection_entry')) return `\n- A blog post is an entry of the blog, the "posts" collection, ${never}: write each one with upsert_collection_entry.`;
+  if (blog && isSyncedCollection(blog.settings)) return `\n- News, announcements and blog posts are posts of the blog, the "posts" collection, which is synced from an external source (readOnly), so its posts are written there, ${never}: say so rather than writing one here.`;
+  if (has && offered('upsert_collection_entry')) return `\n- A blog post, news item or announcement to publish is an entry of the blog, the "posts" collection, ${never}: write each one with upsert_collection_entry. (A notice shown on every page is the header's, not a post.)`;
   if (!has && offered('define_collection'))
-    return `\n- A blog, or posts for one, is the ready-made "posts" collection, ${never}: define_collection { action: "create", collectionId: "posts" } with nothing else makes it, with its index at /blog/, categories, tags and the RSS feed (when a page already has /blog/, ask the user first). Then write each post with upsert_collection_entry, and link to the blog with { "type": "collection", "target": "posts" }.`;
-  if (run.mode === 'page') return `\n- A blog, or posts for one, is the ${has ? '' : 'ready-made '}"posts" collection, ${never}: ask with request_clarification (widenScope: true) before ${has ? 'writing its posts' : 'starting it'}.`;
+    return `\n- A blog, news, announcements, or posts for one, are the ready-made "posts" collection, ${never}: define_collection { action: "create", collectionId: "posts" } with nothing else makes it, with its index at /blog/, categories, tags and the RSS feed (when a page already has /blog/, ask the user first). Then write each post with upsert_collection_entry, and link to the blog with { "type": "collection", "target": "posts" }.`;
+  if (run.mode === 'page') return `\n- A blog, news, announcements, or posts for one, are the ${has ? '' : 'ready-made '}"posts" collection, ${never}: ask with request_clarification (widenScope: true) before ${has ? 'writing its posts' : 'starting it'}.`;
   return '';
 }
 
@@ -3190,6 +3192,9 @@ export class Orchestrator {
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
+        // Dated article pages and the sections that show them are no longer made (#2318): news is posts.
+        const retired = retiredArticleProblem(session.state, operations);
+        if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
         // A collaborator's request changes only what that collaborator could change by hand, checked as its own edits
         // are, and first: its limits on copies hold before anything below copies the project to check the batch.
         if (delegation) {
