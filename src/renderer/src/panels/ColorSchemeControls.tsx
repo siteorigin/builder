@@ -3,7 +3,8 @@ import { CircleCheck, CircleHelp, Moon, RefreshCw, Sun, TriangleAlert } from 'lu
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
 import { colorSchemeMode, type PaletteScheme } from '@shared/color-scheme';
 import { isFailing } from '@shared/contrast';
-import { commitOps, toast, undoAction } from '../store';
+import { commitOps, getState, toast, undoAction } from '../store';
+import { measuringScheme } from '../lib/measuring-frame';
 import { ChoiceField } from '../components/ui';
 import type { ContrastModel } from './ContrastNotes';
 
@@ -92,7 +93,10 @@ export function ColorSchemeControls({
         next === 'single'
           ? 'The site has one palette again. Its dark colors are kept for when you turn them back on.'
           : first
-            ? 'Dark colors made from your light colors. Choose Dark colors to see and change them.'
+            ? // Previewing dark already (chosen before, or on System on a dark computer), the rows show them at once.
+              measuringScheme(undefined, true, getState().previewScheme, window.matchMedia('(prefers-color-scheme: dark)').matches) === 'dark'
+              ? 'Dark colors made from your light colors.'
+              : 'Dark colors made from your light colors. Choose Dark colors to see and change them.'
             : mode === 'single'
               ? 'Dark colors are back on.'
               : next === 'toggle'

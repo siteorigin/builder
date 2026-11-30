@@ -24,6 +24,8 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
 import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
+import { measuringScheme } from '../lib/measuring-frame';
+import { useDeviceDark } from '../lib/appearance';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
 import { SiteImageField } from './PropEditors';
@@ -1210,10 +1212,12 @@ export function SiteStyles() {
   const [pendingScale, setPendingScale] = useState<{ choice: string; opening: string; revision?: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const uid = useId();
-  // On a site with a dark palette, Colors shows and edits one palette at a time; the canvas previews the same one.
-  const [paletteChoice, setPaletteChoice] = useState<PaletteScheme>('light');
+  // On a site with a dark palette, Colors shows and edits one palette at a time: the one the canvas previews, however
+  // it was chosen (here, the toolbar's Preview colors, the site's own Light/Dark switch), and on System this computer's.
+  const previewScheme = useStore((s) => s.previewScheme);
+  const deviceDark = useDeviceDark();
   const dual = hasDarkPalette(snap?.state.tokens);
-  const palette: PaletteScheme = dual ? paletteChoice : 'light';
+  const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
   const darkTokens = useMemo(() => (snap ? effectiveTokens(snap.state, 'dark') : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownTokens = palette === 'dark' ? darkTokens : tokens;
   // Which paired colours the theme sets against each other, and whether they are readable as they stand, in the
@@ -1226,10 +1230,7 @@ export function SiteStyles() {
   useEffect(() => {
     const onShow = (e: Event) => {
       const { scheme, token } = (e as CustomEvent<ShowColors>).detail ?? { scheme: 'light' };
-      if (hasDarkPalette(getState().snapshot?.state.tokens)) {
-        setPaletteChoice(scheme);
-        setState({ previewScheme: scheme });
-      }
+      if (hasDarkPalette(getState().snapshot?.state.tokens)) setState({ previewScheme: scheme });
       openSection('tok-color', token ? { focus: `[data-token-id="${CSS.escape(token)}"] :is(.ss-disclose, input.ss-hex)` } : {});
     };
     window.addEventListener(SHOW_COLORS_EVENT, onShow);
@@ -1336,10 +1337,7 @@ export function SiteStyles() {
       : set(id, value, by);
   const relinkShown = (id: string, value: unknown) => (palette === 'dark' ? applyOps([{ type: 'token.set', tokenId: id, value, scheme: 'dark' }], `Change ${byId(id)?.label ?? id} (dark colors)`) : relink(id, value));
   /** Show and edit one palette, and preview it on the canvas. */
-  const choosePalette = (p: PaletteScheme) => {
-    setPaletteChoice(p);
-    setState({ previewScheme: p });
-  };
+  const choosePalette = (p: PaletteScheme) => setState({ previewScheme: p });
   const fontStack = (id: string) => resolvedText(tokens, id);
   const colors = group('color');
   const colorIds = colors.map((t) => t.id);

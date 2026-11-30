@@ -52,6 +52,19 @@ const watchDrawnScheme = (changed: () => void) => {
 /** The scheme the editor is drawn in, kept current: System resolved to this computer's setting, as it changes too. */
 export const useEditorScheme = () => useSyncExternalStore(watchDrawnScheme, drawnScheme);
 
+/**
+ * Whether this computer asks for dark, kept current: the setting a website previewed on System follows, whatever
+ * Appearance the editor is drawn in (Electron itself always follows this computer).
+ */
+const deviceQuery = () => window.matchMedia('(prefers-color-scheme: dark)');
+const deviceDark = () => deviceQuery().matches;
+const watchDeviceScheme = (changed: () => void) => {
+  const query = deviceQuery();
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+};
+export const useDeviceDark = () => useSyncExternalStore(watchDeviceScheme, deviceDark);
+
 let switching = false;
 /**
  * Saves the scheme the editor is not drawn in as its Appearance (Light or Dark, never System). Main tells the editor
