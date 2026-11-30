@@ -1,9 +1,8 @@
-import { createContext, useContext, type ComponentProps } from 'react';
+import { createContext, useContext } from 'react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { directionIn, pageDirection, pageLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
 import { isShellPart } from '@shared/page-shell';
 import { shellMarkOf } from '@shared/shell-languages';
-import { DraftInput } from '../components/ui';
 
 /** The language the content being edited is written in, and the way it runs. */
 export interface ContentLanguage {
@@ -21,12 +20,6 @@ export const ContentLanguageContext = createContext<ContentLanguage | null>(null
 /** The lang and dir for a prose field: the content's, or nothing outside a ContentLanguageContext. */
 export function useProse(): Partial<ContentLanguage> {
   return useContext(ContentLanguageContext) ?? {};
-}
-
-/** A field for prose (a text's words, a label, a title): typed in the content's language, running its way. */
-export function ProseInput(props: ComponentProps<typeof DraftInput>) {
-  const prose = useProse();
-  return <DraftInput {...props} lang={prose.lang} dir={prose.dir} />;
 }
 
 /**

@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     expect(await marks(words)).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
   });
 
-  it('runs a text property the way its own text starts, and keeps a link’s address left to right', async () => {
+  it('runs a text property the way its own text starts, and keeps an anchor left to right', async () => {
     const panel = await show(at(hero));
     const heading = panel.getByLabel('Heading', { exact: true });
     expect(await heading.getAttribute('lang')).toBe('ar');
@@ -147,8 +147,9 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     expect(await heading.evaluate((e) => e.matches(':dir(rtl)'))).toBe(true);
     await heading.fill('https://example.com/');
     expect(await heading.evaluate((e) => e.matches(':dir(ltr)'))).toBe(true);
-    // Addresses and anchors are never the page's prose.
-    const technical = await panel.locator('.insp-link-address, input[placeholder="e.g. services"], input[placeholder="e.g. pricing"]').all();
+    // Anchors and names are never the page's prose.
+    await panel.getByRole('button', { name: /^Advanced/ }).click();
+    const technical = await panel.locator('.insp-link-address, input[placeholder="e.g. pricing"]').all();
     expect(technical.length).toBeGreaterThan(0);
     for (const field of technical) {
       expect(await field.getAttribute('dir')).toBeNull();

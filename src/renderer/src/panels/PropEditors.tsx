@@ -31,7 +31,7 @@ import { AssetOrderControls, shortName, useAssetSeries } from '../components/Ass
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
-import { ProseInput, useProse } from '../lib/content-language';
+import { useProse } from '../lib/content-language';
 import { LINK_REL_LABELS, LinkRelControls } from '../components/LinkRelControls';
 import { canonicalRels, withRels } from '@shared/link-rel';
 import { pageIds, planSectionPick, sharedPageIds } from '@generator/checks';
@@ -1364,7 +1364,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
             )
           }
         >
-          <ProseInput
+          <DraftInput prose
             id={altId}
             multiline
             rows={2}

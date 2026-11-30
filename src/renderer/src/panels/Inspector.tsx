@@ -69,7 +69,7 @@ import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
-import { ContentLanguageContext, ProseInput, contentLanguageOf } from '../lib/content-language';
+import { ContentLanguageContext, contentLanguageOf } from '../lib/content-language';
 import type { EditOperation } from '@shared/ops';
 import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
@@ -714,7 +714,7 @@ function CopyTextField({ state, owner, node }: { state: ProjectState; owner: Own
           </Field>
         ) : (
           <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-            <ProseInput multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
+            <DraftInput prose multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
           </Field>
         )}
       </FieldHome>
@@ -2392,7 +2392,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
                 </Field>
               ) : (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                  <ProseInput multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
+                  <DraftInput prose multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
                 </Field>
               )}
             </div>
@@ -2412,7 +2412,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
             ) : (
               <div data-field="label">
                 <Field label="Label">
-                  <ProseInput value={String(node.label)} onCommit={(v) => content('label', v)} />
+                  <DraftInput prose value={String(node.label)} onCommit={(v) => content('label', v)} />
                 </Field>
               </div>
             )}
@@ -2730,7 +2730,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
               </Field>
             ) : (
               <Field label="Text" hint={hint}>
-                <ProseInput multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
+                <DraftInput prose multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
               </Field>
             )}
           </div>
@@ -2739,7 +2739,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <ProseInput value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput prose value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
             </Field>
           </div>
         );
@@ -3460,10 +3460,10 @@ function ArticleSettings({ page, draft, upd }: { page: PageDoc; draft: boolean; 
         <>
           <ArticleDateField date={article.date} upd={upd} />
           <Field label="Byline">
-            <ProseInput limit={TEXT_LIMITS.byline} keep={`page:${page.id}:byline`} keepWhile={articleAlive(page.id)} placeholder="By Ana Ruiz" value={typeof article.byline === 'string' ? article.byline : ''} onCommit={(v) => upd({ byline: v }, 'Change byline')} />
+            <DraftInput prose limit={TEXT_LIMITS.byline} keep={`page:${page.id}:byline`} keepWhile={articleAlive(page.id)} placeholder="By Ana Ruiz" value={typeof article.byline === 'string' ? article.byline : ''} onCommit={(v) => upd({ byline: v }, 'Change byline')} />
           </Field>
           <Field label="Excerpt">
-            <ProseInput multiline placeholder="For News lists and the article header" limit={TEXT_LIMITS.excerpt} keep={`page:${page.id}:excerpt`} keepWhile={articleAlive(page.id)} value={typeof article.excerpt === 'string' ? article.excerpt : ''} onCommit={(v) => upd({ excerpt: v }, 'Change excerpt')} />
+            <DraftInput prose multiline placeholder="For News lists and the article header" limit={TEXT_LIMITS.excerpt} keep={`page:${page.id}:excerpt`} keepWhile={articleAlive(page.id)} value={typeof article.excerpt === 'string' ? article.excerpt : ''} onCommit={(v) => upd({ excerpt: v }, 'Change excerpt')} />
           </Field>
           <SwitchRow
             checked={article.hidden !== true}
@@ -3699,7 +3699,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
           <Field label="Title" error={titleError}>
             {/* An empty title is refused as Address refuses an address: the field stays empty with the reason beside
                 it until a title is typed (or Escape brings the saved one back). */}
-            <ProseInput
+            <DraftInput prose
               value={page.title}
               limit={TEXT_LIMITS.pageTitle}
               keep={`page:${page.id}:title`}
