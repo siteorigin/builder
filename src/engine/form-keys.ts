@@ -42,8 +42,9 @@ export function settleFormKeys(before: readonly FormField[], after: ListItem[], 
   });
   for (const i of fresh) {
     const taken = new Set(out.flatMap((f, j) => (j === i || (fresh.includes(j) && !formNameDecides(sent(f))) ? [] : [formFieldKey(sent(f), j)])));
-    // A long label makes a key of its first words, short enough to stay a valid name once numbered.
-    const base = formKeyFrom(String(sent(out[i]).label ?? '').slice(0, KEY_LENGTH)) || 'field';
+    // A long label makes a key of its first words, short enough to stay a valid name once numbered: cut between
+    // characters, composed first so an accent typed as a separate mark stays on its letter.
+    const base = formKeyFrom([...String(sent(out[i]).label ?? '').normalize('NFC')].slice(0, KEY_LENGTH).join('')) || 'field';
     let key = base;
     for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
     out[i].name = key;
@@ -51,7 +52,7 @@ export function settleFormKeys(before: readonly FormField[], after: ListItem[], 
   return out;
 }
 
-/** The longest label text a generated key is made from. */
+/** The most characters of label text a generated key is made from. */
 const KEY_LENGTH = 60;
 
 /** The name and label a field without its own has: the list schema's field defaults. */
