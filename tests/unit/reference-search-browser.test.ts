@@ -86,7 +86,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-function site(posts: number): ProjectState {
+function site(posts: number, link = false): ProjectState {
   const ops: EditOperation[] = [
     { type: "collection.create", collectionId: "posts" },
   ];
@@ -109,6 +109,9 @@ function site(posts: number): ProjectState {
       singularName: "Trial",
       fields: {
         writeup: { type: "reference", label: "Write-up", collection: "posts" },
+        ...(link
+          ? { more: { type: "link", label: "Read more", default: { type: "none", target: "" } } }
+          : {}),
       },
     },
     {
@@ -201,6 +204,52 @@ describe.skipIf(!browserInstalled)(
       await find.fill("drip");
       await page.getByRole("radio").first().click();
       expect(await sets()).toEqual([["writeup", "en_p7"]]);
+    });
+
+    describe("a link field going to another entry (#2326)", () => {
+      /** The site with a Read more link on the trial, saved as `value`. */
+      const linked = (value: unknown) => {
+        const s = site(8, true);
+        s.collections.trials.entries.en_trial.values = { ...s.collections.trials.entries.en_trial.values, more: value };
+        return s;
+      };
+      const field = () => page.locator('[data-entry-value="more"]');
+      const kind = () => field().getByRole("combobox", { name: /link type/i });
+      const entry = () => field().getByRole("combobox", { name: /entry/i }).last();
+
+      it("shows an imported entry link as that entry, with its new tab, and keeps its address's query when the tab changes", async () => {
+        await mount(linked({ type: "entry", target: "en_p7", query: "?mode=briefing", newTab: true }));
+        expect(await kind().inputValue()).toBe("entry");
+        expect(await entry().inputValue()).toBe("en_p7");
+        expect(await entry().locator("option:checked").textContent()).toContain("Why drip lines fail in August");
+        // Never read as a phone number.
+        expect(await field().getByPlaceholder("+1 555 0100").count()).toBe(0);
+        const tab = field().getByRole("switch", { name: "Open in a new tab" });
+        expect(await tab.getAttribute("aria-checked")).toBe("true");
+        await tab.click();
+        expect(await sets()).toEqual([["more", { type: "entry", target: "en_p7", query: "?mode=briefing", newTab: false }]]);
+      });
+
+      it("goes to another entry, leaving the old one's query behind", async () => {
+        await mount(linked({ type: "entry", target: "en_p7", query: "?mode=briefing" }));
+        await entry().selectOption("en_p2");
+        expect(await sets()).toEqual([["more", { type: "entry", target: "en_p2" }]]);
+      });
+
+      it("is offered as a kind of link, and waits for an entry to be chosen", async () => {
+        await mount(linked({ type: "none", target: "" }));
+        await kind().selectOption("entry");
+        expect(await sets()).toEqual([]);
+        await entry().selectOption("en_p5");
+        expect(await sets()).toEqual([["more", { type: "entry", target: "en_p5" }]]);
+      });
+
+      it("says when the entry it goes to is gone", async () => {
+        await mount(linked({ type: "entry", target: "en_gone" }));
+        expect(await kind().inputValue()).toBe("entry");
+        expect(await entry().locator("option:checked").textContent()).toBe("Missing entry");
+        await field().getByText("This entry is no longer in the project").waitFor();
+      });
     });
   },
 );
