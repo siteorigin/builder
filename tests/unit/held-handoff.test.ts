@@ -1435,3 +1435,65 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     expect(onDisk(dir, home).seo.description).toBe('Second');
   });
 });
+
+describe('Rapid typed edits of different fields in one window (#2177)', () => {
+  it('saves every field when several commits from the same revision race, and holds nothing', async () => {
+    const { session } = await setup([]);
+    const pages = Object.keys(session.state.pages);
+    // Tabbing down a form: each field commits from the revision the window had when typing began, none waiting for the last.
+    const base = store.getState().snapshot;
+    const toastsBefore = store.getState().toasts.length;
+    const edits = pages.flatMap((id, i) => [
+      { op: { type: 'page.update', pageId: id, description: `Description ${i}` } as EditOperation, text: `Description ${i}` },
+      { op: browserTitle(id, `Title ${i}`), text: `Title ${i}` }
+    ]);
+    // More commits than one retry per earlier commit allows for.
+    expect(edits).toHaveLength(6);
+    await Promise.all(edits.map((e) => typeAndCommit(e.op, 'Edit field', e.text, base)));
+    expect(store.getState().heldEdits).toEqual([]);
+    pages.forEach((id, i) => expect(session.state.pages[id].seo).toMatchObject({ description: `Description ${i}`, title: `Title ${i}` }));
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('saves every cell of a new row tabbed across while the first cell’s save is still answering', async () => {
+    const { session, about } = await setup([]);
+    const owner = { kind: 'page' as const, id: about };
+    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const nodeId = (inserted as { results: Array<{ nodeId: string }> }).results[0].nodeId;
+    const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
+    const read = () => (session.state.pages[about].nodes[nodeId] as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    while (read().columns.length < 7) await session.apply({ operations: [table({ action: 'insertColumn' })] }, { label: 'Add column', source: 'user' });
+    await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
+    const row = read().rows.at(-1)!.id;
+    const columns = read().columns.map((c) => c.id);
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    const toastsBefore = store.getState().toasts.length;
+    const seen: Held[] = [];
+    const off = store.useStore.subscribe((st) => seen.push(...st.heldEdits));
+    // The window hears of the first cell's save (the row now has a name) before main's answer to it arrives.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) {
+        first = false;
+        store.setState({ snapshot: snapshot() });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return r;
+    };
+    try {
+      await Promise.all(columns.map((c, i) => typeAndCommit(table({ action: 'setCell', rowId: row, columnId: c, value: `Cell ${i + 1}` }), 'Edit cell', `Cell ${i + 1}`, base)));
+    } finally {
+      bridge.apply = was;
+      off();
+    }
+    expect(seen).toEqual([]);
+    expect(store.getState().heldEdits).toEqual([]);
+    const cells = read().rows.find((r) => r.id === row)!.cells;
+    expect(columns.map((c) => JSON.stringify(cells[c]))).toEqual(columns.map((_, i) => JSON.stringify([{ text: `Cell ${i + 1}` }])));
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+});

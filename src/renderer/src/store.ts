@@ -1470,7 +1470,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   try {
     let r: ApplyResult;
     if (guard && typed) {
-      const kept = await writeTyped(guard, typed, operations, label, coalesceKey, expectedRevision);
+      const kept = await inTurn(guard.base.workspaceKey, () => writeTyped(guard, typed, operations, label, coalesceKey, expectedRevision));
       if (kept.held) {
         landed(kept.outcome);
         return null;
@@ -1555,6 +1555,35 @@ function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | nul
   return held && held.id === null ? { ok: true } : { ok: false, message: note };
 }
 
+/** Said of a typed edit main still refused as stale after it was checked and sent again: never the engine's revisions. */
+/** How many times a typed edit refused as stale is checked and sent again before it is held. */
+const STALE_TRIES = 3;
+const STALE_NOTE = 'The project kept changing while this edit was saving. Try again.';
+/** A refusal's words for the author: a stale revision is said plainly, anything else as main put it. */
+const refusalNote = (error: { code: string; message?: string } | undefined, otherwise: string) => (error?.code === 'STALE_REVISION' ? STALE_NOTE : (error?.message ?? otherwise));
+
+/** Each opening's typed saves still to finish: the last one's settling, which the next one waits for (see inTurn). */
+const typedTurns = new Map<string, Promise<unknown>>();
+/**
+ * Run an opening's typed saves one at a time, in the order they were committed (#2177). Fields left one after another
+ * (tabbing down a form, across a table's cells) would otherwise all be sent on the revision the window had when the
+ * first was left, so each save refuses the rest as stale; in turn, each is checked and sent once the last has landed
+ * and recorded what it saved (ownSaves). The first starts at once; one that fails never stops the next.
+ */
+function inTurn<T>(opening: string, job: () => Promise<T>): Promise<T> {
+  const ahead = typedTurns.get(opening);
+  const run = ahead ? ahead.then(job) : job();
+  const settled = run.then(
+    () => undefined,
+    () => undefined
+  );
+  typedTurns.set(opening, settled);
+  void settled.then(() => {
+    if (typedTurns.get(opening) === settled) typedTurns.delete(opening);
+  });
+  return run;
+}
+
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
 
@@ -1630,7 +1659,9 @@ async function writeTyped(
     const code = r.error?.code;
     // Built on a revision of the caller's: its refusal is the caller's to answer.
     if (expected !== undefined || (code !== 'STALE_REVISION' && code !== 'CONFLICT')) return { held: false, result: r };
-    if (tries < 2 && (code === 'STALE_REVISION' || r.error?.recoverable)) {
+    // This window's copy is behind (an earlier save of its own it has not heard of yet, a switch flipped meanwhile, a
+    // file saved outside the app): read the project's own, check the fields on it again, and send on its revision.
+    if (tries < STALE_TRIES && (code === 'STALE_REVISION' || r.error?.recoverable)) {
       // Saved outside the app since the app last read it: read it now, then check again.
       if (code === 'CONFLICT') await api.project.reloadFromDisk().catch(() => undefined);
       try {
@@ -1645,8 +1676,9 @@ async function writeTyped(
     // stopped part way through a save reopening finishes (kept to copy).
     const save = saveKind(r.error);
     if (save === 'blocked' || save === 'unfinished') return hold({ phase: 'failed', note: heldNote(r.error, save), save });
-    // Still refused (a file in conflict, one that cannot be read): kept, with why, so nothing typed is lost.
-    return hold({ phase: 'failed', note: r.error?.message });
+    // Still refused (a file in conflict, one that cannot be read, a project that kept changing): kept, with why, so
+    // nothing typed is lost.
+    return hold({ phase: 'failed', note: refusalNote(r.error, 'That change could not be saved.') });
   }
 }
 
@@ -1820,7 +1852,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
       return toast(r.error!.message, 'error');
     }
     if (save) return settle({ phase: 'failed', note: heldNote(r.error, save), save }, outcome('held'));
-    return settle({ phase: 'failed', note: r.error?.message ?? 'That change could not be applied.' }, outcome('held'));
+    return settle({ phase: 'failed', note: refusalNote(r.error, 'That change could not be applied.') }, outcome('held'));
   }
 }
 
@@ -2062,7 +2094,7 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };
-      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: r.error?.message ?? 'That change could not be applied.' };
+      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: refusalNote(r.error, 'That change could not be applied.') };
     }
     try {
       snap = await api.project.snapshot();
