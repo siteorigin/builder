@@ -104,15 +104,17 @@ export interface SourceSyncGrant {
   provenance: Record<string, EntrySource>;
 }
 
-/** Why a sync's batch asks for more than its grant allows, or null: library images, and its own collection's entries. */
+/** Why a sync's batch asks for more than its grant allows, or null: library images, and its own collection's entries and their order. */
 export function sourceSyncRefusal(ops: readonly EditOperation[], grant: SourceSyncGrant): string | null {
   for (const op of ops) {
     if (op.type === 'asset.add') {
       if (op.asset.kind !== 'image') return 'A sync adds only pictures to the library.';
       continue;
     }
-    if (op.type !== 'entry.create' && op.type !== 'entry.update' && op.type !== 'entry.remove') return `A sync cannot ${op.type}.`;
+    if (op.type !== 'entry.create' && op.type !== 'entry.update' && op.type !== 'entry.remove' && op.type !== 'entry.reorder') return `A sync cannot ${op.type}.`;
     if (op.collectionId !== grant.collectionId) return 'A sync writes only the collection its source syncs into.';
+    // The order the source gave its records, never none: the collection lists them as the source does.
+    if (op.type === 'entry.reorder' && op.entryIds === null) return 'A sync orders its entries as its source does.';
     if (op.type === 'entry.create' && (op.entryId === undefined || !Object.hasOwn(grant.provenance, op.entryId))) return 'A sync names every entry it adds, and where it came from.';
     // Nothing outside its collection: no link elsewhere pointed at another entry, no old address claimed.
     if (op.type === 'entry.create' && op.redirectFrom !== undefined) return 'A sync keeps no old address for an entry.';

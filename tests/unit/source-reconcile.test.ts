@@ -12,6 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
 import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
+import { orderedEntries } from '@shared/collections';
 import { recordHash } from '../../src/main/sources/hash';
 import type { NormalizedRecord } from '../../src/main/sources/protocol';
 
@@ -58,8 +59,11 @@ describe('planning a sync', () => {
     const one = team.entries[syncedEntryId('people', '1', () => false)];
     expect(one).toMatchObject({ title: 'Person 1', draft: false, values: { role: 'Maker' }, source: { sourceId: 'people', externalId: '1', syncedAt: AT, contentHash: recordHash(rec('1')) } });
     expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
-    // The same records, planned again from the same project, plan the same.
-    expect(planSourceSync(s, s.sources!.people, [rec('1'), rec('2')], AT)).toEqual(plan);
+    // The same records, planned again from the same project, plan the same, in whatever order they come: only the
+    // collection's order follows the source's.
+    const swapped = planSourceSync(s, s.sources!.people, [rec('1'), rec('2')], AT);
+    expect({ ...swapped, order: null }).toEqual({ ...plan, order: null });
+    expect(swapped.order).toEqual([...plan.order!].reverse());
   });
 
   it('updates a changed record in place, leaves an unchanged one as it is, and clears what a record no longer says', () => {
@@ -168,6 +172,39 @@ describe('planning a sync', () => {
     const two = syncedEntryId('people', '2', () => false);
     const kept = applyOperations(s, [{ type: 'redirect.add', from: '/old-ben/', entryId: two }]).state;
     expect(() => sync(kept, [rec('1')], LATER)).toThrow(/The old address \/old-ben\/ goes to “Person 2”/);
+  });
+});
+
+describe('the order of a synced collection (#2245)', () => {
+  const titles = (s: ProjectState) => orderedEntries(s.collections.team).map((e) => e.title);
+  const undated = (id: string, title: string) => rec(id, { title, publishedAt: '2026-01-01' });
+
+  it('lists the entries in the order the source gave its records, whatever their IDs sort as', () => {
+    const records = [undated('skagerak', 'Skagerak'), undated('vatten', 'Vatten'), undated('tromso', 'Tromsø'), undated('kattegat', 'Kattegat')];
+    const { next } = sync(project(), records);
+    expect(titles(next)).toEqual(['Skagerak', 'Vatten', 'Tromsø', 'Kattegat']);
+    expect(validateState(next).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
+  });
+
+  it('follows the source when it reorders its records, with nothing else changed, and plans nothing once it matches', () => {
+    const first = sync(project(), [undated('a', 'A'), undated('b', 'B'), undated('c', 'C')]).next;
+    const reordered = [undated('c', 'C'), undated('a', 'A'), undated('b', 'B')];
+    const { plan, next } = sync(first, reordered, LATER);
+    expect(planIsEmpty(plan)).toBe(false);
+    expect(plan).toMatchObject({ creates: [], updates: [], republish: [], unpublish: [], remove: [], unchanged: 3 });
+    expect(titles(next)).toEqual(['C', 'A', 'B']);
+    expect(planIsEmpty(planSourceSync(next, next.sources!.people, reordered, LATER))).toBe(true);
+  });
+
+  it('puts new records where the source lists them, and keeps an entry whose record has gone after the rest', () => {
+    const first = sync(project(), [undated('a', 'A'), undated('b', 'B'), undated('c', 'C')]).next;
+    const { next } = sync(first, [undated('d', 'D'), undated('c', 'C'), undated('a', 'A')], LATER);
+    expect(titles(next)).toEqual(['D', 'C', 'A', 'B']);
+    expect(validateState(next).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
+    const removing = sync(project('remove'), [undated('a', 'A'), undated('b', 'B')]).next;
+    const removed = sync(removing, [undated('c', 'C'), undated('a', 'A')], LATER).next;
+    expect(titles(removed)).toEqual(['C', 'A']);
+    expect(validateState(removed).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
   });
 });
 
