@@ -57,7 +57,7 @@ import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
 import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
 import { isWebMcpForm } from '@shared/webmcp';
 import { isAppCodePath } from '@shared/code-workspace';
-import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, stepChanges, type DocVersions } from './turn-review';
+import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, sideChanges, stepChanges, type DocVersions } from './turn-review';
 import { isDiscoveryPath } from '@shared/llms';
 import { RSS_PATH } from '@generator/rss';
 import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
@@ -6578,8 +6578,6 @@ export class ProjectSession extends EventEmitter {
     const found = h.entries[at];
     if (!found) return { error: 'That change is no longer in History.' };
     if (found.source !== 'ai' || !found.runId) return { error: 'That change was not made by the AI.' };
-    // A turn that also changed the site's API endpoints (#1974) is taken back whole, with Undo or from History.
-    if (found.files && Object.keys(found.files).length) return { error: 'This AI turn also changed the site’s API endpoints, so it can only be undone whole: use Undo, or undo it in History.' };
     const entry = found as HistoryEntry & { runId: string };
     const versions = await this.stepVersions(entry);
     const applied = at < h.cursor;
@@ -6653,7 +6651,7 @@ export class ProjectSession extends EventEmitter {
           reason = `It changes where ${names.length === 1 ? `“${names[0]}”` : 'a component'} is used, after this turn changed its design.`;
         }
       }
-      later.push({ entryId: e.id, label: e.label, source: e.source, time: e.time, changes: own ? stepChanges(own, this.state) : [], relation: reason ? 'depends' : 'separate', ...(reason ? { reason } : {}) });
+      later.push({ entryId: e.id, label: e.label, source: e.source, time: e.time, changes: [...(own ? stepChanges(own, this.state) : []), ...sideChanges(e)], relation: reason ? 'depends' : 'separate', ...(reason ? { reason } : {}) });
     }
     const review: AiTurnReview = {
       entryId: entry.id,
@@ -6663,7 +6661,7 @@ export class ProjectSession extends EventEmitter {
       history: historyKey(h),
       applied,
       ...(reverter ? { revertedBy: { entryId: reverter.id, label: reverter.label } } : {}),
-      changes: versions ? stepChanges(versions, this.state) : [],
+      changes: [...(versions ? stepChanges(versions, this.state) : []), ...sideChanges(entry)],
       ...(versions ? {} : { detailsLost: true }),
       later,
       redoable: h.entries.length - h.cursor,
@@ -6675,6 +6673,8 @@ export class ProjectSession extends EventEmitter {
     };
     if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
     if (!applied) return refuse('It is already undone.');
+    // A turn that also changed the site's API endpoints (#1974) is taken back whole, with Undo or from History.
+    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints, so it can only be undone whole: use Undo, or undo it in History.');
     if (!versions) return refuse('History no longer holds what it changed.');
     const depends = later.filter((l) => l.relation === 'depends');
     if (depends.length) return refuse(`${depends.length === 1 ? 'A later change depends' : `${depends.length} later changes depend`} on it, so it can only be undone together with ${depends.length === 1 ? 'that change' : 'them'}.`);

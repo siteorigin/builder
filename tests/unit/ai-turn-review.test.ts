@@ -13,10 +13,11 @@ import { headerMenu } from '@engine/tree';
 import { runStanding } from '@shared/turns';
 import type { InstanceNode } from '@shared/types';
 import type { ChatMessage } from '@shared/api';
+import type { LiveNote, NoteChange } from '@shared/live/notes';
 import { ProjectSession } from '../../src/main/project/session';
 import { reviewEntryId, reviewNote, standingNote, undoableId } from '../../src/renderer/src/lib/result';
 import { reviewPlan, stepChangeText, turnName } from '../../src/renderer/src/lib/turn-review';
-import { ownAddress, ownAddresses, stepChanges } from '../../src/main/project/turn-review';
+import { ownAddress, ownAddresses, sideChanges, stepChanges } from '../../src/main/project/turn-review';
 import { withManaged } from './fixtures/component-contract-designs';
 import { defFile } from '@generator/index';
 
@@ -500,6 +501,68 @@ describe('reviewing an earlier AI turn (issue 164)', () => {
     await ok(s.revertAiEntry(entryId, { revision: review!.revision, history: review!.history }));
     expect(s.historyInfo().canRedo).toBe(false);
     expect(s.state.pages[homeId(s)].seo.title).toBe('Kept');
+  });
+});
+
+describe('reviewing an AI turn that changed more than documents (#2274)', () => {
+  const LEAD = 'src/routes/api/lead/+server.ts';
+  const note = (id: string, text: string): LiveNote => ({ id, text, authorName: 'AI', authorRole: 'host', createdAt: 1, pageId: 'p1', target: null, resolved: false });
+
+  it('shows an endpoint turn whole, with what came after it, and says why it can only be undone whole', async () => {
+    const { s } = await make();
+    const runId = 'run_lead';
+    expect(await s.beginRun(runId)).toBeNull();
+    await ok(s.apply({ operations: [{ type: 'page.create', pageId: PICKS, title: 'Staff picks', route: '/staff-picks/', starter: 'intro' }] }, { label: 'AI', source: 'ai', runId, history: false }));
+    expect(await s.writeRunFiles(runId, [{ path: LEAD, expected: null, next: 'export const POST = () => new Response("ok");\n' }])).toEqual({ ok: true });
+    expect(await s.completeRun('AI: Lead form endpoint')).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === runId)!.id;
+    await setHomeTitle(s, 'Later');
+    const r = await s.reviewAiEntry(entryId);
+    expect(r.ok).toBe(true);
+    const review = r.review!;
+    expect(review).toMatchObject({ label: 'AI: Lead form endpoint', applied: true, revert: { ok: false, reason: expect.stringContaining('API endpoints') } });
+    const text = review.changes.map(stepChangeText);
+    expect(text).toContain('API endpoint /api/lead · Code: added');
+    expect(text.some((t) => t.startsWith('Staff picks'))).toBe(true);
+    expect(review.later.map((l) => l.label)).toEqual(['Change browser title (Home)']);
+    // History's step back through it is still offered, as the way to take the turn back.
+    const plan = reviewPlan(review, s.historyInfo().entries);
+    expect(plan.step).toMatchObject({ direction: 'undo', count: 2 });
+    // And taking it back on its own is refused, changing nothing.
+    const before = unchanged(s);
+    expect(await s.revertAiEntry(entryId, { revision: review.revision, history: review.history })).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: review.revert.ok ? '' : review.revert.reason } });
+    expect(unchanged(s)).toEqual(before);
+  });
+
+  it('names the notes a note-only turn pinned and resolved, and takes them back on its own', async () => {
+    const { s } = await make();
+    const runId = 'run_notes';
+    const changes: NoteChange[] = [
+      { kind: 'pin', note: note('n-pinned01', 'Check the hours') },
+      { kind: 'resolve', id: 'n-guest001', resolved: true }
+    ];
+    expect(await s.beginRun(runId)).toBeNull();
+    expect(await s.completeRun('AI: Tidy the notes', undefined, undefined, changes)).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === runId)!.id;
+    const { review } = await s.reviewAiEntry(entryId);
+    expect(review!.changes.map(stepChangeText)).toEqual(['Pinned notes · Note: added', 'Pinned notes · Resolved: 1 note resolved']);
+    expect(review!.revert).toEqual({ ok: true });
+    await ok(s.revertAiEntry(entryId, { revision: review!.revision, history: review!.history }));
+    // The step that took it back names the notes it takes back.
+    const back = s.historyInfo().entries.at(-1)!;
+    expect(sideChanges((s as unknown as { history: { entries: Array<Parameters<typeof sideChanges>[0] & { id: string }> } }).history.entries.find((e) => e.id === back.id)!).map(stepChangeText)).toEqual([
+      'Pinned notes · Note: removed',
+      'Pinned notes · Resolved: 1 note reopened'
+    ]);
+  });
+
+  it('words endpoint, declaration and note changes', () => {
+    expect(
+      sideChanges({
+        files: { [LEAD]: { before: 'a', after: null }, 'src/env-names.json': { before: null, after: 'b' }, 'src/env.js': { before: 'c', after: 'd' } },
+        notes: [{ kind: 'pin', note: note('n-a', 'One') }, { kind: 'pin', note: note('n-b', 'Two') }, { kind: 'resolve', id: 'n-c', resolved: false }, { kind: 'bogus' }]
+      }).map(stepChangeText)
+    ).toEqual(['API endpoint /api/lead · Code: removed', 'Environment variables · Names: added', 'Environment variables · Declarations: changed', 'Pinned notes · 2 notes: added', 'Pinned notes · Resolved: 1 note reopened']);
   });
 });
 
