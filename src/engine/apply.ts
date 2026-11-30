@@ -46,7 +46,7 @@ import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRo
 import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
-import { LANGUAGE_CODE_ERROR, collectionLanguage, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { defaultAssetName } from '@shared/asset-name';
@@ -5436,6 +5436,17 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   step = span('apply.syncedEntries');
   const synced = syncedEntryChange(state, draft, ctx.sourceSync?.collectionId);
   if (synced) throw new EngineError('VALIDATION_FAILED', `This ${synced}`);
+  step();
+  // Linked collections, and linked entries, stay one version a language, whichever operation would put two in one: a
+  // collection's own language or address, or a translated Home (whose language collections under it take) drafted,
+  // moved or relinked, or the site's language. Clashes the project already had (a hand edit) are left to validation.
+  step = span('apply.collectionLanguages');
+  const languageClashes = collectionTranslationClashes(draft);
+  if (languageClashes.length) {
+    const before = new Set(collectionTranslationClashes(state).map((c) => c.key));
+    const added = languageClashes.find((c) => !before.has(c.key));
+    if (added) throw new EngineError('VALIDATION_FAILED', collectionClashMessage(added.clash));
+  }
   step();
   // Retagged nodes must fit where they render once the batch is done (a list item in a list, say), and so must every
   // node of a design built whole, what a wrap, an ungroup or a removal that keeps content put in a new place (list items

@@ -18,6 +18,9 @@ import { collectionDirection, collectionLanguage } from '@shared/languages';
 import { entryFieldValue } from '@shared/entry-fields';
 import { buildSearchIndex } from '@generator/search';
 import { checkAuthority } from '@agent/scope';
+import { collectionGrantRefusal } from '@shared/collection-grant';
+import { shellVersions } from '@engine/tree';
+import { siteLanguages } from '../../src/renderer/src/panels/VisitorText';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const LAYOUT = 'src/routes/+layout.svelte';
@@ -154,9 +157,19 @@ describe("a collection's pages in its language", () => {
 });
 
 describe('collections and entries linked as translations', () => {
+  /** bilingual() with the Arabic collection and the blog linked, an entry of each linked, and a category in each by one ID. */
   const linked = () => {
     const { s, ...rest } = bilingual();
-    return { ...rest, s: run(s, { type: 'collection.update', collectionId: 'akhbar', linkTranslationTo: 'posts' }, { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' }) };
+    return {
+      ...rest,
+      s: run(
+        s,
+        { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Local', termId: 'local' },
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', terms: { categories: ['local'] } },
+        { type: 'collection.update', collectionId: 'akhbar', linkTranslationTo: 'posts' },
+        { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' }
+      )
+    };
   };
 
   it('share a translation group, and leave it as pages do', () => {
@@ -164,28 +177,42 @@ describe('collections and entries linked as translations', () => {
     const group = s.collections.posts.settings.translationGroup;
     expect(group).toBeTruthy();
     expect(s.collections.akhbar.settings.translationGroup).toBe(group);
-    expect(s.collections.akhbar.entries.en_khabar.translationGroup).toBe(s.collections.posts.entries.en_open.translationGroup);
+    const entryGroup = s.collections.akhbar.entries.en_khabar.translationGroup;
+    expect(entryGroup).toBeTruthy();
+    expect(entryGroup).not.toBe(group);
+    expect(s.collections.posts.entries.en_open.translationGroup).toBe(entryGroup);
     // Unlinking one of two leaves neither in a set.
     const apart = run(s, { type: 'collection.update', collectionId: 'posts', linkTranslationTo: null }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', linkTranslationTo: null });
+    expect(apart.collections.posts.settings.translationGroup).toBeUndefined();
     expect(apart.collections.akhbar.settings.translationGroup).toBeUndefined();
+    expect(apart.collections.posts.entries.en_open.translationGroup).toBeUndefined();
     expect(apart.collections.akhbar.entries.en_khabar.translationGroup).toBeUndefined();
-    // Removing an entry takes it out of its set.
+    // Removing an entry, or a whole collection, takes it out of its set.
     const removed = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_open' });
     expect(removed.collections.akhbar.entries.en_khabar.translationGroup).toBeUndefined();
+    const gone = run(s, { type: 'collection.remove', collectionId: 'akhbar' });
+    expect(gone.collections.posts.settings.translationGroup).toBeUndefined();
+    expect(gone.collections.posts.entries.en_open.translationGroup).toBeUndefined();
   });
 
-  it('refuse two versions in one language', () => {
-    const { s } = bilingual();
+  it('refuse two versions in one language, however the batch would make them', () => {
+    const { s, arHome } = bilingual();
     // Two entries of one collection are in its one language.
     expect(() => run(s, { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_second' })).toThrow(/would both be in “ar”/);
     expect(() => run(s, { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_khabar' })).toThrow(/another entry/);
     expect(() => run(s, { type: 'collection.update', collectionId: 'akhbar', linkTranslationTo: 'nope' })).toThrow(/does not exist/);
-    // Linked, the Arabic collection can't be made English, nor moved out from under the Arabic Home.
-    const { s: l } = linked();
-    expect(() => run(l, { type: 'collection.update', collectionId: 'akhbar', language: 'en' })).toThrow(/would both be in “en”/);
-    expect(() => run(l, { type: 'collection.update', collectionId: 'akhbar', route: '/news-ar/' })).toThrow(/would both be in “en”/);
-    // The language and the link in one change are checked together.
-    const fr = run(s, { type: 'collection.create', collectionId: 'nouvelles', route: '/nouvelles/', language: 'fr', linkTranslationTo: 'posts' });
+    // Only the entries linked: the Arabic collection can't be made English, nor moved out from under the Arabic Home.
+    const entries = run(s, { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' });
+    expect(() => run(entries, { type: 'collection.update', collectionId: 'akhbar', language: 'en' })).toThrow(/would both be in “en”/);
+    expect(() => run(entries, { type: 'collection.update', collectionId: 'akhbar', route: '/news-ar/' })).toThrow(/would both be in “en”/);
+    // Nor can the Arabic Home it takes its language from be drafted, nor the site be made Arabic.
+    expect(() => run(entries, { type: 'page.update', pageId: arHome, draft: true })).toThrow(/would both be in “en”/);
+    // A language of its own keeps the collection Arabic whatever happens to the Home.
+    const own = run(entries, { type: 'collection.update', collectionId: 'akhbar', language: 'ar' }, { type: 'page.update', pageId: arHome, draft: true });
+    expect(own.pages[arHome].draft).toBe(true);
+    // The link and the languages are checked once the batch is applied, so they can come in either order.
+    const fr = run(s, { type: 'collection.create', collectionId: 'nouvelles', route: '/nouvelles/', linkTranslationTo: 'posts' }, { type: 'collection.update', collectionId: 'nouvelles', language: ' fr-CA ' });
+    expect(fr.collections.nouvelles.settings.language).toBe('fr-CA');
     expect(fr.collections.nouvelles.settings.translationGroup).toBe(fr.collections.posts.settings.translationGroup);
   });
 
@@ -197,38 +224,72 @@ describe('collections and entries linked as translations', () => {
       ['x-default', '/blog/open-studio/']
     ]);
     const files = generateProject(s);
-    for (const file of [entryFile('/ar/news/open-studio/'), entryFile('/blog/open-studio/')]) {
-      const page = files.get(file)!;
-      expect(page, file).toContain('<link rel="alternate" hreflang="ar" href={"https://example.com/ar/news/open-studio/"} />');
-      expect(page, file).toContain('<link rel="alternate" hreflang="en" href={"https://example.com/blog/open-studio/"} />');
-    }
-    const index = files.get(archiveFile('/ar/news/'))!;
-    expect(index).toContain('<link rel="alternate" hreflang="en" href={"https://example.com/blog/"} />');
-    expect(index).toContain('<link rel="alternate" hreflang="ar" href={"https://example.com/ar/news/"} />');
+    const tags = (file: string) => [...files.get(file)!.matchAll(/<link rel="alternate" hreflang="([^"]+)" href=\{"([^"]+)"\} \/>/g)].map((m) => [m[1], m[2]]);
+    const entrySet = [
+      ['ar', 'https://example.com/ar/news/open-studio/'],
+      ['en', 'https://example.com/blog/open-studio/'],
+      ['x-default', 'https://example.com/blog/open-studio/']
+    ];
+    expect(tags(entryFile('/ar/news/open-studio/'))).toEqual(entrySet);
+    expect(tags(entryFile('/blog/open-studio/'))).toEqual(entrySet);
+    const indexSet = [
+      ['ar', 'https://example.com/ar/news/'],
+      ['en', 'https://example.com/blog/'],
+      ['x-default', 'https://example.com/blog/']
+    ];
+    expect(tags(archiveFile('/ar/news/'))).toEqual(indexSet);
+    expect(tags(archiveFile('/blog/'))).toEqual(indexSet);
+    // A category with the same ID in both is the same category in each language.
+    const termSet = [
+      ['ar', 'https://example.com/ar/news/category/local/'],
+      ['en', 'https://example.com/blog/category/local/'],
+      ['x-default', 'https://example.com/blog/category/local/']
+    ];
+    expect(tags(archiveFile('/ar/news/category/local/'))).toEqual(termSet);
+    expect(tags(archiveFile('/blog/category/local/'))).toEqual(termSet);
     // A later page lists other entries than any page of the other version: it names none.
-    expect(files.get(archiveFile('/ar/news/page/2/'))).not.toContain('hreflang');
+    expect(tags(archiveFile('/ar/news/page/2/'))).toEqual([]);
+    expect(tags(archiveFile('/ar/news/category/local/page/2/'))).toEqual([]);
     const xml = generateSitemap(s)!;
     expect(xml).toContain('xmlns:xhtml=');
-    expect(xml).toMatch(/<loc>https:\/\/example\.com\/ar\/news\/open-studio\/<\/loc>[\s\S]*?hreflang="en" href="https:\/\/example\.com\/blog\/open-studio\/"/);
-    expect(xml).toMatch(/<loc>https:\/\/example\.com\/blog\/<\/loc>\s*<xhtml:link rel="alternate" hreflang="ar" href="https:\/\/example\.com\/ar\/news\/"\/>/);
+    const sitemapLinks = (loc: string) => {
+      const body = xml.match(new RegExp(`<url><loc>${loc.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}</loc>([\\s\\S]*?)</url>`))![1];
+      return [...body.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]);
+    };
+    expect(sitemapLinks('https://example.com/ar/news/open-studio/')).toEqual(entrySet);
+    expect(sitemapLinks('https://example.com/blog/')).toEqual(indexSet);
+    expect(sitemapLinks('https://example.com/blog/category/local/')).toEqual(termSet);
+    expect(sitemapLinks('https://example.com/ar/news/page/2/')).toEqual([]);
   });
 
-  it('leave out a draft version, which no visitor reaches', () => {
+  it('leave out a draft version, which no visitor reaches, and keep the rest of the set', () => {
     const { s } = linked();
     const draft = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: true });
     expect(collectionVersions(draft)['entry:en_khabar']).toBeUndefined();
     expect(collectionAlternates(draft, 'entry:en_khabar')).toEqual([]);
+    // A third version, in French: with the English one a draft, the Arabic and French still name each other.
+    const three = run(
+      s,
+      { type: 'collection.create', collectionId: 'nouvelles', route: '/fr/nouvelles/', language: 'fr' },
+      { type: 'entry.create', collectionId: 'nouvelles', entryId: 'en_ouvert', title: 'Atelier ouvert', slug: 'atelier-ouvert', publishedAt: '2026-11-29', draft: false, linkTranslationTo: 'en_open' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: true }
+    );
+    expect(collectionVersions(three)['entry:en_khabar']?.map((v) => v.key)).toEqual(['entry:en_khabar', 'entry:en_ouvert']);
   });
 
   it('lead the language switcher from each version to the other', () => {
     const { s } = linked();
     const archived = new Set<string>();
     const sw = languageSwitch(s, archived)!;
-    expect(sw.routes['/ar/news/open-studio']?.map((l) => l.link.href)).toEqual(['/blog/open-studio/']);
-    expect(sw.routes['/blog/open-studio']?.map((l) => l.link.href)).toEqual(['/ar/news/open-studio/']);
-    // Every page of a linked collection's archives leads to the other version's index.
-    expect(sw.routes['/ar/news/category/local']?.map((l) => l.link.href)).toEqual(['/blog/']);
-    expect(sw.routes['/blog']?.map((l) => l.link.href)).toEqual(['/ar/news/']);
+    const hrefs = (id: string) => sw.routes[id]?.map((l) => l.link.href);
+    expect(hrefs('/ar/news/open-studio')).toEqual(['/blog/open-studio/']);
+    expect(hrefs('/blog/open-studio')).toEqual(['/ar/news/open-studio/']);
+    // Each page of a linked collection's index leads to the other's; a category to the same category there.
+    expect(hrefs('/blog')).toEqual(['/ar/news/']);
+    expect(hrefs('/ar/news/page/2')).toEqual(['/blog/']);
+    expect(hrefs('/ar/news/category/local')).toEqual(['/blog/category/local/']);
+    expect(hrefs('/ar/news/category/local/page/2')).toEqual(['/blog/category/local/']);
+    expect(hrefs('/blog/category/local')).toEqual(['/ar/news/category/local/']);
     // An Arabic entry without a version in English leads to the English Home, as an Arabic page does.
     expect(sw.routes['/ar/news/second']).toBeUndefined();
     expect(sw.homes.ar.map((l) => l.link.href)).toEqual(['/']);
@@ -236,11 +297,34 @@ describe('collections and entries linked as translations', () => {
   });
 });
 
-describe('an AI run limited to one post', () => {
-  it('may not link it to a translation, which writes to the other version too', () => {
+describe('an AI run', () => {
+  it('limited to one post may not link it or unlink it, which writes to the other version too', () => {
     const { s } = bilingual();
     const authority = { kind: 'entry' as const, collectionId: 'akhbar', entryId: 'en_khabar', label: 'the post' };
     expect(checkAuthority(s, [{ type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', excerpt: 'نص' }], authority)).toBeNull();
     expect(checkAuthority(s, [{ type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' }], authority)).toMatch(/other version too/);
+    expect(checkAuthority(s, [{ type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: null }], authority)).toMatch(/other version too/);
+  });
+
+  it('links only the translation its collection or entry tool was asked to', () => {
+    const { s } = bilingual();
+    const link: EditOperation = { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', linkTranslationTo: 'en_open' };
+    expect(collectionGrantRefusal([link], { kind: 'entry', collectionId: 'akhbar', entryId: 'en_khabar', translationOf: 'en_open' }, s.collections)).toBeNull();
+    expect(collectionGrantRefusal([link], { kind: 'entry', collectionId: 'akhbar', entryId: 'en_khabar' }, s.collections)).toMatch(/only the translation it was asked to/);
+    const settings: EditOperation = { type: 'collection.update', collectionId: 'akhbar', language: 'ar', linkTranslationTo: 'posts' };
+    expect(collectionGrantRefusal([settings], { kind: 'schema', collectionId: 'akhbar', action: 'update', translationOf: 'posts' }, s.collections)).toBeNull();
+    expect(collectionGrantRefusal([settings], { kind: 'schema', collectionId: 'akhbar', action: 'update' }, s.collections)).toMatch(/only the translation it was asked to/);
+  });
+});
+
+describe('the editor', () => {
+  it('offers wording for a language only a collection is in, and its header and footer to check', () => {
+    const { s } = bilingual();
+    const pl = run(s, { type: 'collection.update', collectionId: 'posts', language: 'pl' });
+    expect(siteLanguages(pl)).toContain('pl');
+    expect(siteLanguages(s)).not.toContain('pl');
+    // A Polish header of its own, shown by the Polish collection's pages alone, is one the publication checks read.
+    const own = run(pl, { type: 'shell.localize', part: 'header', language: 'pl' });
+    expect(shellVersions(own, 'header', Object.values(own.pages)).map((v) => v.mark)).toContain('pl');
   });
 });

@@ -40,7 +40,7 @@ import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
-import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionTranslationClash, collectionTranslationMembers, entryTranslationClash, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
@@ -745,10 +745,9 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.language !== undefined) setCollectionLanguage(settings, op.language);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
-  if (op.linkTranslationTo) {
-    linkCollectionTranslation(state, state.collections[op.collectionId], op.linkTranslationTo);
-    refuseLanguageClashes(state, state.collections[op.collectionId]);
-  }
+  // Two versions in one language are refused once the batch is applied (applyOperations), so one batch can link and
+  // give its versions their languages in any order.
+  if (op.linkTranslationTo) linkCollectionTranslation(state, state.collections[op.collectionId], op.linkTranslationTo);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
 }
 
@@ -953,9 +952,6 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   if (op.language !== undefined) setCollectionLanguage(c.settings, op.language);
   if (op.linkTranslationTo === null) leaveCollectionTranslations(state, c);
   else if (op.linkTranslationTo !== undefined) linkCollectionTranslation(state, c, op.linkTranslationTo);
-  // Its language, its link and its address (which can put it under a translated Home, in that Home's language) are
-  // checked together, so one change can both give a copy its language and link it.
-  if (op.language !== undefined || op.linkTranslationTo || moved) refuseLanguageClashes(state, c);
   return { collectionId: c.settings.id, ...(c.settings.route !== undefined ? { route: c.settings.route } : {}) };
 }
 
@@ -1026,27 +1022,11 @@ function leaveEntryTranslations(state: ProjectState, entry: EntryDoc) {
   if (rest.length === 1 && !isSyncedCollection(rest[0].collection.settings)) delete rest[0].entry.translationGroup;
 }
 
-/**
- * Refuses a collection's language or link that would put two versions in one language: two collections of its set,
- * or two entries of a set one of its entries is in (an entry is in its collection's language).
- */
-function refuseLanguageClashes(state: ProjectState, c: Collection) {
-  const group = translationGroup(c.settings);
-  const clash = group ? collectionTranslationClash(state, group) : null;
-  if (clash) fail(collectionClashMessage(clash));
-  for (const key of new Set(Object.values(c.entries).map((e) => translationGroup(e)))) {
-    const entries = key ? entryTranslationClash(state, key) : null;
-    if (entries) fail(collectionClashMessage(entries));
-  }
-}
-
 /** An entry's link to its versions in other languages, as entry.create and entry.update take it. */
 function applyEntryTranslation(state: ProjectState, entry: EntryDoc, to: string | null | undefined) {
   if (to === undefined) return;
   if (to === null) return leaveEntryTranslations(state, entry);
   linkEntryTranslation(state, entry, to);
-  const clash = entryTranslationClash(state, translationGroup(entry)!);
-  if (clash) fail(collectionClashMessage(clash));
 }
 
 /** The entry fields a collection's layout shows or tests, by the name a binding gives them. */

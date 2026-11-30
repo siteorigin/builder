@@ -5,7 +5,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
-import { pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
@@ -452,6 +452,8 @@ export function LayersPanel() {
   const defTree = defOwner ? st.components[defOwner.id]?.tree : null;
   // A collection's layout being edited: its layers, between the shared header and footer every entry shows.
   const layoutTree = templateMode ? (templateMode.archive ? st.collections[templateMode.collectionId]?.settings.archiveTemplate : st.collections[templateMode.collectionId]?.settings.template) : undefined;
+  // A collection's pages show the header and footer its language picks (#2126).
+  const layoutLanguage = templateMode && Object.hasOwn(st.collections, templateMode.collectionId) ? collectionLanguage(st, st.collections[templateMode.collectionId].settings) : siteLanguage(st.site);
   const layout = !defOwner && templateMode && layoutTree && layoutOwner ? { owner: layoutOwner, tree: layoutTree, name: `${st.collections[templateMode.collectionId].settings.name} ${templateMode.archive ? 'index layout' : 'layout'}` } : null;
   // The layers selected together, while the selection is one of them and they still sit side by side here.
   const picked = groupNow;
@@ -914,7 +916,7 @@ export function LayersPanel() {
         ) : layout ? (
           <>
             <SectionLabel id="layers-sec-header" icon={<PanelTop />} label="Shared header" />
-            <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={shownShellRoots(st.site.shell.header, siteLanguage(st.site), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
+            <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={shownShellRoots(st.site.shell.header, layoutLanguage, siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
             <SectionLabel id="layers-sec-layout" icon={<LayoutTemplate />} label="Layout of every entry" />
             {layout.tree.rootIds.length > 0 ? (
               <TreeList state={st} owner={layout.owner} tree={layout.tree} ids={layout.tree.rootIds} depth={0} onMenu={onMenu} path={TOP} labelledBy="layers-sec-layout" />
@@ -927,7 +929,7 @@ export function LayersPanel() {
               </div>
             )}
             <SectionLabel id="layers-sec-footer" icon={<PanelBottom />} label="Shared footer" />
-            <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={shownShellRoots(st.site.shell.footer, siteLanguage(st.site), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
+            <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={shownShellRoots(st.site.shell.footer, layoutLanguage, siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
           </>
         ) : (
           <>

@@ -222,6 +222,33 @@ export function entryTranslationClash(state: Pick<ProjectState, 'site' | 'pages'
   return firstNamedClash(entryTranslationMembers(state, group).map(({ collection, entry }) => ({ name: String(entry.title ?? entry.id), language: collectionLanguage(state, collection.settings) })));
 }
 
+/**
+ * Every set of linked collections, and of linked entries, with two versions in one language: its first such pair, keyed
+ * by what the set is (`collection` or `entry`, and its group key). None for a site that links neither.
+ */
+export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): Array<{ key: string; clash: CollectionTranslationClash }> {
+  const collections = new Set<string>();
+  const entries = new Set<string>();
+  for (const c of Object.values(state.collections ?? {})) {
+    const group = c?.settings && translationGroup(c.settings);
+    if (group) collections.add(group);
+    for (const e of Object.values(c?.entries ?? {})) {
+      const key = e && typeof e === 'object' ? translationGroup(e) : undefined;
+      if (key) entries.add(key);
+    }
+  }
+  const out: Array<{ key: string; clash: CollectionTranslationClash }> = [];
+  for (const group of [...collections].sort()) {
+    const clash = collectionTranslationClash(state, group);
+    if (clash) out.push({ key: `collection\n${group}`, clash });
+  }
+  for (const group of [...entries].sort()) {
+    const clash = entryTranslationClash(state, group);
+    if (clash) out.push({ key: `entry\n${group}`, clash });
+  }
+  return out;
+}
+
 /** How a clash of collections or entries reads to the author. */
 export function collectionClashMessage(clash: CollectionTranslationClash): string {
   return `“${clash.a}” and “${clash.b}” are translations of each other and would both be in “${clash.language}”. Give one of them its own language, or unlink them.`;

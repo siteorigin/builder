@@ -2,7 +2,7 @@ import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, Instanc
 import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
 import { collectionLanguage, isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
-import { hasArchivePages, hasDetailPages } from '@shared/collections';
+import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK } from '@shared/code-text';
 
@@ -444,7 +444,28 @@ export function shellVersions(state: ProjectState, part: 'header' | 'footer', pa
     const mark = shellMarkFor(marks, pageLanguage(state.site, page), siteLanguage(state.site));
     byMark.set(mark, [...(byMark.get(mark) ?? []), page]);
   }
+  // A collection's pages show the version its language picks, even where no page does.
+  for (const language of collectionShellLanguages(state)) {
+    const mark = shellMarkFor(marks, language, siteLanguage(state.site));
+    if (!byMark.has(mark)) byMark.set(mark, []);
+  }
   return [...byMark].map(([mark, shown]) => ({ mark, tree: shellMarked(tree, mark), pages: shown }));
+}
+
+/**
+ * The languages of the collections the website has a page of: an index (which it has even before an entry is
+ * published), or a published entry's page.
+ */
+function collectionShellLanguages(state: ProjectState): string[] {
+  const out: string[] = [];
+  for (const c of Object.values(state.collections ?? {})) {
+    const s = c?.settings;
+    if (!s || typeof s.route !== 'string') continue;
+    const index = hasArchivePages(s);
+    const entry = hasDetailPages(s) && Object.values(c.entries ?? {}).some((e) => !!e && typeof e === 'object' && !isDraftEntry(e));
+    if (index || entry) out.push(collectionLanguage(state, s));
+  }
+  return out;
 }
 
 /**
@@ -460,7 +481,7 @@ export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer'
   const languages = showing.map((p) => pageLanguage(state.site, p));
   if (elsewhere || showing.length) languages.push(site);
   // An entry's or an archive's page shows the version its collection's language picks.
-  if (elsewhere) for (const c of Object.values(state.collections ?? {})) if (c?.settings && (hasDetailPages(c.settings) || hasArchivePages(c.settings))) languages.push(collectionLanguage(state, c.settings));
+  if (elsewhere) languages.push(...collectionShellLanguages(state));
   // A translated Home's alone: the default Home has no section of its own, whatever its language.
   if (showing.length) for (const p of pages) if (p.id !== state.site.homePageId && isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
   return new Set(languages.map((l) => shellMarkFor(marks, l, site)));

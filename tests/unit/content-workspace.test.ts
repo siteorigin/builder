@@ -259,6 +259,8 @@ describe('the schema dialog', () => {
     ]);
     const draft = schemaDraftOf(s.collections.team);
     expect(draft).toMatchObject({ language: '', linkTo: '', unlink: false });
+    // A language alone is saved alone.
+    expect(schemaUpdateOp(s.collections.team, { ...draft, language: 'fr' })).toEqual({ type: 'collection.update', collectionId: 'team', language: 'fr' });
     const op = schemaUpdateOp(s.collections.team, { ...draft, language: ' en-AU ', linkTo: 'equipo' });
     expect(op).toEqual({ type: 'collection.update', collectionId: 'team', language: 'en-AU', linkTranslationTo: 'equipo' });
     const linked = run(s, [op!]);

@@ -38,6 +38,8 @@ export type CollectionWriteGrant =
       entryId?: string;
       /** The call deletes that entry: the batch is its one `entry.remove`, pointing nothing elsewhere. */
       remove?: true;
+      /** The entry it was asked to link as a version in another language, or null to unlink: the link writes that one too. */
+      translationOf?: string | null;
     }
   | {
       kind: 'schema';
@@ -47,6 +49,8 @@ export type CollectionWriteGrant =
       remove?: SchemaRemoval;
       /** The order an update was asked to give the fields, every one of them; without it the fields it keeps keep theirs. */
       fieldOrder?: string[];
+      /** The collection it was asked to link as a version in another language, or null to unlink: the link writes that one too. */
+      translationOf?: string | null;
     }
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
@@ -100,6 +104,8 @@ function entryRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWr
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   // An update names its entry, which the check above holds to the grant; nothing else of these is the tool's.
   if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never keeps an old address working, nor chooses a new entry’s ID.';
+  // A translation link writes the other version too: only the one the call was asked to link.
+  if (write.linkTranslationTo !== undefined && write.linkTranslationTo !== grant.translationOf) return 'The entry tool links only the translation it was asked to.';
   for (const op of terms) {
     if (op.type !== 'collection.createTerm' || op.collectionId !== grant.collectionId) return 'The entry tool may add only terms of the entry’s own collection.';
     // A term the entry is not filed under would be one the tool was never asked for.
@@ -194,6 +200,8 @@ function schemaRefusal(ops: readonly EditOperation[], grant: Extract<CollectionW
     return c && isSyncedCollection(c.settings) ? syncedRefusal(c.settings.name) : null;
   }
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined)) return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
+  // A translation link writes the other collection too: only the one the call was asked to link.
+  if (op.linkTranslationTo !== undefined && op.linkTranslationTo !== grant.translationOf) return 'The collection tool links only the translation it was asked to.';
   if (op.type === 'collection.create') return null;
   const c = collectionIn(collections, op.collectionId);
   if (!c) return null;

@@ -4,7 +4,7 @@ import { Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, 
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
-import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, orderedEntries } from '@shared/collections';
+import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
 import { formatArticleDate, isArticleDate, todayArticleDate } from '@shared/articles';
@@ -2247,7 +2247,8 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
   const candidates = Object.keys(state.collections)
     .sort()
     .map((id) => state.collections[id])
-    .filter((c) => c.settings.id !== collection.settings.id && hasDetailPages(c.settings) && !taken.has(languageKey(collectionLanguage(state, c.settings))))
+    // A synced entry is its source's: nothing here links it.
+    .filter((c) => c.settings.id !== collection.settings.id && hasDetailPages(c.settings) && !isSyncedCollection(c.settings) && !taken.has(languageKey(collectionLanguage(state, c.settings))))
     .flatMap((c) => orderedEntries(c).map((e) => ({ collection: c, entry: e })));
   const link = (to: string | null, collectionId: string, entryId: string, label: string) => void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
   const scope = peers.length ? `${languageName(own)} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
@@ -2262,7 +2263,8 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
                 <span>
                   {p.entry.title} · {languageOf(p.collection)} ({p.collection.settings.name})
                 </span>
-                <button type="button" className="btn btn-sm" onClick={() => link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`)}>
+                {/* A synced version is its source's: this entry leaves the set instead. */}
+                <button type="button" className="btn btn-sm" onClick={() => (isSyncedCollection(p.collection.settings) ? link(null, collection.settings.id, entry.id, 'Unlink its translations') : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`))}>
                   Unlink
                 </button>
               </div>
