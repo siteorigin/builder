@@ -123,6 +123,12 @@ describe('the HTML reader', () => {
       { type: 'image', assetId: 'm:b.jpg', alt: 'B' },
       { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
     ]);
+    // A picture beside them with no figure of its own takes none, and they keep theirs.
+    expect(htmlToRichText(`<figure class="wp-block-gallery">${figure('a.jpg', 'A', 'First')}<img src="d.jpg" alt="D">${figure('c.jpg', 'C', 'Third')}</figure>`, opts())).toEqual([
+      { type: 'image', assetId: 'm:a.jpg', alt: 'A', caption: 'First' },
+      { type: 'image', assetId: 'm:d.jpg', alt: 'D' },
+      { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
+    ]);
     // Pictures sharing one figure share no caption.
     expect(htmlToRichText('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>Both</figcaption></figure>', opts())).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A' },

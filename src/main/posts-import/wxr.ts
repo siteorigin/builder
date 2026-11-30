@@ -453,7 +453,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const thumb = metaValue(item, '_thumbnail_id');
     const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
     const named = [...wordpressSocialImages(item), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])];
-    const refs = [...new Set(named.flatMap(({ id, url }) => (id && attachments.get(id)?.src) || url || []))];
+    // The attachment's own file first, then the address the plugin kept, which may be a size of it the folder has.
+    const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
     const socialImages = refs.map((ref) => media.key(ref));
     const sharingNotes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
     sourcePages.push({

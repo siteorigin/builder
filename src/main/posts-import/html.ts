@@ -652,13 +652,13 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
     } else if (tag === 'figure') {
       const imgs = descendants(node, 'img');
-      // A block-editor gallery: a figure of figures, each picture with a caption of its own (#2230).
-      const own = imgs.length > 1 ? descendants(node, 'figure').filter((f) => descendants(f, 'img').length === 1 && !descendants(f, 'figure').length) : [];
-      if (own.length && own.length === imgs.length) out.push(...convert(own, opts, report, pre, places));
-      else if (imgs.length) {
-        // Several pictures share no caption: it is left out, and so is what it held.
-        const caption = imgs.length === 1 ? oneLine(descendants(node, 'figcaption').map((c) => lineText(c, report)).join(' ')) : '';
+      if (imgs.length) {
+        // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
+        // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
+        const own = new Map(imgs.length > 1 ? descendants(node, 'figure').flatMap((f) => (descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : [])) : []);
         for (const img of imgs) {
+          const holder = imgs.length === 1 ? node : own.get(img);
+          const caption = holder ? oneLine(descendants(holder, 'figcaption').map((c) => lineText(c, report)).join(' ')) : '';
           const key = opts.image({ src: img.attrs.src ?? '', alt: oneLine(img.attrs.alt ?? '') });
           if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(img.attrs.alt ?? ''), ...(caption ? { caption } : {}) }, children: [] });
         }

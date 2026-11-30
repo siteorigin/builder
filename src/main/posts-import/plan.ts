@@ -156,10 +156,10 @@ export interface PostImportPlan {
   /** The words of the text section each page's text goes in, left empty (see pageTextProps). */
   pageText: Record<string, unknown>;
   /**
-   * The words of the gallery a page's pictures go in, left empty, and whether its pictures take captions; null when the
-   * design has none (see pageGalleryProps).
+   * The words of the gallery a page's pictures go in, left empty, and the longest caption its pictures take (0: none);
+   * null when the design has none (see pageGalleryProps).
    */
-  pageGallery: { props: Record<string, unknown>; captions: boolean } | null;
+  pageGallery: { props: Record<string, unknown>; captions: number } | null;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key). */
@@ -1531,10 +1531,12 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
   const def = catalogueComponent(state.site.themeId, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
-  if (!props || images?.type !== 'list' || images.fields.image?.type !== 'image') return null;
+  // A gallery made to need several pictures can't show a picture alone.
+  if (!props || images?.type !== 'list' || images.fields.image?.type !== 'image' || (images.min ?? 0) > 1) return null;
+  const caption = images.fields.caption;
   return {
     props: Object.fromEntries(['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])),
-    captions: images.fields.caption?.type === 'string',
+    captions: caption?.type === 'string' ? Math.min(MAX_CAPTION, caption.maxLength ?? MAX_CAPTION) : 0,
     max: Math.max(1, images.max ?? 24)
   };
 }
@@ -1655,6 +1657,12 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
         const last = current[current.length - 1];
         const heading = current.length > 1 && last && (last.type === 'h3' || last.type === 'h4') && blockChars(last) + n <= MAX_RICH_CHARS ? current.pop()! : null;
         if (current.length) {
+          // Past the most text sections already (a run after a gallery): this text is cut too.
+          if (texts >= MAX_PAGE_SECTIONS) {
+            kept -= current.length + (heading ? 1 : 0);
+            cut = true;
+            break run;
+          }
           sections.push(current);
           texts++;
         }
@@ -1786,7 +1794,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       const gallery = plan.pageGallery;
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
-        return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}) }] : [];
+        return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: clip(b.caption, gallery.captions).text } : {}) }] : [];
       });
       if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
     }

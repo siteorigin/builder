@@ -10,6 +10,7 @@ import { basename, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
 import { normalizeLink, normalizeRichText } from '@engine/values';
@@ -2994,39 +2995,45 @@ describe('importing a WordPress export’s pages (#1847)', () => {
           // A featured picture the export does not list.
           page(13, live('Unlisted', 'unlisted', 'https://old.example/unlisted/'), '<p>D.</p>') + meta('_thumbnail_id', '999'),
           // One listed but not found, and nothing to share instead.
-          page(14, live('Lost', 'lost', 'https://old.example/lost/'), '<p>E.</p>') + meta('_thumbnail_id', '502')
+          page(14, live('Lost', 'lost', 'https://old.example/lost/'), '<p>E.</p>') + meta('_thumbnail_id', '502'),
+          // Yoast's attachment not in the folder, but the size of it Yoast kept the address of is.
+          page(15, live('Sized', 'sized', 'https://old.example/sized/'), '<p>F.</p>') + meta('_yoast_wpseo_opengraph-image-id', '502') + meta('_yoast_wpseo_opengraph-image', upload('sized-300x200.jpg'))
         ]),
-        ['og.jpg', 'featured.jpg']
+        ['og.jpg', 'featured.jpg', 'sized-300x200.jpg']
       );
       const { plan, after } = commit(s, await read(file, s));
       const shared = (route: string) => at(after, route)!.seo.socialImage ?? null;
-      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/')]).toEqual([assetOf(after, 'm1'), assetOf(after, 'm2'), assetOf(after, 'm1'), null, null]);
+      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/'), shared('/sized/')]).toEqual([assetOf(after, 'm1'), assetOf(after, 'm2'), assetOf(after, 'm1'), null, null, assetOf(after, plan.pages[5].socialImage!)]);
+      expect(plan.media.find((m) => m.key === plan.pages[5].socialImage)?.ref).toBe(upload('sized-300x200.jpg'));
       const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
       expect(notes).toEqual({
         Yoast: [],
         Rank: [`Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('featured.jpg')} instead.`],
         Press: [],
         Unlisted: ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'],
-        Lost: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}.`]
+        Lost: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}.`],
+        Sized: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('sized-300x200.jpg')} instead.`]
       });
       expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([
         ['Rank', upload('away.jpg')],
-        ['Lost', upload('lost.jpg')]
+        ['Lost', upload('lost.jpg')],
+        ['Sized', upload('lost.jpg')]
       ]);
-      // Two files, each imported once.
-      expect(postImportPreview('r', plan).pictures).toBe(2);
+      // Three files, each imported once.
+      expect(postImportPreview('r', plan).pictures).toBe(3);
       expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     });
 
     it('brings the pages’ pictures however the posts already here go', async () => {
       const s = site();
-      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
-      const first = commit(s, await read(wxr([post]), s)).after;
-      const file = withUploads(wxr([post, page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`)]), ['a.jpg']);
+      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, `<p>Hello.</p><img src="${upload('b.jpg')}" alt="B">`);
+      const first = commit(s, await read(withUploads(wxr([post]), ['b.jpg']), s)).after;
+      const file = withUploads(wxr([post, page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`)]), ['a.jpg', 'b.jpg']);
       const source = await read(file, first);
-      for (const existing of ['skip', 'update'] as const) {
+      // Skipping the post already here leaves its picture out; the page's comes either way.
+      for (const [existing, brought] of [['skip', [upload('a.jpg')]], ['update', [upload('b.jpg'), upload('a.jpg')]]] as const) {
         const { plan, after } = commit(first, structuredClone(source), existing);
-        expect([plan.media.map((m) => m.ref), plan.missing.map((m) => m.ref)]).toEqual([[upload('a.jpg')], [upload('gone.jpg')]]);
+        expect([plan.media.map((m) => m.ref).sort(), plan.missing.map((m) => m.ref)]).toEqual([[...brought].sort(), [upload('gone.jpg')]]);
         expect(pageAt(after, '/visit/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
       }
     });
@@ -3040,6 +3047,24 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg']);
       const plan = planPostImport(s, await read(file, s), '2026-11-24', { check: false });
       expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([[['Hi.']], ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'], [], null]);
+      // Nor one made to need several pictures: a picture alone would stop the whole import.
+      const t = site();
+      const theirs = catalogueComponent(t.site.themeId, 'media.gallery')!;
+      const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
+      t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min: 2 } } };
+      const many = planPostImport(t, await read(file, t), '2026-11-24');
+      expect([many.problems, many.pageGallery, many.pages[0].notes]).toEqual([[], null, ['2 pictures in its text were left out: the site’s design has no gallery to show them in.']]);
+    });
+
+    it('cuts text past the most text sections a page holds when it comes after galleries', async () => {
+      const s = site();
+      const runs = Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('a.jpg')}" alt="A">`).join('');
+      const tail = Array.from({ length: 501 }, (_, i) => `<p>Line ${i}</p>`).join('');
+      const file = withUploads(wxr([page(10, live('Parts', 'parts', 'https://old.example/parts/'), runs + tail)]), ['a.jpg']);
+      const { plan } = commit(s, await read(file, s));
+      const [parts] = plan.pages;
+      expect(parts.sections.map((x) => (x.every((b) => b.type === 'image') ? 'gallery' : x.length))).toEqual([1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery']);
+      expect([parts.draft, parts.notes]).toEqual([true, ['Its text was longer than a page holds, so it ends after 16 of its 517 paragraphs and pictures.']]);
     });
   });
 });
