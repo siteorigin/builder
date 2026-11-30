@@ -521,6 +521,8 @@ describe('the library through the app (#372)', () => {
 
       // A test's own path asks nothing, and updates only when told to.
       env.asked = [];
+      expect((await b.importComponent(file)).updated).toBeUndefined();
+      expect(count()).toBe(n + 2);
       expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true });
       expect(env.asked).toEqual([]);
     } finally {

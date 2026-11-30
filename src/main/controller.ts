@@ -4959,6 +4959,8 @@ export class Controller {
     const match = opts.place || run ? undefined : updatableComponent(s.state, pkg);
     if (match) {
       let update = opts.update === true;
+      // The project as the author was asked about it is the one the update lands on.
+      const askedAt = s.revision;
       if (opts.ask) {
         const uses = instancesOf(s.state, match.id).length;
         const r = await dialog.showMessageBox(this.getWindow()!, {
@@ -4972,8 +4974,9 @@ export class Controller {
         if (r.response === 0) return { ok: false };
         if (!current()) return closed;
         update = r.response === 2;
+        if (update && s.revision !== askedAt) return stale;
       }
-      if (update) replace = { id: match.id, name: match.name, revision: s.revision };
+      if (update) replace = { id: match.id, name: match.name, revision: askedAt };
     }
     // Helper files of a developer's own (#2233) are brought in only by the editor, as a developer's code is checked.
     if (run && pkg.files?.length) return { ok: false, message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.` };
@@ -5040,7 +5043,7 @@ export class Controller {
           try {
             r = await s.apply(
               // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-              { operations, expectedRevision: opts.revision ?? s.revision },
+              { operations, expectedRevision: opts.revision ?? replace?.revision ?? s.revision },
               { label: opts.label ?? (replace ? `Update ${replace.name}` : `Import ${name}`), ...asRun, codeAllowed, componentImport: prepared.input }
             );
           } catch (e) {

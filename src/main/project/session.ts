@@ -4594,7 +4594,8 @@ export class ProjectSession extends EventEmitter {
           ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
           // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
           ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
-          wholeProject: !!opts.sourceSync || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
+          // An import that updates a component in place is checked against every placement of it, as a rebuild is (#2204).
+          wholeProject: !!opts.sourceSync || !!opts.componentImport?.replace || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
           // Checked above, or a sync's entries alone.
           contentMode: contentModeOn(this.state)
         });

@@ -686,6 +686,41 @@ function tokenShapeOk(t: PackageToken): boolean {
   return t.id.startsWith(`${t.group}.`) && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }
 
+/**
+ * What the author chose here for the component an import updates (#2204), carried into its new version `next`: where
+ * each contact form in its design sends messages (which the package always leaves empty), for a form placed in the
+ * same place of both versions, and the components of an earlier import of the package each slot still takes beside
+ * the ones this import brings, so content placed in the slot stays where it is.
+ */
+function keepLocalChoices(state: ProjectState, was: ComponentDefinition, next: ComponentDefinition, ids: ReadonlyMap<string, string>, destinations: ReadonlyMap<string, Set<string>>) {
+  const origin = (id: string) => own(state.components, id)?.provenance?.importedFrom;
+  const sameComponent = (before: string, after: string) => before === after || (!!origin(before) && origin(before) === [...ids].find(([, to]) => to === after)?.[0]);
+  const keys = destinations.get(next.id) ?? new Set<string>();
+  for (const k of keys) {
+    const prop = own(next.properties, k);
+    const mine = own(was.properties, k);
+    if (prop && mine && 'default' in mine && 'default' in prop) (prop as { default: unknown }).default = clone(mine.default);
+  }
+  for (const n of Object.values(next.tree?.nodes ?? {})) {
+    if (n.kind !== 'instance') continue;
+    const before = own(was.tree?.nodes ?? {}, n.id);
+    if (!before || before.kind !== 'instance' || !sameComponent(before.definitionId, n.definitionId)) continue;
+    for (const k of destinations.get(n.definitionId) ?? []) {
+      const v = own(before.props, k);
+      if (v === undefined || isRecord(v) || own(n.props, k) !== undefined) continue;
+      n.props = { ...n.props, [k]: clone(v) };
+    }
+  }
+  const from = new Map([...ids].map(([source, to]) => [to, source]));
+  for (const [slot, decl] of Object.entries(next.slots ?? {})) {
+    const earlier = own(was.slots ?? {}, slot)?.componentIds;
+    if (!Array.isArray(decl.componentIds) || !Array.isArray(earlier)) continue;
+    const sources = new Set(decl.componentIds.map((c) => from.get(c) ?? c));
+    const kept = earlier.filter((c) => !decl.componentIds!.includes(c) && Object.hasOwn(state.components, c) && sources.has(origin(c) ?? ''));
+    if (kept.length) decl.componentIds = [...decl.componentIds, ...kept];
+  }
+}
+
 /** A packaged definition's name as two names are told apart: case and spacing aside. */
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -978,8 +1013,9 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ...(prov.packVersion ? { packVersion: prov.packVersion } : {}),
       ...(prov.componentId ? { componentId: prov.componentId } : {}),
       createdBy: prov.createdBy === 'ai' ? 'ai' : 'user',
-      // Which component of the project it came from it is, so importing a newer version can update it (#2204).
-      importedFrom: def.id
+      // Which component of the project it came from it is, so importing a newer version can update it (#2204). One
+      // updated from its own export keeps the component it was imported from before.
+      importedFrom: target && def.id === target.id && target.provenance?.importedFrom ? target.provenance.importedFrom : def.id
     };
     def.id = id;
     // An update keeps the name the component has here, which may be one its author chose.
@@ -1025,14 +1061,18 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       }
     }
   }
+  const updated = target ? landed.find((d) => d.id === target.id) : undefined;
+  if (target && updated) keepLocalChoices(state, target, updated, ids, destinations);
   for (const def of installs) {
     const installed = installComponent(state, def.componentId);
     if (installed !== def.id) fail(`${quoted(def.name)} could not be installed from the theme.`);
   }
-  // The components it places land first: the one it updates is moved to its new version with them in the project.
-  for (const def of landed) if (def.id !== target?.id) state.components[def.id] = def;
-  const updated = target ? landed.find((d) => d.id === target.id) : undefined;
+  // The components it places land first: the one it updates is moved to its new version with them in the project. One
+  // of the package's that places it lands after, as its placements are made for the new version already.
+  const placesTarget = (d: ComponentDefinition) => !!target && Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && n.definitionId === target.id);
+  for (const def of landed) if (def.id !== target?.id && !placesTarget(def)) state.components[def.id] = def;
   if (updated) replaceDefinition(state, updated);
+  for (const def of landed) if (def.id !== target?.id && placesTarget(def)) state.components[def.id] = def;
   const kept = [...keptDark].map(quoted);
   const notes = kept.length
     ? [

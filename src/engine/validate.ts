@@ -978,11 +978,14 @@ export function runtimeFontDiagnostics(state: ProjectState): Diagnostic[] {
 export function missingFontDiagnostics(state: ProjectState): Diagnostic[] {
   const key = (family: string) => family.trim().replace(/\s+/g, ' ').toLowerCase();
   const own = new Set(projectFontFamilies(state).map((f) => key(f.family)));
+  // A theme font's plain name ("Lora") is no family the site loads ("Lora Variable"): a stack the editor stores always
+  // leads with the real one, so one led by the plain name came from elsewhere.
+  const aliases = new Set(installedFonts(state).flatMap((f) => (key(f.name) === key(f.family) ? [] : [key(f.name)])));
   /** The family a stack shows that the site has no font for, if it has none. */
   const lacking = (stack: string): string | undefined => {
     const first = fontFamilies(stack)[0];
     // A variable or other function is the site style's or the browser's to resolve, not a family.
-    if (!first || first.includes('(') || own.has(key(first)) || siteHasFamily(state, first)) return undefined;
+    if (!first || first.includes('(') || own.has(key(first)) || (siteHasFamily(state, first) && !aliases.has(key(first)))) return undefined;
     return first;
   };
   const out: Diagnostic[] = [];
