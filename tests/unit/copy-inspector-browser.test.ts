@@ -145,6 +145,13 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await page.getByRole('button', { name: /Import/ }).count()).toBe(0);
   });
 
+  it('names each granted field by its property, as Find and replace’s Open looks for it (#2189)', async () => {
+    const panel = await show(at(hero));
+    // The field Open focuses: a text box inside the property's own anchor.
+    expect(await panel.locator('[data-field="heading"]').getByLabel('Heading', { exact: true }).count()).toBe(1);
+    expect(await panel.locator('[data-field="image"]').count()).toBe(1);
+  });
+
   it('shows the placement’s copy for a part picked inside it, and a page’s own text by its words', async () => {
     const def = state.components[(state.pages[home].nodes[hero] as InstanceNode).definitionId];
     const part = Object.keys(def.parts).find((p) => p !== 'root') ?? 'root';
