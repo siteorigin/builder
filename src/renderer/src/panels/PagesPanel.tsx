@@ -1470,7 +1470,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
           />
         )}
       </div>
-      {settings && <CollectionSchemaDialog collectionId={id} onClose={() => setSettings(false)} />}
+      {settings && !guest && <CollectionSchemaDialog collectionId={id} onClose={() => setSettings(false)} />}
     </li>
   );
 }

@@ -29,6 +29,7 @@ const ENTRY = [
   "const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
   "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: null };",
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null }));",
+  "window.__mode = () => useStore.getState().mode;",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(PagesPanel)));"
 ].join('\n');
 
@@ -115,6 +116,12 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     expect(await buttons()).toEqual(['View index of News']);
     expect(await page.locator('.pages-collections').getByText(NOTE).count()).toBe(1);
     expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
+  });
+
+  it('shows a guest the index in Preview', async () => {
+    await load('viewer');
+    await page.getByRole('button', { name: 'View index of News' }).click();
+    expect(await page.evaluate('window.__mode()')).toBe('preview');
   });
 
   it('offers layouts and settings on this computer', async () => {
