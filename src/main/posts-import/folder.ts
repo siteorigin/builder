@@ -1,9 +1,11 @@
 /**
- * A folder of Markdown posts, as Jekyll, Hugo, Eleventy or Astro keep them: each `*.md` file in the folder is a post,
- * and so is each subfolder's `index.md` (a post kept with its pictures). The folder may also be the whole site's, whose
+ * A folder of Markdown posts, as Jekyll, Hugo, Eleventy or Astro keep them: each `*.md` or `*.mdx` file in the folder
+ * and its subfolders (a year's, a topic's) is a post. A subfolder's `index.md` is named by its folder; in a Hugo site
+ * the other files beside it are that post's own, not posts. The folder may also be the whole site's, whose
  * posts are then read from its `_posts`, `content/posts` or the like (POST_FOLDERS, findPosts). Files named with a leading `_` or `.`, and
  * a README, are not posts. Frontmatter gives the title, date, draft state, author, excerpt, categories, tags and
- * featured picture; a file without them is still a post, titled from its first heading or its name. A post dated, or
+ * featured picture; a file without them is still a post, titled from its first heading or its name. The addresses its
+ * settings give it are kept working (#2130). A post dated, or
  * set to be published, after today arrives as a draft, as the generators leave such a post out of the site.
  */
 import { promises as fs } from 'node:fs';
@@ -14,6 +16,9 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml } from '@shared/markdown-html';
+import { isFileAddress, normalizeFileAddress, normalizeRoute } from '@shared/routes';
+import { redirectSourceProblem } from '@shared/redirects';
+import { readMdx } from './mdx';
 import { readFrontmatter, type FrontValue } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
@@ -21,7 +26,8 @@ import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
 import { readTemplates, templateNotes } from './templates';
 
-const MARKDOWN = /\.(md|markdown)$/i;
+const MARKDOWN = /\.(md|markdown|mdx)$/i;
+const INDEX = /^index\.(md|markdown|mdx)$/i;
 /** Jekyll names a post's file after its date: `2019-03-01-winter-workshop.md`. */
 const DATED_NAME = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
 
@@ -43,6 +49,26 @@ const POST_FOLDERS = [['_posts'], ['content', 'posts'], ['content', 'post'], ['c
 /** The settings file a generator keeps at a site's root: Jekyll (and its Gemfile), Hugo, Astro, Eleventy. */
 const SITE_CONFIG = /^(_config\.(ya?ml|toml)|gemfile|hugo\.(toml|ya?ml|json)|config\.(toml|ya?ml|json)|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
 
+/** A Hugo site's settings file: its folders with an `index.md` are one post each, with that post's own files. */
+const HUGO_CONFIG = /^hugo\.(toml|ya?ml|json)$/i;
+/** Its older name, which other tools use too: Hugo's only when no other generator's settings are there. */
+const OLD_HUGO_CONFIG = /^config\.(toml|ya?ml|json)$/i;
+const OTHER_CONFIG = /^(_config\.(ya?ml|toml)|gemfile|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
+/** Jekyll's settings file: its categories' folders may each hold a `_posts` of their own. */
+const JEKYLL_CONFIG = /^(_config\.(ya?ml|toml)|gemfile)$/i;
+/** The deepest a post is looked for, and the most files and folders looked at in all. */
+const MAX_FOLDER_DEPTH = 16;
+const MAX_FOLDER_ENTRIES = 50_000;
+
+interface Walk {
+  /** Subfolders' own posts, at any depth; otherwise only the folder's files and its subfolders' `index.md`. */
+  deep: boolean;
+  /** A folder with an `index.md` is one post, whose other files are its own (Hugo's page bundles). */
+  bundles: boolean;
+  /** Folders not looked into, by their paths from the chosen folder. */
+  skip: string[];
+}
+
 /**
  * The posts of the chosen folder. A site's folder (one with a generator's settings file, or with no posts of its own
  * beside its home page `index.md`) is read from its posts folder; any other folder is read as the posts themselves,
@@ -50,48 +76,185 @@ const SITE_CONFIG = /^(_config\.(ya?ml|toml)|gemfile|hugo\.(toml|ya?ml|json)|con
  * listed is said in `skipped`.
  */
 async function findPosts(root: string, realRoot: string, skipped: string[]): Promise<{ found: Found[]; over: number }> {
-  const own = await findPostsIn(root, []);
-  const site = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).some((e) => e.isFile() && SITE_CONFIG.test(e.name));
-  if (!site && own.found.some((f) => !/^index\.(md|markdown)$/i.test(f.rel))) return own;
-  for (const at of POST_FOLDERS) {
-    // Never through a link that leads outside the chosen folder (`content` linked to another folder), and listed by
-    // the real path checked, so a link swapped in for a folder on the way is not followed.
+  const top = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isFile()).map((e) => e.name);
+  const site = top.some((n) => SITE_CONFIG.test(n));
+  const hugo = top.some((n) => HUGO_CONFIG.test(n)) || (top.some((n) => OLD_HUGO_CONFIG.test(n)) && !top.some((n) => OTHER_CONFIG.test(n)));
+  // A site known to be another generator's is read as that one lays it out, whatever its folders are named.
+  const bundledAt = (at: string[]) => hugo || (!site && at.join('/').startsWith('content/post'));
+  const own = await findPostsIn(root, [], skipped, { deep: false, bundles: hugo, skip: [] });
+  const ownPosts = !site && own.found.some((f) => !INDEX.test(f.rel));
+  if (!ownPosts) {
+    const jekyll = top.some((n) => JEKYLL_CONFIG.test(n));
+    if (jekyll) {
+      const posts = await findJekyllPosts(root, realRoot, skipped);
+      if (posts.found.length) return posts;
+    }
+    // Jekyll's `_posts` has been looked in already.
+    for (const at of jekyll ? POST_FOLDERS.filter((f) => f[0] !== '_posts') : POST_FOLDERS) {
+      // Never through a link that leads outside the chosen folder (`content` linked to another folder), and listed by
+      // the real path checked, so a link swapped in for a folder on the way is not followed.
+      const real = await fs.realpath(join(root, ...at)).catch(() => null);
+      if (!real || !isInsideRoot(realRoot, real)) continue;
+      try {
+        const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: bundledAt(at), skip: [] }, real);
+        if (posts.found.length) return posts;
+      } catch (e) {
+        skipped.push(`${at.join('/')}: it could not be read (${(e as Error).message}).`);
+      }
+    }
+  }
+  // The folder itself, all the way down: an old site's posts folder inside it stays that site's, and a site's themes
+  // and the code it borrows hold examples, not its posts.
+  const skip = ownPosts ? POST_FOLDERS.map((at) => at.join('/')) : site ? ['themes', 'vendor'] : [];
+  return findPostsIn(root, [], skipped, { deep: true, bundles: hugo, skip });
+}
+
+/** A Jekyll site's posts: its `_posts`, and each category folder's own (`movies/horror/_posts`). */
+async function findJekyllPosts(root: string, realRoot: string, skipped: string[]): Promise<{ found: Found[]; over: number }> {
+  const folders: string[][] = [['_posts']];
+  let seen = 0;
+  const look = async (at: string[]): Promise<void> => {
+    const entries = await fs.readdir(join(root, ...at), { withFileTypes: true }).catch(() => []);
+    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      if (!e.isDirectory() || ++seen > MAX_FOLDER_ENTRIES) continue;
+      if (e.name === '_posts' && at.length) folders.push([...at, e.name]);
+      else if (!/^[._]/.test(e.name) && !['node_modules', 'vendor'].includes(e.name) && at.length < MAX_FOLDER_DEPTH) await look([...at, e.name]);
+    }
+  };
+  await look([]);
+  const found: Found[] = [];
+  let over = 0;
+  for (const at of folders) {
     const real = await fs.realpath(join(root, ...at)).catch(() => null);
     if (!real || !isInsideRoot(realRoot, real)) continue;
     try {
-      const posts = await findPostsIn(root, at, real);
-      if (posts.found.length) return posts;
+      const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: false, skip: [] }, real);
+      const room = MAX_IMPORT_POSTS - found.length;
+      found.push(...posts.found.slice(0, room));
+      over += posts.over + Math.max(0, posts.found.length - room);
     } catch (e) {
       skipped.push(`${at.join('/')}: it could not be read (${(e as Error).message}).`);
     }
   }
-  return own;
+  return { found, over };
 }
 
 /**
- * The posts of the folder `at` (segments from the chosen folder, listed at `dir`): its Markdown files, and its
- * subfolders' `index.md`.
+ * The posts of the folder `at` (segments from the chosen folder, listed at `dir`): its Markdown files, and those of its
+ * subfolders, in name order. Folders named with a leading `_` or `.`, `node_modules` and links to folders are not
+ * looked into. A subfolder that cannot be listed, and any not looked at, is said in `skipped`.
  */
-async function findPostsIn(root: string, at: string[], dir = join(root, ...at)): Promise<{ found: Found[]; over: number }> {
+async function findPostsIn(root: string, at: string[], skipped: string[], walk: Walk, dir = join(root, ...at)): Promise<{ found: Found[]; over: number }> {
   const found: Found[] = [];
   let over = 0;
+  let seen = 0;
+  let cut = false;
   const add = (f: Found) => (found.length < MAX_IMPORT_POSTS ? found.push(f) : over++);
-  const rel = (...segs: string[]) => [...at, ...segs].join('/');
-  const entries = (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const e of entries.slice(0, 20_000)) {
-    if (/^[._]/.test(e.name)) continue;
-    if (e.isFile() && MARKDOWN.test(e.name) && !/^readme\./i.test(e.name)) add({ rel: rel(e.name), dir: at, stem: e.name.replace(MARKDOWN, '') });
-    else if (e.isDirectory() && e.name !== 'node_modules') {
-      for (const index of ['index.md', 'index.markdown']) {
-        const st = await fs.lstat(join(dir, e.name, index)).catch(() => null);
-        if (st?.isFile()) {
-          add({ rel: rel(e.name, index), dir: [...at, e.name], stem: e.name });
-          break;
-        }
+  const list = async (path: string) => (await fs.readdir(path, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const post = (segs: string[], name: string) => {
+    const index = INDEX.test(name) && segs.length > at.length;
+    add({ rel: [...segs, name].join('/'), dir: segs, stem: index ? segs[segs.length - 1] : name.replace(MARKDOWN, '') });
+  };
+  const visit = async (path: string, segs: string[], entries: Awaited<ReturnType<typeof list>>): Promise<void> => {
+    for (const e of entries) {
+      if (/^[._]/.test(e.name)) continue;
+      if (++seen > MAX_FOLDER_ENTRIES) {
+        cut = true;
+        return;
       }
+      if (e.isFile()) {
+        if (MARKDOWN.test(e.name) && !/^readme\./i.test(e.name)) post(segs, e.name);
+        continue;
+      }
+      const inner = [...segs, e.name];
+      if (!e.isDirectory() || e.name === 'node_modules' || walk.skip.includes(inner.join('/'))) continue;
+      if (inner.length - at.length > MAX_FOLDER_DEPTH) {
+        cut = true;
+        continue;
+      }
+      let children: Awaited<ReturnType<typeof list>>;
+      try {
+        children = await list(join(path, e.name));
+      } catch (err) {
+        skipped.push(`${inner.join('/')}: it could not be read (${(err as Error).message}).`);
+        continue;
+      }
+      const index = children.find((c) => c.isFile() && INDEX.test(c.name));
+      if (index && (walk.bundles || !walk.deep)) post(inner, index.name);
+      else if (walk.deep) await visit(join(path, e.name), inner, children);
+    }
+  };
+  await visit(dir, at, await list(dir));
+  if (cut) skipped.push(`${at.join('/') || 'The folder'}: it holds too many files and folders, or folders too deep, to look through all of it. Choose a folder nearer the posts to bring the rest.`);
+  return { found, over };
+}
+
+/** The settings a post's old addresses are read from: its own address, then the ones that send visitors to it. */
+const ADDRESS_KEYS = ['url', 'permalink'] as const;
+const REDIRECT_KEYS = ['aliases', 'redirect_from'] as const;
+/** The most old addresses one post brings. */
+const MAX_OLD_ADDRESSES = 50;
+
+/**
+ * One old address a setting gives, as a path from the old site's root, or why it can't be one. A directory's ends with
+ * "/"; a file's (`/about.html`) is kept as it is.
+ */
+function oldAddress(value: string, key: string, own?: string): { path: string } | { why: string } {
+  let at = value.trim();
+  if (/[{}]|(?:^|\/):[a-z_]+/i.test(at)) return { why: 'it is a pattern the generator fills in, not an address' };
+  const absolute = /^(?:https?:)?\/\//i.test(at);
+  if (absolute) {
+    try {
+      const url = new URL(at, 'https://old.invalid');
+      at = url.pathname + url.search;
+    } catch {
+      return { why: 'it is not an address' };
+    }
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(at)) return { why: 'it is not an address of a website' };
+  at = at.replace(/#.*$/, '');
+  if (at.includes('?')) return { why: 'an old address can’t have a query ("?…")' };
+  if (/\\|%2f|%5c/i.test(at)) return { why: 'it is not an address' };
+  try {
+    at = decodeURIComponent(at);
+  } catch {
+    // Kept as written.
+  }
+  if (!at.startsWith('/')) {
+    // Hugo reads a relative alias from beside the post's old address: known only when its `url` gives that, since the
+    // file's own folder need not be where its page was.
+    if (key === 'aliases' && !own) return { why: 'it is relative to where the post used to be: write it from the site’s root, starting with "/"' };
+    at = key === 'aliases' ? posix.join(posix.dirname(own!.replace(/(?<=.)\/$/, '')), at) : `/${at}`;
+  }
+  // A post's own address written as the file the generator made (`/news/post/index.html`) is its folder's.
+  if ((ADDRESS_KEYS as readonly string[]).includes(key)) at = at.replace(/\/index\.html$/i, '/');
+  if (at.split('/').some((s) => s === '.' || s === '..')) return { why: 'it is not an address' };
+  const file = at.endsWith('/') ? null : normalizeFileAddress(at);
+  return { path: file ?? (at.endsWith('/') ? at : `${at}/`) };
+}
+
+/** The old addresses a post's settings give it, each once, and what was left out. */
+function oldAddresses(data: Record<string, FrontValue>, unreadable: string[]): { addresses: string[]; notes: string[]; unfit: number } {
+  const addresses = new Set<string>();
+  const notes: string[] = [];
+  let unfit = 0;
+  let own: string | undefined;
+  for (const key of [...ADDRESS_KEYS, ...REDIRECT_KEYS]) {
+    if (unreadable.includes(key)) notes.push(`Its ${key} setting could not be read, so no old address was kept from it.`);
+    const v = data[key];
+    // `permalink: false` (Eleventy) gives no page, so no address.
+    for (const value of typeof v === 'string' ? [v] : Array.isArray(v) ? v : []) {
+      if (!value.trim()) continue;
+      const shown = value.trim().slice(0, 200);
+      const read = value.length > 2000 ? { why: 'it is too long' } : oldAddress(value, key, own);
+      if (key === 'url' && 'path' in read) own = read.path;
+      if ('why' in read) {
+        if (++unfit <= MAX_OLD_ADDRESSES) notes.push(`Its old address (${shown}) can’t keep working, because ${read.why}.`);
+      } else addresses.add(read.path);
     }
   }
-  return { found, over };
+  const all = [...addresses];
+  if (all.length > MAX_OLD_ADDRESSES) notes.push(`Only its first ${MAX_OLD_ADDRESSES} old addresses were kept.`);
+  return { addresses: all.slice(0, MAX_OLD_ADDRESSES), notes, unfit };
 }
 
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -165,7 +328,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   const label = basename(root);
   const skipped: string[] = [];
   const { found, over } = await findPosts(root, realRoot, skipped);
-  if (!found.length) throw new Error(`${label} has no Markdown posts (.md files) in it. Choose the site’s folder, or the folder that holds its posts.`);
+  if (!found.length) throw new Error(`${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`);
   const media = new MediaTable(root, realRoot);
   const today = todayArticleDate();
   let total = 0;
@@ -195,6 +358,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     byStem.set(s, byStem.has(s) ? null : r.f.rel);
   }
   const slugs = new Map<string, string | null>();
+  const byAddress = new Map<string, string | null>();
   const fronts = read.map((r) => {
     const fm = readFrontmatter(r.text);
     const named = DATED_NAME.exec(r.f.stem);
@@ -203,7 +367,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const slug = text(fm.data.slug) ?? (named ? named[2] : r.f.stem);
     const s = slug.toLowerCase();
     slugs.set(s, slugs.has(s) ? null : r.key);
-    return { ...r, fm, slug, dated: dated?.[1] ?? null };
+    const old = oldAddresses(fm.data, fm.unreadable);
+    // An old address one post alone gives is that post's, whatever another post's slug it ends in.
+    // Only one that can be kept: spelled as the website's addresses are, or a file's, exactly as it was.
+    for (const at of old.addresses.filter((a) => (isFileAddress(a) ? !/^\/assets\//i.test(a) : normalizeRoute(a) === a) && !redirectSourceProblem(a))) {
+      byAddress.set(at, byAddress.has(at) && byAddress.get(at) !== r.key ? null : r.key);
+    }
+    return { ...r, fm, slug, old, dated: dated?.[1] ?? null };
   });
 
   // From here each file's text is let go of once its post is read.
@@ -214,7 +384,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
   while (fronts.length) {
-    const { f, key, fm, slug, dated, notUtf8 } = fronts.shift()!;
+    const { f, key, fm, slug, old, dated, notUtf8 } = fronts.shift()!;
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
@@ -224,12 +394,25 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       const segs = segmentsWithin(f.dir, path);
       if (segs && byFile.has(segs.join('/').toLowerCase())) return path;
       const names = path.split('/').filter(Boolean);
-      if (/^index\.(md|markdown)$/i.test(names.at(-1) ?? '')) names.pop();
+      if (INDEX.test(names.at(-1) ?? '')) names.pop();
       const stem = names.at(-1)?.replace(MARKDOWN, '').toLowerCase();
       const rel = stem && stem !== '_index' ? byStem.get(stem) : null;
       return rel ? posix.relative(f.dir.join('/'), rel) : null;
     };
-    const templates = readTemplates(fm.body, ref);
+    let unread = false;
+    let source = fm.body;
+    if (/\.mdx$/i.test(f.rel)) {
+      try {
+        const mdx = readMdx(source);
+        source = mdx.text;
+        notes.push(...mdx.notes);
+      } catch (e) {
+        source = '';
+        unread = true;
+        notes.push(`Its text could not be read as MDX: ${(e as Error).message.slice(0, 200)}`);
+      }
+    }
+    const templates = readTemplates(source, ref);
     report.embedLinks += templates.embedLinks;
     notes.push(...templateNotes(templates));
     const links = linkNotes();
@@ -251,14 +434,28 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       const { path, query, section } = splitHref(t);
       const toPost = (post: string) => postLink(post, t, query, section, newTab, links);
       const gone = () => (query || section ? lost(t) : null);
+      // The post that had this very address, if one alone did. An encoded slash is no part of a path.
+      const had = (): string | null | undefined => {
+        if (!path.startsWith('/') || /%2f|%5c/i.test(path)) return undefined;
+        let written = path;
+        try {
+          written = decodeURIComponent(path);
+        } catch {
+          // Looked for as written.
+        }
+        const folder = written.replace(/\/index\.html$/i, '/').toLowerCase();
+        return [written, folder, `${folder}/`].map((a) => byAddress.get(a)).find((k) => k !== undefined);
+      };
       // Another post of the folder, by its file.
       if (MARKDOWN.test(path)) {
         const segs = segmentsWithin(f.dir, path);
-        const post = segs && byFile.get(segs.join('/').toLowerCase());
+        const post = (segs && byFile.get(segs.join('/').toLowerCase())) || had();
         return post ? toPost(post) : gone();
       }
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (page) return page;
+      const old = had();
+      if (old) return toPost(old);
       // An address ending in another post's slug (`/blog/winter-workshop/`, `../winter-workshop/`).
       // A generator's page address may end in `.html` or `/index.html` (Jekyll, Hugo's uglyURLs). A post's own name
       // is tried as written first, so `release.html.md` is not taken for `release.md`.
@@ -289,9 +486,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     }
     title ||= f.stem.replace(DATED_NAME, '$2').replace(/[-_]+/g, ' ').trim() || 'Untitled post';
     let blocks: RichText;
-    let unread = false;
     try {
-      blocks = htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link }, report);
+      blocks = unread ? [] : htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link }, report);
     } catch (e) {
       blocks = [];
       unread = true;
@@ -331,6 +527,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     if (canonical && (!canonical.ok || !canonical.url)) notes.push(`Its canonical address (${canonicalRaw!.slice(0, 200)}) was left out: ${canonical.ok ? 'it is empty' : canonical.message.charAt(0).toLowerCase() + canonical.message.slice(1).replace(/\.$/, '')}.`);
     const noindex = fm.data.noindex === true || (typeof fm.data.noindex === 'string' && /^(?:true|yes)$/i.test(fm.data.noindex.trim()));
     const seo = { ...(canonical?.ok && canonical.url ? { canonical: canonical.url } : {}), ...(noindex ? { noindex: true as const } : {}) };
+    notes.push(...old.notes);
     add({
       key,
       from: f.rel,
@@ -343,6 +540,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       ...(author ? { author } : {}),
       ...(updatedAt ? { updatedAt } : {}),
       ...(Object.keys(seo).length ? { seo } : {}),
+      ...(old.addresses.length ? { oldAddresses: old.addresses } : {}),
+      ...(old.unfit ? { unfitAddresses: old.unfit } : {}),
       ...(excerpt ? { excerpt } : {}),
       categories: termList(fm.data.categories ?? fm.data.category, true),
       tags: termList(fm.data.tags ?? fm.data.tag ?? fm.data.keywords, false),

@@ -82,7 +82,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   pages: [],
   pageAddresses: { kept: 0, pending: 0, lost: 0 },
   problems: [],
-  update: { posts: posts.filter((p) => p.existing).length, pages: (over.pages ?? []).filter((p) => p.existing).length, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
+  update: { posts: posts.filter((p) => p.existing).length, pages: (over.pages ?? []).filter((p) => p.existing).length, addresses: { kept: 0, pending: 0, lost: 0 }, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
   ...over
 });
 

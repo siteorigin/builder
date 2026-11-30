@@ -1850,7 +1850,7 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
   }
   if (a.view === 'import_posts') {
     if (!a.importKind) return toolError('INVALID_ARGUMENT', 'view "import_posts" needs importKind: wordpress for a WordPress export file, markdown for a folder of Markdown posts.');
-    const what = a.importKind === 'wordpress' ? 'a WordPress export file (.xml)' : 'a folder of Markdown posts (.md files; HTML files are not read)';
+    const what = a.importKind === 'wordpress' ? 'a WordPress export file (.xml)' : 'a folder of Markdown posts (.md and .mdx files, subfolders included; HTML files are not read)';
     // Into the collection named, as Content's Import posts imports into the collection it shows; Posts otherwise.
     const into = a.collection?.trim() ? findCollectionToOpen(state, a.collection) : null;
     if (into && !into.ok) return toolError('INVALID_ARGUMENT', into.message);

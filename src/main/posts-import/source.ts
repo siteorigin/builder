@@ -79,6 +79,13 @@ export interface SourcePost {
   featuredLost?: boolean;
   /** The address it had on the old site, when that was a path a static site can have. */
   oldPath?: string;
+  /**
+   * The addresses a Markdown post's settings give it (`url`, `permalink`, `aliases`, `redirect_from`: #2130), as paths
+   * from the old site's root, each once: all are kept working where they can be.
+   */
+  oldAddresses?: string[];
+  /** How many its settings give that can't be old addresses at all, each named in `notes`. */
+  unfitAddresses?: number;
   /** Its search settings, when the source gives any. */
   seo?: SourceSeo;
   /** What reading it left out or changed, in plain words. */

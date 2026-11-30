@@ -1579,6 +1579,8 @@ export interface PostImportPreviewPost {
   wantedSlug?: string;
   /** The old address kept working for it: for one already here, only when it is updated (#2276). */
   redirectFrom?: string;
+  /** The old addresses its settings give (a Markdown post's: #2130), sent on to it. */
+  addressRedirects?: string[];
   /** It was imported before (#1519): skipped, or updated in place. `unread`: its text could not be read, so it is only ever skipped. */
   existing?: boolean;
   unread?: boolean;
@@ -1693,7 +1695,7 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
 }
 
 /**
