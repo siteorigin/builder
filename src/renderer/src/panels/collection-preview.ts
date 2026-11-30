@@ -6,7 +6,7 @@
 import { entryNoun, entryRoute, hasArchivePages } from '@shared/collections';
 import type { LiveNote } from '@shared/live/notes';
 import { api, getState, leaveSeoView, setState, toast } from '../store';
-import { dialogInTheWay, setMode } from '../lib/actions';
+import { dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
 import { isRemoteShell } from '../lib/remote-session';
@@ -34,7 +34,8 @@ function holds(): () => boolean {
 /** Show a collection's index in the preview, as visitors get it. */
 export function viewIndex(route: string, name: string) {
   jumps++;
-  // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
+  // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
+  leaveStudio();
   if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
   // Once Preview's own changes are made (leaving a component's design restores its page).

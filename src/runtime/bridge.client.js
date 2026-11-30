@@ -1888,6 +1888,25 @@ document.addEventListener(
   },
   true
 );
+// An isolated component preview (Component Studio) has no site around it: in Preview, a link or form that would
+// replace its document is stopped, and the editor says so. On the window, after the component's own handlers, so a
+// link or form its code handles (a lightbox, a send of its own) works as it does on a page.
+const isolatedLeave = () => mode === 'preview' && !!window.__siteoriginPreview;
+window.addEventListener('click', (e) => {
+  if (!isolatedLeave() || e.defaultPrevented || !(e.target instanceof Element)) return;
+  const a = e.target.closest('a[href]');
+  // Another site's links and downloads are answered above; a #section of the preview stays in it.
+  if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || (a.href.includes('#') && a.pathname === location.pathname && a.search === location.search)) return;
+  e.preventDefault();
+  send('componentLeave', { to: a.pathname.slice(0, 300) });
+});
+window.addEventListener('submit', (e) => {
+  if (!isolatedLeave() || e.defaultPrevented || !(e.target instanceof HTMLFormElement)) return;
+  // A dialog's form closes its dialog and goes nowhere.
+  if ((e.submitter?.getAttribute('formmethod') ?? e.target.getAttribute('method'))?.toLowerCase() === 'dialog') return;
+  e.preventDefault();
+  send('componentLeave', {});
+});
 // Edit stops every form submission before the site's own code sees it, so nothing is sent however the form is
 // submitted (Enter, a click, or a script calling requestSubmit). Preview lets a form run its own checks and states,
 // and answers what it sends (see Forms below).
@@ -2287,7 +2306,8 @@ if (navigator.sendBeacon) {
  */
 function liveTestForm(id, target, requestId) {
   const reply = (result) => send('formResult', { id, requestId, kind: 'live', result });
-  const form = mode === 'preview' ? formsOnPage().find((f) => formIdOf(f) === id) : null;
+  // No real message leaves a component previewed on its own: it is not a form of the website's.
+  const form = mode === 'preview' && !window.__siteoriginPreview ? formsOnPage().find((f) => formIdOf(f) === id) : null;
   // The form must still be there with the settings the author confirmed (its id changes with them), sending where
   // the author was told it would.
   if (!form || !target || liveTarget(form) !== target) return reply('unavailable');

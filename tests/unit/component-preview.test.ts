@@ -441,6 +441,14 @@ describe('serving an isolated preview', () => {
     return res;
   }
 
+  it('answers a form sent to its address itself, so it never reaches the site’s server (#2206)', async () => {
+    const { path, request } = await served();
+    const res = await request(`${path}?send=1`, 'POST');
+    if (res === 'next') throw new Error('passed on');
+    expect(res.statusCode).toBe(204);
+    expect(await request('/api/send', 'POST')).toBe('next');
+  });
+
   it('answers its address with a page that starts the preview, in the site’s language', async () => {
     const { key, path, request } = await served();
     expect(path).toBe(`${COMPONENT_PREVIEW_ROUTE}${key}/`);
@@ -466,7 +474,6 @@ describe('serving an isolated preview', () => {
     const { key, path, request, dir } = await served();
     expect(await request('/')).toBe('next');
     expect(await request('/about/')).toBe('next');
-    expect(await request(path, 'POST')).toBe('next');
     expect(await request(`${COMPONENT_PREVIEW_ROUTE}..%2F${key}/`)).toBe('next');
     await removeComponentPreview(dir, key);
     const gone = await request(path);

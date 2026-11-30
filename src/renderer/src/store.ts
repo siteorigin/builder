@@ -344,6 +344,8 @@ export interface State {
   rightTab: RightTab;
   /** The preview page itself has loaded and connected (not just the website tools). */
   frameReady: boolean;
+  /** The document the frame last connected is a component on its own (Component Studio), not a page of the site. */
+  frameStudio: boolean;
   /** Fields holding typed text that is not committed yet (the toolbar says "Editing…" rather than "Saved"). */
   drafting: number;
   /** Of those, fields whose text was refused as too long to save: kept for the author to shorten. */
@@ -620,6 +622,7 @@ const live = create<State>((set) => ({
   layersView: 'layers',
   rightTab: 'chat',
   frameReady: false,
+  frameStudio: false,
   drafting: 0,
   refusedDrafts: 0,
   keptHandoff: 0,

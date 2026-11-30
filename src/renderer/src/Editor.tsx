@@ -47,7 +47,7 @@ import { RecordImportDialog } from './panels/RecordImportDialog';
 import { SourceDialog } from './panels/SourceDialog';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
-import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, moveLayers, openComponentStudio, openSiteStyles, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
+import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, openSiteStyles, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -72,7 +72,9 @@ import { cyclePane, notePaneFocus } from './lib/pane-cycle';
 function leaveDefinitionMode() {
   const d = getState().definitionMode;
   if (!d) return;
-  setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
+  // Done in Component Studio's Preview goes back to editing, on the page.
+  if (d.studio) leaveStudioToEdit();
+  else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
   requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar .project-title')?.focus());
 }
 
@@ -199,7 +201,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
       const sel = s.selection;
       setState({ selection: { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] } });
     } else if (s.selection) setState({ selection: null });
-    else if (s.definitionMode) leaveDefinitionMode();
+    // While Component Studio previews, Escape is the visitor's (it closes the component's drawer or dialog): it never
+    // ends the studio.
+    else if (s.definitionMode) {
+      if (!(s.definitionMode.studio && s.mode === 'preview')) leaveDefinitionMode();
+    }
     // A collection's layout is left the same way, once nothing in it is selected, as its Done leaves it.
     else if (s.templateMode && s.mode === 'edit') leaveLayout();
     return true;
@@ -920,7 +926,8 @@ export function Editor() {
               Open in Component Studio
             </button>
           )}
-          <button ref={doneRef} className="btn btn-sm mode-band-done" title="Finish editing everywhere. Esc also finishes once nothing is selected." aria-keyshortcuts="Escape" onClick={leaveDefinitionMode}>
+          {/* In Component Studio's Preview, Escape is the visitor's and does not finish. */}
+          <button ref={doneRef} className="btn btn-sm mode-band-done" title={studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'} aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'} onClick={leaveDefinitionMode}>
             <Check aria-hidden="true" />
             Done editing
           </button>

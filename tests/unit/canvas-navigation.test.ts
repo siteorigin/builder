@@ -4,7 +4,7 @@
  * the guest is in it: a canvas would otherwise stay blank, every navigation to the guest's loopback server refused.
  */
 import { describe, expect, it } from 'vitest';
-import { canvasPreviewUrl, previewNavigationAllowed } from '../../src/main/player-frames';
+import { canvasPreviewUrl, leavesComponentPreview, previewNavigationAllowed, type FrameView } from '../../src/main/player-frames';
 
 const remote = (url: string | null) => ({ previewAccess: url ? { url } : null });
 
@@ -29,5 +29,34 @@ describe('the canvas’s preview', () => {
 
   it('always lets a frame go blank', () => {
     expect(previewNavigationAllowed('about:blank', null)).toBe(true);
+  });
+});
+
+describe('Component Studio’s frame (#2206)', () => {
+  const DEV = 'http://127.0.0.1:5173';
+  const AT = `${DEV}/__siteorigin/component/abcdefabcdefabcdef/`;
+  const editor: FrameView = { url: 'file:///editor.html', parent: null };
+  const framed = (url: string, parent: FrameView = editor): FrameView => ({ url, parent });
+  const studio = framed(AT);
+  const leaves = (to: string, frame = studio, initiator: FrameView | null = frame, dev: string | null = DEV) => leavesComponentPreview(to, frame, initiator, editor, dev);
+
+  it('never lets its document be replaced, by whatever code asks', () => {
+    for (const to of [`${DEV}/`, `${DEV}/api/send`, `${DEV}/robots.txt`, `${AT}?q=1`, 'about:blank', 'https://example.com/']) expect(leaves(to), to).toBe(true);
+    // A frame the component holds sending it elsewhere, and a navigation no frame owns up to.
+    expect(leaves(`${DEV}/`, studio, framed(`${DEV}/inner`, studio))).toBe(true);
+    expect(leaves(`${DEV}/`, studio, null)).toBe(true);
+  });
+
+  it('lets it load again, and the editor take its frame anywhere', () => {
+    expect(leaves(AT)).toBe(false);
+    expect(leaves(`${AT}#more`, framed(`${AT}#top`))).toBe(false);
+    expect(leaves(`${DEV}/`, studio, editor)).toBe(false);
+  });
+
+  it('is only that frame: not a page of the site, a frame inside the preview, or another server’s', () => {
+    expect(leaves(`${DEV}/about/`, framed(`${DEV}/`))).toBe(false);
+    expect(leaves('https://www.youtube-nocookie.com/embed/x', framed('about:blank', studio))).toBe(false);
+    expect(leaves(`${DEV}/`, framed(AT.replace('5173', '5174')))).toBe(false);
+    expect(leaves(`${DEV}/`, studio, studio, null)).toBe(false);
   });
 });

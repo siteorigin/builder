@@ -48,7 +48,7 @@ import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
 import { gitClient, gitRuntime, stopGitWorker } from './git/process';
 import { useVersionsGit } from './project/versions-git';
-import { canvasPreviewUrl, playerFrameAllowed, previewNavigationAllowed as navigationAllowed, sameOrigin } from './player-frames';
+import { canvasPreviewUrl, leavesComponentPreview, playerFrameAllowed, previewNavigationAllowed as navigationAllowed, sameOrigin } from './player-frames';
 import { stopPhotoDecoders } from './project/photo-convert';
 import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
@@ -1533,6 +1533,8 @@ async function createWindow() {
   const previewNavigationAllowed = (target: string) => navigationAllowed(target, previewUrl());
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return;
+    // Component Studio's frame stays on its component: a link or form its code follows would replace it.
+    if (leavesComponentPreview(e.url, e.frame, e.initiator, editorContents.mainFrame, previewUrl())) return e.preventDefault();
     // A video section's player or a map, which a press of Play or Show map in Preview adds to the previewed page. Its
     // redirects are not.
     if (playerFrameAllowed(e.url, e.frame, editorContents.mainFrame, previewUrl())) return;

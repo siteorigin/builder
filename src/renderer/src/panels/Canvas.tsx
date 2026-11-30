@@ -554,6 +554,8 @@ export function Canvas() {
   const zoom = zoomSetting === 'fit' ? Math.min(1, (size.w - 56) / viewport) : zoomSetting;
   // Forms in Preview: the panel stands at the top of the canvas's foot.
   const formsShown = mode === 'preview' && forms.length > 0;
+  // A component previewed on its own (Component Studio) is no form of the website's: it only practises.
+  const shownForms = studioView ? forms.map((f) => ({ ...f, live: false })) : forms;
   const issueShown = !!frameError && runtime.state === 'ready';
   const runRef = useRef<HTMLDivElement>(null);
   const issueRef = useRef<HTMLDivElement>(null);
@@ -622,7 +624,7 @@ export function Canvas() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [mode]);
+  }, [mode, !!studioView]); // eslint-disable-line react-hooks/exhaustive-deps
   const elided = elideAddress(address, addressFit);
   // While the foot holds anything, the pasteboard's scroll area ends FOOT_CLEAR above it, without its bottom padding, in
   // Edit and in Preview: no bar ever stands on the page's own foot (a footer's links, a form's Send button), and a page
@@ -643,7 +645,8 @@ export function Canvas() {
   // (Try again) gets the same deadline, and its expiry hands Try again back, in Preview too. Otherwise Preview keeps its
   // own recovery: a visitor's own navigation is never timed.
   useEffect(() => {
-    if (!url || frameReady || runtime.state !== 'ready' || (mode !== 'edit' && !retrying) || !(retrying || !frameError)) return;
+    // Component Studio's preview is the editor's own to open, in Preview as in Edit: nothing there is a visitor's step.
+    if (!url || frameReady || runtime.state !== 'ready' || (mode !== 'edit' && !retrying && !studioView) || !(retrying || !frameError)) return;
     const t = setTimeout(() => {
       if (getState().frameReady) return;
       setRetrying(false);
@@ -654,7 +657,7 @@ export function Canvas() {
       markTimedOut(true);
     }, 20000);
     return () => clearTimeout(t);
-  }, [url, session, view?.key, frameReady, frameError, retrying, mode, runtime.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [url, session, view?.key, frameReady, frameError, retrying, mode, !!studioView, runtime.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The page frame is centred, which can put its origin on half a device pixel; it is nudged onto a whole one, so the
   // page and the 1px keylines drawn over it are crisp (the overlay edges are snapped relative to this origin).
@@ -787,6 +790,12 @@ export function Canvas() {
     frameLoadFailed.current = true;
     frameAt.current = null;
     setState({ frameReady: false });
+    // The frame is Component Studio's: the page is not loaded into it. Try again prepares the preview anew.
+    if (showsStudio()) {
+      setFrameError(`${studioDefName() ?? 'The component'} couldn’t be loaded.`);
+      setRetrying(false);
+      return;
+    }
     const s = getState();
     const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
     if (shown?.route) recoverRoute(shown.route, s.snapshot!.revision, session);
@@ -1036,6 +1045,8 @@ export function Canvas() {
       return () => clearTimeout(t);
     }
     studioAt.current = null;
+    // The component preview is no page: nothing starts from it (a visitor's journey, a Preview still going).
+    frameAt.current = null;
     setSession(newSessionId());
   }, [inStudio, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => studioLoads.current?.end(), []);
@@ -1123,12 +1134,13 @@ export function Canvas() {
           // The page's bridge is ready for the author to work on it (src/shared/perf.ts).
           perfMark('canvas.ready', { revision: shownRevision.current, path, mode: s.mode, studio });
           // The visitor left the page they were on.
-          if (reloaded && s.previewReturn) setState({ previewReturn: null });
+          if (reloaded && !studio && s.previewReturn) setState({ previewReturn: null });
           setReady(true);
           frameLoadFailed.current = false;
           // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
           // arriving under the picture kept of it takes its place once its first screen is drawn (#1766).
           const takesPicks = !elsewhere && (studio || !studioPending.current);
+          setState({ frameStudio: studio });
           if (takesPicks && !studio && keptShownRef.current) holdForFirstScreen(path);
           else setState({ frameReady: takesPicks });
           // What is reported about the preview on its way (it could not be prepared) stays until that one arrives.
@@ -1152,7 +1164,7 @@ export function Canvas() {
           }
           frameTextFocus.active = false;
           endInlineEdit();
-          post('mode', { mode: getState().mode });
+          post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode });
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);
           setLastSend(null);
@@ -1204,7 +1216,7 @@ export function Canvas() {
           break;
         }
         case 'history': {
-          if (showsStudio()) break;
+          if (showsStudio() || s.definitionMode?.studio) break;
           const at = frameEntry(p);
           if (at && getState().mode === 'preview') visitorAt(at);
           if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
@@ -1215,7 +1227,7 @@ export function Canvas() {
           if ((p.scheme === 'light' || p.scheme === 'dark') && hasDarkPalette(st?.tokens)) setState({ previewScheme: p.scheme });
           break;
         case 'navigated': {
-          if (showsStudio()) break;
+          if (showsStudio() || s.definitionMode?.studio) break;
           // Only the report for the page the editor last asked for counts while that request is on its way: a late
           // report for an earlier one must not switch back to a page the author has since left. In Preview, a
           // visitor's own link clicks then move the editor along with them; while editing, the page goes
@@ -1533,6 +1545,13 @@ export function Canvas() {
           // Previewing: a link to one of the site's documents. Visitors download it; the preview does not.
           const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the document';
           toast(`Visitors download ${name} from this link. The preview doesn’t download files; export the website to try it.`, 'info');
+          break;
+        }
+        case 'componentLeave': {
+          // Previewing in Component Studio: a link or form that would leave the component stays.
+          if (!showsStudio()) break;
+          const to = typeof p.to === 'string' ? p.to.slice(0, 300) : '';
+          toast(to ? `Visitors go to ${to} from this link. Component Studio shows the component on its own, so it stays here.` : 'This form opens another address. Component Studio shows the component on its own, so it stays here.', 'info');
           break;
         }
         case 'externalLink': {
@@ -1881,7 +1900,7 @@ export function Canvas() {
   }, [ready, typedText, mode, inspectorShown, snapshot?.revision, view?.key, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (ready) post('mode', { mode });
+    if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode });
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -1928,6 +1947,8 @@ export function Canvas() {
     if (getState().mode === 'preview' && previewReturn) previewFrom.current = frameAt.current !== null ? journeyRef.current.at : null;
   }, [previewReturn]);
   const modeBefore = useRef(mode);
+  /** Previewing the site, rather than a component on its own in Component Studio, which has no visitor's journey. */
+  const sitePreview = mode === 'preview' && !studioView;
   /** The page and the address the frame was last sent back from while editing (see backToShownPage). */
   const sentBack = useRef<string | null>(null);
   useEffect(() => {
@@ -1939,17 +1960,22 @@ export function Canvas() {
     // here rather than through showEditedPage, whose frameVisit is not set again until a later effect of this render.
     if (left) {
       visitWanted = null;
-      if (ready) openShownPage();
+      // In Component Studio what the visitor did (a tab chosen, a drawer opened) goes, in a new frame of the same
+      // preview, so Edit shows what the preview bar says.
+      // An inline edit Preview is still finishing keeps its frame, so what was typed is not lost with it.
+      if (showsStudio()) {
+        if (studioView && !inlineEdit.active) setSession(newSessionId());
+      } else if (ready) openShownPage();
     }
     // Where the frame is when Preview is entered (or, while a page is still opening, the first entry it reports).
-    previewFrom.current = mode === 'preview' && frameAt.current !== null ? journeyRef.current.at : null;
-    if (mode !== 'preview') return;
+    previewFrom.current = sitePreview && frameAt.current !== null ? journeyRef.current.at : null;
+    if (!sitePreview) return;
     setJourney(startJourney(journeyRef.current, siteNow(), frameAt.current !== null));
-  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, sitePreview]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Back or Forward: the frame steps through its own history, so the site restores the page and its scroll. */
   function step(dir: 'back' | 'forward'): boolean {
-    const key = getState().mode === 'preview' ? stepTarget(journeyRef.current, dir) : null;
+    const key = getState().mode === 'preview' && !getState().definitionMode?.studio ? stepTarget(journeyRef.current, dir) : null;
     if (!key) return false;
     post('traverse', { key });
     return true;
@@ -3684,9 +3710,16 @@ export function Canvas() {
       <div ref={footRef} className="canvas-foot">
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
-            <span className="pill-note" title="Links and menus work as they will for visitors">
+            <span className="pill-note" title={studioView ? 'The component works as it will for visitors. Links to other addresses stay here.' : 'Links and menus work as they will for visitors'}>
               <Eye aria-hidden="true" /> <span className="pill-word">Previewing</span>
             </span>
+            {/* A component on its own has no address and no pages to step through. */}
+            {studioView ? (
+              <span className="pill-name" title={studioDef?.name}>
+                {studioDef?.name}
+              </span>
+            ) : (
+              <>
             {/* Not natively disabled: a step that reaches the end of the journey keeps keyboard focus. */}
             <button className="pill-step" aria-label="Back" title={isMac ? 'Back (⌘[)' : 'Back (Alt+Left)'} aria-keyshortcuts={isMac ? 'Meta+[' : 'Alt+ArrowLeft'} aria-disabled={!stepTarget(journey, 'back') || undefined} onClick={() => step('back')}>
               <ArrowLeft />
@@ -3720,6 +3753,8 @@ export function Canvas() {
                 address
               )}
             </output>
+              </>
+            )}
             <button ref={exitRef} onClick={() => setMode('edit')}>
               <Pencil size={13} /> Back to editing
             </button>
@@ -3728,7 +3763,7 @@ export function Canvas() {
         {/* The whole of an address too long for its slot, while a keyboard user is on it: a row of the foot just above
             the bar, so it lifts the bars over it rather than covering them, and the page and the notices keep clear of
             it as of any bar. Escape puts it away with focus left on the address. */}
-        {mode === 'preview' && elided && addressOpen && (
+        {sitePreview && elided && addressOpen && (
           <div className="pill-address-full" aria-hidden="true">
             {address}
           </div>
@@ -3790,12 +3825,12 @@ export function Canvas() {
         </p>
         {/* Said once when a page with forms opens, for an author whose focus stays in the page and never meets the panel. */}
         <p className="sr-only" role="status">
-          {formsShown ? `Form sends are practice in Preview. ${forms.some((f) => f.live) ? 'Only a real test is sent.' : 'Nothing is sent.'}` : ''}
+          {formsShown ? `Form sends are practice in Preview. ${shownForms.some((f) => f.live) ? 'Only a real test is sent.' : 'Nothing is sent.'}` : ''}
         </p>
         {formsShown && (
           <FormPractice
             key={formsView}
-            forms={forms}
+            forms={shownForms}
             practice={practice}
             onPractice={setPractice}
             last={lastSend}
