@@ -419,6 +419,8 @@ export function fontAssetUsages(state: ProjectState, fontTokens: ReadonlySet<str
  */
 export function fontsInUse(state: ProjectState, fontTokens: ReadonlySet<string> = new Set()): Record<string, number> {
   const out = fontAssetUsages(state, fontTokens);
+  // Without imported fonts the site's code is never read, so an edit of it leaves tokens.css and the notices cached.
+  if (!projectFontFamilies(state).length) return out;
   const text = [state.site.globalCss, state.site.headCode].flatMap((c) => (typeof c === 'string' && c ? [searchText(c)] : []));
   if (!text.length) return out;
   for (const { family, faces } of projectFontFamilies(state)) {
