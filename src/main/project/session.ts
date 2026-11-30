@@ -7263,6 +7263,8 @@ export class ProjectSession extends EventEmitter {
       if (this.unsettled) return { ok: false, message: UNSETTLED };
       if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
       if (this.readOnly) return { ok: false, message: this.readOnly.reason };
+      // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
+      if (contentModeOn(this.state)) return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
       if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
       for (const c of changes) {
         if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
