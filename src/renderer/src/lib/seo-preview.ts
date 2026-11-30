@@ -260,7 +260,7 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   const copy = 'No: its canonical URL names another address, so this copy is left out';
   // A closed path keeps every crawler off the page, so the lists that send crawlers there leave it out.
   const closed = 'No: a closed path in Crawlers keeps crawlers off it';
-  const unlisted = routeClosed(state, meta.route) ? closed : copy;
+  const unlisted = routeClosed(state, meta.route) ? (elsewhere ? `${closed}, and its canonical URL names another address` : closed) : copy;
   const llms = agentDiscovery(state.site).llmsTxt;
   const offSite = meta.draft ? 'Not while it is a draft' : 'Not on the website';
   /** Why it is not in an output that lists what search engines may list; `last` when nothing else stands in the way. */
