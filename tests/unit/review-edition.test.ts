@@ -1113,7 +1113,7 @@ describe('review rounds and deleting editions (#2138)', () => {
     expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
   });
 
-  it('says when another program still holds a deleted edition’s files, and removes them with the next delete', async () => {
+  it('says when a deleted edition’s files cannot be removed yet, and removes them with the next delete', async () => {
     const { c, dir, first, second, opening } = await two();
     const rm = fsp.rm.bind(fsp);
     const held = vi.spyOn(fsp, 'rm').mockImplementation(async (path, options) => {
@@ -1121,7 +1121,7 @@ describe('review rounds and deleting editions (#2138)', () => {
       return rm(path, options);
     });
     try {
-      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: `Deleted the review edition. Another program is still holding some of its files in ${REVIEWS_DIR}.` });
+      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` });
     } finally {
       held.mockRestore();
     }
@@ -1129,6 +1129,41 @@ describe('review rounds and deleting editions (#2138)', () => {
     expect(readdirSync(join(dir, REVIEWS_DIR))).toHaveLength(2);
     expect(await c.deleteReviewEdition(second.edition.editionId, opening)).toEqual({ ok: true, message: 'Deleted the review edition.' });
     expect(readdirSync(join(dir, REVIEWS_DIR))).toEqual([]);
+  });
+
+  it('says so too when the reviews folder cannot be read to remove them', async () => {
+    const { c, first, opening } = await two();
+    const readdir = fsp.readdir.bind(fsp) as typeof fsp.readdir;
+    const denied = vi.spyOn(fsp, 'readdir').mockImplementation((async (path: string, options?: never) => {
+      if (String(path).endsWith('reviews')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return readdir(path, options);
+    }) as never);
+    try {
+      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toMatchObject({ ok: true, message: expect.stringContaining('could not be removed') });
+    } finally {
+      denied.mockRestore();
+    }
+  });
+
+  it('removes nothing through a folder swapped for a link once the edition has been moved aside', async () => {
+    const { dir, first } = await two();
+    const siteorigin = join(dir, '.siteorigin');
+    const elsewhere = temp('elsewhere');
+    const rename = fsp.rename.bind(fsp);
+    const moved = vi.spyOn(fsp, 'rename').mockImplementationOnce(async (from, to) => {
+      await rename(from, to);
+      // The whole of .siteorigin, with the moved edition in it, is taken outside and linked back.
+      await rename(siteorigin, join(elsewhere, 'kept'));
+      symlinkSync(join(elsewhere, 'kept'), siteorigin);
+    });
+    try {
+      expect(await removeReviewEdition(dir, first.edition.editionId)).toEqual({ held: true });
+    } finally {
+      moved.mockRestore();
+    }
+    expect(filesIn(join(elsewhere, 'kept', 'reviews')).filter((f) => f.includes('.deleted/')).length).toBeGreaterThan(0);
+    rmSync(siteorigin);
+    await rename(join(elsewhere, 'kept'), siteorigin);
   });
 
   it('reads a note of a very long run of spaces at once', () => {

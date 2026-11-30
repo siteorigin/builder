@@ -269,14 +269,35 @@ export async function readReviewEdition(projectDir: string, id: string): Promise
 /** A deleted edition's folder on its way out (removeReviewEdition). */
 const DELETED = /^\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{8}\.[0-9a-f]{8}\.deleted$/;
 
-/** Remove what deleted editions left in the reviews folder, this one's and earlier ones' (never through a link); true when some of it is still held. */
-async function removeDeleted(reviews: string): Promise<boolean> {
+/**
+ * Remove what deleted editions left in the reviews folder, this one's and earlier ones'; true unless all of it is known
+ * to be gone. The folders over each are looked at again before every try, so a removal is never led out of the project
+ * through one swapped for a link.
+ */
+async function removeDeleted(projectDir: string): Promise<boolean> {
   let held = false;
-  for (const name of await fs.readdir(reviews).catch(() => [] as string[])) {
-    if (!DELETED.test(name)) continue;
-    const left = join(reviews, name);
-    if (!(await fs.lstat(left).catch(() => null))?.isDirectory()) continue;
-    await fs.rm(left, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => (held = true));
+  try {
+    const reviews = await reviewsFolder(projectDir, false);
+    for (const name of await fs.readdir(reviews)) {
+      if (!DELETED.test(name)) continue;
+      const left = join(reviews, name);
+      // Tried a few times: Windows can hold a file a moment.
+      for (let tries = 1; ; tries++) {
+        await reviewsFolder(projectDir, false);
+        try {
+          if ((await fs.lstat(left)).isDirectory()) await fs.rm(left, { recursive: true, force: true });
+          break;
+        } catch {
+          if (tries === 4) {
+            held = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, tries * 100));
+        }
+      }
+    }
+  } catch {
+    return true;
   }
   return held;
 }
@@ -306,7 +327,7 @@ export async function removeReviewEdition(projectDir: string, id: string, stillO
       await fs.rename(from, to);
     }
   });
-  return { held: await removeDeleted(reviews) };
+  return { held: await removeDeleted(projectDir) };
 }
 
 /**

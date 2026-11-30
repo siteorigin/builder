@@ -7747,7 +7747,7 @@ export class Controller {
       // Refused with the project still open: it was taken over meanwhile.
       if (!wrote) return { ok: false, message: open() ? (this.session?.readOnly?.reason ?? READ_ONLY) : closed };
       if (!removed) return { ok: false, message: gone };
-      return { ok: true, message: removed.held ? `Deleted the review edition. Another program is still holding some of its files in ${REVIEWS_DIR}.` : 'Deleted the review edition.' };
+      return { ok: true, message: removed.held ? `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` : 'Deleted the review edition.' };
     } catch (e) {
       return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };
     }
