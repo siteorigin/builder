@@ -147,15 +147,15 @@ function scalarFits(from: ScalarPropSchema | PropSchema, to: ScalarPropSchema | 
 }
 
 /**
- * Which field of `from` each field of `to` takes its value from: the same name first, then a name of the same alias
- * group, each used once.
+ * Which field of `from` each field of `to` takes its value from: the same name first (where it plays the same part:
+ * a card's only link is not a second action), then a name of the same alias group, each used once.
  */
-function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<string, S>, fits: (a: S, b: S) => boolean, items: boolean): Map<string, string> {
+function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<string, S>, fits: (a: S, b: S, sameName: boolean) => boolean, items: boolean): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const k of Object.keys(to)) {
     const f = own(from, k);
-    if (f && fits(f, to[k])) {
+    if (f && groupIn(from, k, items) === groupIn(to, k, items) && fits(f, to[k], true)) {
       out.set(k, k);
       used.add(k);
     }
@@ -163,7 +163,7 @@ function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<st
   for (const k of Object.keys(to)) {
     const g = groupIn(to, k, items);
     if (out.has(k) || g === undefined) continue;
-    const src = Object.keys(from).find((f) => !used.has(f) && groupIn(from, f, items) === g && fits(from[f], to[k]));
+    const src = Object.keys(from).find((f) => !used.has(f) && groupIn(from, f, items) === g && fits(from[f], to[k], false));
     if (src === undefined) continue;
     out.set(k, src);
     used.add(src);
@@ -171,17 +171,20 @@ function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<st
   return out;
 }
 
-/** Item fields of one list matched with another's: at least one field that holds content must match. */
-function listFields(from: ListProp, to: ListProp): Map<string, string> | null {
+/**
+ * Item fields of one list matched with another's: at least one field that holds content must match, and between lists
+ * of different names one that says what the items are (a label or a caption alone does not).
+ */
+function listFields(from: ListProp, to: ListProp, sameName: boolean): Map<string, string> | null {
   if (from.feed || to.feed || !!from.pageTeaser !== !!to.pageTeaser) return null;
   const map = matchNames<ScalarPropSchema>(from.fields, to.fields, scalarFits, true);
   // Cards of pages show the linked page's own title while theirs is empty: only where both lists read the same fields so.
   if (from.pageTeaser && to.pageTeaser && (map.get(to.pageTeaser.link) !== from.pageTeaser.link || map.get(to.pageTeaser.title) !== from.pageTeaser.title)) return null;
-  return [...map].some(([k, f]) => CONTENT_TYPES.has(to.fields[k].type) && !WEAK_FIELDS.has(k.toLowerCase()) && !WEAK_FIELDS.has(f.toLowerCase())) ? map : null;
+  return [...map].some(([k, f]) => CONTENT_TYPES.has(to.fields[k].type) && (sameName || (!WEAK_FIELDS.has(k.toLowerCase()) && !WEAK_FIELDS.has(f.toLowerCase())))) ? map : null;
 }
 
-function propFits(from: PropSchema, to: PropSchema): boolean {
-  if (from.type === 'list' || to.type === 'list') return from.type === 'list' && to.type === 'list' && listFields(from, to) !== null;
+function propFits(from: PropSchema, to: PropSchema, sameName: boolean): boolean {
+  if (from.type === 'list' || to.type === 'list') return from.type === 'list' && to.type === 'list' && listFields(from, to, sameName) !== null;
   if (from.type === 'object' || to.type === 'object') return sameShape(from, to);
   return scalarFits(from, to);
 }
@@ -302,7 +305,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   // Properties: each of the new design's takes the content of the old one it matches, or starts at its default.
   const sourceProps = Object.fromEntries(Object.entries(source.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
   const targetProps = Object.fromEntries(Object.entries(target.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
-  const map = matchNames<PropSchema>(sourceProps, targetProps, (a, b) => propFits(a, b), false);
+  const map = matchNames<PropSchema>(sourceProps, targetProps, propFits, false);
   const carried = new Set<string>();
   /** Which list of the new design each list of the old one went to, for the styles of single items. */
   const listTo = new Map<string, string>();
@@ -326,7 +329,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       continue;
     }
     if (fromSchema.type === 'list' && schema.type === 'list') {
-      const fields = listFields(fromSchema, schema)!;
+      const fields = listFields(fromSchema, schema, from === key)!;
       const r = carryList(state, fromSchema, schema, fields, Array.isArray(v) ? (v as ListItem[]) : [], label);
       props[key] = r.items;
       carried.add(from);
@@ -492,7 +495,7 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
       lose('the new design has no list to show the collection');
       continue;
     }
-    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits, true);
+    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema, prop === to) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits, true);
     // An entry field the new item field cannot show (a choice it no longer offers) goes alone, the rest staying connected.
     const collection = queryCollectionOf(state, owner, connection.query);
     const fields: Record<string, string> = {};
@@ -549,7 +552,11 @@ function carryList(state: ProjectState, from: ListProp, to: ListProp, fields: Ma
         if (hasContent(fromField, raw)) lose(src, r.reason);
       }
     }
-    for (const [k, f] of Object.entries(from.fields)) if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, Object.hasOwn(it, k) ? it[k] : f.default)) lose(k);
+    // Sample copy nobody changed (a tab still called "Tab") is not the author's to lose.
+    for (const [k, f] of Object.entries(from.fields)) {
+      const v = it && Object.hasOwn(it, k) ? it[k] : f.default;
+      if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, v) && !(f.sampleDefault && JSON.stringify(v) === JSON.stringify(f.default))) lose(k);
+    }
     return item;
   });
   // A list that needs more items than it was given (a required list needs one) starts the rest from its own defaults.
