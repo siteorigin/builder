@@ -459,14 +459,15 @@ describe('the index page', () => {
 });
 
 describe('a structured collection with a reference and facts on its cards (#2228)', () => {
-  /** Wheel workshops, each led by an instructor (a record of another collection), and the glaze its pots get. */
+  /** Wheel workshops, each led by an instructor (a record of a data-only collection, one a draft), and the glaze its pots get. */
   function workshops(browse: Record<string, unknown>): ProjectState {
     const s = run(
       createStarterState('business', 'Clay Studio', false),
-      { type: 'collection.create', collectionId: 'instructors', name: 'Instructors', kind: 'structured', route: '/instructors/', fields: {} } as EditOperation,
+      { type: 'collection.create', collectionId: 'instructors', name: 'Instructors', kind: 'structured', pages: { detail: false, archive: false }, fields: {} } as EditOperation,
       { type: 'entry.create', collectionId: 'instructors', entryId: 'en_meiling', title: 'Mei-Ling Zhou', publishedAt: '2026-01-01', draft: false, values: {} } as EditOperation,
       { type: 'entry.create', collectionId: 'instructors', entryId: 'en_tomr', title: 'Tom Reyes', publishedAt: '2026-01-02', draft: false, values: {} } as EditOperation,
       { type: 'entry.create', collectionId: 'instructors', entryId: 'en_anas', title: 'Ana Silva', publishedAt: '2026-01-03', draft: false, values: {} } as EditOperation,
+      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_zeddraft', title: 'Zed Draft', publishedAt: '2026-01-04', draft: true, values: {} } as EditOperation,
       {
         type: 'collection.create',
         collectionId: 'workshops',
@@ -486,7 +487,7 @@ describe('a structured collection with a reference and facts on its cards (#2228
       s,
       entry('en_bowls', 'Throwing Bowls', '2026-02-01', { instructor: 'en_meiling', assistants: ['en_tomr'], glaze: 'Celadon' }),
       entry('en_mugs', 'Pulling Handles', '2026-02-02', { instructor: 'en_tomr', assistants: [], glaze: 'Tenmoku' }),
-      entry('en_vases', 'Tall Vases', '2026-02-03', { instructor: 'en_meiling', assistants: ['en_tomr', 'en_anas'] }),
+      entry('en_vases', 'Tall Vases', '2026-02-03', { instructor: 'en_meiling', assistants: ['en_tomr', 'en_zeddraft', 'en_anas'] }),
       entry('en_open', 'Open Studio', '2026-02-04', {})
     );
     return run(out, { type: 'collection.update', collectionId: 'workshops', browse } as EditOperation);
@@ -496,12 +497,13 @@ describe('a structured collection with a reference and facts on its cards (#2228
     const s = workshops({ filters: ['field.instructor', 'field.assistants'] });
     expect(s.collections.workshops.settings.browse).toEqual({ filters: ['field.instructor', 'field.assistants'] });
     expect(validateState(s).filter((p) => /brows/i.test(p.message))).toEqual([]);
-    // Only the entries some workshop names, in the order their collection lists them, by title.
+    // Only the published entries some workshop names, by title in title order: never the draft, though one names it.
     expect(browseControls(s, 'workshops').filters).toEqual([
-      { key: 'field.instructor', kind: 'choice', label: 'Instructor', options: [{ value: 'en_tomr', label: 'Tom Reyes' }, { value: 'en_meiling', label: 'Mei-Ling Zhou' }] },
+      { key: 'field.instructor', kind: 'choice', label: 'Instructor', options: [{ value: 'en_meiling', label: 'Mei-Ling Zhou' }, { value: 'en_tomr', label: 'Tom Reyes' }] },
       { key: 'field.assistants', kind: 'choice', label: 'Assistants', options: [{ value: 'en_anas', label: 'Ana Silva' }, { value: 'en_tomr', label: 'Tom Reyes' }] }
     ]);
-    const rows = buildBrowseIndex(s, 'workshops');
+    // As the website has it, with the draft gone.
+    const rows = buildBrowseIndex(publishedState(s), 'workshops');
     expect(Object.fromEntries(rows.map((r) => [r.id, r.values]))).toEqual({
       en_open: { 'field.instructor': [], 'field.assistants': [] },
       en_vases: { 'field.instructor': ['en_meiling'], 'field.assistants': ['en_tomr', 'en_anas'] },
@@ -512,7 +514,7 @@ describe('a structured collection with a reference and facts on its cards (#2228
 
   it('finds an entry by the facts its card shows, a referenced entry by its title', () => {
     const s = workshops({ search: true });
-    const rows = buildBrowseIndex(s, 'workshops');
+    const rows = buildBrowseIndex(publishedState(s), 'workshops');
     const bowls = rows.find((r) => r.id === 'en_bowls')!;
     expect(bowls.facts).toEqual([
       { label: 'Instructor', value: 'Mei-Ling Zhou' },
@@ -522,5 +524,25 @@ describe('a structured collection with a reference and facts on its cards (#2228
     expect(bowls.text!.split('\n')).toEqual(['Throwing Bowls', 'Mei-Ling Zhou', 'Tom Reyes', 'Celadon']);
     // The labels the card puts over its facts find nothing on their own: every card has them.
     expect(rows.find((r) => r.id === 'en_open')!.text).toBe('Open Studio');
+    // A draft the card leaves out is not searched for either.
+    expect(rows.find((r) => r.id === 'en_vases')!.text!.split('\n')).toEqual(['Tall Vases', 'Mei-Ling Zhou', 'Tom Reyes, Ana Silva']);
+  });
+
+  it('lists what a visitor searches for or picks, as the site runs it', async () => {
+    const s = publishedState(workshops({ search: true, filters: ['field.instructor', 'field.assistants'] }));
+    const dir = mkdtempSync(join(tmpdir(), 'browse-'));
+    try {
+      writeFileSync(join(dir, 'collection-browse.mjs'), browseJs());
+      const h = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'collection-browse.mjs')).href)) as { browse: (e: unknown[], c: unknown, q: unknown, l: string) => Array<{ id: string }> };
+      const entries = buildBrowseIndex(s, 'workshops');
+      const controls = browseControls(s, 'workshops');
+      const ids = (c: Record<string, unknown>) => h.browse(entries, controls, { query: '', choices: {}, yesno: {}, min: {}, max: {}, sort: '', ...c }, 'en').map((e) => e.id);
+      expect(ids({ query: 'Mei-Ling' })).toEqual(['en_vases', 'en_bowls']);
+      expect(ids({ query: 'tenmoku' })).toEqual(['en_mugs']);
+      expect(ids({ choices: { 'field.instructor': ['en_tomr'] } })).toEqual(['en_mugs']);
+      expect(ids({ choices: { 'field.assistants': ['en_tomr', 'en_anas'] } })).toEqual(['en_vases', 'en_bowls']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

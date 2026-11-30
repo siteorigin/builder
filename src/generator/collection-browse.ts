@@ -15,7 +15,8 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms, hasArchiveLayout } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { collectionKind, hasArchivePages } from '@shared/collections';
+import { collectionKind, hasArchivePages, isDraftEntry } from '@shared/collections';
+import { siteLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
@@ -205,8 +206,9 @@ function controlValue(ctx: EntryReadContext, key: string, kind: BrowseFilterKind
 }
 
 /**
- * The labels of a choice control's options, by value: a grouping's terms, a choice field's options, or the published
- * entries of the collection a reference field names, in the order that collection lists them, each by its title.
+ * The labels of a choice control's options, by value: a grouping's terms, a choice field's options, or the entries a
+ * reference field can name, each by its title, in the order of their titles as the site's language sorts them. A
+ * draft, or an entry with no title, is none: the website shows neither.
  */
 function choiceOptions(state: ProjectState, collectionId: string, key: string): Array<{ value: string; label: string }> {
   const settings = state.collections[collectionId].settings;
@@ -216,8 +218,11 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
   }
   const f = own(settings.fields, key.slice(6));
   if (f?.type === 'reference') {
-    const target = own(state.collections, f.collection);
-    return target ? publishedEntries(state, target).flatMap((e) => (typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : [])) : [];
+    // Read from the collection itself, not its pages: a data-only collection's records are named too.
+    const entries = Object.values(own(state.collections, f.collection)?.entries ?? {});
+    const options = entries.flatMap((e) => (e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : []));
+    const collator = new Intl.Collator(siteLanguage(state.site));
+    return options.sort((a, b) => collator.compare(a.label, b.label) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];
   return options.filter((o) => typeof o?.value === 'string').map((o) => ({ value: o.value, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : o.value }));
@@ -261,10 +266,10 @@ export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls 
 /**
  * How the matching code reads each entry of a collection for a set of controls: the value each control reads and, while
  * visitors can search, the words a search finds it by (its title and excerpt, the labels of its categories, the facts
- * its card shows when `facts` says the cards show them, and the labels of the options its choice filters show: nothing
- * the site does not show of it).
+ * its card shows when `cards` says the ready-made cards list it, and the labels of the options its choice filters
+ * show: nothing the site does not show of it).
  */
-function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls, facts = false): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[] } {
+function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls, cards = false): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[]; facts: RecordFact[] } {
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const keys = [...new Set([...controls.filters.map((f) => f.key), ...controls.sorts.map((s) => s.key)])];
   const kinds = new Map<string, BrowseFilterKind | BrowseSortKind>([...controls.sorts.map((s) => [s.key, s.kind] as const), ...controls.filters.map((f) => [f.key, f.kind] as const)]);
@@ -275,15 +280,15 @@ function matchReader(state: ProjectState, collection: Collection, controls: Brow
     const categories = Array.isArray(entry.terms?.categories) ? entry.terms.categories.filter((t) => terms.has(t)) : [];
     const values: BrowseMatch['values'] = {};
     for (const key of keys) values[key] = controlValue(ctx, key, kinds.get(key)!);
-    const out: BrowseMatch & { row: typeof row; categories: string[] } = { id: entry.id, values, row, categories };
+    const facts = cards ? recordFacts(state, collection, entry) : [];
+    const out: BrowseMatch & { row: typeof row; categories: string[]; facts: RecordFact[] } = { id: entry.id, values, row, categories, facts };
     if (controls.search && !entrySearchHidden(entry)) {
       const labels = choices.flatMap((f) => {
         const v = values[f.key];
         return Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label) : [];
       });
       // A fact's value, never its label, which every card shows over it.
-      const shown = facts ? recordFacts(state, collection, entry).map((f) => f.value) : [];
-      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...shown, ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
+      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...facts.map((f) => f.value), ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
     }
     return out;
   };
@@ -319,7 +324,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       excerpt: row.excerpt,
       // A record's card shows its facts where an article's shows its date and author (#1857).
       ...(records ? { date: '', dateLabel: '', byline: '' } : { date: row.date, dateLabel: row.dateLabel, byline: row.byline }),
-      facts: recordFacts(state, collection, entry),
+      facts: m.facts,
       image: row.image?.assetId ? resolveImage(row.image, { state }) : null,
       categories: m.categories.map((t) => ({ label: terms.get(t)!, route: archives.get(t) ?? null })),
       values: m.values,
