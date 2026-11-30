@@ -45,7 +45,7 @@ const { applyOperations } = await import('@engine/apply');
 const { generateEntry } = await import('@generator/index');
 const { generateArchive } = await import('../../src/generator/archive');
 const { queriedEntries } = await import('@generator/collection-query');
-const { detachOps } = await import('../../src/renderer/src/lib/sources');
+const { CONVERTER_TEMPLATE, detachOps } = await import('../../src/renderer/src/lib/sources');
 import type { SyncHandle } from '../../src/main/sources/client';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
@@ -431,7 +431,46 @@ describe('connecting a collection to an external source', () => {
     const untitled = await test({ ...base, mapping: { title: 'fullName' } });
     expect(untitled).toMatchObject({ ok: false, code: 'invalid' });
     expect(untitled.ok === false && untitled.message).toMatch(/record 1 has no title at fullName/);
+    // What the source sent is shown with each refusal it was read for (#2247), and never with one made before it was asked.
+    expect(unsafe).not.toHaveProperty('raw');
+    expect(wrong).toMatchObject({ raw: [{ id: 1, name: 'Eve' }] });
+    expect(untitled).toMatchObject({ raw: [{ id: 1, name: 'Eve' }] });
     expect(fileTimes(dir)).toEqual(before);
+  });
+
+  it('shows the records a first Test read when it fails on keys that are not id and title (#2247)', async () => {
+    const vendors = [
+      { vendor_uuid: 'v-1', company_title: 'Acme' },
+      { vendor_uuid: 'v-2', company_title: 'Globex' },
+      { vendor_uuid: 'v-3', company_title: 'Initech' },
+      { vendor_uuid: 'v-4', company_title: 'Umbrella' }
+    ];
+    const api = await server(() => ({ json: vendors }));
+    const { test } = await setup();
+    const base: SourceSettingsDraft = { sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
+    const first = vendors.slice(0, 3);
+    // Detail by detail, read with the defaults: no record has an id.
+    const mapped = await test(base);
+    expect(mapped).toMatchObject({ ok: false, code: 'invalid', raw: first });
+    // The script a new source starts from: a record with no id has none, rather than one named "undefined".
+    const templated = await test({ ...base, converter: CONVERTER_TEMPLATE });
+    expect(templated).toMatchObject({ ok: false, code: 'invalid', raw: first });
+    expect(templated.ok === false && templated.message).toMatch(/has no ID/);
+    expect(templated.ok === false && templated.message).not.toMatch(/undefined/);
+    // A script that throws on them.
+    const thrown = await test({ ...base, converter: 'export function convert(items) { return items.map((i) => i.missing.key); }' });
+    expect(thrown).toMatchObject({ ok: false, code: 'converter', raw: first });
+    // The same keys read where they are pass.
+    expect(await test({ ...base, mapping: { externalId: 'vendor_uuid', title: 'company_title' } })).toMatchObject({ ok: true, total: 4, raw: first });
+  });
+
+  it('never shows the records a failed Test read when they hold one of the user’s secrets (#2247)', async () => {
+    const api = await server(() => ({ json: [{ vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' }] }));
+    const { test } = await setup();
+    const failed = await test({ sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+    expect(failed).toMatchObject({ ok: false });
+    expect(failed).not.toHaveProperty('raw');
+    expect(JSON.stringify(failed)).not.toContain(SECRET);
   });
 
   it('detaches into a local collection: no source on the collection or its entries, which are edited as any other', async () => {

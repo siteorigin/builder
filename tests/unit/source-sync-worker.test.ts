@@ -46,6 +46,32 @@ describe('the sync worker client', () => {
     expect(spawned[0].sent[0].secrets).toEqual({ team: SECRET });
   });
 
+  it('passes on the records a failed sample read, and only a sample’s, never more than a sample holds (#2247)', async () => {
+    const sent = [{ vendor_uuid: 'v-1' }, { vendor_uuid: 'v-2' }];
+    const refused = (raw: unknown, req: Partial<SyncRequest> = { mode: 'sample' }) =>
+      createSyncRunner(fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'invalid', detail: 'a record has no ID', raw } as SyncReply)).spawn)
+        .run('Team', { ...request, ...req })
+        .catch((e: unknown) => e as SyncError);
+    const sample = await refused(sent);
+    expect(sample).toBeInstanceOf(SyncError);
+    expect(sample).toMatchObject({ code: 'invalid', raw: sent });
+    expect(sample.message).toMatch(/a record has no ID/);
+    expect((await refused([])).raw).toEqual([]);
+    for (const wrong of [[1, 2, 3, 4], 'v-1', { 0: 'v-1' }]) expect((await refused(wrong)).raw).toBeUndefined();
+    expect((await refused(sent, {})).raw).toBeUndefined();
+    expect((await refused(sent, { mode: 'inspect' })).raw).toBeUndefined();
+  });
+
+  it('sends a failed sample’s records as the source sent them, only once it answered (#2247)', async () => {
+    const adapter = (items: () => Promise<unknown[]>): SourceAdapter => ({ origin: () => 'https://example.test', items } as unknown as SourceAdapter);
+    const sent = [{ vendor_uuid: 'v-1' }, { vendor_uuid: 'v-2' }, { vendor_uuid: 'v-3' }, { vendor_uuid: 'v-4' }];
+    const sample = (items: () => Promise<unknown[]>, mode: SyncRequest['mode'] = 'sample') => runSync({ id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode }, { adapters: { fixture: adapter(items) } });
+    expect(await sample(async () => sent)).toMatchObject({ ok: false, code: 'invalid', raw: sent.slice(0, 3) });
+    expect(await sample(async () => sent, 'sync')).not.toHaveProperty('raw');
+    expect(await sample(async () => [])).toMatchObject({ ok: true, raw: [] });
+    expect(await sample(async () => { throw new AdapterError('network'); })).not.toHaveProperty('raw');
+  });
+
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {
     const records = [record('1'), record('2'), record('3'), record('4'), record('5')];
     const reply = (droppedLinks: unknown, req: Partial<SyncRequest> = {}) =>
