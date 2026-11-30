@@ -322,7 +322,7 @@ describe('what an entry’s page is about', () => {
     expect(Object.keys(entityOf(as(ours, 'Person'), 'person')!)).not.toEqual(expect.arrayContaining(['worksFor']));
     // false is no setting at all; anything else is refused.
     expect(products({ type: 'Product', byPublisher: false }).collections.products.settings.structuredData).toEqual({ type: 'Product' });
-    expect(() => fail(products(), { type: 'collection.update', collectionId: 'products', structuredData: { byPublisher: 'yes' } } as EditOperation)).toThrow();
+    expect(() => fail(products(), { type: 'collection.update', collectionId: 'products', structuredData: { byPublisher: 'yes' } } as unknown as EditOperation)).toThrow();
   });
 
   it('names no entity whose image is only the site’s', () => {
