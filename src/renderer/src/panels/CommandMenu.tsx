@@ -29,7 +29,7 @@ import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
 /** Commands Content mode (#2403) leaves out: each adds to a page, makes a component or opens Site styles. */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste']);
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
 
 interface Cmd {
   id: string;

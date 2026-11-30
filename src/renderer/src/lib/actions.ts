@@ -1236,6 +1236,7 @@ export function leaveLayout() {
  * collection still shows the ready-made cards.
  */
 export async function openArchiveLayout(collectionId: string) {
+  if (designHeld('A collection’s layout is part of the site’s design.')) return;
   const st = getState().snapshot?.state;
   if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
   if (!st.collections[collectionId].settings.archiveTemplate && !(await applyOps([{ type: 'collection.update', collectionId, archiveTemplate: 'start' }], `Design the ${st.collections[collectionId].settings.name} index`))) return;
