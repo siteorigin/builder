@@ -42,9 +42,9 @@ export function settleFormKeys(before: readonly FormField[], after: ListItem[], 
   });
   for (const i of fresh) {
     const taken = new Set(out.flatMap((f, j) => (j === i || (fresh.includes(j) && !formNameDecides(sent(f))) ? [] : [formFieldKey(sent(f), j)])));
-    // A long label makes a key of its first words, short enough to stay a valid name once numbered, cut between
-    // characters rather than through one written as two UTF-16 units.
-    const base = formKeyFrom([...String(sent(out[i]).label ?? '')].slice(0, KEY_LENGTH).join('')) || 'field';
+    // A long label makes a key of its first words, short enough to stay a valid name once numbered: cut between
+    // characters, composed first so an accent typed as a separate mark stays on its letter.
+    const base = formKeyFrom([...String(sent(out[i]).label ?? '').normalize('NFC')].slice(0, KEY_LENGTH).join('')) || 'field';
     let key = base;
     for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
     out[i].name = key;
