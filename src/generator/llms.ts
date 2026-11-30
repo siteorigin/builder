@@ -12,43 +12,61 @@
  * as the site's own pages resolve theirs, so the files still lead to each other wherever the website is put (in a
  * folder of a host, or opened from disk).
  */
-import type { EffectiveSeo, SeoSubject } from '@shared/seo';
-import type { ProjectState } from '@shared/types';
+import type { ArchiveSubject, EffectiveSeo, SeoSubject } from '@shared/seo';
+import { archivePages, archiveWords, hasArchiveLayout } from '@shared/archives';
+import type { PageDoc, ProjectState } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, markdownMirrorRoute, oneLine } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { isArticleDate } from '@shared/articles';
-import { isDraftEntry } from '@shared/collections';
+import { entryRoute, isDraftEntry } from '@shared/collections';
 import { derived } from './cache';
-import { createSeoResolver } from './seo-metadata';
+import { archiveMetadata, createSeoResolver } from './seo-metadata';
 import { entryMarkdown, escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
 import { showsEntryText } from './checks';
 import { entrySummary } from './entry-summary';
 import { publishedState } from './index';
 
-/** A document as the listing names it: "page\n{id}" or "entry\n{collection}\n{entry}". */
-export const subjectKey = (s: SeoSubject) => (s.kind === 'page' ? `page\n${s.pageId}` : `entry\n${s.collectionId}\n${s.entryId}`);
+/**
+ * What agents are told of: a page, a collection entry, or a collection's index (the first page of its list of entries,
+ * which no other part of the editor treats as a document: see ArchiveSubject).
+ */
+export type ListedSubject = SeoSubject | ArchiveSubject;
+
+/** A listed document as the listing names it: "page\n{id}", "entry\n{collection}\n{entry}" or "archive\n{collection}". */
+export const subjectKey = (s: ListedSubject) =>
+  s.kind === 'page' ? `page\n${s.pageId}` : s.kind === 'entry' ? `entry\n${s.collectionId}\n${s.entryId}` : `archive\n${s.collectionId}${s.term || s.page > 1 ? `\n${s.term?.taxonomy}\n${s.term?.id}\n${s.page}` : ''}`;
+
+/** A document agents are told of: what its page says of itself, and where it is. */
+type ListedDocument = Omit<EffectiveSeo, 'subject'> & { subject: ListedSubject };
 
 /** The documents agents are told of, and the address of each, worked out once per state. */
 interface Listing {
-  documents: readonly EffectiveSeo[];
+  documents: readonly ListedDocument[];
   routes: Map<string, string>;
   /** The same routes by key, made when first asked for. */
   byKey?: Record<string, string>;
 }
 const listings = new WeakMap<ProjectState, Listing>();
 
-/** The documents agents are told of: the listed pages in site order, then the listed entries in site order. */
-export function listedDocuments(state: ProjectState): readonly EffectiveSeo[] {
+/** The documents agents are told of: the listed pages in site order, then the listed collection indexes, then the listed entries in site order. */
+export function listedDocuments(state: ProjectState): readonly ListedDocument[] {
   return listingOf(state).documents;
 }
 
 function listingOf(state: ProjectState): Listing {
   let found = listings.get(state);
   if (!found) {
-    const documents = createSeoResolver(state)
+    const listed = createSeoResolver(state)
       .published()
       .filter((d) => d.visibility.llms);
+    // A published collection's index is a page of the website too: it sits after the pages, before the entries.
+    const indexes = archivePages(state)
+      .filter((a) => !a.term && a.page === 1)
+      .map((a) => archiveMetadata(state, a))
+      .filter((d) => d.visibility.llms);
+    const lastPage = listed.findLastIndex((d) => d.subject.kind === 'page');
+    const documents: ListedDocument[] = [...listed.slice(0, lastPage + 1), ...indexes, ...listed.slice(lastPage + 1)];
     found = { documents, routes: new Map(documents.map((d) => [subjectKey(d.subject), d.route])) };
     listings.set(state, found);
   }
@@ -59,7 +77,7 @@ function listingOf(state: ProjectState): Listing {
  * The address of a document agents are told of, null for any other. In a cached run each document's answer is worked
  * out once per state, so a file depends on the documents it names and not on every one of the project.
  */
-export function listedRoute(state: ProjectState, subject: SeoSubject): string | null {
+export function listedRoute(state: ProjectState, subject: ListedSubject): string | null {
   const key = subjectKey(subject);
   // The listing's addresses are one value of their own, read by each document's.
   return derived(state, `llms:${key}`, (s) => {
@@ -75,12 +93,12 @@ export function listedRoute(state: ProjectState, subject: SeoSubject): string | 
  * The documents agents are told of, each with its address, in listing order. In a cached run they are worked out once
  * per state, so the index is made again only when they, or the titles and descriptions it reads, change.
  */
-function listedRoutes(state: ProjectState): Array<{ subject: SeoSubject; route: string }> {
+function listedRoutes(state: ProjectState): Array<{ subject: ListedSubject; route: string }> {
   return derived(state, 'llms:listed', (s) => listingOf(s).documents.map((d) => ({ subject: d.subject, route: d.route })));
 }
 
 /** Whether a document has a Markdown copy beside its page: the site writes them, and agents are told of it. */
-export function hasMarkdownMirror(state: ProjectState, subject: SeoSubject): boolean {
+export function hasMarkdownMirror(state: ProjectState, subject: ListedSubject): boolean {
   return state.site.markdownMirrors === true && listedRoute(state, subject) !== null;
 }
 
@@ -99,7 +117,8 @@ export function siteHref(state: ProjectState, from: string, path: string): strin
 }
 
 /** A document's own words about itself: a page's description, an entry's excerpt. None when it has none of its own. */
-function ownDescription(state: ProjectState, subject: SeoSubject): string {
+function ownDescription(state: ProjectState, subject: ListedSubject): string {
+  if (subject.kind === 'archive') return oneLine(archiveWords(state, subject).description);
   if (subject.kind === 'page') return oneLine(state.pages[subject.pageId]?.seo?.description);
   return oneLine(state.collections[subject.collectionId]?.entries[subject.entryId]?.excerpt);
 }
@@ -117,8 +136,8 @@ function publishedOnce(state: ProjectState): ProjectState {
  * What the index says of a document: a page's own description, an entry's summary. In a cached run the index depends
  * on what an entry's summary says, not on all of the text it may be taken from.
  */
-function listedDescription(state: ProjectState, subject: SeoSubject): string {
-  if (subject.kind === 'page') return ownDescription(state, subject);
+function listedDescription(state: ProjectState, subject: ListedSubject): string {
+  if (subject.kind !== 'entry') return ownDescription(state, subject);
   const { collectionId, entryId } = subject;
   const key = subjectKey(subject);
   // An entry's own words read only the entry: its text, quoted as its page shows it, is worked out from the published
@@ -146,7 +165,8 @@ function listedDescription(state: ProjectState, subject: SeoSubject): string {
 }
 
 /** The name a document is listed by: a page's title, an entry's own title; its address when it has none. */
-function titleOf(state: ProjectState, subject: SeoSubject, route: string): string {
+function titleOf(state: ProjectState, subject: ListedSubject, route: string): string {
+  if (subject.kind === 'archive') return oneLine(archiveWords(state, subject).heading) || route;
   const title = subject.kind === 'page' ? state.pages[subject.pageId]?.title : state.collections[subject.collectionId]?.entries[subject.entryId]?.title;
   return oneLine(title) || route;
 }
@@ -174,10 +194,10 @@ export function generateLlmsTxt(state: ProjectState, opts: { summary?: string } 
   // Pages, then each collection's entries: told apart by what they are, whatever a collection is called.
   const groups = new Map<string, { name: string; items: string[] }>();
   for (const d of listedRoutes(state)) {
-    const key = d.subject.kind === 'page' ? 'page' : `entry\n${d.subject.collectionId}`;
+    const key = d.subject.kind === 'entry' ? `entry\n${d.subject.collectionId}` : 'page';
     let group = groups.get(key);
     if (!group) {
-      const name = d.subject.kind === 'page' ? 'Pages' : oneLine(state.collections[d.subject.collectionId]?.settings.name) || d.subject.collectionId;
+      const name = d.subject.kind !== 'entry' ? 'Pages' : oneLine(state.collections[d.subject.collectionId]?.settings.name) || d.subject.collectionId;
       group = { name, items: [] };
       groups.set(key, group);
     }
@@ -204,7 +224,7 @@ export function joinLlmsFull(head: string, documents: readonly string[]): string
  * root): its title, its address, its own description, a post's date, then what it says. Empty for a document agents
  * are not told of.
  */
-export function documentMarkdown(state: ProjectState, subject: SeoSubject, from: string): string {
+export function documentMarkdown(state: ProjectState, subject: ListedSubject, from: string): string {
   const route = listedRoute(state, subject);
   if (route === null) return '';
   const ctx: MarkdownContext = {
@@ -219,6 +239,7 @@ export function documentMarkdown(state: ProjectState, subject: SeoSubject, from:
   if (description) lines.push('', `> ${quotedLine(description)}`);
   let body = '';
   if (subject.kind === 'page') body = pageMarkdown(ctx, state.pages[subject.pageId]);
+  else if (subject.kind === 'archive') body = archiveMarkdown(state, ctx, subject);
   else {
     const collection = state.collections[subject.collectionId];
     const entry = collection.entries[subject.entryId];
@@ -228,6 +249,32 @@ export function documentMarkdown(state: ProjectState, subject: SeoSubject, from:
   }
   if (body) lines.push('', body);
   return lines.join('\n') + '\n';
+}
+
+/**
+ * A collection's index as Markdown: the sections of its own layout (`archiveTemplate`) when it has one, then the
+ * entries it lists, each a link to its page (or its Markdown copy) as the index's cards link to it, with their summaries.
+ */
+function archiveMarkdown(state: ProjectState, ctx: MarkdownContext, subject: ArchiveSubject): string {
+  const collection = state.collections[subject.collectionId];
+  const blocks: string[] = [];
+  if (hasArchiveLayout(collection.settings)) {
+    // The layout is a tree of sections like a page's, written the same way; the loops over the entries it repeats are the list below.
+    const text = pageMarkdown(ctx, { ...(collection.settings.archiveTemplate as object), id: `archive:${subject.collectionId}` } as unknown as PageDoc);
+    if (text) blocks.push(text);
+  }
+  const page = archivePages(state).find((a) => a.route === subject.route);
+  const items: string[] = [];
+  for (const id of page?.entryIds ?? []) {
+    const entry = collection.entries[id];
+    const route = entry ? entryRoute(collection, entry) : undefined;
+    if (!entry || !route || !ctx.listedEntry(subject.collectionId, id)) continue;
+    const listed: ListedSubject = { kind: 'entry', collectionId: subject.collectionId, entryId: id };
+    const description = listedDescription(state, listed);
+    items.push(`- [${inlineMarkdown(titleOf(state, listed, route))}](${ctx.href(state.site.markdownMirrors === true ? markdownMirrorRoute(route) : route)})${description ? `: ${inlineMarkdown(description)}` : ''}`);
+  }
+  if (items.length) blocks.push(items.join('\n'));
+  return blocks.join('\n\n');
 }
 
 /**

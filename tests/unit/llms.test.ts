@@ -14,6 +14,7 @@ import { documentMarkdown, generateLlmsTxt } from '@generator/llms';
 import { agentDiscovery } from '@shared/llms';
 import { validateRoute } from '@shared/routes';
 import { entryRoute } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { runSeoAudit } from '@engine/seo-audit';
 import { applyOperations } from '@engine/apply';
 import { heldAsMedia } from '../../src/main/project/versions';
@@ -61,6 +62,7 @@ describe('llms.txt', () => {
         '',
         '- [Home](https://example.com/studio/): Pottery classes for beginners and a shop of handmade bowls, cups and plates, by the river in town.',
         '- [Services](https://example.com/studio/services/): Weekly wheel classes, private lessons and commissioned tableware made to order in the studio.',
+        `- [${state.collections.posts.settings.name}](https://example.com/studio/blog/): A pottery studio by the river, with classes for beginners and a shop of handmade work.`,
         '',
         `## ${state.collections.posts.settings.name}`,
         '',
@@ -86,7 +88,7 @@ describe('llms.txt', () => {
     expect(text).toContain('Spring pottery classes');
     // No copy of the draft or of the noindex page, and nothing of them in the full text.
     const out = files(s);
-    expect(discoveryFiles(s)).toEqual(['static/index.html.md', 'static/llms-full.txt', 'static/llms.txt', `static${postRoute(s)}index.html.md`].sort());
+    expect(discoveryFiles(s)).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms-full.txt', 'static/llms.txt', `static${postRoute(s)}index.html.md`].sort());
     for (const p of discoveryFiles(s)) expect(out.get(p)).not.toContain(SECRET);
     expect(out.get('static/llms-full.txt')).not.toContain('Weekly wheel classes');
   });
@@ -98,9 +100,9 @@ describe('llms.txt', () => {
     expect(off.site.llmsTxt).toBe(false);
     expect(discoveryFiles(off)).toEqual([]);
     // The copies and the full text stand on their own, and each without the other.
-    expect(discoveryFiles(discovery(off))).toEqual(['static/index.html.md', 'static/llms-full.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
+    expect(discoveryFiles(discovery(off))).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms-full.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
     expect(discoveryFiles(run(state, { type: 'site.update', llmsFull: true }))).toEqual(['static/llms-full.txt', 'static/llms.txt']);
-    expect(discoveryFiles(run(state, { type: 'site.update', markdownMirrors: true }))).toEqual(['static/index.html.md', 'static/llms.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
+    expect(discoveryFiles(run(state, { type: 'site.update', markdownMirrors: true }))).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
     expect(llmsTxt(run(state, { type: 'site.update', markdownMirrors: true }))).not.toContain('llms-full.txt');
     expect(llmsTxt(run(state, { type: 'site.update', llmsFull: true }))).toContain('- [Services](https://example.com/studio/services/): ');
   });
@@ -136,7 +138,7 @@ describe('llms.txt', () => {
     expect(text).toContain('> Hand-thrown pottery by the river.\n');
     expect(text).toContain('- [Classes \\[new\\] # and \\*more\\*](https://example.com/studio/services/): ');
     // Exactly one line per document: nothing a title holds starts a line of its own.
-    expect(text.split('\n').filter((l) => l.startsWith('- ['))).toHaveLength(3);
+    expect(text.split('\n').filter((l) => l.startsWith('- ['))).toHaveLength(4);
     expect(run(s, { type: 'site.update', llmsSummary: '' }).site.llmsSummary).toBeUndefined();
     // A summary or description that starts like a heading or a list stays words in its quote.
     for (const [summary, quoted] of [['# Release notes', '> \\# Release notes'], ['- First', '> \\- First'], ['1. First', '> 1\\. First'], ['`code` here', '> \\`code\\` here']])
@@ -517,7 +519,7 @@ describe('Markdown copies', () => {
     const { s } = richHome();
     const out = files(s);
     const full = out.get('static/llms-full.txt')!;
-    const copies = ['static/index.html.md', 'static/services/index.html.md', `static${postRoute(s)}index.html.md`].map((p) => out.get(p)!.trimEnd());
+    const copies = ['static/index.html.md', 'static/services/index.html.md', 'static/blog/index.html.md', `static${postRoute(s)}index.html.md`].map((p) => out.get(p)!.trimEnd());
     // The site's opening, then each document once, in the index's order.
     expect(full).toBe(['# Riverside Studio\n\n> A pottery studio by the river, with classes for beginners and a shop of handmade work.', ...copies].join('\n\n---\n\n') + '\n');
   });
@@ -812,5 +814,43 @@ describe('an article\'s code, tables, rules and lists inside lists in its Markdo
         '- Two'
       ].join('\n\n')
     );
+  });
+});
+
+describe('a collection\'s index in the files for AI agents (#2323)', () => {
+  const withIndex = () => discovery(seoSite().state);
+  const indexOf = (s: ProjectState) => archivePages(s).find((a) => a.collectionId === 'posts' && !a.term && a.page === 1)!;
+
+  it('lists the published index with its Markdown copy, its description and its entries, in llms.txt and llms-full.txt', () => {
+    const s = withIndex();
+    const index = indexOf(s);
+    const name = s.collections.posts.settings.name;
+    expect(llmsTxt(s)).toContain(`- [${name}](https://example.com/studio${index.route}index.html.md): `);
+    const md = files(s).get(`static${index.route}index.html.md`)!;
+    expect(md).toContain(`# ${name}`);
+    expect(md).toContain(`URL: https://example.com/studio${index.route}`);
+    expect(md).toContain(`- [Spring pottery classes](https://example.com/studio${postRoute(s)}index.html.md)`);
+    expect(files(s).get('static/llms-full.txt')).toContain(`# ${name}\n\nURL: https://example.com/studio${index.route}`);
+    // Only the first page of the index: its later pages and its categories and tags are not documents of their own.
+    expect(files(s).has(`static${index.route}page/2/index.html.md`)).toBe(false);
+    // The page points to its copy.
+    expect(files(s).get(`src/routes/${index.route.replace(/^\/|\/$/g, '')}/+page.svelte`)).toContain('rel="alternate" type="text/markdown"');
+  });
+
+  it('leaves it out while robots.txt keeps crawlers off it, and without a copy when the site writes none', () => {
+    const s = withIndex();
+    const index = indexOf(s);
+    const closed = run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', disallowPaths: [index.route] } });
+    expect(llmsTxt(closed)).not.toContain(index.route);
+    expect(files(closed).has(`static${index.route}index.html.md`)).toBe(false);
+    const plain = run(s, { type: 'site.update', markdownMirrors: false, llmsFull: false });
+    expect(llmsTxt(plain)).toContain(`](https://example.com/studio${index.route})`);
+  });
+
+  it('leaves it out when the collection has no index on the website', () => {
+    const s = run(withIndex(), { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as never);
+    expect(archivePages(s).some((a) => a.collectionId === 'posts')).toBe(false);
+    expect(llmsTxt(s)).not.toContain('example.com/studio/blog/)');
+    expect(files(s).has('static/blog/index.html.md')).toBe(false);
   });
 });

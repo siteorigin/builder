@@ -211,8 +211,9 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     draft: false,
     noindex,
     searchHidden: false,
-    // Site search finds a collection's landing page, never its later pages or a category's or tag's archive.
-    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: false, news: false }
+    // Site search finds a collection's landing page, never its later pages or a category's or tag's archive. The files for
+    // AI agents list only a collection's index (generator/llms.ts), as long as robots.txt lets crawlers there.
+    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: !noindex && !routeClosed(state, archive.route), news: false }
   };
 }
 
