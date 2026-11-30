@@ -224,7 +224,8 @@ export function CodeEditor({
   manifest,
   handle,
   language = 'svelte',
-  checked = language === 'svelte'
+  checked = language === 'svelte',
+  inDialog = true
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -253,6 +254,8 @@ export function CodeEditor({
    * project's own code in the code workspace) are only highlighted: the component checks would refuse what they may do.
    */
   checked?: boolean;
+  /** Whether a dialog holds the editor, for the hint to say that a second Escape closes it. */
+  inDialog?: boolean;
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
   const live = !readOnly && checked;
@@ -578,7 +581,7 @@ export function CodeEditor({
               {live ? said.current : ''}
             </span>
             <span className="sr-only" role="status">
-              {leaving ? 'Press Tab to leave the editor, or Escape to close.' : ''}
+              {leaving ? `Press Tab to leave the editor${inDialog ? ', or Escape to close' : ''}.` : ''}
             </span>
             <span className="sr-only" role="status">
               {reached}
@@ -593,7 +596,12 @@ export function CodeEditor({
           <span className={`code-status-hint${leaving ? ' active' : ''}`} aria-hidden="true">
             {leaving ? (
               <>
-                Press <kbd className="kbd">Tab</kbd> to leave the editor, or <kbd className="kbd">Esc</kbd> to close
+                Press <kbd className="kbd">Tab</kbd> to leave the editor
+                {inDialog && (
+                  <>
+                    , or <kbd className="kbd">Esc</kbd> to close
+                  </>
+                )}
               </>
             ) : (
               <>

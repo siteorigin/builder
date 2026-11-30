@@ -20,6 +20,14 @@
   .ep-editor { display: flex; flex-direction: column; gap: 6px; }
   .ep-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ep-editor-file { font-size: 11.5px; overflow-wrap: anywhere; }
+  /* The dock is narrower than the code editor's one-row status strip, so here it is two rows: what the code is, then
+     Wrap and the caret. The key hint takes the first row's place while the editor has focus (endpoint code has no
+     live check, so no finding is ever hidden). The strip never changes height: nothing under the pointer moves, and
+     the editor is never resized into scrolling back to its caret. */
+  .ep-editor .code-status { flex-wrap: wrap; gap: 2px 8px; height: auto; padding-block: 3px 4px; }
+  .ep-editor .code-status > :first-child, .ep-editor .code-status-hint { flex-basis: 100%; height: 22px; }
+  .ep-editor .code-status-hint { order: -1; padding-left: 6px; }
+  .ep-editor .code-status:has(> .code-status-hint) > :first-child { display: none; }
   .ep-tester, .ep-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .ep-method { flex: none; width: auto; }
   .ep-path { flex: 1 1 160px; min-width: 0; font-family: var(--mono); font-size: 12px; }
