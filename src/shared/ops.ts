@@ -9,7 +9,7 @@ import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
-import { IDENTITY_LIMITS } from './site-identity';
+import { BUSINESS_TYPE_IDS, IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
@@ -952,7 +952,11 @@ export const OPERATION_SCHEMAS = {
         openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursTyped)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm", kept as Schema.org writes them. Replaces the list.'),
         hoursNote: z.string().max(IDENTITY_LIMITS.hoursNote).nullable().optional().describe('Local business only: how its hours are said beyond the periods, such as "By appointment only" or "Closed public holidays". Shown with the hours, never in structured data.'),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
-        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.')
+        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.'),
+        businessType: z.enum(BUSINESS_TYPE_IDS).nullable().optional().describe('Local business only: its Schema.org subtype (Restaurant, CafeOrCoffeeShop, Bakery, BeautySalon, MedicalBusiness, LegalService, HomeAndConstructionBusiness, LodgingBusiness…). Unset: a plain LocalBusiness. Choosing one that serves no food or drink clears the cuisine, menu and reservations.'),
+        servesCuisine: z.array(z.string().max(IDENTITY_LIMITS.cuisineLine)).max(IDENTITY_LIMITS.cuisines).nullable().optional().describe('Food and drink businesses only (Restaurant, CafeOrCoffeeShop, Bakery, BarOrPub…): the cuisines, such as "Italian". Replaces the list.'),
+        hasMenu: z.string().max(IDENTITY_LIMITS.url).nullable().optional().describe('Food and drink businesses only: the https:// address of the menu.'),
+        acceptsReservations: z.boolean().nullable().optional().describe('Food and drink businesses only: whether reservations are taken. null says nothing.')
       })
       .nullable()
       .optional()
