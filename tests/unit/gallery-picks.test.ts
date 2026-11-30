@@ -94,23 +94,23 @@ describe('sample rows', () => {
 });
 
 describe('samples and what a gallery item can do when clicked', () => {
-  it('matches earlier samples stored with or without the click settings, and never an item set to open something', () => {
+  it('matches earlier samples stored with or without the click settings, and never an item set to do something else', () => {
     expect(Object.keys(images.fields)).toEqual(expect.arrayContaining(['image', 'caption', 'action', 'link']));
-    const normalized = EARLIER.map((r) => ({ ...r, action: 'none', link: { target: '', type: 'none' } }));
+    const normalized = EARLIER.map((r) => ({ ...r, action: 'image', link: { target: '', type: 'none' } }));
     expect(sampleRows(images, normalized)).toEqual(normalized.map((r) => r.id));
     expect(startingSamples(images, normalized)).toBe(true);
-    const opens: ListItem = { ...EARLIER[0], action: 'image' };
+    const still: ListItem = { ...EARLIER[0], action: 'none' };
     const links: ListItem = { ...EARLIER[1], action: 'link', link: { type: 'url', target: 'https://example.com' } };
-    expect(sampleRows(images, [opens, links])).toEqual([]);
-    expect(startingSamples(images, [opens, ...EARLIER.slice(1)])).toBe(false);
+    expect(sampleRows(images, [still, links])).toEqual([]);
+    expect(startingSamples(images, [still, ...EARLIER.slice(1)])).toBe(false);
   });
 
-  it('gives each added image the item defaults, doing nothing when clicked', () => {
+  it('gives each added image the item defaults, opening full size when clicked (#2226)', () => {
     const { state, owner, nodeId, library, rows } = blankWithGallery();
     const plan = planPicks(images, [], 'image', [pickedImage(library[0])], []);
     if ('error' in plan) throw new Error(plan.error);
     const [row] = rows(applyOperations(state, toOps(owner, nodeId, plan.steps)).state);
-    expect(row).toMatchObject({ image: { assetId: 'img_p1', alt: 'A grey swatch' }, caption: '', action: 'none', link: { type: 'none', target: '' } });
+    expect(row).toMatchObject({ image: { assetId: 'img_p1', alt: 'A grey swatch' }, caption: '', action: 'image', link: { type: 'none', target: '' } });
   });
 });
 

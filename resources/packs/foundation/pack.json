@@ -11106,7 +11106,7 @@
 						"action": {
 							"type": "enum",
 							"label": "When clicked",
-							"default": "none",
+							"default": "image",
 							"options": [
 								{
 									"value": "none",
