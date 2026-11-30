@@ -610,7 +610,8 @@ function BuildDetails({ text, fix }: { text: string; fix?: ReactNode }) {
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
 function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): FixLine[] {
-  const notes = healthNotesOf(state, diagnostics);
+  // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
+  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayArticleDate())]);
   return dialogFixLines({ samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])), seo: notes.seo, other: notes.otherDue, content: notes.samples });
 }
 

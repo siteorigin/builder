@@ -461,6 +461,8 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const type = raw?.type;
   if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
   if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
+    // A day is a collection's own date field, which its layouts and lists read as one: never a text field's format.
+    if (raw?.format !== undefined) fail(`Field "${name}": a date is a field of type date, not a text format.`);
     // Which recording plays is each entry's own, as a gallery's photos are: a default would follow every new entry.
     if (type === 'audio' && raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(EMPTY_AUDIO)) fail(`Field "${name}": a recording field plays nothing until an entry chooses one, so its default is { "url": "" }.`);
     // An entry's field has no sample content to mark: every entry is written by its author (shared/sample-defaults.ts).

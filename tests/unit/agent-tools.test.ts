@@ -2789,6 +2789,15 @@ describe('the header notice (#269)', () => {
     expect(session.state.site.pageOrder.map((id) => session.state.pages[id].rootIds.length)).toEqual(pages);
   });
 
+  it('names the end date only on a header that has one (#2136)', async () => {
+    const { adapter, run } = await setup([() => finish('Added.')], {}, 'business', (s) => {
+      delete s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId].properties.noticeEndDate;
+    });
+    await run('Tell visitors on every page that the studio is closed on Friday');
+    expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
+    expect(adapter.requests[0].system).not.toContain('noticeEndDate');
+  });
+
   it('says how to get a notice when the project’s header predates it, instead of naming fields it lacks', async () => {
     const { adapter, run } = await setup([() => finish('Update the theme components first.')], {}, 'business', (s) => {
       const header = s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId];

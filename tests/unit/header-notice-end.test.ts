@@ -48,7 +48,7 @@ describe('the header notice’s end date (#2136)', () => {
       {
         severity: 'warning',
         code: HEADER_NOTICE_EXPIRED,
-        message: 'Header: the notice “Holiday closure: closed 24 Dec 2025 to 2 Jan 2026” ended on 2026-01-02, but every page that shows the header still shows it. Update or clear the notice, or change its end date.',
+        message: 'Header: the notice “Holiday closure: closed 24 Dec 2025 to 2 Jan 2026” ended on 2026-01-02, but the website still shows it. Update or clear the notice, or change its end date.',
         owner: { kind: 'shell', id: 'header' },
         nodeId: headerId(s),
         at: { prop: HEADER_NOTICE_END }
@@ -68,6 +68,10 @@ describe('the header notice’s end date (#2136)', () => {
     const hidden = structuredClone(s);
     header(hidden).styles = { base: { hidden: true } };
     expect(ended(hidden)).toEqual([]);
+    // Hidden on phones only, it still shows on larger screens.
+    const phones = structuredClone(s);
+    header(phones).styles = { mobile: { hidden: true } };
+    expect(ended(phones).map((d) => d.nodeId)).toEqual([headerId(s)]);
     // No page shows the header.
     const none = run(s, ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
     expect(ended(none)).toEqual([]);
@@ -125,6 +129,10 @@ describe('a text property’s date format', () => {
   it('is kept on a property schema, and nothing but date is accepted', () => {
     expect(normalizePropSchema({ type: 'string', label: 'Ends', format: 'date' }, state, 'ends')).toMatchObject({ type: 'string', format: 'date', default: '' });
     expect(() => normalizePropSchema({ type: 'string', label: 'Ends', format: 'email' }, state, 'ends')).toThrow(/format must be date/);
+  });
+
+  it('is not a collection field’s: a date there is a field of type date', () => {
+    expect(() => run(state, { type: 'collection.create', collectionId: 'events', name: 'Events', kind: 'structured', pages: { detail: true, archive: false }, route: '/events/', fields: { ends: { type: 'string', label: 'Ends', format: 'date' } } } as EditOperation)).toThrow(/a field of type date, not a text format/);
   });
 
   it('tells the AI the date’s shape', () => {

@@ -432,7 +432,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const box = page.getByTestId('export-notice-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
     const row = box.getByTestId('export-notice-note');
-    expect(await row.locator('.export-review-what').innerText()).toBe('Header: the notice “Closed for the holidays” ended on 2020-01-02, but every page that shows the header still shows it. Update or clear the notice, or change its end date.');
+    expect(await row.locator('.export-review-what').innerText()).toBe('Header: the notice “Closed for the holidays” ended on 2020-01-02, but the website still shows it. Update or clear the notice, or change its end date.');
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
     await row.getByRole('button', { name: 'Go to field' }).click();

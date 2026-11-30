@@ -1797,7 +1797,9 @@ export function expiredHeaderNotices(state: ProjectState, today: string): Diagno
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   const published = pages.filter((p) => !isDraftPage(state, p));
   // An entry's or an archive's page shows the header too, as the not-found page does (websiteShellMarks).
-  const elsewhere = siteEntries(state).some((e) => !isDraftEntry(e.entry)) || archivePages(state).length > 0;
+  // Read from the website as it is published, so a draft that claims a published entry's address never hides it.
+  const live = publishedState(state);
+  const elsewhere = siteEntries(live).some((e) => !isDraftEntry(e.entry)) || archivePages(live).length > 0;
   const shown = websiteShellMarks(state, 'header', published, elsewhere);
   const marked = shellLanguages(state.site.shell.header).length > 0;
   const out: Diagnostic[] = [];
@@ -1819,7 +1821,7 @@ export function expiredHeaderNotices(state: ProjectState, today: string): Diagno
       out.push({
         severity: 'warning',
         code: HEADER_NOTICE_EXPIRED,
-        message: `${where}: the notice “${quoted}” ended on ${ends}, but every page that shows the header still shows it. Update or clear the notice, or change its end date.`,
+        message: `${where}: the notice “${quoted}” ended on ${ends}, but the website still shows it. Update or clear the notice, or change its end date.`,
         owner: { kind: 'shell', id: 'header' },
         nodeId: n.id,
         at: { prop: HEADER_NOTICE_END }
