@@ -1490,6 +1490,8 @@ export interface ComponentImportResult {
   revision?: number;
   /** What landed differently from the project it came from: a dark colour this site's own style keeps, or a font it uses that this project doesn't have. */
   notes?: string[];
+  /** The package updated a component the project had, in place, rather than landing as a new one (#2204). */
+  updated?: boolean;
   message?: string;
 }
 

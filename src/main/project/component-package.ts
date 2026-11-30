@@ -273,8 +273,9 @@ const REFUSED_UNSAVED = new Set(['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE
  * other failure (a save that failed or stopped part way, or anything thrown) may have landed it, or may land it when
  * the project is reopened: its helpers stay, files of the project's own, rather than leave it importing nothing.
  */
-export function importRefusedUnsaved(error: { code?: string } | undefined): boolean {
-  return !!error?.code && REFUSED_UNSAVED.has(error.code);
+export function importRefusedUnsaved(error: { code?: string; recoverable?: boolean } | undefined): boolean {
+  // A conflict with the files on disk that can be retried was found before anything was written.
+  return !!error?.code && (REFUSED_UNSAVED.has(error.code) || (error.code === 'CONFLICT' && error.recoverable === true));
 }
 
 /** The source project's npm packages (its package.json's sections), declared in the project at `dir` too. */

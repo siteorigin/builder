@@ -4513,7 +4513,7 @@ export class ProjectSession extends EventEmitter {
       }
       // A package's designs are generated here for the first time: each must compile, for the server and the browser.
       if (brought && built) {
-        const problem = await compileDesigns(brought.filter((d) => d.kind === 'managed' && d.owner === 'project' && !Object.hasOwn(this.state.components, d.id)), built);
+        const problem = await compileDesigns(brought.filter((d) => d.kind === 'managed' && d.owner === 'project' && (!Object.hasOwn(this.state.components, d.id) || d.id === opts.componentImport?.replace)), built);
         if (problem) return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
       }
       // A design built whole is generated here before it is saved: it must compile, for the server and the browser.
@@ -4603,7 +4603,8 @@ export class ProjectSession extends EventEmitter {
           ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
           // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
           ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
-          wholeProject: !!opts.sourceSync || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
+          // An import that updates a component in place is checked against every placement of it, as a rebuild is (#2204).
+          wholeProject: !!opts.sourceSync || !!opts.componentImport?.replace || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
           // Checked above, or a sync's entries alone.
           contentMode: contentModeOn(this.state)
         });

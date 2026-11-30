@@ -976,7 +976,8 @@ export interface ComponentDefinition {
    */
   generatedFrom?: string;
   dependencies?: string[];
-  provenance?: { pack?: string; packVersion?: string; componentId?: string; forkedFrom?: string; createdBy?: 'user' | 'ai' };
+  /** `importedFrom`: the ID the component had in the project a component package brought it from (#2204). */
+  provenance?: { pack?: string; packVersion?: string; componentId?: string; forkedFrom?: string; importedFrom?: string; createdBy?: 'user' | 'ai' };
   license?: string;
   examples?: Array<{ description: string; props: Record<string, unknown> }>;
   /**
