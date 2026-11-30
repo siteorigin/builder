@@ -45,7 +45,7 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
 export type ContentSetting = { kind: 'site'; field: 'name' | 'description' } | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' };
 
 /** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
-export type EntryField = 'title' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
+export type EntryField = 'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
 
 /** One field of the site that shows content: a text, a button's label, a list item's field, or a destination. */
 export interface ContentField {
@@ -312,7 +312,7 @@ function pageFields(state: ProjectState, seo = false, layouts = false): ContentF
   return out;
 }
 
-const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description', value: 'Field' };
+const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', author: 'Author', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description', value: 'Field' };
 
 /**
  * The title, excerpt, text and own search title and description of every collection entry, collection by collection in the order their entries are listed.
@@ -331,6 +331,7 @@ function entryFields(state: ProjectState): ContentField[] {
     for (const e of orderedEntries(c)) {
       const fields: Array<[EntryField, unknown]> = [
         ['title', e.title],
+        ['author', e.author],
         ['excerpt', e.excerpt],
         ...(bodied ? ([['body', e.body]] as Array<[EntryField, unknown]>) : []),
         ...(paged
@@ -989,6 +990,7 @@ function shownBy(state: ProjectState, fields: ContentField[]): Map<string, { fie
 /** The longest title and excerpt an entry edit takes (see entry.update in @shared/ops). */
 const ENTRY_TITLE_MAX = 200;
 const ENTRY_EXCERPT_MAX = 320;
+const ENTRY_AUTHOR_MAX = 80;
 const clipped = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
 
 /** The error a dry run raised, without the batch position the project adds for its own logs. */
@@ -1110,12 +1112,17 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const entry = own(state.collections ?? {}, e.collectionId)?.entries[e.entryId];
     const name = `“${clipped(entry?.title ?? 'the entry')}”`;
     // As the entry edit stores them: trimmed, and an excerpt left empty removed.
-    const edit: { title?: string; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string; values?: Record<string, unknown> } = {};
+    const edit: { title?: string; author?: string | null; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string; values?: Record<string, unknown> } = {};
     if (e.value.title !== undefined) {
       const title = e.value.title.trim();
       if (!title) return { operations: [], changes: [], error: `Replacing would leave ${name} without a title. Use other words, or leave that match out.`, skipped };
       if (title.length > ENTRY_TITLE_MAX) return { operations: [], changes: [], error: `Replacing would make the title of ${name} longer than ${ENTRY_TITLE_MAX} characters. Use shorter words, or leave that match out.`, skipped };
       if (title !== entry?.title) edit.title = title;
+    }
+    if (e.value.author !== undefined) {
+      const author = e.value.author.trim();
+      if (author.length > ENTRY_AUTHOR_MAX) return { operations: [], changes: [], error: `Replacing would make the author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`, skipped };
+      if (author !== (entry?.author ?? '')) edit.author = author || null;
     }
     if (e.value.excerpt !== undefined) {
       const excerpt = e.value.excerpt.trim();
@@ -1138,8 +1145,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     // Its custom fields, as each field's value is stored.
     if (e.values) edit.values = e.values;
-    const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = { title: 'title', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
-    for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
+    const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = { title: 'title', author: 'author', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
+    for (const field of ['title', 'author', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field])) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });

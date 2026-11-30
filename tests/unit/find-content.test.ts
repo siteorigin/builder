@@ -1221,6 +1221,15 @@ function withSyncedWork(): ProjectState {
 }
 
 describe('collection entries (#1121)', () => {
+  it('finds and replaces an entry’s author byline, keeping the rest of the byline', () => {
+    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', author: 'Jo Quill' }]).state;
+    const found = findContent(s, 'quill').filter((m) => m.field.entry?.field === 'author');
+    expect(found.map((m) => [m.field.label, m.field.where])).toEqual([['Author', 'Launching Acme Kilns']]);
+    const { plan, after } = apply(s, findContent(s, 'quill'), 'Sam Reed');
+    expect(plan.operations).toEqual([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', author: 'Jo Sam Reed' }]);
+    expect(after.collections.posts.entries.en_launch.author).toBe('Jo Sam Reed');
+  });
+
   it('finds entry titles and excerpts after the pages, drafts too, each labelled by its entry and collection', () => {
     const s = withEntries();
     const page = pageAt(s, '/about/');

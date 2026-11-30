@@ -319,7 +319,7 @@ function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWri
  * keeps every field, option and term it was not asked to remove).
  */
 /** What an entry edit of the replace tool may change: the words it shows, never its address, terms, order or state. */
-const REPLACED_ENTRY_KEYS = new Set(['type', 'collectionId', 'entryId', 'title', 'excerpt', 'body', 'seoTitle', 'description', 'values']);
+const REPLACED_ENTRY_KEYS = new Set(['type', 'collectionId', 'entryId', 'title', 'author', 'excerpt', 'body', 'seoTitle', 'description', 'values']);
 
 /** The replace tool's batch is the one it planned, and reaches a collection only to change its entries' words. */
 function textReplaceRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'textReplace' }>, collections: Collections): string | null {

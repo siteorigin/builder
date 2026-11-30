@@ -41,7 +41,7 @@ function project(): { state: ProjectState; table: { nodeId: string; prop: string
   s = applyOperations(s, [
     { type: 'instance.editTable', owner: { kind: 'page', id: home.id }, nodeId: table.id, prop, action: 'setCell', rowId, columnId, value: [{ text: `Ask ${NAME} first` }] },
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: `${NAME} news`, excerpt: `${NAME} and ${NAME} again.`, body }
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: `${NAME} news`, author: `${NAME} staff`, excerpt: `${NAME} and ${NAME} again.`, body }
   ] as EditOperation[]).state;
   return { state: s, table: { nodeId: table.id, prop, rowId, columnId } };
 }
@@ -124,6 +124,7 @@ describe('search_site_content', () => {
     expect(hits.find((h) => h.rowId)).toMatchObject({ owner: { kind: 'page', id: state.site.homePageId }, nodeId: table.nodeId, prop: table.prop, rowId: table.rowId, columnId: table.columnId, before: 'Ask ', after: ' first' });
     expect(hits.filter((h) => h.entry).map((h) => h.entry)).toEqual([
       { collectionId: 'posts', entryId: 'en_news', field: 'title' },
+      { collectionId: 'posts', entryId: 'en_news', field: 'author' },
       { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
       { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
       { collectionId: 'posts', entryId: 'en_news', field: 'body' }
@@ -178,6 +179,7 @@ describe('replace_site_text', () => {
     // The post's words change with their bold, and its link stays where it was.
     const entry = s.collections.posts.entries.en_news;
     expect(entry.title).toBe('North Studio news');
+    expect(entry.author).toBe('North Studio staff');
     expect(entry.excerpt).toBe('North Studio and North Studio again.');
     expect(entry.body).toEqual([{ type: 'p', spans: [{ text: 'Visit ' }, { text: 'North Studio', strong: true }, { text: ' or ' }, { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } }, { text: '.' }] }]);
     // One step back puts everything back.
