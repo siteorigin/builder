@@ -75,7 +75,8 @@ export const CONVERTER_TEMPLATE = `// convert gets every record the source sent,
 // richText.fromText / fromHtml / fromMarkdown / fromContentful.
 export function convert(items, helpers) {
   return items.map((item) => ({
-    externalId: String(item.id),
+    // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.
+    externalId: item.id,
     title: item.title,
     // slug: item.slug,
     // publishedAt: helpers.date(item.createdAt),

@@ -130,11 +130,27 @@ function addressViews(url: string): string {
 /** The most a record shown as the source sent it may be; a larger one is said, not shown. */
 const MAX_SAMPLE_BYTES = 200_000;
 
-/** A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show. */
+/** The deepest a record shown as the source sent it may be nested: the app's own bridge refuses far less than JSON does. */
+const MAX_SAMPLE_DEPTH = 100;
+const TOO_DEEP = '(Nested too deeply to show here.)';
+
+/** `v` with every branch nested past MAX_SAMPLE_DEPTH said rather than kept: what is near the top stays as it was. */
+function clipDepth(v: unknown, depth = 0): unknown {
+  if (!v || typeof v !== 'object') return v;
+  if (depth >= MAX_SAMPLE_DEPTH) return TOO_DEEP;
+  if (Array.isArray(v)) return v.map((x) => clipDepth(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDepth(x, depth + 1)]));
+}
+
+/**
+ * A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show, with any
+ * branch nested too deeply to reach the editor said in its place. Its size is checked first, so a wide record is never
+ * walked.
+ */
 function sampleView(item: unknown): unknown {
   const text = JSON.stringify(item ?? null);
   const bytes = Buffer.byteLength(text);
-  return bytes <= MAX_SAMPLE_BYTES ? (JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
+  return bytes <= MAX_SAMPLE_BYTES ? clipDepth(JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
 }
 
 /** Every text in `records`, each as an address read from it would be (helpers.image): trimmed, and "//" given https:. */
@@ -155,12 +171,26 @@ function textsOf(records: unknown): Set<string> {
 
 export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncReply> {
   const secrets = Object.values(req.secrets ?? {});
+  /**
+   * The records the source sent, once a sample has read them: a sample that fails after the source answered still
+   * shows the first few as they were sent, so the mapping or converter that refused them can be written against them.
+   */
+  let fetched: unknown[] | undefined;
+  const fetchedView = (): { raw?: unknown[] } => {
+    if (req.mode !== 'sample' || !fetched) return {};
+    try {
+      return { raw: fetched.slice(0, SAMPLE_SIZE).map(sampleView) };
+    } catch {
+      return {};
+    }
+  };
   const failed = (code: SyncFailure, detail?: string): SyncReply => ({
     id: req.id,
     ok: false,
     code,
     // Taken out before it is cut short, so no part of a secret is left at the cut.
-    ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {})
+    ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
+    ...fetchedView()
   });
   const signal = deps.signal ?? new AbortController().signal;
   const adapter = Object.hasOwn(deps.adapters, req.adapter) ? deps.adapters[req.adapter] : undefined;
@@ -238,7 +268,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               return reply;
             }
           },
-          items
+          items,
+          { onInput: (input) => void (Array.isArray(input) && (fetched = input)) }
         );
         read = out.items;
         if (!Array.isArray(out.records)) return failed('converter', 'its convert gave no list of records');
@@ -250,6 +281,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const wrong = mappingFieldsProblem(mapping, fields);
         if (wrong) return failed('invalid', wrong);
         read = await items();
+        if (Array.isArray(read)) fetched = read;
         shaped = read.map((item, i) => {
           // A page address that holds a secret the source was sent (a server echoing its token into its links), in
           // any way it can be spelled, is never read from: its query would ride along into the entry's links.

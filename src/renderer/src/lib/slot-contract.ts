@@ -98,12 +98,14 @@ export interface SlotDraft {
   restricted: boolean;
   categories: ComponentCategory[];
   primitives: SlotPrimitive[];
+  /** Components the slot names by ID: kept as they are, and shown as taken so a slot naming one is not "nothing checked". */
+  componentIds: string[];
   /** The most it holds, as typed: blank for no limit. */
   max: string;
 }
 
 export function slotDraft(d: SlotDef): SlotDraft {
-  return { label: d.label, description: d.description ?? '', restricted: restrictsKinds(d), categories: [...(d.categories ?? [])], primitives: [...(d.primitives ?? [])], max: d.max === undefined ? '' : String(d.max) };
+  return { label: d.label, description: d.description ?? '', restricted: restrictsKinds(d), categories: [...(d.categories ?? [])], primitives: [...(d.primitives ?? [])], componentIds: [...(d.componentIds ?? [])], max: d.max === undefined ? '' : String(d.max) };
 }
 
 /** Why a draft can't be saved, in words, or null when it can. */
@@ -149,6 +151,8 @@ export function rebaseSlotDraft(draft: SlotDraft, from: SlotDef, now: SlotDef): 
     if (mine && !part.same(current, was) && !part.same(draft, current)) clash = true;
     if (!mine) for (const k of part.keys) (out as Record<string, unknown>)[k] = current[k];
   }
+  // The form never edits the components a slot names by ID, so the draft always shows the slot's current ones.
+  out.componentIds = current.componentIds;
   return { draft: out, clash };
 }
 
@@ -172,6 +176,7 @@ export function editSlotOp(def: ComponentDefinition, slot: string, draft: SlotDr
   if (!draft.restricted) {
     if (d.categories !== undefined) op.categories = null;
     if (d.primitives !== undefined) op.primitives = null;
+    if (d.componentIds !== undefined) op.componentIds = null;
     changed ||= restrictsKinds(d);
   } else {
     // In the order the editor lists them, once each. A slot that took anything before is given both lists, so it

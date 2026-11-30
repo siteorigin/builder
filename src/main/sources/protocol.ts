@@ -125,7 +125,8 @@ export const DROPPED_LINK_RECORDS = 3;
 
 export type SyncReply =
   | { id: number; ok: true; records: NormalizedRecord[]; images: SyncImage[]; raw?: unknown[]; total?: number; droppedLinks?: DroppedLinks }
-  | { id: number; ok: false; code: SyncFailure; detail?: string };
+  /** A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. */
+  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[] };
 
 /**
  * Whether a worker's report of dropped links is one, for a reply of `total` records read by a converter or not: a

@@ -148,20 +148,20 @@ function ConditionRow({
 }
 
 /** The value a comparison reads: on or off, one of a choice's options, a number, or text. */
-function ConditionValueInput({ source, value, label, onChange }: { source: ConditionSource; value: ConditionValue | undefined; label: string; onChange: (v: ConditionValue) => void }) {
+export function ConditionValueInput({ source, value, label, onChange, testId }: { source: ConditionSource; value: ConditionValue | undefined; label: string; onChange: (v: ConditionValue) => void; testId?: string }) {
   const input = comparisonInput(source.schema);
   if (!input) return null;
   switch (input.kind) {
     case 'boolean':
       return (
-        <select className="select" aria-label={label} value={value === false ? 'off' : 'on'} onChange={(e) => onChange(e.target.value === 'on')}>
+        <select className="select" aria-label={label} data-testid={testId} value={value === false ? 'off' : 'on'} onChange={(e) => onChange(e.target.value === 'on')}>
           <option value="on">on</option>
           <option value="off">off</option>
         </select>
       );
     case 'choice':
       return (
-        <select className="select" aria-label={label} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)}>
+        <select className="select" aria-label={label} data-testid={testId} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)}>
           {typeof value === 'string' && !input.options.some((o) => o.value === value) && <option value={value}>{value}</option>}
           {input.options.map((o) => (
             <option key={o.value} value={o.value}>

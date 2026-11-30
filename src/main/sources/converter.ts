@@ -359,7 +359,7 @@ function thrown(e: unknown, what: string, timeout: number, nativeStack: unknown)
  * `convert` puts them in shape. Resolves with what convert gave, as plain data, or rejects with a ConverterError the
  * author can act on.
  */
-export async function runConverter(code: string, host: ConverterHost, items: () => Promise<unknown[]>, limits: { timeoutMs?: number } = {}): Promise<{ items: unknown[]; records: unknown }> {
+export async function runConverter(code: string, host: ConverterHost, items: () => Promise<unknown[]>, limits: { timeoutMs?: number; onInput?: (input: unknown[]) => void } = {}): Promise<{ items: unknown[]; records: unknown }> {
   const timeout = limits.timeoutMs ?? RUN_MS;
   const problems = converterProblems(code);
   if (problems.length) throw new ConverterError(converterProblemText(problems));
@@ -454,6 +454,8 @@ export async function runConverter(code: string, host: ConverterHost, items: () 
     if (!Array.isArray(got)) throw new ConverterError('Its fetchAll gave no list of records.');
     input = got;
   } else input = await items();
+  // Told what convert is given before it runs, so a convert that fails still leaves the records it was given to read.
+  limits.onInput?.(input);
   const out = run<unknown>([api.runConvert, exports.convert, JSON.stringify(input)], 'Its convert');
   if (typeof out !== 'string') throw new ConverterError('Its convert gave nothing that can be read.');
   return { items: input, records: JSON.parse(out) as unknown };

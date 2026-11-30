@@ -92,7 +92,7 @@ import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
-import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
+import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -2499,7 +2499,8 @@ function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
   wrapper.children = run.ids;
   // Inside a group that hides when everything in it is hidden, the new container hides with what it holds, so the group
   // still hides (and a list's placeholder for its images moves to it).
-  if (def && parent?.kind === 'element' && parent.collapseEmpty) wrapper.collapseEmpty = true;
+  // A collection's layout hides its containers the same way (by the entry's own values).
+  if ((def || (op.owner.kind === 'template' && !loopMembers(tree).has(parent?.id ?? ''))) && parent?.kind === 'element' && parent.collapseEmpty) wrapper.collapseEmpty = true;
   tree.nodes[wrapper.id] = wrapper;
   run.list.splice(run.start, run.ids.length, wrapper.id);
   landed([wrapper.id]);
@@ -3325,8 +3326,12 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       return {};
     }
     case 'collapseEmpty': {
-      // Only a component's design leaves a container out by the conditions inside it (generator childrenCondition).
-      if (!def || node.kind !== 'element') fail('Only containers in a component’s design can hide when every item inside is hidden.');
+      // A component's design leaves a container out by the conditions inside it (generator childrenCondition), and a
+      // collection's layout by its entry's (entry-template materializeTemplate). A row of a collection loop is decided
+      // only as the page renders, after the layout's containers are settled, so its containers never collapse.
+      if (node.kind !== 'element' || !(def || owner.kind === 'template')) fail('Only containers in a component’s design or a collection’s layout can hide when every item inside is hidden.');
+      // One already set there (moved in) can always be turned off.
+      if (v === true && !def && loopMembers(tree).has(node.id)) fail('A container repeated for each entry of a collection list can’t hide when everything inside is hidden. Set it on a container of the layout outside the list.');
       if (typeof v !== 'boolean') fail('collapseEmpty is true or false.');
       if (v) node.collapseEmpty = true;
       else delete node.collapseEmpty;

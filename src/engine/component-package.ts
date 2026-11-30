@@ -156,6 +156,11 @@ function resolveImport(spec: string, fromFile: string): string | null {
   return spec.startsWith('#lib/') ? normalizePath(`src/lib/${spec.slice(5)}`) : spec.startsWith('./') || spec.startsWith('../') ? normalizePath(`${fromDir}/${spec}`) : null;
 }
 
+/** Every import specifier a module's text names, in order: static, re-exported and fixed dynamic imports (#2233). */
+export function importSpecifiers(source: string): string[] {
+  return [...source.matchAll(IMPORT_SPEC)].map((m) => m[4]);
+}
+
 /** The project files a code component's source imports. */
 function importedFiles(source: string, fromFile: string): string[] {
   const out: string[] = [];

@@ -135,7 +135,7 @@ import { packageFileName, type ComponentPackage } from '@shared/component-packag
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
-import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
+import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
@@ -1499,6 +1499,7 @@ export class Controller {
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
     if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly) return { ok: false, message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.` };
+    if (app.isPackaged && STARTERS.find((s) => s.id === opts.starter)?.devOnly) return { ok: false, message: `The ${STARTERS.find((s) => s.id === opts.starter)?.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
     const { folder, fallback } = projectFolder(name);
@@ -4870,12 +4871,14 @@ export class Controller {
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
-    if (code.length && opts.ask) {
+    // Helper files of a developer's own (#2233) are brought in only by the editor, as a developer's code is checked.
+    if (run && pkg.files?.length) return { ok: false, message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.` };
+    if ((code.length || pkg.files?.length) && opts.ask) {
       // A run stopped while the package was read asks nothing.
       const before = held();
       if (run && before) return before;
       if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
-      const names = code.map((d) => `“${d.name}”`).join(', ');
+      const names = [...code.map((d) => `“${d.name}”`), ...(pkg.files ?? []).map((f) => f.path)].join(', ');
       const r = await dialog.showMessageBox(this.getWindow()!, {
         type: 'warning',
         buttons: ['Cancel', 'Import code'],
@@ -4884,7 +4887,7 @@ export class Controller {
         // Stopping the AI request that asked closes the question, as Cancel.
         ...(run ? { signal: run.signal } : {}),
         message: `“${name}” includes code`,
-        detail: `This package brings code components (${names}). Their code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
+        detail: `This package brings code (${names}). Its code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
       if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
       if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
@@ -4905,54 +4908,70 @@ export class Controller {
         } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
-        // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
-        if (!current()) return closed;
-        const busyNow = held();
-        if (busyNow) return busyNow;
-        const nodeId = opts.place ? newId('n') : undefined;
-        if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
-        const codeAllowed = (await loadSettings()).settings.developerMode;
-        // The code asked about is the code that lands: the project may have changed (another theme, say) while this
-        // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
-        const asked = new Set(code.map((d) => d.id));
-        if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
-        const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
-        // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
-        // that run still holds the project, asked again as the batch gets its turn.
-        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
-        const r = await s.apply(
-          // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-          { operations, expectedRevision: opts.revision ?? s.revision },
-          { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
-        );
-        if (!r.ok) {
-          if (r.error?.code === 'STALE_REVISION') return stale;
-          if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
-          // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
-          if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
-          // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
-          const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
-          return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+        // The helper files it brought (#2233) stay unless the import was refused before anything of it was saved.
+        let landed = false;
+        try {
+          const result = await (async (): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> => {
+          // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
+          if (!current()) return closed;
+          const busyNow = held();
+          if (busyNow) return busyNow;
+          const nodeId = opts.place ? newId('n') : undefined;
+          if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
+          const codeAllowed = (await loadSettings()).settings.developerMode;
+          // The code asked about is the code that lands: the project may have changed (another theme, say) while this
+          // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
+          const asked = new Set(code.map((d) => d.id));
+          if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
+          const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+          // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
+          // that run still holds the project, asked again as the batch gets its turn.
+          const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
+          let r: Awaited<ReturnType<ProjectSession['apply']>>;
+          try {
+            r = await s.apply(
+              // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
+              { operations, expectedRevision: opts.revision ?? s.revision },
+              { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
+            );
+          } catch (e) {
+            landed = true;
+            throw e;
+          }
+          landed = !importRefusedUnsaved(r.error);
+          if (!r.ok) {
+            if (r.error?.code === 'STALE_REVISION') return stale;
+            if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
+            // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+            if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
+            // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+            const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+            return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          }
+          const last = r.results?.at(-1);
+          const definitionId = last?.definitionId;
+          const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
+          // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
+          const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
+          const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
+          const fonts = missingFontNote(s.state, pkg, name, gone);
+          if (fonts) notes.push(fonts);
+          return {
+            ok: true,
+            definitionId: typeof definitionId === 'string' ? definitionId : undefined,
+            name,
+            entryId: r.entryId,
+            revision: r.revision,
+            ...(notes.length ? { notes } : {}),
+            ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
+            // What a run landed, for its report of the change.
+            ...(run ? { ops: operations, results: r.results ?? [] } : {})
+          };
+          })();
+          return result;
+        } finally {
+          if (!landed) await prepared.discard();
         }
-        const last = r.results?.at(-1);
-        const definitionId = last?.definitionId;
-        const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
-        // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
-        const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
-        const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
-        const fonts = missingFontNote(s.state, pkg, name, gone);
-        if (fonts) notes.push(fonts);
-        return {
-          ok: true,
-          definitionId: typeof definitionId === 'string' ? definitionId : undefined,
-          name,
-          entryId: r.entryId,
-          revision: r.revision,
-          ...(notes.length ? { notes } : {}),
-          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
-          // What a run landed, for its report of the change.
-          ...(run ? { ops: operations, results: r.results ?? [] } : {})
-        };
       })
     );
   }
@@ -5621,7 +5640,7 @@ export class Controller {
    * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
    * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
    */
-  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string }> {
+  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }> {
     const s = this.session;
     if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };

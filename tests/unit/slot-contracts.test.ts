@@ -264,7 +264,7 @@ describe('the theme’s blocks in a slot with a contract (#664)', () => {
     // Before any is installed, each is known by the theme's own design of it.
     expect(slotRefuses(s, at, { componentId: 'block.stat' })).toBe(false);
     expect(slotRefuses(s, at, { componentId: 'block.testimonial' })).toBe(false);
-    expect(slotRefusal(s, at, { componentId: 'block.feature' })).toBe('The “Proof” slot of “Section” takes social-proof components.');
+    expect(slotRefusal(s, at, { componentId: 'block.feature' })).toBe('The “Proof” slot of “Section” takes social proof components.');
     const blocks = offeredAt(s, at, 'element').filter((it) => it.kind === 'block');
     expect(blocks.map((it) => [it.key, it.group])).toEqual([
       ['s:block.stat', 'Blocks'],

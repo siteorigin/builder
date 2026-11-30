@@ -1202,23 +1202,24 @@ describe('data.table', () => {
       .replace(/ svelte-[a-z0-9]+(?=")/g, '')
       .replace(/<(th|td|caption) class="[^"]*"/g, '<$1');
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('data.table', props));
-  const rowsOf = (out: string) => tags(tags(out, 'tbody')[0], 'tr').map((tr) => [...tr.matchAll(/<(th|td)\b([^>]*)>([^<]*)<\/\1>/g)].map((m) => `${m[1]}${m[2]}:${m[3]}`));
+  // A cell of figures alone (a time, a price) takes its own direction in a <bdi>, so it reads as written on any page (#2209).
+  const rowsOf = (out: string) => tags(tags(out, 'tbody')[0], 'tr').map((tr) => [...tr.matchAll(/<(th|td)\b([^>]*)>((?:<bdi>[^<]*<\/bdi>)|[^<]*)<\/\1>/g)].map((m) => `${m[1]}${m[2]}:${m[3]}`));
 
   it('puts every column name in a header cell over its cells, in column order (issue #179)', () => {
     const out = rendered({ table, caption: 'Weekly workshops' });
     expect(tags(tags(out, 'thead')[0], 'th')).toEqual(['Day', 'Workshop', 'Start time']);
     expect(out.match(/<th scope="col">/g)).toHaveLength(3);
     expect(rowsOf(out)).toEqual([
-      ['td:Monday', 'td:Wheel throwing', 'td:10:00'],
-      ['td:Wednesday', 'td:Hand building', 'td:18:30'],
-      ['td:Friday', 'td:Raku', 'td:17:00']
+      ['td:Monday', 'td:Wheel throwing', 'td:<bdi>10:00</bdi>'],
+      ['td:Wednesday', 'td:Hand building', 'td:<bdi>18:30</bdi>'],
+      ['td:Friday', 'td:Raku', 'td:<bdi>17:00</bdi>']
     ]);
     // A moved column moves its cells with it.
     const moved = rendered({ table: { ...table, columns: [table.columns[2], table.columns[0], table.columns[1]] } });
     expect(rowsOf(moved)).toEqual([
-      ['td:10:00', 'td:Monday', 'td:Wheel throwing'],
-      ['td:18:30', 'td:Wednesday', 'td:Hand building'],
-      ['td:17:00', 'td:Friday', 'td:Raku']
+      ['td:<bdi>10:00</bdi>', 'td:Monday', 'td:Wheel throwing'],
+      ['td:<bdi>18:30</bdi>', 'td:Wednesday', 'td:Hand building'],
+      ['td:<bdi>17:00</bdi>', 'td:Friday', 'td:Raku']
     ]);
   });
 
@@ -1226,9 +1227,9 @@ describe('data.table', () => {
     const out = rendered({ table, rowHeaders: true });
     expect(rowsOf(out).map((r) => r[0])).toEqual(['th scope="row":Monday', 'th scope="row":Wednesday', 'th scope="row":Friday']);
     expect(rowsOf(out).map((r) => r.slice(1))).toEqual([
-      ['td:Wheel throwing', 'td:10:00'],
-      ['td:Hand building', 'td:18:30'],
-      ['td:Raku', 'td:17:00']
+      ['td:Wheel throwing', 'td:<bdi>10:00</bdi>'],
+      ['td:Hand building', 'td:<bdi>18:30</bdi>'],
+      ['td:Raku', 'td:<bdi>17:00</bdi>']
     ]);
   });
 
@@ -1305,7 +1306,7 @@ describe('data.table', () => {
       ['td', ['so-table__cell--center']]
     ]);
     expect(cells[0].html).toBe('<strong>Raku</strong> firing, <em>outdoors</em>');
-    expect(cells[1].html).toBe('$25.00');
+    expect(cells[1].html).toBe('<bdi>$25.00</bdi>');
     // A page link goes to the page's current address; a telephone link dials.
     expect(cells[2].html).toMatch(/^<a [^>]*href="\/about\/"[^>]*>Book<\/a> or <a [^>]*href="tel:\+15550100"[^>]*>call<\/a>$/);
     // The figures' column gives every digit the same width.
