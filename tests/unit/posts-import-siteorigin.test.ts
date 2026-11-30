@@ -383,12 +383,15 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
   });
 
   it('keeps a Custom HTML widget’s link whole in a classic post, and notes the widgets a layout had too many of', async () => {
-    const many = layout(['WP_Widget_Custom_HTML', { content: '<a href="https://example.test/">one\n\ntwo</a>' }], ...Array.from({ length: 400 }, (): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Editor_Widget', { text: 'More' }]));
+    const many = layout(['WP_Widget_Custom_HTML', { content: '<a href="https://example.test/">one\n\ntwo</a>' }], ['SiteOrigin_Widget_Editor_Widget', { text: 'Before [contact-form-7 id="1"] after' }], ...Array.from({ length: 400 }, (): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Editor_Widget', { text: 'More' }]));
     const source = await read(wxr([entry('post', 1, 'Links', 'links', '', meta('panels_data', ser(many)))]), site());
     const first = source.posts[0].body[0];
     expect(first.type).toBe('p');
     expect('spans' in first && first.spans.every((x) => x.link?.target === 'https://example.test/')).toBe(true);
     expect(source.posts[0].notes).toContain('Its Page Builder layout has more widgets than an import brings (400): the rest were left out.');
+    // A widget's own shortcodes are read as the post's are, named in its notes.
+    expect(text(source.posts[0].body)[1]).toBe('p:Before after');
+    expect(source.posts[0].notes.join(' ')).toContain('contact-form-7');
   });
 
   it('leaves a widget whose sections don’t all fit out whole, and again when the page is updated, so it stays a draft', async () => {

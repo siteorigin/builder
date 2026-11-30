@@ -427,7 +427,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks);
         const written = { ...opts, autop: false, shortcodes: false };
         const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false);
-        if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map(asHtml).join('\n'))).join('\n'), written, report);
+        if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
           body = [];
