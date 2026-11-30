@@ -133,16 +133,24 @@ const COPY = `(() => {
   const laidOut = (el) => getComputedStyle(el).display === 'contents' || !el.checkVisibility || el.checkVisibility({ opacityProperty: true });
   // The text the picture cannot show (#2139): what a closed details holds, and what an inactive tab's panel holds, is
   // laid out here so it can be read, once the picture is taken. Panels print as groups under their tab's label.
-  for (const d of document.querySelectorAll('details')) d.open = true;
+  // (A named group of them keeps one open, so each is let out of its group first.)
+  for (const d of document.querySelectorAll('details')) {
+    d.removeAttribute('name');
+    d.open = true;
+  }
+  for (const p of document.querySelectorAll('[role="tabpanel"]')) {
+    p.removeAttribute('hidden');
+    p.classList.remove('so-state-off');
+  }
   const disclose = document.createElement('style');
-  disclose.textContent = '[role="tabpanel"]{display:block!important;visibility:visible!important;content-visibility:visible!important;opacity:1!important}';
+  disclose.textContent = '[role="tabpanel"]:not(#so-print):not(#so-read){display:block!important;visibility:visible!important;content-visibility:visible!important;opacity:1!important}';
   document.head.append(disclose);
   // The page's own shell (#2139): the banner and footer landmarks outside the main one, read around it as groups of
   // their own (a header's menu labels and notice, a footer's address and legal text).
   const SECTIONED = 'main, article, section, aside, nav, [role="main"]';
   const shell = !main
     ? []
-    : [...document.querySelectorAll('header, footer, [role="banner"], [role="contentinfo"]')].filter((el) => !el.closest(SECTIONED) && !main.contains(el) && !el.parentElement.closest('header, footer, [role="banner"], [role="contentinfo"]')).slice(0, 8);
+    : [...document.querySelectorAll('header, footer, [role="banner"], [role="contentinfo"]')].filter((el) => !el.parentElement.closest(SECTIONED) && !main.contains(el) && !el.contains(main) && !el.parentElement.closest('header, footer, [role="banner"], [role="contentinfo"]') && !hiddenUp(el) && laidOut(el)).slice(0, 8);
   const roots = (main ? [...shell, main] : [document.body]).filter((r) => r && !hiddenUp(r) && laidOut(r));
   if (!roots.length) return none;
   if (main) roots.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
@@ -175,7 +183,7 @@ const COPY = `(() => {
       .replace(/\\u0001/g, ' ')
       .trim();
     if (!text || !complete) return;
-    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS - 16} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
+    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS - 16} || chars + text.length > ${MAX_REVIEW_COPY_CHARS - 200}) return void (complete = false);
     chars += text.length;
     blocks.push({ ...block, text });
   };
@@ -263,7 +271,8 @@ const COPY = `(() => {
       if (n.getAttribute('role') === 'tabpanel') {
         flush();
         const by = n.getAttribute('aria-labelledby');
-        const label = n.getAttribute('data-tab-label') || (by && document.getElementById(by)?.textContent) || '';
+        const named = (by || '').split(/\\s+/).map((id) => document.getElementById(id)).filter((e) => e && !hiddenUp(e)).map((e) => e.innerText).join(' ');
+        const label = n.getAttribute('data-tab-label') || n.getAttribute('aria-label') || named || '';
         add({ type: 'group' }, 'Tab: ' + label.trim());
       }
       const heading = /^h[1-6]$/.test(tag);

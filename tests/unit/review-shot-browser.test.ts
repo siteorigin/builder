@@ -67,7 +67,7 @@ beforeAll(async () => {
     'copy/index.html',
     page(
       'Copy',
-      '.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}.flex{display:inline-flex}',
+      '.so-state-off:not(#so-print){display:none!important}.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}.flex{display:inline-flex}',
       `<header><nav><a href="/">Site menu</a></nav></header>
       <main id="main">
         <h1>Follow the <span class="badge">covered</span> route</h1>
@@ -88,7 +88,8 @@ beforeAll(async () => {
         <h3>Opening   hours</h3>
         <p>Phone us<a class="btn" href="#">Book now</a>today</p>
         <details><summary><h4>FAQ</h4></summary><p>Folded answer</p></details>
-        <div role="tabpanel" data-tab-label="Second tab" hidden><p>Second tab words</p><script>window.panel = "Panel script"</script><p aria-hidden="true">Panel decoration</p></div>
+        <details name="g"><summary>One</summary>Answer one</details><details name="g"><summary>Two</summary>Answer two</details>
+        <div role="tabpanel" data-tab-label="Second tab" hidden class="so-state-off"><p>Second tab words</p><script>window.panel = "Panel script"</script><p aria-hidden="true">Panel decoration</p></div>
         <ul><li><h2 hidden>Gone</h2>Item under a hidden heading</li></ul>
         <ul><li>Parent <ol><li>Child</li></ol> tail</li></ul>
         <ul><li>Options<div><ul style="display:contents"><li>Basic</li></ul></div>Details</li></ul>
@@ -197,6 +198,10 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'text', text: 'Phone us Book now today' },
       { type: 'heading', level: 4, text: 'FAQ' },
       { type: 'text', text: 'Folded answer' },
+      { type: 'text', text: 'One' },
+      { type: 'text', text: 'Answer one' },
+      { type: 'text', text: 'Two' },
+      { type: 'text', text: 'Answer two' },
       { type: 'group', text: 'Tab: Second tab' },
       { type: 'text', text: 'Second tab words' },
       { type: 'item', list: 3, ordered: false, text: 'Item under a hidden heading' },
