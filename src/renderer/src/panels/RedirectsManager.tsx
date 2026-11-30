@@ -230,9 +230,9 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
 
   return (
     <div ref={root} className="so-redirects-fields">
-      {/* A Node.js server reads no host's redirect rules: its old addresses are their pages (shared/deploy-target.ts). */}
+      {/* A Node.js server reads no host's redirect rules: the server answers each old address itself (generator/host-redirects.ts). */}
       {runsOnNode(state.site) ? (
-        <p className="faint so-redirects-node">The site is built as a Node.js server, so each old address is a page that sends visitors on (HTTP 200). No host rules are written.</p>
+        <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301). No host rules are needed.</p>
       ) : (
         <Field label="Published on" info={HOST_HINTS[host]}>
           <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
