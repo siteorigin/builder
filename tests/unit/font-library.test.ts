@@ -416,15 +416,16 @@ describe('adding a family from the font library to a project', () => {
       expect(existsSync(join(dir, a.file))).toBe(true);
     }
     expect(fonts.map((a) => a.font!.style).sort()).toEqual(['italic', 'italic', 'normal', 'normal']);
-    // The generated site serves them itself, each subset for its own characters, with the licence beside them.
-    const css = fontFaceCss(s.state);
+    // The generated site serves them itself, each subset for its own characters, with the licence beside them, once the site uses the family.
+    const used = { ...s.state, tokens: { ...s.state.tokens, overrides: { ...s.state.tokens.overrides, 'font.display': r.stack! } } };
+    const css = fontFaceCss(used, new Set(['font.display']));
     // Each file's rule carries that file's own range.
     for (const a of fonts) expect(css).toContain(`src: url('/assets/${a.file.split('/').pop()}') format('woff2');\n\tfont-weight: 100 800;\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;\n\tunicode-range: ${a.fontSource!.unicodeRange};`);
     expect(css).not.toMatch(/https?:/);
-    const notice = fontLicenseNotice(s.state)!;
+    const notice = fontLicenseNotice(used, new Set(['font.display']))!;
     expect(notice.match(/JetBrains Mono: @fontsource-variable\/jetbrains-mono@5\.3\.0 \(OFL-1\.1\)/g)).toHaveLength(1);
     // The website's licence file lists them after the theme's own fonts (#2258).
-    const licenses = generateProject(s.state).get(FONT_LICENSES_FILE)!;
+    const licenses = generateProject(used).get(FONT_LICENSES_FILE)!;
     expect(licenses).toMatch(/^Fonts this site serves that come with the Foundation theme[^]*Inter \(OFL-1\.1\)/);
     expect(licenses.endsWith(notice)).toBe(true);
     expect(licenses.split(notice)).toHaveLength(2);

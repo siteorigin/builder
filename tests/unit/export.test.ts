@@ -279,6 +279,7 @@ describe('website export assets', () => {
     ];
     for (const a of assets) state.assets.assets[a.id] = a;
     place(state, 'placed');
+    state.tokens.overrides['font.display'] = "'Brand Sans', sans-serif";
     state.site.favicon = 'favicon';
     state.site.socialImage = 'social';
     state.components['code.x'] = { ...Object.values(state.components)[0], id: 'code.x', kind: 'code', sourcePath: 'src/lib/siteorigin/custom/Gallery.svelte', source: '<img src="/assets/gallery-cccccccc.svg" alt="" /><img src="/assets/no-record-ffffffff.svg" alt="" /><img src="/assets/banner-77777777-480w.svg" alt="" />' };

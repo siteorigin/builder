@@ -100,7 +100,7 @@ import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, p
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
-import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, projectFontFamilies } from '@shared/fonts';
+import { FONT_LICENSES_FILE, fontAssetUsages, fontFaceCss, fontLicenseNotice, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
@@ -689,6 +689,9 @@ function tokenCssValue(v: TokenValue | unknown): string {
 /** Text placed inside a CSS comment, which must not be able to end it. */
 const inComment = (text: string) => text.replace(/\*\//g, '* /');
 
+/** The theme's font tokens, which name the families a site's text is set in without being called font.*. */
+const themeFontTokens = (state: ProjectState) => new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+
 const USED_FONTS = 'fonts';
 /** The theme fonts this site uses, which the editor copies into the project from the theme's pack. */
 function usedFonts(state: ProjectState) {
@@ -752,21 +755,29 @@ function faceDraws(face: { weight: string }, weight: number): boolean {
 export function preloadFontFiles(state: ProjectState): string[] {
   const fonts = usedFonts(state);
   if (!fonts.length) return [];
-  const tokens = effectiveTokens(state);
-  const theme = getTheme(state.site.themeId);
-  // CSS reads family names without regard to case, as the font token's validation does (resolveFontStack).
-  const key = (family: string) => family.replace(/\s+/g, ' ').toLowerCase();
   // The project's own fonts are read only for a stack that leads with a theme font, so most edits to the media
   // library leave the server hook as it is.
   let own: Set<string> | undefined;
-  const faceFor = (stack: string, weight: number): string | undefined => {
+  return firstViewFaces(state, (stack, weight) => {
     const lead = fontFamilies(stack)[0];
-    const font = lead && fonts.find((f) => key(f.family) === key(lead));
-    if (!font || (own ??= new Set(projectFontFamilies(state).map((f) => key(f.family)))).has(key(lead))) return undefined;
+    const font = lead && fonts.find((f) => familyKey(f.family) === familyKey(lead));
+    if (!font || (own ??= new Set(projectFontFamilies(state).map((f) => familyKey(f.family)))).has(familyKey(lead))) return undefined;
     const latin = font.faces.filter((f) => f.style === 'normal' && f.file.endsWith('.woff2') && (!f.unicodeRange || BASIC_LATIN_RANGE.test(f.unicodeRange)));
     const face = latin.find((f) => faceDraws(f, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
     return face && `${FONTS_DIR}/${face.file.slice('fonts/'.length)}`;
-  };
+  });
+}
+
+/** CSS reads family names without regard to case, as the font token's validation does (resolveFontStack). */
+const familyKey = (family: string) => family.replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The files `faceFor` picks for the faces every page shows first: the body font's at the normal weight, and the
+ * headings' when the display heading and the main heading are set in the same face.
+ */
+function firstViewFaces(state: ProjectState, faceFor: (stack: string, weight: number) => string | undefined): string[] {
+  const tokens = effectiveTokens(state);
+  const theme = getTheme(state.site.themeId);
   const headings = HEADING_STYLES.map((id) => {
     const metrics = textMetrics(tokens, id, theme.tokens.find((t) => t.id === id)?.value);
     if (!metrics) return undefined;
@@ -775,6 +786,28 @@ export function preloadFontFiles(state: ProjectState): string[] {
   });
   const files = new Set([faceFor(followedText(tokens, 'font.body'), 400), headings.every((f) => f === headings[0]) ? headings[0] : undefined]);
   return [...files].filter((f): f is string => !!f);
+}
+
+/**
+ * The project files (`static/assets/...`) of the uploaded fonts every page loads first (#2203), which app.html asks
+ * the browser to fetch from <head>: the upright .woff2 file covering basic Latin of the family the body font and the
+ * headings lead with, by the rules of preloadFontFiles. Only a family the site's @font-face rules carry (fontFaceCss),
+ * and only when the file the browser would draw the weight with is that .woff2.
+ */
+export function preloadUploadedFontFiles(state: ProjectState): string[] {
+  const families = projectFontFamilies(state);
+  if (!families.length) return [];
+  const used = fontAssetUsages(state, themeFontTokens(state));
+  return firstViewFaces(state, (stack, weight) => {
+    const lead = fontFamilies(stack)[0];
+    const own = lead && families.find((f) => familyKey(f.family) === familyKey(lead));
+    if (!own || !own.faces.some((a) => used[a.id])) return undefined;
+    const latin = own.faces
+      .filter((a) => a.font!.style === 'normal' && (!fontUnicodeRange(a) || BASIC_LATIN_RANGE.test(fontUnicodeRange(a)!)))
+      .sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
+    const face = latin.find((a) => faceDraws(a.font!, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
+    return face?.file.endsWith('.woff2') ? face.file : undefined;
+  });
 }
 
 /** The licence notice of each theme font the site ships, one section per font; null when it ships none. */
@@ -797,14 +830,14 @@ function generateFontNotice(state: ProjectState): string | null {
  */
 function generateFontLicenses(state: ProjectState): string | null {
   const theme = themeFontSections(state);
-  const library = fontLicenseNotice(state);
+  const library = fontLicenseNotice(state, themeFontTokens(state));
   const parts = [theme && `Fonts this site serves that come with the ${getTheme(state.site.themeId).name} theme, with the license each comes with.\n\n${theme}`, library];
   return parts.filter((p): p is string => !!p).join('\n') || null;
 }
 
 export function generateTokensCss(state: ProjectState): string {
   // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
-  const lines: string[] = [packFontFaceCss(state) + fontFaceCss(state) + '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */', ':root {'];
+  const lines: string[] = [packFontFaceCss(state) + fontFaceCss(state, themeFontTokens(state)) + '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */', ':root {'];
   const tokens = effectiveTokens(state);
   const theme = getTheme(state.site.themeId);
   for (const t of tokens) {
@@ -5246,7 +5279,7 @@ export function generateAppHtml(state: ProjectState): string {
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		%sveltekit.head%
+${preloadUploadedFontFiles(state).map((f) => `\t\t<link rel="preload" as="font" type="font/woff2" crossorigin href="%sveltekit.assets%/${f.slice('static/'.length)}" />\n`).join('')}		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>

@@ -342,10 +342,16 @@ export function fontUnicodeRange(a: AssetRecord): string | undefined {
   return typeof range === 'string' && isUnicodeRange(range) ? range : undefined;
 }
 
-/** @font-face rules for every imported font, in a stable order. */
-export function fontFaceCss(state: ProjectState): string {
+/**
+ * @font-face rules for the imported fonts, in a stable order. With the theme's `fontTokens`, only the families the
+ * site uses (fontAssetUsages, which the Assets panel's "Not used" reads) get rules (#2203), so the export, which
+ * keeps only the files its website names, leaves the rest out; without them, every imported font.
+ */
+export function fontFaceCss(state: ProjectState, fontTokens?: ReadonlySet<string>): string {
   const rules: string[] = [];
+  const used = fontTokens && fontAssetUsages(state, fontTokens);
   for (const { family, faces } of projectFontFamilies(state)) {
+    if (used && !faces.some((a) => used[a.id])) continue;
     for (const a of [...faces].sort((x, y) => byText(x.file, y.file) || byText(x.id, y.id))) {
       const format = a.file.endsWith('.woff2') ? 'woff2' : 'woff';
       const range = fontUnicodeRange(a);
@@ -354,7 +360,7 @@ export function fontFaceCss(state: ProjectState): string {
       );
     }
   }
-  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state) ? ` Licenses: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
+  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state, fontTokens) ? ` Licenses: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
 }
 
 /** The public file listing the licences of the project's library fonts. */
@@ -364,9 +370,11 @@ export const FONT_LICENSES_FILE = 'static/font-licenses.txt';
  * The licence notices of the fonts the project added from the font library (#1916), one per package, for
  * FONT_LICENSES_FILE beside the files the site serves; null when it has none.
  */
-export function fontLicenseNotice(state: ProjectState): string | null {
+export function fontLicenseNotice(state: ProjectState, fontTokens?: ReadonlySet<string>): string | null {
   const packages = new Map<string, { families: Set<string>; license: string; notice: string }>();
+  const used = fontTokens && fontAssetUsages(state, fontTokens);
   for (const { family, faces } of projectFontFamilies(state)) {
+    if (used && !faces.some((a) => used[a.id])) continue;
     for (const a of faces) {
       const src = a.fontSource;
       if (!src || typeof src.package !== 'string' || typeof src.license !== 'string' || typeof src.notice !== 'string' || !src.notice.trim()) continue;
@@ -397,9 +405,11 @@ export function fontAssetUsages(state: ProjectState, fontTokens: ReadonlySet<str
   if (!families.length) return out;
   const stacks = fontSlots(state, state.components, fontTokens).map((s) => s.get());
   const sources = projectDefinitions(state).flatMap((d) => (d.kind === 'code' && typeof d.source === 'string' ? [searchText(d.source)] : []));
+  // The author's own stylesheet and head markup, which name a family in a font-family of their own (#2203).
+  const own = [state.site.globalCss, state.site.headCode].flatMap((c) => (typeof c === 'string' && c ? [searchText(c)] : []));
   for (const { family, faces } of families) {
     const named = namedIn(family);
-    const n = stacks.filter((v) => stackUsesFamily(v, family)).length + sources.filter(named).length;
+    const n = stacks.filter((v) => stackUsesFamily(v, family)).length + sources.filter(named).length + own.filter(named).length;
     if (n) for (const a of faces) out[a.id] = n;
   }
   return out;
