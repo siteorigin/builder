@@ -917,7 +917,12 @@ function registerIpc() {
   handle('edit:redo', () => win?.webContents.redo());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
   const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
-  handle('project:undo', () => (controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.session?.undo())));
+  // A guest's step goes back only as the author confirmed it: the opening, and the step's id and revision (#2192).
+  const confirmedUndo = (v: unknown): { workspaceKey: string; entryId: string; revision: number } | undefined => {
+    const o = v as Record<string, unknown> | null;
+    return !!o && typeof o === 'object' && typeof o.workspaceKey === 'string' && typeof o.entryId === 'string' && Number.isInteger(o.revision) ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number } : undefined;
+  };
+  handle('project:undo', (confirmed?: unknown) => (controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed)))));
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? learnHistory('history', () => controller.undoEntry(entryId, key))

@@ -323,6 +323,58 @@ describe('a live session hosted by the open project', () => {
     expect(c.session!.state.pages[home].title).toBe('Fresh bread daily');
   });
 
+  it('never lets the host’s Undo take back a guest’s edit unasked, and tells the guest when it is confirmed (#2192)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    const { state, run, guest } = await hosting(c, sent, dir, 'collaborator');
+    const bob = await joinGuest(relay, state.roomId, 'Bob');
+    await until(() => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId), "Bob's join request");
+    expect(c.live.admit(run, bob.guestId, 'collaborator')).toEqual({ ok: true });
+    await bob.guest.next('guest:status');
+    await until(() => (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some((p) => p.guestId === bob.guestId && p.status === 'admitted'), 'Bob admitted');
+    const home = c.session!.state.site.homePageId;
+    // The reported order: the host makes one change, a collaborator another a second later, and the host presses Undo.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Host name' }] }, { label: 'Rename site' })).ok).toBe(true);
+    const edit = await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Guest title' }], label: 'Rename Home' }]);
+    expect(edit.ok, JSON.stringify(edit)).toBe(true);
+    const top = c.snapshot()!.history.entries.at(-1)!;
+    expect(top).toMatchObject({ label: 'Rename Home (Ann)', guestName: 'Ann', applied: true });
+    const revision = c.session!.revision;
+    // A plain Undo, as the editor sent it before #2192, takes back nothing: neither the guest's edit nor the host's.
+    expect(await c.undo()).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename Home (Ann)”') } });
+    // Confirmed for another step, or for the step as it stood before it changed, it is refused the same way.
+    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: 'h-other', revision: top.revision })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision - 1 })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(await c.undo({ workspaceKey: 'elsewhere#1', entryId: top.id, revision: top.revision })).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(c.session!.revision).toBe(revision);
+    expect(c.session!.state.pages[home].title).toBe('Guest title');
+    expect(c.session!.state.site.name).toBe('Host name');
+    guest.guest.discard('rpc:event');
+    bob.guest.discard('rpc:event');
+    // Confirmed as shown: the guest's edit goes, the host's stays, and Ann alone is told, by her own label.
+    expect((await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision }))?.ok).toBe(true);
+    expect(c.session!.state.pages[home].title).not.toBe('Guest title');
+    expect(c.session!.state.site.name).toBe('Host name');
+    let told: { event: string; payload: unknown } | undefined;
+    while (!told) {
+      const e = await guest.guest.next('rpc:event');
+      if (e.event === 'history:undone') told = e;
+    }
+    expect(told.payload).toEqual({ label: 'Rename Home' });
+    // Bob, in the same session, is sent the change and nothing about whose it was.
+    const revisionUndone = c.session!.revision;
+    for (;;) {
+      const e = await bob.guest.next('rpc:event');
+      expect(e.event).not.toBe('history:undone');
+      const p = e.payload as LiveProjectChanged;
+      if (e.event === 'project:changed' && p.kind === 'snapshot' && p.snapshot.revision >= revisionUndone) break;
+    }
+    // The next Undo is the host's own, asked nothing.
+    expect((await c.undo())?.ok).toBe(true);
+    expect(c.session!.state.site.name).not.toBe('Host name');
+    expect(bob.guest.take('rpc:event', (e) => e.event === 'history:undone')).toBeUndefined();
+  });
+
   it('refuses code, a viewer’s edits, and edits while the AI works, changing nothing', async () => {
     const dir = await makeProject('acme');
     const { c, sent } = controller();

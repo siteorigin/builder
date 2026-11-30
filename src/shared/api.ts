@@ -1980,7 +1980,12 @@ export interface BuilderApi {
      * there only, and refused once another project (or another opening of it) is open.
      */
     copy(pageId: string, nodeId: string | string[], expectedRevision: number, opening: string): Promise<{ ok: boolean; clipboardId?: string; message?: string }>;
-    undo(): Promise<ApplyResult>;
+    /**
+     * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
+     * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has
+     * moved past it, a guest's step is refused with STALE_REVISION, changing nothing.
+     */
+    undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }): Promise<ApplyResult>;
     /**
      * Undo one history entry (`ApplyResult.entryId`) of the opening `workspaceKey`, for an Undo offered beside that
      * change. The newest entry is undone like Undo; an older one is reversed on its own as a new change when later
@@ -2457,6 +2462,8 @@ export interface BuilderApi {
   on(channel: 'remote:ai', cb: (ai: RemoteAi) => void): () => void;
   /** The host's pinned notes changed, or whether guests may leave them. */
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
+  /** The host undid one of this app's changes in its live session (#2192), named as the host's History names it. */
+  on(channel: 'remote:undone', cb: (undone: { joinId: string; label: string }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
   /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */

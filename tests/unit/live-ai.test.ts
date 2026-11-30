@@ -315,7 +315,7 @@ describe('a collaborator’s request to the host’s AI', () => {
     const title = env.session.state.pages[env.home.id].title;
     expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.home.id, title: 'Late' }] }, { label: 'AI', source: 'ai', runId: 'run_late', history: false })).ok).toBe(true);
     const steps = env.session.historyInfo().entries.length;
-    await expect(env.session.completeRun('AI for Ann: Late', 'Ann', () => false)).rejects.toThrow('Canceled');
+    await expect(env.session.completeRun('AI for Ann: Late', { name: 'Ann', grant: 'grant-ann' }, () => false)).rejects.toThrow('Canceled');
     expect(env.session.historyInfo().entries).toHaveLength(steps);
     expect(await env.session.abortRun()).toMatchObject({ restored: true });
     expect(env.session.state.pages[env.home.id].title).toBe(title);
@@ -323,7 +323,7 @@ describe('a collaborator’s request to the host’s AI', () => {
     expect(await env.session.beginRun('run_later')).toBeNull();
     expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.home.id, title: 'Later' }] }, { label: 'AI', source: 'ai', runId: 'run_later', history: false })).ok).toBe(true);
     let asked = 0;
-    await expect(env.session.completeRun('AI for Ann: Later', 'Ann', () => ++asked === 1)).rejects.toThrow('Canceled');
+    await expect(env.session.completeRun('AI for Ann: Later', { name: 'Ann', grant: 'grant-ann' }, () => ++asked === 1)).rejects.toThrow('Canceled');
     expect(asked).toBe(2);
     expect(env.session.historyInfo().entries).toHaveLength(steps);
     expect(await env.session.abortRun()).toMatchObject({ restored: true });

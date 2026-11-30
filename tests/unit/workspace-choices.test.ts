@@ -12,12 +12,14 @@ let undoFails: Array<(e: Error) => void> = [];
 const held = () => new Promise<ApplyResult>((resolve, reject) => (undos.push(resolve), undoFails.push(reject)));
 /** Each Undo and Redo the editor sent the project, in order, and each time it asked for the whole project again. */
 const sent: string[] = [];
+/** What each Undo was sent with: nothing, or the guest's step the author confirmed (#2192). */
+const undoArgs: unknown[][] = [];
 const holdFlush = (opening: string | undefined) => new Promise<boolean>((resolve) => flushes.push({ opening, resolve }));
 const bridge = {
   project: {
     saveLocalState: async (state: LocalWorkspaceState, key: string) => void saved.push({ state, key }),
     flush: holdFlush as (opening: string | undefined) => Promise<boolean>,
-    undo: () => (sent.push('undo'), held()),
+    undo: (...args: unknown[]) => (sent.push('undo'), undoArgs.push(args), held()),
     redo: () => (sent.push('redo'), held()),
     undoEntry: held,
     resync: async () => {
@@ -52,6 +54,9 @@ const store = (await load('../../src/renderer/src/store')) as {
   setViewport: (w: number) => void;
   setZoom: (z: number | 'fit') => void;
   projectHistory: (action: 'undo' | 'redo') => void;
+  getConfirm: () => { title: string; body: string; subject?: string; confirmLabel: string; resolve: (ok: boolean | null) => void } | null;
+  confirmDialog: (req: { title: string; body: string; confirmLabel: string }) => Promise<boolean | null>;
+  pendingConfirms: () => ReadonlyArray<{ title: string }>;
   undoAction: (r: { entryId?: string; revision: number; workspaceKey: string }) => { run: () => void } | undefined;
 };
 const { saveNow } = (await load('../../src/renderer/src/lib/leave')) as { saveNow: () => Promise<void> };
@@ -69,6 +74,7 @@ afterEach(async () => {
   await tick();
   saved.length = 0;
   sent.length = 0;
+  undoArgs.length = 0;
   flushes = [];
   undos = [];
   undoFails = [];
@@ -515,5 +521,99 @@ describe('Undo or Redo held down (#1452)', () => {
     store.projectHistory('undo');
     expect(sent).toEqual(['undo', 'undo']);
     await lands(nothingLeft);
+  });
+});
+
+describe('Undo of a live-session guest’s change (#2192)', () => {
+  /** The project at `revision`: the author's step h0, then Ann's h1 (at revision 5), both applied. */
+  const guestOnTop = (workspaceKey = 'opening#a', revision = 6) =>
+    store.setState({
+      snapshot: {
+        workspaceKey,
+        revision,
+        history: { entries: [{ id: 'h0', label: 'Rename site', source: 'user', revision: 4, applied: true }, { id: 'h1', label: 'Rename Home (Ann)', source: 'user', revision: 5, applied: true, guestName: 'Ann' }] }
+      } as unknown as ProjectSnapshot
+    });
+
+  it('asks first, naming the guest’s change, and sends nothing while it waits or once it is kept', async () => {
+    open('opening#a');
+    guestOnTop();
+    store.projectHistory('undo');
+    const asked = store.getConfirm();
+    expect(asked).toMatchObject({ title: 'Undo Ann’s change?', subject: 'Rename Home (Ann)', confirmLabel: 'Undo their change' });
+    // Key repeat while the question is open is dropped, never queued behind it.
+    for (let i = 0; i < 5; i++) store.projectHistory('undo');
+    store.projectHistory('redo');
+    expect(sent).toEqual([]);
+    asked!.resolve(false);
+    await tick();
+    expect(sent).toEqual([]);
+    expect(store.getConfirm()).toBeNull();
+    // Dismissed the same.
+    store.projectHistory('undo');
+    store.getConfirm()!.resolve(null);
+    await tick();
+    expect(sent).toEqual([]);
+  });
+
+  it('sends the step the author confirmed, as it was shown, for the project it was asked in', async () => {
+    open('opening#a');
+    guestOnTop();
+    store.projectHistory('undo');
+    store.getConfirm()!.resolve(true);
+    await tick();
+    expect(sent).toEqual(['undo']);
+    expect(undoArgs).toEqual([[{ workspaceKey: 'opening#a', entryId: 'h1', revision: 5 }]]);
+    // The project refuses it once History has moved on: said, and the next press goes through.
+    undos[0]({ ok: false, revision: 7, error: { code: 'STALE_REVISION', message: 'Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.', recoverable: true } });
+    await tick();
+    expect(notices()).toEqual(['Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.']);
+  });
+
+  it('says a confirmed Undo took the guest’s change back when no notice about a page says so', async () => {
+    open('opening#a');
+    guestOnTop();
+    store.projectHistory('undo');
+    store.getConfirm()!.resolve(true);
+    await tick();
+    undos[0]({ ok: true, revision: 7, changed: [] });
+    await tick();
+    expect(notices()).toEqual(['Undid “Rename Home (Ann)”.']);
+  });
+
+  it('takes back only its own question when its project closes, leaving one asked before it', async () => {
+    open('opening#a');
+    const earlier = store.confirmDialog({ title: 'Something else?', body: '', confirmLabel: 'Yes' });
+    guestOnTop();
+    store.projectHistory('undo');
+    expect(store.getConfirm()?.title).toBe('Something else?');
+    expect(store.pendingConfirms().map((q) => q.title)).toEqual(['Something else?', 'Undo Ann’s change?']);
+    guestOnTop('opening#b');
+    await tick();
+    expect(store.pendingConfirms().map((q) => q.title)).toEqual(['Something else?']);
+    store.getConfirm()!.resolve(false);
+    expect(await earlier).toBe(false);
+    expect(store.getConfirm()).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('takes the question back when its project closes, sending nothing', async () => {
+    open('opening#a');
+    guestOnTop();
+    store.projectHistory('undo');
+    expect(store.getConfirm()).not.toBeNull();
+    guestOnTop('opening#b');
+    await tick();
+    expect(store.getConfirm()).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('asks nothing when the next Undo takes back the author’s own step', () => {
+    open('opening#a');
+    store.setState({ snapshot: { workspaceKey: 'opening#a', revision: 6, history: { entries: [{ id: 'h0', label: 'Edit (Ann)', revision: 4, applied: true, guestName: 'Ann' }, { id: 'h1', label: 'Mine', revision: 5, applied: true }] } } as unknown as ProjectSnapshot });
+    store.projectHistory('undo');
+    expect(store.getConfirm()).toBeNull();
+    expect(sent).toEqual(['undo']);
+    expect(undoArgs).toEqual([[]]);
   });
 });

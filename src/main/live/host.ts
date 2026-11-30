@@ -8,7 +8,7 @@ import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
 import { checkGuestExpiry, checkSessionExpiry, guestAccessEndsAt, isExpired, isSessionDuration, type SessionDuration } from '@shared/live/expiry';
 import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
-import { encodeFrame, normalizeDisplayName, parseFrame, type ElementTarget, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
+import { encodeFrame, LIVE_UNDONE_LABEL_MAX, normalizeDisplayName, parseFrame, type ElementTarget, type LiveHistoryUndone, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
 import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot, withoutDiagnostics } from '@shared/live/snapshot';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type LiveNotes, type NoteDraft } from '@shared/live/notes';
 import { formatInviteLink, HOST_SOCKET_PATH, RELAY_URL_ENV, relaySocketUrl, roomSocketPath, type ResolvedRelayUrl } from '@shared/live/relay-url';
@@ -51,6 +51,8 @@ export interface LiveHostAi {
  */
 export interface LiveGuestEdit {
   guestId: string;
+  /** The admission the edit was made under (Grant.id), kept on its History step so an Undo of it can tell the guest. */
+  grantId?: string;
   displayName: string;
   role: GuestRole;
   check(): RpcError | null;
@@ -1229,7 +1231,7 @@ export class LiveHostManager {
       return null;
     };
     void this.ctx
-      .applyGuest(run.workspaceKey, { guestId, displayName: grant.displayName, role, check }, (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0])
+      .applyGuest(run.workspaceKey, { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, check }, (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0])
       // A failure the editor did not turn into a refusal may have come after the edit was saved: the guest is told it
       // cannot know, rather than that nothing changed, so it reads the project before trying again.
       .catch((): LiveApplyResult => ({ ok: false, error: { code: 'INTERNAL', message: 'The host could not confirm whether your edit was saved. Fetch the project before trying again.', recoverable: false } }))
@@ -1323,6 +1325,24 @@ export class LiveHostManager {
     if (!granted.length) return;
     const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);
     for (const guestId of to) this.sendOn(conn, { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, ...(guestId ? { guestId } : {}) });
+  }
+
+  /**
+   * The host undid a guest's History step (#2192): that guest is told, by the admission it was made under, while it is
+   * still let in on it. A step from an earlier admission, or a guest who has left, is told nothing. `label` names the
+   * step as History does, with this computer's paths taken out.
+   */
+  historyUndone(grantId: string, label: string): boolean {
+    const run = this.run;
+    const conn = run?.conn;
+    if (!run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return false;
+    const guestId = [...run.grants].find(([, g]) => g.id === grantId)?.[0];
+    if (!guestId || 'code' in this.grantOf(run, guestId)) return false;
+    // As a guest is sent the host's AI text: an AI step's name may end part way through a path of this computer's,
+    // with an ellipsis after it that would hide that end.
+    const cut = label.endsWith('…');
+    const payload: LiveHistoryUndone = { label: (this.reply(cut ? label.slice(0, -1) : label, true) + (cut ? '…' : '')).slice(0, LIVE_UNDONE_LABEL_MAX) };
+    return this.sendOn(conn, { type: 'rpc:event', event: 'history:undone', guestId, payload });
   }
 
   /** Allow guest notes, or stop guests leaving any more (#770). A setting of the host's alone: the relay is not told. */

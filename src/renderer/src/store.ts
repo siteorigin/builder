@@ -33,7 +33,8 @@ import { changedPages, historyNotice } from './lib/history-notice';
 import type { TemplateMode } from './lib/template-view';
 import type { DefinitionMode } from './lib/studio';
 import type { ChatFocusRequest } from './lib/page-start';
-import type { RelayClock } from './lib/live-session';
+import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
+import { guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
 import { createMemoryRelease } from './lib/release-memory';
 
@@ -1049,16 +1050,49 @@ let historyBusy = false;
  * saved and shown: a press made meanwhile, in either direction, is dropped, never kept for later, so letting go stops
  * within a step of what the editor shows instead of undoing on for seconds, and nothing pressed before an edit is
  * taken after it.
+ *
+ * An Undo that would take back a live-session guest's change (#2192) asks first, naming it, and sends nothing unless
+ * the author confirms; it then takes back only that step as it was shown, and the project refuses it once History has
+ * moved on. Presses made while the question is open are dropped, as above.
  */
 export function projectHistory(action: 'undo' | 'redo') {
   if (historyBusy) return;
-  const before = getState().snapshot;
-  const run = trackHistory(() => (action === 'redo' ? api.project.redo() : api.project.undo()));
+  const shown = getState();
+  const guest = action === 'undo' && shown.snapshot ? guestUndo(shown.snapshot.history?.entries ?? [], hasRoom(liveFor(shown.live, shown.snapshot.workspaceKey))) : null;
+  if (!guest) return sendHistory(action, shown.snapshot);
+  const workspaceKey = shown.snapshot!.workspaceKey;
+  historyBusy = true;
+  // The project it was asked about closing takes the question with it.
+  const stop = useStore.subscribe((s) => void (s.snapshot?.workspaceKey !== workspaceKey && withdrawConfirm(GUEST_UNDO_KEY)));
+  const answered = (ok: boolean | null) => {
+    stop();
+    historyBusy = false;
+    const now = getState().snapshot;
+    // Answered for the project it was asked in, or not at all.
+    if (ok !== true || now?.workspaceKey !== workspaceKey) return;
+    sendHistory('undo', now, { workspaceKey, entryId: guest.entryId, revision: guest.revision, label: guest.label });
+  };
+  // A question that could not be asked sends nothing, and never holds Undo and Redo back.
+  void confirmDialog({ title: guest.title, body: guest.body, subject: guest.label, confirmLabel: 'Undo their change', cancelLabel: 'Keep it', tone: 'caution', icon: 'revert', key: GUEST_UNDO_KEY }).then(answered, () => answered(null));
+}
+
+/** Names the question an Undo of a guest's change asks (projectHistory). */
+const GUEST_UNDO_KEY = 'guest-undo';
+
+/**
+ * Send an Undo or Redo (projectHistory), followed until the editor shows it. A guest's change taken back as confirmed
+ * is said even when nothing on the page shown changes (an SEO title, say), as long as no notice says so already.
+ */
+function sendHistory(action: 'undo' | 'redo', before: ProjectSnapshot | null, confirmed?: { workspaceKey: string; entryId: string; revision: number; label: string }) {
+  const run = trackHistory(() => (action === 'redo' ? api.project.redo() : confirmed ? api.project.undo({ workspaceKey: confirmed.workspaceKey, entryId: confirmed.entryId, revision: confirmed.revision }) : api.project.undo()));
   historyBusy = true;
   void run.then(
     (r) => {
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
-      else if (r?.ok && before) void noticeElsewhere(action, r, before);
+      else if (r?.ok && before)
+        void noticeElsewhere(action, r, before).then((said) => {
+          if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey) toast(`Undid “${confirmed.label}”.`, 'info');
+        });
     },
     (e: unknown) => toast(errorText(e), 'error')
   );
@@ -1125,16 +1159,16 @@ function stepShown(action: 'undo' | 'redo', before: ProjectSnapshot | null, run:
 
 /** The notice for an Undo or Redo that changed a page out of sight (see projectHistory). `label` stands in for a step
  *  the result does not name. */
-async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: ProjectSnapshot, label?: string) {
-  if (!changedPages(r.changed).length) return;
+async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: ProjectSnapshot, label?: string): Promise<boolean> {
+  if (!changedPages(r.changed).length) return false;
   const opening = before.workspaceKey;
   // Judged once the step is shown: the page as it now stands, and whatever the editor shows by then. A step not shown
   // in time is not judged on a project that has not heard of it.
-  if (!(await shownAt(r.revision, opening))) return;
+  if (!(await shownAt(r.revision, opening))) return false;
   const s = getState();
-  if (s.snapshot?.workspaceKey !== opening) return;
+  if (s.snapshot?.workspaceKey !== opening) return false;
   const notice = historyNotice(action, r.label ?? label, r.changed, s, before.state, s.snapshot.state);
-  if (!notice) return;
+  if (!notice) return false;
   const show = notice.show;
   toast(
     notice.text,
@@ -1150,6 +1184,7 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
       }
     }
   );
+  return true;
 }
 
 /**

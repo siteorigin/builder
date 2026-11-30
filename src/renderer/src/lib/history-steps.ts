@@ -39,3 +39,18 @@ export function appliedCount(entries: readonly Entry[]): number {
   const i = entries.findIndex((e) => !e.applied);
   return i < 0 ? entries.length : i;
 }
+
+/**
+ * A live-session guest's step that Undo would take back next (#2192), from History as it is shown: its id and revision
+ * (what the author confirms), and the question that names it. Null when the next Undo takes back the author's own
+ * step, or nothing. `live`: a live session is running now, so taking it back reaches everyone in it.
+ */
+export function guestUndo(entries: readonly Entry[], live: boolean): { entryId: string; revision: number; title: string; body: string; label: string } | null {
+  const entry = entries[appliedCount(entries) - 1];
+  const guest = entry?.guestName;
+  if (!guest) return null;
+  const ai = entry.source === 'ai';
+  const whose = ai ? `the AI’s change for ${guest}` : `${guest}’s change`;
+  const body = `The latest change is ${ai ? `the AI’s, made for ${guest}` : `${guest}’s`}, not yours. Undo takes it back${live ? ` for everyone in the live session, and tells ${guest} if they are still in it` : ''}. Redo puts it back.`;
+  return { entryId: entry.id, revision: entry.revision, title: `Undo ${whose}?`, body, label: entry.label };
+}

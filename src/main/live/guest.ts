@@ -4,7 +4,7 @@ import type { LiveActivity, RemoteAi, RemoteAiSendResult, RemoteEnding, RemoteJo
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
-import { encodeFrame, normalizeDisplayName, parseFrame, type Frame, type FrameOf, type GuestToRelay, type Presence, type RpcError } from '@shared/live/messages';
+import { encodeFrame, normalizeDisplayName, parseFrame, readHistoryUndone, type Frame, type FrameOf, type GuestToRelay, type Presence, type RpcError } from '@shared/live/messages';
 import type { LiveApplyResult, LiveProjectChanged, LiveProjectSnapshot } from '@shared/live/snapshot';
 import { isLiveNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
@@ -31,7 +31,7 @@ import type { LiveSocketFactory } from './host';
 /** How many times notes the host would not give are asked for again, before the next change it tells of. */
 const NOTES_RETRIES = 5;
 
-export type RemoteChannel = 'remote:state' | 'remote:changed' | 'remote:reload' | 'remote:presence' | 'remote:ai' | 'remote:notes';
+export type RemoteChannel = 'remote:state' | 'remote:changed' | 'remote:reload' | 'remote:presence' | 'remote:ai' | 'remote:notes' | 'remote:undone';
 
 export interface LiveGuestContext {
   emit(channel: 'remote:state', payload: RemoteState): void;
@@ -40,6 +40,7 @@ export interface LiveGuestContext {
   emit(channel: 'remote:presence', payload: RemotePresence): void;
   emit(channel: 'remote:ai', payload: RemoteAi): void;
   emit(channel: 'remote:notes', payload: { joinId: string; notes: LiveNotes }): void;
+  emit(channel: 'remote:undone', payload: { joinId: string; label: string }): void;
 }
 
 /** How many of its own AI requests a join keeps, newest last. */
@@ -678,6 +679,12 @@ export class LiveGuestManager {
       return;
     }
     if (frame.event === 'ai:turn') return this.onAiTurn(join, frame.payload);
+    // The host undid a change of this guest's (#2192): the editor says so, for the project it shows.
+    if (frame.event === 'history:undone') {
+      const undone = readHistoryUndone(frame.payload);
+      if (undone && this.current === join && !join.ended && join.opened) this.ctx.emit('remote:undone', { joinId: join.joinId, label: undone.label });
+      return;
+    }
     // The notes changed: asked for again, once the editor has wanted them.
     if (frame.event === 'notes:changed') {
       join.notesRetries = 0;
