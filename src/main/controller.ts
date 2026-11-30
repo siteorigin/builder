@@ -6706,7 +6706,7 @@ export class Controller {
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
       await holdDraftAssets(folder, [...draftOnly, ...sources]);
-      const problem = await this.publish(s, folder, dest, format, `${exportBaseName(snap.state.site.name)}-source`);
+      const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);
       await this.notePublished(s, live, warn);
