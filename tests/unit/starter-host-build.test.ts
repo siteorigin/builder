@@ -123,7 +123,7 @@ process.exit(0);
  */
 async function expectHandedOver(host: ServerHost) {
   const located = await locateServerBuild(site, host);
-  expect(await unservedBuiltFile(site, join(located.assetsRoot, 'venue'))).toBeNull();
+  expect(await unservedBuiltFile(site, join(located.assetsRoot, 'venue'), host)).toBeNull();
   const artifact = await serverArtifact(located.build, { within: site });
   expect(artifact.assets.files.map((f) => f.path)).toContain('venue/index.html');
   expect(artifact.server.entries.length).toBeGreaterThan(0);
@@ -227,6 +227,7 @@ describe('a website built as a server, for each host', () => {
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
     const { artifact } = await expectHandedOver('netlify');
     expect(artifact.server.entries).toEqual(['functions/sveltekit-render.mjs']);
+    expect(artifact.config.files.map((f) => f.path)).toEqual(['config.json']);
   }, CASE_MS);
 
   it('builds for Cloudflare: a Worker with static assets, which Wrangler is pointed at', async () => {

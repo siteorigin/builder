@@ -651,7 +651,16 @@ describe('publishing a full site (#2522, #2524)', () => {
   it('stops on a host’s build that fails a check, before anything is uploaded, as a Node.js export would', async () => {
     const remove = (rel: string) => (projectDir: string) => rmSync(join(projectDir, rel), { force: true });
     for (const [label, provider, setup, expected] of [
-      ['a build that failed', 'netlify', { builder: fixtureServerBuilder({ fail: 'Could not resolve "node:fs" imported by src/routes/api/+server.ts' }) }, { message: expect.stringContaining('build failed') }],
+      ['a build that failed', 'netlify', { builder: fixtureServerBuilder({ fail: 'Could not resolve "node:fs" imported by src/routes/api/+server.ts' }) }, { message: expect.stringContaining('build failed'), details: expect.stringContaining('Could not resolve "node:fs"') }],
+      ...(['vercel', 'netlify', 'cloudflare'] as const).map(
+        (provider) =>
+          [
+            `a page SvelteKit prerendered that ${provider}’s build does not serve`,
+            provider,
+            { builder: fixtureServerBuilder({ after: remove(`${{ vercel: '.vercel/output/static', netlify: 'build', cloudflare: '.svelte-kit/cloudflare/client' }[provider]}/venue/about/index.html`) }) },
+            { message: `The website’s build for ${{ vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare Workers' }[provider]} is missing about/index.html, which SvelteKit built for visitors, so it was not published. Publish again.` }
+          ] as const
+      ),
       ['a client file SvelteKit built that the host would not serve', 'netlify', { builder: fixtureServerBuilder({ after: remove('build/venue/_app/immutable/app.js') }) }, { message: 'The website’s build for Netlify is missing _app/immutable/app.js, which SvelteKit built for visitors, so it was not published. Publish again.' }],
       ['a page the build did not make', 'vercel', { builder: fixtureServerBuilder({ after: (d) => ['.svelte-kit/output/prerendered/pages/about/index.html', '.vercel/output/static/venue/about/index.html'].forEach((f) => rmSync(join(d, f), { force: true })) }) }, { message: 'The build is missing /about/.' }],
       ['editor-only code in its server code', 'cloudflare', { builder: fixtureServerBuilder({ serverCode: "export const bridge = 'siteorigin-bridge';\n" }) }, { message: 'Editor-only code was found in the build. Export aborted.' }],
@@ -673,10 +682,13 @@ describe('publishing a full site (#2522, #2524)', () => {
       ['a Worker whose configuration names other assets', 'cloudflare', { builder: fixtureServerBuilder({ after: (d) => writeFileSync(join(d, '.svelte-kit/cloudflare/worker/wrangler.json'), JSON.stringify({ main: 'index.js', assets: { directory: '../elsewhere' } })) }) }, { message: expect.stringContaining('does not name the Worker and its assets') }],
       ['Netlify’s configuration missing', 'netlify', { builder: fixtureServerBuilder({ after: remove('.netlify/v1/config.json') }) }, { message: expect.stringContaining('no .netlify/v1/config.json') }]
     ] as const) {
-      const { c, host } = await boundAt(provider, setup);
+      const { c, host, live, binding } = await boundAt(provider, setup);
       const r = await publish(c, 'p');
       expect(r, label).toMatchObject({ ok: false, code: 'build-failed', ...expected });
       expect(host.servers, label).toEqual([]);
+      expect(host.deploys, label).toEqual([]);
+      expect(live.requests, label).toEqual([]);
+      expect(await c.hostingBinding(), label).toEqual({ ok: true, binding });
       await c.close();
     }
     expect(stagingLeft()).toEqual([]);
@@ -742,7 +754,7 @@ describe('publishing a full site (#2522, #2524)', () => {
           init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
         })
     );
-    const { c, host } = await boundAt('netlify', { live });
+    const { c, dir, host } = await boundAt('netlify', { live });
     c.hostingSmoke = { fetch: live.fetch, budgetMs: 60_000, attemptMs: 60_000 };
     const run = publish(c, 'p');
     await reached;
@@ -750,9 +762,42 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(c.hostingCancel('p')).toBe('too-late');
     await c.close();
     const r = await run;
-    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before it could be checked'), receipt: { smoke: { status: 'interrupted', checks: [] } } });
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before it could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
     expect(host.servers).toHaveLength(1);
+    // Opened again, the project knows what went live, kept as the host confirmed it, before it was checked.
+    const again = await open(dir);
+    expect(await again.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { deployId: 'dpl_1', mode: 'full', smoke: { status: 'interrupted', checks: [] } } } });
   });
+
+  it('still checks a full site the host confirmed although the publish was called off just before', async () => {
+    const { c, host, live } = await boundAt('netlify');
+    const site = host.sites[0];
+    // The host takes the deployment whatever is asked meanwhile, as one may once the upload is done.
+    c.hostingProviders = {
+      netlify: {
+        ...host.adapter,
+        deployServer: async () => {
+          expect(c.hostingCancel('p')).toBe('requested');
+          return { deployId: 'dpl_late', url: site.url! };
+        }
+      }
+    };
+    const r = await publish(c, 'p');
+    expect(r).toMatchObject({ ok: true, receipt: { deployId: 'dpl_late', smoke: { status: 'passed' } } });
+    expect(live.requests).toHaveLength(2);
+  });
+
+  it('ends the check within its budget when the live site never answers, and keeps the deployment’s receipt', async () => {
+    const live = fakeLiveSite((_path, init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })));
+    const { c } = await boundAt('netlify', { live });
+    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 60_000, backoffMs: [10] };
+    const began = Date.now();
+    const r = await publish(c, 'p');
+    // Each request ends by the budget, or a second after it for the one asked once it is spent: never a minute.
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'no answer' }, { kind: 'not-found', result: 'failed', answer: 'no answer' }, { kind: 'redirect', result: 'skipped' }, { kind: 'endpoint', result: 'skipped' }] } } });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'failed' } } } });
+  }, 30_000);
 
   it('checks no static site at the host', async () => {
     const { c, live } = await bound();
@@ -889,7 +934,7 @@ describe('publishing a full site (#2522, #2524)', () => {
       ]
     ] as const) {
       const { build, within } = staged();
-      const r = await deploy(change(build), within);
+      const r = await deploy(change(build) as StagedServerBuild, within);
       expect(r, label).toMatchObject({ ok: false, ...expected });
     }
     expect(host.servers).toHaveLength(1);

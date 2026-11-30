@@ -206,8 +206,6 @@ export type HostingErrorCode =
   | 'cancelled'
   /** Called off or cut off once the upload began: the provider may have the deployment. */
   | 'outcome-unknown'
-  /** A full site went live, but did not answer as it should when checked there: its receipt says how (#2524). */
-  | 'smoke-failed'
   | 'closed'
   | 'read-only'
   | 'failed';
@@ -238,7 +236,10 @@ export type HostingPublishResult =
       laterEdits?: true;
     }
   | {
-      /** Live at the host, and recorded as its receipt, but its check there failed or was interrupted (receipt.smoke). */
+      /**
+       * Live at the host, and recorded as its receipt, but it did not answer as it should when checked there, or the
+       * check was interrupted (#2524): its receipt says how. No other failure has this code, or a receipt.
+       */
       ok: false;
       code: 'smoke-failed';
       message: string;

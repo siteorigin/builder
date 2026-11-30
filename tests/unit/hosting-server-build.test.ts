@@ -43,25 +43,28 @@ function vercelOutput(functions: string[], links: Record<string, string>, routes
 describe('Vercel’s links from each route to its function', () => {
   it('points every route at the one function its links lead to, and removes the links', async () => {
     const { project, out } = vercelOutput(['![-]/catchall'], { index: '![-]/catchall', 'api/hello': '![-]/catchall' }, [
+      // A page's other spelling, before Vercel's own files are looked for: no route to a function, whatever it names.
+      { src: '^/api/hello/$', dest: '/api/hello' },
       { handle: 'filesystem' },
       { src: '^/?(?:/__data.json)?$', dest: '/' },
       { src: '^/api/hello/?(?:/__data.json)?$', dest: '/api/hello?from=route' },
       { src: '/.*', dest: '/![-]/catchall' }
     ]);
     const located = await locateServerBuild(project, 'vercel');
-    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([undefined, '/![-]/catchall', '/![-]/catchall?from=route', '/![-]/catchall']);
+    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual(['/api/hello', undefined, '/![-]/catchall', '/![-]/catchall?from=route', '/![-]/catchall']);
     expect(existsSync(join(out, 'functions/api/hello.func'))).toBe(false);
     expect(existsSync(join(out, 'functions/index.func'))).toBe(false);
     expect(located.build.server).toEqual({ dir: 'functions', entries: ['![-]/catchall.func/index.js'], files: ['![-]/catchall.func/index.js'] });
   });
 
   it('makes each link a copy of its function when routes lead to functions of their own', async () => {
-    const { project, out } = vercelOutput(['![-]/0', '![-]/1', '![-]/catchall'], { docs: '![-]/0', 'api/hello': '![-]/1' }, [{ src: '^/docs/?$', dest: '/docs' }, { src: '^/api/hello/?$', dest: '/api/hello' }, { src: '/.*', dest: '/![-]/catchall' }]);
+    const { project, out } = vercelOutput(['![-]/0', '![-]/1', '![-]/catchall'], { docs: '![-]/0', 'api/hello': '![-]/1' }, [{ handle: 'filesystem' }, { src: '^/docs/?$', dest: '/docs' }, { src: '^/api/hello/?$', dest: '/api/hello' }, { src: '/.*', dest: '/![-]/catchall' }]);
     const located = await locateServerBuild(project, 'vercel');
     expect(lstatSync(join(out, 'functions/docs.func')).isDirectory()).toBe(true);
+    expect(readFileSync(join(out, 'functions/docs.func/index.js'), 'utf8')).toContain("'![-]/0'");
     expect(readFileSync(join(out, 'functions/api/hello.func/index.js'), 'utf8')).toContain("'![-]/1'");
     // Its routes still name each route's own function, which is now a plain one.
-    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest: string }) => r.dest)).toEqual(['/docs', '/api/hello', '/![-]/catchall']);
+    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([undefined, '/docs', '/api/hello', '/![-]/catchall']);
     expect(located.build.server.entries).toEqual(['![-]/0.func/index.js', '![-]/1.func/index.js', '![-]/catchall.func/index.js', 'api/hello.func/index.js', 'docs.func/index.js']);
   });
 
@@ -85,11 +88,19 @@ describe('a host’s build as the locator finds it', () => {
 
   it('finds every file SvelteKit built for visitors among those the host serves, but Vite’s own and a Worker’s stand-ins', async () => {
     const project = temp();
-    for (const f of ['client/_app/immutable/app.js', 'client/_app/immutable/assets/m.wasm', 'client/_app/immutable/assets/m.wasm.js', 'client/.vite/manifest.json', 'prerendered/pages/index.html', 'prerendered/dependencies/feed.xml']) write(project, `.svelte-kit/output/${f}`, 'x');
+    const built = ['client/_app/immutable/app.js', 'client/_app/immutable/assets/m.wasm', 'client/_app/immutable/assets/m.wasm.js', 'client/.vite/manifest.json', 'prerendered/pages/index.html', 'prerendered/dependencies/feed.xml', 'prerendered/data/remote.json'];
+    for (const f of built) write(project, `.svelte-kit/output/${f}`, 'x');
     const served = join(project, 'served/venue');
-    for (const f of ['_app/immutable/app.js', '_app/immutable/assets/m.wasm', 'index.html']) write(served, f, 'x');
-    expect(await unservedBuiltFile(project, served)).toBe('feed.xml');
-    write(served, 'feed.xml', 'x');
-    expect(await unservedBuiltFile(project, served)).toBeNull();
+    const all = ['_app/immutable/app.js', '_app/immutable/assets/m.wasm', 'index.html', 'feed.xml', 'remote.json'];
+    for (const f of all) write(served, f, 'x');
+    expect(await unservedBuiltFile(project, served, 'cloudflare')).toBeNull();
+    // Only a Worker's build swaps the stand-in for the file itself.
+    expect(await unservedBuiltFile(project, served, 'netlify')).toBe('_app/immutable/assets/m.wasm.js');
+    // Each of a client file, a page, a file a page depends on and its data is looked for.
+    for (const missing of ['_app/immutable/app.js', 'index.html', 'feed.xml', 'remote.json']) {
+      rmSync(join(served, missing));
+      expect(await unservedBuiltFile(project, served, 'cloudflare')).toBe(missing);
+      write(served, missing, 'x');
+    }
   });
 });

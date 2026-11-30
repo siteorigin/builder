@@ -265,12 +265,15 @@ export function fixtureServerBuilder(opts: { during?: (signal: AbortSignal) => P
  */
 export function fakeLiveSite(answer?: (path: string, init?: RequestInit) => Response | Promise<Response>) {
   const requests: string[] = [];
+  /** Each request whole: its address and what it was asked with. */
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
   const page = () => new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
-  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     requests.push(path);
+    calls.push({ url: String(input), ...(init ? { init } : {}) });
     if (answer) return answer(path, init);
     return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : page();
   }) as typeof globalThis.fetch;
-  return { fetch, requests, page };
+  return { fetch, requests, calls, page };
 }

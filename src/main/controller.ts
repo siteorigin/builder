@@ -7211,6 +7211,7 @@ export class Controller {
   cancelSiteExports() {
     for (const e of this.siteExports) if (!e.committed) e.abort.abort();
     this.hostingRun?.abort.abort();
+    this.hostingRun?.closed.abort();
     this.gitPublishRun?.abort();
   }
 
@@ -8217,7 +8218,7 @@ export class Controller {
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
 
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */
-  private hostingRun: { id: string; abort: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
+  private hostingRun: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
   /**
    * The variables being set on a host (#2522), by the project they were set from (its ID, in its folder): no publish
    * of that project starts, and no target is chosen for it, meanwhile, even once it is closed and opened again. Another
@@ -8478,7 +8479,8 @@ export class Controller {
     if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.
-    const run: { id: string; abort: AbortController; provider: HostingProviderId | null; finalizing: boolean } = { id: (r.id as string | undefined) ?? '', abort: new AbortController(), provider: null, finalizing: false };
+    // `closed` ends what is still done once the host has the deployment (its check there): only the project closing does.
+    const run: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } = { id: (r.id as string | undefined) ?? '', abort: new AbortController(), closed: new AbortController(), provider: null, finalizing: false };
     this.hostingRun = run;
     const { signal } = run.abort;
     // Every value it must never say: the user's secrets, the provider's token among them, once they are read.
@@ -8567,19 +8569,27 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        const publishedAt = new Date().toISOString();
+        const confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
+        let receipt = confirmed;
+        let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
-        // code shows only there. A check that fails never takes the deployment back; its receipt says so. Only the
-        // project closing calls it off.
+        // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
+        // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
+        // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
         if (built) {
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, { ...confirmed, smoke: { status: 'interrupted', checks: [] } });
           say('smoke');
           const endpoints = await listEndpoints(built.within).catch(() => []);
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          receipt = { ...confirmed, smoke };
+          say('finalize');
+          // The deployment stays recorded when only the check's answer could not be kept (the project closed meanwhile).
+          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || receiptSaved;
+        } else {
+          say('finalize');
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
         }
-        say('finalize');
-        const receipt: HostingReceipt = { url: d.outcome.url, revision, publishedAt, deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode, ...(smoke ? { smoke } : {}) };
-        const receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
         await this.notePublished(s, live, warn);
@@ -9121,7 +9131,7 @@ export class Controller {
     if (host) {
       try {
         hostBuild = await locateServerBuild(project, host);
-        const unserved = await unservedBuiltFile(project, join(hostBuild.assetsRoot, ...mount));
+        const unserved = await unservedBuiltFile(project, join(hostBuild.assetsRoot, ...mount), host);
         if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
       } catch (e) {
         if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };
@@ -9154,7 +9164,9 @@ export class Controller {
     // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
     // same name and the built folder cannot tell: the project's static/ is looked at instead.
     const shadowRoot = hostBuild ? join(project, 'static') : node ? publicRoots[1] : null;
-    const shadowing = (route: string) => (shadowRoot ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f)) : undefined);
+    // On a disk that ignores case, a host's adapter writes the page over a file spelled otherwise and keeps that
+    // spelling (static/about/Index.html), so any spelling there is the page's.
+    const shadowing = (route: string) => (shadowRoot ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && (hostBuild !== null || spelledExactly(shadowRoot, f))) : undefined);
     const shadowStop = (route: string, file: string) => ({
       ok: false as const,
       message: hostBuild
@@ -9262,7 +9274,7 @@ export class Controller {
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
     perf.mark('export.verify.pagesChecked');
     for (const f of await listFiles(out)) {
-      if (/\.js$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+      if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     // A host's server code and configuration go out too, beside its served files.
     for (const f of hostBuild?.code ?? []) {

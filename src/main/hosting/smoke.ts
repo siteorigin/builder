@@ -33,6 +33,10 @@ export interface SmokeOptions {
 
 export const SMOKE_BUDGET_MS = 30_000;
 const ATTEMPT_MS = 5_000;
+/** How long a request may take once the budget is spent: each kind of request is still asked once, briefly. */
+const LAST_ATTEMPT_MS = 1_000;
+/** The longest address a receipt keeps (binding.ts): a longer one is checked, and kept without its address. */
+const MAX_KEPT_PATH = 2048;
 const BACKOFF_MS = [1_000, 2_000, 4_000];
 
 /** One answer, as the check reads it: passed, or what it was instead. */
@@ -70,6 +74,10 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   const attemptMs = opts.attemptMs ?? ATTEMPT_MS;
   const backoff = opts.backoffMs ?? BACKOFF_MS;
   const deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
+  // Every request ends by the deadline, or a moment after it for one asked once the budget is spent, so the whole
+  // check takes the budget and a few seconds at most.
+  const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(Math.min(attemptMs, Math.max(LAST_ATTEMPT_MS, deadline - Date.now())))]);
+  const kept = (path: string) => (path.length <= MAX_KEPT_PATH ? { path } : {});
   const { signal, live } = opts;
   const origin = new URL(opts.url).origin;
   const mount = basePath(live);
@@ -83,10 +91,10 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     for (let attempt = 0; ; attempt++) {
       if (signal.aborted) break;
       try {
-        const res = await get(asked, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.any([signal, AbortSignal.timeout(attemptMs)]) });
+        const res = await get(asked, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout() });
         try {
           const verdict = await read(res, asked);
-          if (verdict.ok) return void checks.push({ kind, result: 'passed', path });
+          if (verdict.ok) return void checks.push({ kind, result: 'passed', ...kept(path) });
           last = verdict.answer;
         } finally {
           // Not waited for: a body that never ends its cancelling must not hold the check up.
@@ -100,7 +108,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       if (Date.now() + wait >= deadline || !(await pause(wait, signal))) break;
     }
     if (signal.aborted) interrupted = true;
-    else checks.push({ kind, result: 'failed', path, answer: last });
+    else checks.push({ kind, result: 'failed', ...kept(path), answer: last });
   };
   const status = (res: Response) => `HTTP ${res.status}`;
 
@@ -139,7 +147,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       const to = res.headers.get('location');
       const slashed = path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
       if (!sameAddress(to, origin + slashed, asked)) return { ok: false, answer: 'a redirect elsewhere' };
-      const again = await get(origin + slashed, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.any([signal, AbortSignal.timeout(attemptMs)]) });
+      const again = await get(origin + slashed, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: timeout() });
       void again.body?.cancel().catch(() => undefined);
       return answered(again);
     });
@@ -155,13 +163,13 @@ export function smokeMessage(smoke: HostingSmoke): string {
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':
-        return `${c.path} answered ${c.answer} instead of the page`;
+        return `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
       case 'not-found':
         return `an address the site does not have answered ${c.answer} instead of its not-found page (HTTP 404)`;
       case 'redirect':
-        return `the old address ${c.path} answered ${c.answer} instead of a permanent redirect to where it leads now`;
+        return `the old address ${c.path ?? ''}${c.path ? ' ' : ''}answered ${c.answer} instead of a permanent redirect to where it leads now`;
       default:
-        return `the API endpoint at ${c.path} answered ${c.answer}`;
+        return `the API endpoint${c.path ? ` at ${c.path}` : ''} answered ${c.answer}`;
     }
   });
   return `The new version is live at the host, but it does not answer as it should: ${said.join('; ')}. Check the site at the host, then publish again.`;

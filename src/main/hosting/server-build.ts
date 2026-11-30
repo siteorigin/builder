@@ -115,8 +115,12 @@ export async function vercelAliases(output: string): Promise<void> {
   const configFile = join(output, 'config.json');
   const config = await readJson(configFile, 'config.json');
   if (!Array.isArray(config.routes)) throw new ServerBuildError('The website’s server build has no readable config.json, so it was not published. Publish again.');
-  config.routes = (config.routes as unknown[]).map((route) => {
-    if (!route || typeof route !== 'object' || typeof (route as { dest?: unknown }).dest !== 'string') return route;
+  // Only the routes to functions, which come after Vercel's own files are looked for (`handle: filesystem`): a rule
+  // before it that rewrites a page's address to its other spelling is no route to a function, whatever it names.
+  const routes = config.routes as unknown[];
+  const filesystem = routes.findIndex((r) => !!r && typeof r === 'object' && (r as { handle?: unknown }).handle === 'filesystem');
+  config.routes = routes.map((route, i) => {
+    if (i <= filesystem || !route || typeof route !== 'object' || typeof (route as { dest?: unknown }).dest !== 'string') return route;
     const dest = (route as { dest: string }).dest;
     const q = dest.indexOf('?');
     const path = q < 0 ? dest : dest.slice(0, q);
@@ -208,18 +212,19 @@ export function locateServerBuild(project: string, provider: HostingProviderId):
 /**
  * The first file SvelteKit built for visitors that the host's build does not serve, relative to the site's root, or
  * null: every client file (scripts, styles, the site's static/ files; not Vite's own manifest) and every prerendered
- * page and the data it depends on, in `pagesRoot` (the served folder at the site's base path), as each adapter copies
+ * page, the files it depends on and its data, in `pagesRoot` (the served folder at the site's base path), as each adapter copies
  * them. A Cloudflare Worker's build swaps the stand-in modules it compiled WebAssembly through for the files
  * themselves, so those are not looked for.
  */
-export async function unservedBuiltFile(project: string, pagesRoot: string): Promise<string | null> {
+export async function unservedBuiltFile(project: string, pagesRoot: string, provider: HostingProviderId): Promise<string | null> {
   const output = join(project, '.svelte-kit', 'output');
   const client = await plainFiles(join(output, 'client'), '.svelte-kit/output/client', (rel, folder) => folder && posix.basename(rel) === '.vite');
   const prerendered = async (part: string) => {
     const dir = join(output, 'prerendered', part);
     return (await fs.lstat(dir).catch(() => null))?.isDirectory() ? plainFiles(dir, `.svelte-kit/output/prerendered/${part}`) : [];
   };
-  const wanted = [...client.filter((f) => !(f.endsWith('.wasm.js') && client.includes(f.slice(0, -3)))), ...(await prerendered('pages')), ...(await prerendered('dependencies'))];
+  const standIn = (f: string) => provider === 'cloudflare' && f.endsWith('.wasm.js') && client.includes(f.slice(0, -3));
+  const wanted = [...client.filter((f) => !standIn(f)), ...(await prerendered('pages')), ...(await prerendered('dependencies')), ...(await prerendered('data'))];
   for (const rel of wanted) {
     const st = await fs.lstat(join(pagesRoot, ...rel.split('/'))).catch(() => null);
     if (!st?.isFile()) return rel;
