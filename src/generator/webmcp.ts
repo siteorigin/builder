@@ -87,6 +87,15 @@ const WHILE_SENDING = /(readonly|disabled)=\{status === (['"])sending\2\}/g;
 
 const count = (text: string, piece: string | RegExp) => (typeof piece === 'string' ? text.split(piece).length - 1 : (text.match(piece)?.length ?? 0));
 const LABEL = "so_webmcp ? String(field.label ?? '').trim() || undefined : undefined";
+/**
+ * An answer's words inside the choices group: a radio button reads as its question (the group is one answer), a box in a
+ * group of checkboxes as its own choice, since each is ticked on its own.
+ */
+const CHOICE_LABEL = "so_webmcp ? String((field.type === 'checkboxes' ? choice.label : field.label) ?? '').trim() || undefined : undefined";
+/** The loop over a choices group's answers, inside which `choice` is each answer. */
+const CHOICES_LOOP = '{#each choicesOf(field) as choice, j (choice.key)}';
+/** Where the form works out whether it can send: the tool is declared only while it can. */
+const READY = '\n\tconst ready = $derived(';
 /** Every module path the code imports, statically or not. */
 const SPECIFIERS = /\b(?:from|import)\s*\(?\s*(['"`])((?:(?!\1)[^\n])*)\1/g;
 
@@ -107,9 +116,11 @@ function fieldRegions(markup: string): Array<[number, number]> | null {
 }
 
 /**
- * The form's code with the tool attributes added: `toolname` and `tooldescription` on the form; on each field the
- * visitor fills in, `toolparamdescription` from its label (a single-choice question's own words on its group and on each
- * of its answers, whose labels are only the answers); and on the spam trap, a description that tells agents to leave it
+ * The form's code with the tool attributes added: `toolname` and `tooldescription` on the form, only while it can send
+ * (its `ready`: connected to a form service, no two fields under one name, every question with choices), since a form
+ * that cannot send offers agents nothing they can do; on each field the visitor fills in, `toolparamdescription` from its
+ * label (a single-choice question's own words on its group and on each of its answers, whose labels are only the
+ * answers; a group of checkboxes' own on its group, and each box's choice on the box, which is ticked on its own); and on the spam trap, a description that tells agents to leave it
  * empty. The service's own hidden fields get none, which keeps them out of what agents may fill in. The attributes read
  * the `so_webmcp` the placement hands the form, and render nothing without it.
  *
@@ -133,7 +144,7 @@ export function adaptFormSource(source: string): string | null {
   if (cut < 0) return null;
   const script = source.slice(0, cut);
   const markup = source.slice(cut);
-  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, TRAPPED].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
+  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, TRAPPED, READY].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
   if (count(markup, FORM_OPEN) !== 1 || count(markup, TRAP) < 1) return null;
   const regions = fieldRegions(markup);
   if (!regions) return null;
@@ -145,16 +156,23 @@ export function adaptFormSource(source: string): string | null {
   if (!named || count(all, HIDDEN_FIELD) > 1 || named + count(all, HIDDEN_FIELD) !== count(all, NAME_ATTR)) return null;
   if (count(all, WHILE_SENDING) !== count(all, LOCK_ATTR)) return null;
   if (count(all, CHOICES_OPEN) !== 1) return null;
+  // The choices group's answers, each named once inside its loop, before the group closes.
+  const group = all.slice(all.indexOf(CHOICES_OPEN), all.indexOf('</fieldset>', all.indexOf(CHOICES_OPEN)));
+  const answer = group.search(FIELD_NAME);
+  if (!group.includes(CHOICES_LOOP) || count(group, FIELD_NAME) !== 1 || group.indexOf(CHOICES_LOOP) > answer || group.indexOf('{/each}', group.indexOf(CHOICES_LOOP)) < answer) return null;
   // Outside them, nothing an agent fills in: only the form's own name, the service's hidden fields and the trap, and
   // nothing that locks itself while sending.
   const outside = [markup.slice(0, regions[0][0]), markup.slice(regions[0][1], regions[1][0]), markup.slice(regions[1][1])].join('\n');
   if (OTHER_NAMES.some(([name, n]) => count(outside, name) !== n)) return null;
   if (count(outside, NAME_ATTR) !== OTHER_NAMES.length + count(outside, TRAP) || count(outside, LOCK_ATTR) !== count(outside, SEND_LOCK)) return null;
-  const adaptFields = (text: string) =>
-    text
-      .replace(FIELD_NAME, (_m, tabs: string, name: string) => `\n${tabs}${name}\n${tabs}toolparamdescription={${LABEL}}`)
+  const adaptFields = (text: string) => {
+    const start = text.indexOf(CHOICES_OPEN);
+    const end = start < 0 ? -1 : text.indexOf('</fieldset>', start);
+    return text
+      .replace(FIELD_NAME, (_m, tabs: string, name: string, at: number) => `\n${tabs}${name}\n${tabs}toolparamdescription={${at > start && at < end ? CHOICE_LABEL : LABEL}}`)
       .replace(CHOICES_OPEN, `${CHOICES_OPEN} toolparamdescription={${LABEL}}`)
       .replace(WHILE_SENDING, (_m, attr: string, q: string) => `${attr}={status === ${q}sending${q} && !so_answering}`);
+  };
   let marked = '';
   let from = 0;
   for (const [a, b] of regions) {
@@ -255,7 +273,7 @@ export function adaptFormSource(source: string): string | null {
   return (
     code +
     marked
-      .replace(FORM_OPEN, (open, _tabs: string, inner: string) => `${open}\n${inner}toolname={so_webmcpName}\n${inner}tooldescription={so_webmcp?.description}`)
+      .replace(FORM_OPEN, (open, _tabs: string, inner: string) => `${open}\n${inner}toolname={ready ? so_webmcpName : undefined}\n${inner}tooldescription={ready ? so_webmcp?.description : undefined}`)
       .replace(TRAP, (name) => `${name} toolparamdescription={so_webmcp ? 'A spam trap: always leave it empty. Filling it in discards the message.' : undefined}`)
   );
 }
