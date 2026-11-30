@@ -361,6 +361,28 @@ describe('Inspector paste of formatted text (#2158)', () => {
     expect(pasteEdit(a, [p({ text: 'more', em: true })], pages)!.edit).toEqual({ from: 12, to: 12, insert: '*more*', start: 18, end: 18 });
   });
 
+  it('leaves the paste to the browser where the lines hold a link the field can’t read, or a break would be lost', () => {
+    // A post's link in an entry's field: written again here it would be words.
+    expect(pasteEdit(at('[Spring notes](entry:en_spring) and |'), [p({ text: '!', em: true })], pages)).toBeNull();
+    expect(pasteEdit(at('[|](https://example.com)'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('Alpha|\\\n\\\n'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
+    // Lines the selection is not in are left as they are, links the field can't read included.
+    const out = pasteAt('[Spring notes](entry:en_spring)\n\n* one\n\nRead | today', [p({ text: 'more', em: true })]);
+    expect(out.text).toBe('[Spring notes](entry:en_spring)\n\n* one\n\nRead *more* today');
+  });
+
+  it('puts the caret after what was pasted where it joins the marks or link beside it', () => {
+    expect(pasteAt('|**Right**', [p({ text: 'X', strong: true })]).caret).toBe('**X‸Right**');
+    expect(pasteAt('Left **b|**', [p({ text: 'X', strong: true })]).caret).toBe('Left **bX‸**');
+    expect(pasteAt('|[Right](/about/)', [p({ text: 'X', link: about })]).caret).toBe('[X‸Right](/about/)');
+  });
+
+  it('numbers a list split around a pasted one as the field reads it', () => {
+    const out = pasteAt('1. A|B\n2. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]);
+    expect(out.blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'B' }], [{ text: 'C' }]] }]);
+    expect(out.caret).toBe('1. A\n2. X‸\n3. B\n4. C');
+  });
+
   it('pastes nothing when the copy holds no blocks', () => {
     expect(pasteEdit(at('A|'), [], pages)).toBeNull();
   });
