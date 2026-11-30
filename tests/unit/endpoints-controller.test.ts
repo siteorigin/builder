@@ -101,6 +101,54 @@ describe('the Endpoints panel', () => {
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
   });
 
+  it('lands a new or saved endpoint through the preview’s hold, and answers once the preview runs it (#2234)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, dir, opening } = await opened();
+    const file = 'src/routes/api/search/+server.ts';
+    const events: string[] = [];
+    const ctl = c as unknown as { dev: unknown; early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void };
+    // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
+    ctl.early = null;
+    ctl.dev = {
+      url: 'http://127.0.0.1:1',
+      status: { state: 'ready', url: 'http://127.0.0.1:1' },
+      stop: async () => undefined,
+      // Only the holds whose release names files are recorded: the session's own publications may hold too.
+      hold: async () => {
+        const taken = `hold ${existsSync(join(dir, file)) ? 'after' : 'before'} the file`;
+        return (files: string[]) => {
+          if (files.length) events.push(taken, `release ${files.join(',')} ${existsSync(join(dir, file)) ? 'after' : 'before'} the file`);
+        };
+      },
+      notifyRevision: (revision: number, ticket: number) => {
+        events.push('revision');
+        // Vite takes the files a little later, and only then says the revision is published.
+        setTimeout(() => {
+          events.push('published');
+          ctl.publishedRevision = Math.max(ctl.publishedRevision ?? 0, revision);
+          ctl.publishedTicket = Math.max(ctl.publishedTicket, ticket);
+          ctl.publishMoved();
+        }, 30);
+      }
+    };
+    try {
+      const made = await c.createEndpoint('/api/search', 'ts', opening);
+      expect(made).toMatchObject({ ok: true, endpoint: { file } });
+      expect(events).toEqual(['hold before the file', `release ${file} after the file`, 'revision', 'published']);
+      events.length = 0;
+      if (!made.ok) return;
+      const saved = await c.saveEndpoint(file, 'export const GET = () => new Response("hi");\n', made.hash, opening);
+      expect(saved).toMatchObject({ ok: true });
+      expect(events).toEqual(['hold after the file', `release ${file} after the file`, 'revision', 'published']);
+      events.length = 0;
+      // A save refused as a conflict changes nothing, so the preview is not waited for.
+      expect(await c.saveEndpoint(file, 'x', made.hash, opening)).toMatchObject({ ok: false, conflict: true });
+      expect(events).not.toContain('revision');
+    } finally {
+      ctl.dev = null;
+    }
+  });
+
   it('writes nothing in a project open only to look at, while still listing what it has', async () => {
     await updateSettings({ developerMode: true });
     const { c, dir, opening } = await opened();
