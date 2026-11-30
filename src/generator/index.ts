@@ -805,8 +805,7 @@ export function preloadUploadedFontFiles(state: ProjectState): string[] {
     const latin = own.faces
       .filter((a) => a.font!.style === 'normal' && (!fontUnicodeRange(a) || BASIC_LATIN_RANGE.test(fontUnicodeRange(a)!)))
       .sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
-    // The browser tries the last rule first (fontFaceCss lists them in this order), so the last face that draws it.
-    const face = latin.findLast((a) => faceDraws(a.font!, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
+    const face = latin.find((a) => faceDraws(a.font!, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
     return face?.file.endsWith('.woff2') ? face.file : undefined;
   });
 }

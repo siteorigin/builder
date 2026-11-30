@@ -415,15 +415,11 @@ export function fontAssetUsages(state: ProjectState, fontTokens: ReadonlySet<str
 
 /**
  * The fonts the generated site needs rules for (#2203): those fontAssetUsages counts, and those the author's own
- * stylesheet or head markup names, or a code component's property default does, whatever the Assets panel says of them.
+ * stylesheet or head markup names whatever the Assets panel says of them.
  */
 export function fontsInUse(state: ProjectState, fontTokens: ReadonlySet<string> = new Set()): Record<string, number> {
   const out = fontAssetUsages(state, fontTokens);
   const text = [state.site.globalCss, state.site.headCode].flatMap((c) => (typeof c === 'string' && c ? [searchText(c)] : []));
-  for (const d of projectDefinitions(state)) {
-    if (d.kind !== 'code') continue;
-    for (const p of Object.values((d as { properties?: Record<string, { default?: unknown }> }).properties ?? {})) if (typeof p?.default === 'string') text.push(searchText(p.default));
-  }
   if (!text.length) return out;
   for (const { family, faces } of projectFontFamilies(state)) {
     const named = namedIn(family);
