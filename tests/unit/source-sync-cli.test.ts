@@ -204,7 +204,7 @@ describe('syncing a project without the app', () => {
   it('writes nothing, documents or pages, when a later source fails after an earlier one was read (#2125)', async () => {
     const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
     const dir = await project(server.origin, undefined, {}, { baseUrl: 'https://crew.example' });
-    const s = await ProjectSession.open(dir);
+    const s = await ProjectSession.open(dir, 'test');
     const r = await s.apply(
       {
         operations: [
