@@ -48,7 +48,7 @@ import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleSc
 import { followNote } from '@shared/site-name';
 import { headerHiddenProps } from '@shared/header-logo';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
-import { englishLanguageName, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
+import { englishLanguageName, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
@@ -111,7 +111,7 @@ import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, groupCount, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
+import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { languageCodeFor } from './site-details';
@@ -1004,6 +1004,17 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
     void _items;
     setState({ selection: now.instancePath.length ? { ...ref, instancePath: [map[top], ...now.instancePath.slice(1)] } : { ...ref, nodeId: map[top] } });
   };
+  const useShared = async () => {
+    const watch = followChange(getState().snapshot!.workspaceKey);
+    const r = await commitOps([{ type: 'shell.unlocalize', part, language: mark! }], unlocalize!).finally(watch.stop);
+    if (!r?.ok || !watch.still()) return;
+    // The one those pages show now is selected, so the Inspector stays on this part. Read from the project as it is
+    // when the answer lands (it may not show the removal yet): an Undo meanwhile can have taken what was there.
+    const now = getState().snapshot!.state;
+    const live = now.site.shell[part];
+    const [root] = shownShellRoots({ ...live, rootIds: live.rootIds.filter((id) => shellLanguage(live.nodes[id]) !== mark) }, mark!, siteLanguage(now.site));
+    if (root) setState({ selection: { owner: { kind: 'shell', id: part }, instancePath: [], nodeId: root } });
+  };
   return (
     <div className="insp-scope-action">
       {localize && (
@@ -1012,7 +1023,7 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
         </button>
       )}
       {unlocalize && (
-        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${englishLanguageName(mark)} version: those pages show the ${part} every other language shows.`} onClick={() => void applyOps([{ type: 'shell.unlocalize', part, language: mark }], unlocalize)}>
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${englishLanguageName(mark)} version: those pages show the ${part} every other language shows.`} onClick={() => void useShared()}>
           {unlocalize}
         </button>
       )}
