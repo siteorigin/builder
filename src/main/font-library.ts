@@ -7,8 +7,9 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE } from '@catalogue/font-library';
-import { FONT_FAMILY_RE, isUnicodeRange } from '@shared/fonts';
+import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE, SCRIPT_SAMPLES } from '@catalogue/font-library';
+import { FONT_SCRIPTS } from '@shared/font-scripts';
+import { FONT_FAMILY_RE, isUnicodeRange, unicodeRangeHas } from '@shared/fonts';
 import type { FontCategory, FontSource } from '@shared/types';
 import { parseFontFaces } from './packs/build';
 import { sha } from './project/fsutil';
@@ -24,7 +25,10 @@ const LICENSES = new Set(['OFL-1.1', 'Apache-2.0']);
 const FILE_MAX = 8_000_000;
 const FAMILY_MAX = 24_000_000;
 const TEXT_MAX = 4_000_000;
-const MAX_FILES = 48;
+/** Room for a Chinese, Japanese or Korean family, whose characters come in over a hundred files, upright and italic. */
+const MAX_FILES = 256;
+/** Files of a family downloaded at once. */
+const DOWNLOADS = 4;
 const TIMEOUT_MS = 30_000;
 
 /** Something the library can say to the author as it is. */
@@ -114,26 +118,23 @@ export function subsetOf(id: string, file: string): string | null {
 }
 
 /**
- * The faces a Fontsource stylesheet declares, of the `subsets` named (every named subset when absent: a family split
- * into numbered pieces, as Japanese is, leaves those out, and `left` counts them).
+ * The faces a Fontsource stylesheet declares, of the `subsets` named, or every one when absent: the named subsets and
+ * the numbered pieces Chinese, Japanese and Korean characters are split into, each for its own characters.
  */
-export function facesFromCss(id: string, css: string, subsets?: readonly string[]): { faces: LibraryFace[]; left: number } {
+export function facesFromCss(id: string, css: string, subsets?: readonly string[]): LibraryFace[] {
   const faces: LibraryFace[] = [];
-  let left = 0;
   for (const f of parseFontFaces(css)) {
     const file = f.url.replace(/^\.\/files\//, '');
     if (!WOFF2_NAME.test(file) || (f.format !== 'woff2' && f.format !== 'woff2-variations')) continue;
     if (f.style !== 'normal' && f.style !== 'italic') continue;
     const subset = subsetOf(id, file);
     if (!subset) continue;
-    if (subsets ? !subsets.includes(subset) : /^\d+$/.test(subset)) {
-      left++;
-      continue;
-    }
-    if (f.unicodeRange && !isUnicodeRange(f.unicodeRange)) throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
+    if (subsets && !subsets.includes(subset)) continue;
+    // A numbered piece is a slice of a script's characters: without its range it would claim every character.
+    if ((f.unicodeRange || /^\d+$/.test(subset)) && !isUnicodeRange(f.unicodeRange ?? '')) throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
     faces.push({ file, style: f.style, weight: f.weight.replace(/\s+/g, ' '), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
   }
-  return { faces, left };
+  return faces;
 }
 
 /** The pieces of a family on jsDelivr: its package (pinned), licence and faces. */
@@ -145,8 +146,8 @@ export interface FamilyPlan {
   package: string;
   license: string;
   faces: LibraryFace[];
-  /** Files of numbered subsets the family has that are left out. */
-  left: number;
+  /** The scripts Fontsource says the family covers (`latin`, `japanese`, ...), in its order. */
+  subsets: string[];
 }
 
 /**
@@ -167,7 +168,7 @@ export async function planFamily(
     pkg = `@fontsource-variable/${id}@${resolved.version}`;
   }
   const base = `${JSDELIVR_NPM}${pkg}/`;
-  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; category?: unknown; styles?: unknown; license?: { type?: unknown } };
+  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; category?: unknown; styles?: unknown; subsets?: unknown; license?: { type?: unknown } };
   const license = meta?.license?.type;
   if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a license the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
   if (typeof meta.family !== 'string') throw new FontLibraryError(`Fontsource does not name the family of ${id}.`);
@@ -175,17 +176,15 @@ export async function planFamily(
   if (!FONT_FAMILY_RE.test(meta.family)) throw new FontLibraryError(`${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`);
   const sheets = pick.css ?? ['index.css', ...(Array.isArray(meta.styles) && meta.styles.includes('italic') ? ['wght-italic.css'] : [])];
   const faces: LibraryFace[] = [];
-  let left = 0;
   for (const sheet of sheets) {
     const css = (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8');
-    const got = facesFromCss(id, css, pick.subsets);
-    for (const f of got.faces) if (!faces.some((x) => x.file === f.file)) faces.push(f);
-    left += got.left;
+    for (const f of facesFromCss(id, css, pick.subsets)) if (!faces.some((x) => x.file === f.file)) faces.push(f);
   }
   if (!faces.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
   const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
-  return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, left };
+  const subsets = Array.isArray(meta.subsets) ? meta.subsets.filter((s): s is string => typeof s === 'string').slice(0, 64) : [];
+  return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, subsets };
 }
 
 const sourceOf = (plan: { package: string; license: string }, notice: string, face: LibraryFace): FontSource => ({
@@ -195,19 +194,40 @@ const sourceOf = (plan: { package: string; license: string }, notice: string, fa
   ...(face.unicodeRange ? { unicodeRange: face.unicodeRange } : {})
 });
 
-/** Download every file of a planned family, and its licence. */
+/**
+ * Download every file of a planned family, a few at a time, and its licence. The files come back in the plan's order;
+ * the first that fails stops the rest.
+ */
 export async function downloadFamily(plan: FamilyPlan, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<AcquiredFile[]> {
   const base = `${JSDELIVR_NPM}${plan.package}/`;
   const notice = (await fetchLimited(`${base}LICENSE`, TEXT_MAX, fetcher, signal)).toString('utf8');
   if (!notice.trim()) throw new FontLibraryError(`${plan.family} comes with no license text.`);
-  const out: AcquiredFile[] = [];
+  const stop = new AbortController();
+  const both = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  const out: AcquiredFile[] = new Array(plan.faces.length);
+  let next = 0;
   let total = 0;
-  for (const face of plan.faces) {
-    const bytes = await fetchLimited(`${base}files/${face.file}`, FILE_MAX, fetcher, signal);
-    total += bytes.length;
-    if (total > FAMILY_MAX) throw new FontLibraryError(`${plan.family} is larger than the font library adds at once.`);
-    out.push({ name: face.file, bytes, fontSource: sourceOf(plan, notice, face) });
-  }
+  let failure: unknown = null;
+  const worker = async () => {
+    while (failure === null && next < plan.faces.length) {
+      const i = next++;
+      const face = plan.faces[i];
+      try {
+        const bytes = await fetchLimited(`${base}files/${face.file}`, FILE_MAX, fetcher, both);
+        total += bytes.length;
+        if (total > FAMILY_MAX) throw new FontLibraryError(`${plan.family} is larger than the font library adds at once.`);
+        out[i] = { name: face.file, bytes, fontSource: sourceOf(plan, notice, face) };
+      } catch (e) {
+        // The first failure is the one to report: the downloads it stops fail only because it did.
+        if (failure === null) {
+          failure = e;
+          stop.abort();
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DOWNLOADS, plan.faces.length) }, worker));
+  if (failure !== null) throw failure;
   return out;
 }
 
@@ -261,53 +281,95 @@ export async function acquireFamily(ref: LibraryFontRef, opts: { resources: stri
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const files = await downloadFamily(plan, fetcher, opts.signal);
-  const note = leftOutNote(plan);
-  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(note ? { note } : {}) };
+  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files };
 }
 
-/** What adding a family leaves out: the numbered pieces Chinese, Japanese and Korean characters are split into. */
-const leftOutNote = (plan: FamilyPlan) =>
-  plan.left ? `${plan.family}’s ${plan.left} files of Chinese, Japanese or Korean characters are left out: those characters use a fallback font.` : undefined;
+/** Scripts a family covers beside the one it is for: a Japanese family's Latin and Cyrillic, say. */
+const COMPANION_SCRIPTS = new Set(['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese', 'math', 'symbols', 'emoji']);
 
-/** The file a preview draws with: the face of the family's own script when it has one, else upright Latin. */
-function previewFace<T extends LibraryFace>(faces: readonly T[], id: string, script?: string): T | undefined {
+/** Words in a script, by its Fontsource subset name, when the library has some. */
+const scriptSample = (subset: string) => SCRIPT_SAMPLES[subset] ?? FONT_SCRIPTS.find((s) => s.id === subset)?.sample;
+
+/**
+ * The words to preview a family in, from the scripts it covers: those of the script it is for (Japanese, Arabic),
+ * else Latin's, else those of the first script it has.
+ */
+export function previewSample(subsets: readonly string[]): string {
+  const own = subsets.find((s) => !COMPANION_SCRIPTS.has(s) && scriptSample(s)) ?? (subsets.includes('latin') || !subsets.length ? undefined : subsets.find(scriptSample));
+  return (own && scriptSample(own)) || LIBRARY_SAMPLE;
+}
+
+/** At most this many files are drawn in a preview. */
+const PREVIEW_FILES = 8;
+
+/**
+ * The files a preview draws with: the upright faces that have the sample's characters (a few of a family whose
+ * script is split into numbered pieces) and its Latin face, for figures and the author's own words.
+ */
+export function previewFaces<T extends LibraryFace>(faces: readonly T[], id: string, sample: string): T[] {
   const upright = faces.filter((f) => f.style === 'normal');
-  const of = (subset: string) => upright.find((f) => subsetOf(id, f.file) === subset);
-  return (script && of(script)) || of('latin') || upright[0] || faces[0];
+  const pool = upright.length ? upright : faces;
+  const has = (f: LibraryFace, cp: number) => !f.unicodeRange || unicodeRangeHas(f.unicodeRange, cp);
+  const out: T[] = [];
+  for (const ch of new Set(sample.replace(/\s+/g, ''))) {
+    const cp = ch.codePointAt(0)!;
+    if (out.some((f) => has(f, cp))) continue;
+    const face = pool.find((f) => has(f, cp));
+    if (face && out.length < PREVIEW_FILES) out.push(face);
+  }
+  const latin = pool.find((f) => subsetOf(id, f.file) === 'latin');
+  if (latin && !out.includes(latin)) out.push(latin);
+  return out.length ? out : pool.slice(0, 1);
+}
+
+/** A file to draw a preview with, and the characters it is for. */
+export interface PreviewFile {
+  bytes: Buffer;
+  unicodeRange?: string;
 }
 
 /** Preview files fetched this session, by package and file. */
 const previews = new Map<string, Promise<Buffer>>();
 
-/** One file of a family to draw a preview with, and the words to draw. */
-export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher }): Promise<{ bytes: Buffer; sample: string; note?: string }> {
+/** The files of a family to draw a preview with, and the words to draw. */
+export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher }): Promise<{ files: PreviewFile[]; sample: string }> {
+  const range = (f: LibraryFace) => (f.unicodeRange ? { unicodeRange: f.unicodeRange } : {});
   if (ref.source === 'bundled') {
     const family = libraryFamily(ref.id);
     const dir = libraryDir(opts.resources);
     const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id];
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
-    const script = family.sample ? family.subsets[0] : undefined;
-    const face = previewFace(entry.faces, ref.id, script);
-    if (!face || !WOFF2_NAME.test(face.file) || face.bytes > FILE_MAX) throw new FontLibraryError(`${family.name} has no file to preview.`);
-    // Checked as an Add checks it: a damaged file is never sent to be drawn.
-    const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
-    if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
-    return { bytes, sample: family.sample ?? LIBRARY_SAMPLE };
+    const sample = previewSample(family.subsets);
+    const faces = previewFaces(entry.faces, ref.id, sample);
+    if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX)) throw new FontLibraryError(`${family.name} has no file to preview.`);
+    const files: PreviewFile[] = [];
+    for (const face of faces) {
+      // Checked as an Add checks it: a damaged file is never sent to be drawn.
+      const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
+      if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+      files.push({ bytes, ...range(face) });
+    }
+    return { files, sample };
   }
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
-  const face = previewFace(plan.faces, ref.id);
-  if (!face) throw new FontLibraryError(`${plan.family} has no file to preview.`);
-  const key = `${plan.package}/${face.file}`;
-  let p = previews.get(key);
-  if (!p) {
-    p = fetchLimited(`${JSDELIVR_NPM}${plan.package}/files/${face.file}`, FILE_MAX, fetcher);
-    previews.set(key, p);
-    p.catch(() => previews.delete(key));
-    if (previews.size > 32) previews.delete(previews.keys().next().value!);
-  }
-  const note = leftOutNote(plan);
-  return { bytes: await p, sample: LIBRARY_SAMPLE, ...(note ? { note } : {}) };
+  const sample = previewSample(plan.subsets);
+  const faces = previewFaces(plan.faces, ref.id, sample);
+  if (!faces.length) throw new FontLibraryError(`${plan.family} has no file to preview.`);
+  const files = await Promise.all(
+    faces.map(async (face) => {
+      const key = `${plan.package}/${face.file}`;
+      let p = previews.get(key);
+      if (!p) {
+        p = fetchLimited(`${JSDELIVR_NPM}${plan.package}/files/${face.file}`, FILE_MAX, fetcher);
+        previews.set(key, p);
+        p.catch(() => previews.delete(key));
+        if (previews.size > 32) previews.delete(previews.keys().next().value!);
+      }
+      return { bytes: await p, ...range(face) };
+    })
+  );
+  return { files, sample };
 }
 
 /** Fontsource's variable families, fetched once a session (again after a failure). */

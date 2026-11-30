@@ -2084,7 +2084,7 @@ export interface BuilderApi {
      */
     addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
-    fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string; /** What adding it leaves out, said before it is added. */ note?: string } | { ok: false; message: string }>;
+    fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ bytes: Uint8Array; unicodeRange?: string }>; sample: string } | { ok: false; message: string }>;
     /** Fontsource's variable families the font library can add, for its search. */
     fontsourceFamilies(): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }>;
     /** Test an external source's settings against what it has now (#678): nothing is written and no picture fetched. */

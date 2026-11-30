@@ -187,6 +187,11 @@
   /* The font library (#1916): families on the left, the chosen one previewed in itself on the right. */
   .font-library { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .font-library-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .font-library-categories { display: flex; flex-wrap: wrap; gap: 6px; }
+  .font-library-category { padding: 3px 10px; border: 1px solid var(--border-control); border-radius: 999px; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; }
+  .font-library-category:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .font-library-category[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .font-library-category:disabled { cursor: default; opacity: 0.6; }
   .font-library-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; min-height: 0; }
   .font-library-list { list-style: none; margin: 0; padding: 0; max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .font-library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
