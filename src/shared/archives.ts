@@ -14,6 +14,12 @@ import { validateRoute } from './routes';
 import { siteLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
 
+/** Whether a collection's archive pages show its own layout (`archiveTemplate`) in place of the ready-made cards. */
+export function hasArchiveLayout(settings: { archiveTemplate?: unknown }): boolean {
+  const t = settings.archiveTemplate as { rootIds?: unknown; nodes?: unknown } | undefined;
+  return !!t && typeof t === 'object' && Array.isArray(t.rootIds) && !!t.nodes && typeof t.nodes === 'object';
+}
+
 /** A term whose archive a page is of: its grouping (categories, tags, or one of the collection's own) and its ID there. */
 export interface ArchiveTerm {
   taxonomy: string;

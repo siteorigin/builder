@@ -8,7 +8,7 @@
  * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
-import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, sameTerm } from '@shared/archives';
+import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, hasArchiveLayout, sameTerm } from '@shared/archives';
 import { entryRow, recordFacts } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
 import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
@@ -50,12 +50,6 @@ export function pageLinks(page: number, pages: number): Array<number | null> {
 }
 
 const href = (route: string) => `{resolve(${js(route)})}`;
-
-/** Whether a collection's archive pages show its own layout (`archiveTemplate`) in place of the ready-made cards. */
-export function hasArchiveLayout(settings: { archiveTemplate?: unknown }): boolean {
-  const t = settings.archiveTemplate as { rootIds?: unknown; nodes?: unknown } | undefined;
-  return !!t && typeof t === 'object' && Array.isArray(t.rootIds) && !!t.nodes && typeof t.nodes === 'object';
-}
 
 /**
  * One archive page: `route` must be one of the collection's archive pages in `state`. With an archive layout of the

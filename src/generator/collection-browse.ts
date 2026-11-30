@@ -13,7 +13,7 @@
  */
 import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { isCollectionLoop } from '@shared/types';
-import { archiveTerms } from '@shared/archives';
+import { archiveTerms, hasArchiveLayout } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
 import { collectionKind, hasArchivePages } from '@shared/collections';
 import { normalizeConnection } from '@shared/collection-rows';
@@ -21,7 +21,7 @@ import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
 import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { allTrees, childLists } from '@engine/tree';
-import { hasArchiveLayout, siteArchives } from './archive';
+import { siteArchives } from './archive';
 import { prepareLoops } from './collection-loops';
 import { entrySearchHidden, FOLD_JS } from './search';
 import { resolveImage } from './index';

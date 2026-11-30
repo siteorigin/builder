@@ -1,6 +1,9 @@
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
+import { siteEntries } from '@shared/collections';
+import { archivePages, hasArchiveLayout } from '@shared/archives';
+import { derived } from './cache';
 import { entranceCapable } from '@engine/tree';
 
 /**
@@ -203,13 +206,6 @@ export function observeAppear() {
 const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s*=(?!=)(?!\s*\{?\s*["'`]none["'`]|\s*\{?\s*undefined\s*[,}])/;
 
 /**
- * Whether a visitor of the generated site can meet an entrance: one of its pages (drafts included while editing; a
- * published build is generated without them), or the shared header or footer while a page shows it, holds a section
- * or container with a preset, or places a component whose design does, at any depth. A component nothing places, a
- * design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take one
- * (a code component's) never turn the observer on.
- */
-/**
  * The definition that shows a placement's own entrance: its own, or for a design's file converted to code
  * (`generatedFrom`), that design, whose file it is and which took the entrance from its placement.
  */
@@ -218,6 +214,14 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
   return def?.kind === 'code' && def.generatedFrom && Object.hasOwn(state.components, def.generatedFrom) ? state.components[def.generatedFrom] : def;
 }
 
+/**
+ * Whether a visitor of the generated site can meet an entrance: one of its pages (drafts included while editing; a
+ * published build is generated without them), a collection's entry layout while an entry has a page, its archive
+ * layout while an archive page shows it, or the shared header or footer while any of those pages shows it, holds a
+ * section or container with a preset, or places a component whose design does, at any depth. A component nothing
+ * places, a design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take
+ * one (a code component's) never turn the observer on.
+ */
 export function usesAppear(state: ProjectState): boolean {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
   const seen = new Set<string>();
@@ -243,6 +247,16 @@ export function usesAppear(state: ProjectState): boolean {
     return holds(def.tree, rootOff);
   };
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
-  const shell = (['header', 'footer'] as const).filter((part) => pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part]);
-  return [...pages, ...shell].some((tree) => holds(tree));
+  // The collections' layouts the site writes pages from (as siteShowsCode in ./checks reads them). Only these are
+  // walked: a design met once is not walked again (`seen`), so a layout no page shows must not be the one to meet it.
+  const entryCollections = [...new Set(siteEntries(state).map((e) => e.collection.settings.id))];
+  const archived = [...new Set(derived(state, 'archivePages', archivePages).map((p) => p.collectionId))];
+  const layouts = [
+    ...entryCollections.map((id) => state.collections[id].settings.template),
+    ...archived.map((id) => state.collections[id].settings).filter(hasArchiveLayout).map((settings) => settings.archiveTemplate)
+  ];
+  // An entry's page and an archive page always show both shared parts.
+  const collectionPages = entryCollections.length > 0 || archived.length > 0;
+  const shell = (['header', 'footer'] as const).filter((part) => collectionPages || pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part]);
+  return [...pages, ...shell, ...layouts].some((tree) => holds(tree));
 }
