@@ -338,6 +338,12 @@ describe('duplicating and importing rows', () => {
     expect(refused(() => step({ action: 'importRows', rows: [] }))).toContain('no rows to import');
   });
 
+  it('reads a header with a long run of space without stalling', () => {
+    const started = Date.now();
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: [`a${' '.repeat(100_000)}b`], rows: [['x']] }))).toContain('longer than');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('refuses rows lined up with a table that has since changed', () => {
     const rows = [['Friday']];
     const append = tableSeen(TIMETABLE, 'append');

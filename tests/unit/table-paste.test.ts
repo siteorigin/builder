@@ -44,6 +44,15 @@ describe('reading pasted rows', () => {
     expect(rows('| Item |\n| --- |\n| Apple |\nPear\n| Orange |')).toEqual([['Item'], ['Apple'], ['Pear'], ['Orange']]);
   });
 
+  it('ends a Markdown table at a heading or quote written straight under it', () => {
+    for (const next of ['# Notes', '> Notes']) expect(rows(`| a |\n|---|\n| 1 |\n${next}`)).toEqual([['a'], ['1']]);
+  });
+
+  it('is not put off by empty cells past the header’s last name', () => {
+    expect(rows('Name,Note,\nBook,"one\ttwo"\nTea,')).toEqual([['Name', 'Note'], ['Book', 'one\ttwo'], ['Tea']]);
+    expect(csvFileFormat('Product; description,Price\nShirt; small,12\nHat; medium,8,')).toBe('comma');
+  });
+
   it('reads a long line without stalling', () => {
     const started = Date.now();
     expect(pasteFormat(`a|b\n${' '.repeat(100_000)}x|`)).not.toBe('markdown');

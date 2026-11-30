@@ -54,7 +54,8 @@ const TABLE_SHAPE = '{ columns: ["Day", "Workshop"], rows: [["Monday", "Clay bas
 function line(v: unknown, max: number, what: string): string {
   if (v === undefined || v === null) return '';
   if (typeof v !== 'string' && typeof v !== 'number') fail(`${what}: expected text.`);
-  const s = String(v).replace(/\s*\n\s*/g, ' ');
+  // Each run of space read once: a long one must not stall the editor.
+  const s = String(v).replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
   if (s.length > max) fail(`${what}: text is longer than ${max} characters.`);
   return s;
 }

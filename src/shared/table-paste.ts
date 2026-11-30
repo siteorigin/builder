@@ -30,10 +30,13 @@ const textLines = (text: string) => text.split(/\r\n|\r|\n/).filter((l) => l.tri
 /** The line under a Markdown table's header: `| --- | :--: |`. Read cell by cell, so a long line costs no more than its length. */
 const isDelimiterRow = (line: string) => line.includes('-') && markdownCells(line).every((c) => /^:?-+:?$/.test(c.trim()));
 
-/** The lines of the table `text` starts with, which a blank line ends. */
+/** A heading, quote, list or code fence, which ends a table above it. */
+const NEXT_BLOCK = /^ {0,3}(#{1,6}\s|>|```|~~~|[-*+]\s|\d{1,9}[.)]\s)/;
+
+/** The lines of the table `text` starts with, which a blank line or the next block ends. */
 function markdownLines(text: string): string[] {
   const lines = text.trim().split(/\r\n|\r|\n/);
-  const end = lines.findIndex((l) => !l.trim());
+  const end = lines.findIndex((l, i) => !l.trim() || (i > 1 && NEXT_BLOCK.test(l)));
   return end < 0 ? lines : lines.slice(0, end);
 }
 
@@ -68,11 +71,16 @@ function preferred<T extends keyof typeof SEPARATOR>(text: string, alike: T[]): 
   return alike.find((format) => SEPARATOR[format] === separator) ?? alike[0];
 }
 
-/** Whether two rows or more of `text` split into the same number of cells, more than one, with this separator. */
+/**
+ * Whether two rows or more of `text` split into the same number of cells, more than one, with this separator. Empty
+ * cells past the header's last name, as spreadsheets leave them, are not counted.
+ */
 function splitsAlike(text: string, format: keyof typeof SEPARATOR): boolean {
   try {
     const rows = parseCsv(text, { separator: SEPARATOR[format], max: 200 });
-    return rows.length > 1 && rows[0].length > 1 && rows.every((r) => r.length === rows[0].length);
+    let width = rows[0]?.length ?? 0;
+    while (width && !rows[0][width - 1].trim()) width--;
+    return rows.length > 1 && width > 1 && rows.every((r) => r.length >= width && r.slice(width).every((c) => !c.trim()));
   } catch {
     // Not quoted as a file with this separator would be.
     return false;
