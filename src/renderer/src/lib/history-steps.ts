@@ -51,6 +51,6 @@ export function guestUndo(entries: readonly Entry[], live: boolean): { entryId: 
   if (!guest) return null;
   const ai = entry.source === 'ai';
   const whose = ai ? `the AI’s change for ${guest}` : `${guest}’s change`;
-  const body = `The latest change is ${ai ? `the AI’s, made for ${guest}` : `${guest}’s`}, not yours. Undo takes it back${live ? ` for everyone in the live session and tells ${guest}` : ''}. Redo puts it back.`;
+  const body = `The latest change is ${ai ? `the AI’s, made for ${guest}` : `${guest}’s`}, not yours. Undo takes it back${live ? ` for everyone in the live session, and tells ${guest} if they are still in it` : ''}. Redo puts it back.`;
   return { entryId: entry.id, revision: entry.revision, title: `Undo ${whose}?`, body, label: entry.label };
 }

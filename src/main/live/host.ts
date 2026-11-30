@@ -1338,7 +1338,8 @@ export class LiveHostManager {
     if (!run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return false;
     const guestId = [...run.grants].find(([, g]) => g.id === grantId)?.[0];
     if (!guestId || 'code' in this.grantOf(run, guestId)) return false;
-    const payload: LiveHistoryUndone = { label: this.scrub(label).slice(0, LIVE_UNDONE_LABEL_MAX) };
+    // As a guest is sent the host's AI text: an AI step's name may end part way through a path of this computer's.
+    const payload: LiveHistoryUndone = { label: this.reply(label, true).slice(0, LIVE_UNDONE_LABEL_MAX) };
     return this.sendOn(conn, { type: 'rpc:event', event: 'history:undone', guestId, payload });
   }
 

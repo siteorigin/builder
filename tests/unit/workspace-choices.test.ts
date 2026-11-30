@@ -55,6 +55,7 @@ const store = (await load('../../src/renderer/src/store')) as {
   setZoom: (z: number | 'fit') => void;
   projectHistory: (action: 'undo' | 'redo') => void;
   getConfirm: () => { title: string; body: string; subject?: string; confirmLabel: string; resolve: (ok: boolean | null) => void } | null;
+  confirmDialog: (req: { title: string; body: string; confirmLabel: string }) => Promise<boolean | null>;
   undoAction: (r: { entryId?: string; revision: number; workspaceKey: string }) => { run: () => void } | undefined;
 };
 const { saveNow } = (await load('../../src/renderer/src/lib/leave')) as { saveNow: () => Promise<void> };
@@ -566,6 +567,32 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
     undos[0]({ ok: false, revision: 7, error: { code: 'STALE_REVISION', message: 'Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.', recoverable: true } });
     await tick();
     expect(notices()).toEqual(['Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.']);
+  });
+
+  it('says a confirmed Undo took the guest’s change back when no notice about a page says so', async () => {
+    open('opening#a');
+    guestOnTop();
+    store.projectHistory('undo');
+    store.getConfirm()!.resolve(true);
+    await tick();
+    undos[0]({ ok: true, revision: 7, changed: [] });
+    await tick();
+    expect(notices()).toEqual(['Undid “Rename Home (Ann)”.']);
+  });
+
+  it('takes back only its own question when its project closes, leaving one asked before it', async () => {
+    open('opening#a');
+    const earlier = store.confirmDialog({ title: 'Something else?', body: '', confirmLabel: 'Yes' });
+    guestOnTop();
+    store.projectHistory('undo');
+    expect(store.getConfirm()?.title).toBe('Something else?');
+    guestOnTop('opening#b');
+    await tick();
+    expect(store.getConfirm()?.title).toBe('Something else?');
+    store.getConfirm()!.resolve(false);
+    expect(await earlier).toBe(false);
+    expect(store.getConfirm()).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it('takes the question back when its project closes, sending nothing', async () => {

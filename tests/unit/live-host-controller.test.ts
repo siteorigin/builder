@@ -352,7 +352,7 @@ describe('a live session hosted by the open project', () => {
     guest.guest.discard('rpc:event');
     bob.guest.discard('rpc:event');
     // Confirmed as shown: the guest's edit goes, the host's stays, and Ann alone is told, by her own label.
-    expect((await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision })).ok).toBe(true);
+    expect((await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision }))?.ok).toBe(true);
     expect(c.session!.state.pages[home].title).not.toBe('Guest title');
     expect(c.session!.state.site.name).toBe('Host name');
     let told: { event: string; payload: unknown } | undefined;
@@ -361,10 +361,17 @@ describe('a live session hosted by the open project', () => {
       if (e.event === 'history:undone') told = e;
     }
     expect(told.payload).toEqual({ label: 'Rename Home' });
+    // Bob, in the same session, is sent the change and nothing about whose it was.
+    const revisionUndone = c.session!.revision;
+    for (;;) {
+      const e = await bob.guest.next('rpc:event');
+      expect(e.event).not.toBe('history:undone');
+      const p = e.payload as LiveProjectChanged;
+      if (e.event === 'project:changed' && p.kind === 'snapshot' && p.snapshot.revision >= revisionUndone) break;
+    }
     // The next Undo is the host's own, asked nothing.
-    expect((await c.undo()).ok).toBe(true);
+    expect((await c.undo())?.ok).toBe(true);
     expect(c.session!.state.site.name).not.toBe('Host name');
-    await changedTo(bob, c.session!.revision);
     expect(bob.guest.take('rpc:event', (e) => e.event === 'history:undone')).toBeUndefined();
   });
 

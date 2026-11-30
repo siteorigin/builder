@@ -315,6 +315,31 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
     expect((await s.undo()).ok).toBe(false);
   });
 
+  it('takes back the step it was confirmed for or nothing, never a change saved on top of it meanwhile', async () => {
+    const { s, home, top } = await guestOnTop();
+    // The author's own edit lands while the question is open.
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site again' })).ok).toBe(true);
+    const before = unchanged(s);
+    const undone: unknown[] = [];
+    expect(await s.undo({ entryId: top.id, revision: top.revision }, (e) => undone.push(e))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename site again” was saved after') } });
+    expect(unchanged(s)).toEqual(before);
+    expect(s.state.site.name).toBe('Later');
+    expect(s.state.pages[home].seo.title).toBe('Ann’s title');
+    expect(undone).toEqual([]);
+  });
+
+  it('never lets an AI request take back a guest’s step, however many it undoes', async () => {
+    const { s, home } = await guestOnTop();
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site again' })).ok).toBe(true);
+    expect(await s.beginRun('run_undo')).toBeNull();
+    expect(await s.stepHistoryForRun('run_undo', 'undo', 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('“Title Home (Ann)”, a live-session guest’s change') } });
+    expect(s.state.pages[home].seo.title).toBe('Ann’s title');
+    // The author's own step on top is still its to take.
+    expect((await s.stepHistoryForRun('run_undo', 'undo', 1)).ok).toBe(true);
+    expect(s.state.site.name).toBe('Renamed');
+    await s.abortRun();
+  });
+
   it('keeps who made the step and under which admission across reopening', async () => {
     const { s, top } = await guestOnTop();
     const dir = s.dir;
@@ -329,16 +354,17 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
 });
 
 describe('the question an Undo of a guest’s step asks (#2192)', () => {
-  const entry = (id: string, applied: boolean, more: { guestName?: string; source?: string } = {}) => ({ id, label: id, source: 'user', time: '2026-11-24T10:00:00.000Z', revision: 7, applied, ...more });
+  let n = 0;
+  const entry = (label: string, applied: boolean, more: { guestName?: string; source?: string } = {}) => ({ id: `h${++n}`, label, source: 'user', time: '2026-11-24T10:00:00.000Z', revision: 10 + n, applied, ...more });
 
   it('names the guest whose step the next Undo takes back, and says who else it reaches while a session runs', () => {
     const entries = [entry('Mine', true), entry('Ann’s edit', true, { guestName: 'Ann' }), entry('Undone', false, { guestName: 'Bob' })];
     expect(guestUndo(entries, true)).toEqual({
-      entryId: 'Ann’s edit',
-      revision: 7,
+      entryId: entries[1].id,
+      revision: entries[1].revision,
       label: 'Ann’s edit',
       title: 'Undo Ann’s change?',
-      body: 'The latest change is Ann’s, not yours. Undo takes it back for everyone in the live session and tells Ann. Redo puts it back.'
+      body: 'The latest change is Ann’s, not yours. Undo takes it back for everyone in the live session, and tells Ann if they are still in it. Redo puts it back.'
     });
     expect(guestUndo(entries, false)?.body).toBe('The latest change is Ann’s, not yours. Undo takes it back. Redo puts it back.');
     // An AI step made for a guest is theirs too.

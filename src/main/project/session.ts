@@ -6185,7 +6185,9 @@ export class ProjectSession extends EventEmitter {
    * Undo the latest applied History step. A live-session guest's step (#2192) is taken back only when the author
    * confirmed that very step as it stands (`confirmedGuest`: its id and revision, as History showed it): a guest's
    * change saved after the author pressed Undo, or one that grew since they confirmed, is refused, changing nothing,
-   * so Undo never takes back someone else's change unasked. `undone` hears of a guest's step once it is taken back.
+   * so Undo never takes back someone else's change unasked. A confirmed Undo takes back the step it names or nothing:
+   * any change saved on top of it meanwhile (the author's own, or one from outside the app) is refused too, never
+   * undone in its place. `undone` hears of a guest's step once it is taken back.
    */
   undo(confirmedGuest?: { entryId: string; revision: number }, undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void): Promise<ApplyResult> {
     return this.serialize(async () => {
@@ -6195,8 +6197,11 @@ export class ProjectSession extends EventEmitter {
       const entry = this.history.entries[this.history.cursor - 1];
       if (!entry) return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } };
       const guestName = entry.guestName;
-      if (guestName && (confirmedGuest?.entryId !== entry.id || confirmedGuest.revision !== entry.revision))
+      const asConfirmed = confirmedGuest?.entryId === entry.id && confirmedGuest.revision === entry.revision;
+      if (guestName && !asConfirmed)
         return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Nothing was undone: the latest change, “${entry.label}”, is a guest’s. Undo again to review it.`, recoverable: true } };
+      if (confirmedGuest && !asConfirmed)
+        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Nothing was undone: “${entry.label}” was saved after you chose to undo the guest’s change. Undo again to review it.`, recoverable: true } };
       const r = await this.travel(this.history.cursor - 1);
       if (r.ok && guestName) undone?.({ label: entry.label, guestName, ...(entry.guestGrant ? { guestGrant: entry.guestGrant } : {}) });
       return r;
@@ -6283,6 +6288,9 @@ export class ProjectSession extends EventEmitter {
       // take, from the toolbar or History, never a request's.
       const range = direction === 'undo' ? h.entries.slice(to, h.cursor) : h.entries.slice(h.cursor, to);
       if (range.some((e) => e.files && Object.keys(e.files).length)) return refuse('SCOPE_MISMATCH', `That ${direction === 'undo' ? 'Undo' : 'Redo'} also changes the site's API endpoints, so only the author can take it: from the toolbar or History.`);
+      // A live-session guest's change (#2192) is taken back only by the author, who is asked first.
+      const guest = direction === 'undo' ? range.find((e) => e.guestName) : undefined;
+      if (guest) return refuse('SCOPE_MISMATCH', `That Undo would also take back “${guest.label}”, a live-session guest’s change, so only the author can take it: from the toolbar or History.`);
       const label = steps === 1 ? h.entries[direction === 'undo' ? h.cursor - 1 : h.cursor].label : undefined;
       // The run's marker names nothing before the step moves the cursor: the run changed nothing, so its checkpoint and
       // the one the step leaves both restore nothing, and a crash on either side of the step finds no AI work to undo.
