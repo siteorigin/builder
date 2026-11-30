@@ -96,6 +96,7 @@ function fakeNetlify() {
     state: d.state,
     required: d.required,
     published_at: d.published_at,
+    name: sites.find((s) => s.id === d.siteId)?.name ?? null,
     ssl_url: (sites.find((s) => s.id === d.siteId)?.ssl_url as string) ?? null,
     deploy_ssl_url: `https://${d.id}--bookshop.netlify.app`,
     error_message: d.state === 'error' ? 'Build script returned non-zero exit code: 2' : null
@@ -534,6 +535,12 @@ describe('Netlify: deploying', () => {
     await new Promise((r) => setTimeout(r, 20));
     stop2.abort();
     expect(await run).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+  });
+
+  it('says a live deployment is served at the site’s netlify.app address when Netlify gives no HTTPS one', async () => {
+    const net = fakeNetlify();
+    delete net.sites[0]!.ssl_url;
+    expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://bookshop.netlify.app/' });
   });
 
   it('says a run called off as called off, though its deadline passes while a read ends', async () => {

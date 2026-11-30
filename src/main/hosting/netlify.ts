@@ -529,7 +529,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         if (current.state === 'error') throw new Final('failed', deployFailed(current, token));
       }
       for (;;) {
-        if (current.publishedAt) return { deployId, url: current.sslUrl ?? (await siteUrl(token, siteId, base)) ?? '' };
+        if (current.publishedAt) return { deployId, url: await liveUrl(token, siteId, current) };
         const site = await call(token, `/sites/${siteId}`, base);
         const live = isRecord(site) && isRecord(site.published_deploy) ? site.published_deploy : null;
         if (live?.id === deployId) return { deployId, url: current.sslUrl ?? (isRecord(site) ? (httpsUrl(site.ssl_url) ?? httpsUrl(site.url)) : null) ?? current.defaultUrl ?? '' };
