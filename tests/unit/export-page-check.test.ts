@@ -62,7 +62,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { checkBuiltPage } = await import('../../src/main/page-check');
 const { reviewPages } = await import('@shared/review-edition');
-const { generateProject, publishedState } = await import('@generator/index');
+const { defFile, generateProject, publishedState } = await import('@generator/index');
 const { brokenPagesStop, checkedPage, errorPageDetail, routeCodeComponents, sizesWriters } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
@@ -601,12 +601,25 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     const header = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
     (header as { props: Record<string, unknown> }).props.logo = { assetId: 'a_logo', alt: 'Harbour Lane' };
     expect(writersAt(s, '/')('160px', 'a_logo')).toEqual([]);
+    expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
+    // A file the library does not know can't be a library logo; it can be one given by its address.
+    expect(writersAt(s, '/')('160px')).toEqual(['Wide card']);
+    (header as { props: Record<string, unknown> }).props.logo = { src: 'https://cdn.example/logo.png', alt: 'Harbour Lane' };
     expect(writersAt(s, '/')('160px')).toEqual([]);
     expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
     // A sizes it works out with more than one width is still the author’s.
     expect(writersAt(s, '/')('(min-width: 1024px) 50vw, 100vw', 'a_logo')).toEqual(['Promo card']);
-    // What a comment holds shows nothing.
+    // What a comment holds shows nothing, even beside a sizes worked out from a variable.
     expect(writersAt(s, '/')('333px', 'a_photo')).toEqual([]);
+    const commented = placed([{ name: 'Hinted card', source: helper('SoImage', '<SoImage {image} sizes={hint} />\n<!-- <img src="/x.jpg" srcset="/x-480.jpg 480w" sizes="333px"> -->', 'image, hint'), route: '/' }]);
+    expect(writersAt(commented, '/')('333px', 'a_photo')).toEqual([]);
+    // Code that shows the header itself passes it whatever it likes: any single width on its page may be the header’s.
+    const headerDef = Object.values(s.components).find((d) => d.componentId === 'shell.header')!;
+    const brand = helper('SoImage', `<SoImage {image} sizes="160px" />`).replace("\timport SoImage", `\timport Header from '../generated/${defFile(headerDef).split('/').pop()}';\n\timport SoImage`);
+    const coded = placed([{ name: 'Brand bar', source: brand, route: '/contact/' }]);
+    expect(writersAt(coded, '/contact/')('160px', 'a_photo')).toEqual([]);
+    expect(writersAt(coded, '/')('160px', 'a_photo')).toEqual([]);
+    expect(writersAt(coded, '/contact/')('(min-width: 1024px) 50vw, 100vw')).toEqual([]);
   });
 
   it('names only a component whose own <img> leaves its sizes out for a picture with none', () => {

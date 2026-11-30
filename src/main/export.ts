@@ -15,6 +15,7 @@ import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameL
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
+import { codeNeeds } from '@engine/definitions';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
@@ -2711,12 +2712,14 @@ interface SizesWriting {
   helperDefault: boolean;
   /** It writes an <img> or <source> with a srcset and no sizes, which browsers take as 100vw. */
   bare: boolean;
+  /** The text read, without its comments. */
+  source: string;
 }
 
 /** What `text` writes as pictures' sizes, read past its HTML comments, which show nothing. */
 function sizesWriting(text: string, helpers: readonly string[] = helperNames(text)): SizesWriting {
   const source = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
-  const out: SizesWriting = { texts: new Set(), exprs: [], helperDefault: false, bare: false };
+  const out: SizesWriting = { texts: new Set(), exprs: [], helperDefault: false, bare: false, source };
   const take = (tag: ReadTag, viaHelper: boolean) => {
     if (tag.sizes.kind === 'text') out.texts.add(tag.sizes.value);
     else if (tag.sizes.kind === 'expr') out.exprs.push(tag.sizes.expr);
@@ -2758,7 +2761,7 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
   const siteWriting = (): SizesWriting | null => {
     if (site !== undefined) return site;
     try {
-      site = { texts: new Set(), exprs: [], helperDefault: false, bare: false };
+      site = { texts: new Set(), exprs: [], helperDefault: false, bare: false, source: '' };
       for (const [path, text] of generate()) {
         if (!path.endsWith('.svelte') || own.has(path)) continue;
         const w = sizesWriting(text, ['SoImage', ...helperNames(text)]);
@@ -2784,7 +2787,7 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
   return (route) => {
     // Read only when a picture of the page needs its sizes' writer.
     let by: ((sizes: string | null) => string[]) | undefined;
-    let computed: { pictured: boolean; strings: Set<string> } | undefined;
+    let computed: ReturnType<typeof computedPictures> | undefined;
     return (sizes, assetId) => {
       by ??= routeSizesWriters(live, route, writingOf);
       const names = by(sizes);
@@ -2793,29 +2796,36 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
       // A theme's section on the page that works its sizes out as it runs (the header's logo) may have written any single
       // width for a picture it is given: such a picture's names nobody.
       computed ??= computedPictures(live, route, writingOf);
-      return computed.pictured && (assetId === undefined || computed.strings.has(assetId)) ? [] : names;
+      const theirs = computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed : computed.strings.has(assetId)));
+      return theirs ? [] : names;
     };
   };
 }
 
 /**
  * What the placements on `route` of a theme's code that works a sizes out as it runs are given: every string (a library
- * picture's ID among them), and whether any picture is.
+ * picture's ID among them), whether any picture is, and whether one is by its address rather than as a library picture
+ * (so a file the library does not know may be it). `unknown` when code on the page shows one of them itself, with
+ * whatever it passes: any single width may then be its.
  */
-function computedPictures(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): { pictured: boolean; strings: Set<string> } {
+function computedPictures(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): { pictured: boolean; addressed: boolean; unknown: boolean; strings: Set<string> } {
   const trees = routeTrees(live, route);
   const rendered = definitionsRenderedBy(live, trees);
-  const computing = new Set([...rendered].filter((id) => live.components[id]?.kind === 'code' && live.components[id].owner === 'theme' && writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e))));
+  const computing = [...rendered].filter((id) => live.components[id]?.kind === 'code' && live.components[id].owner === 'theme' && writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e)));
+  const unknown = [...rendered].some((id) => computing.some((c) => codeNeeds(live, live.components[id], c)));
   const strings = new Set<string>();
   let pictured = false;
+  let addressed = false;
   for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
     for (const n of Object.values(tree.nodes))
-      if (n.kind === 'instance' && computing.has(n.definitionId)) {
+      if (n.kind === 'instance' && computing.includes(n.definitionId)) {
         stringsIn(n.props, strings);
         // A picture is an image value with a library picture or an address: an empty one shows none.
-        pictured ||= /"(?:assetId|src)":"[^"]/.test(JSON.stringify(n.props ?? {}));
+        const props = JSON.stringify(n.props ?? {});
+        pictured ||= /"(?:assetId|src)":"[^"]/.test(props);
+        addressed ||= /"src":"[^"]/.test(props);
       }
-  return { pictured, strings };
+  return { pictured, addressed, unknown, strings };
 }
 
 /** A sizes expression whose value is worked out as the page runs: a variable, a call, or a string built from parts. */
@@ -2843,7 +2853,7 @@ function routeSizesWriters(live: ProjectState, route: string, writingOf: (d: Com
       const writes = (sizes: string | null) =>
         sizes === null
           ? writing.bare
-          : writing.texts.has(sizes) || inExprs(sizes) || (writing.exprs.length > 0 && quotesWhole(d.source!, sizes)) || given.has(sizes) || (sizes.trim() === '100vw' && writing.helperDefault);
+          : writing.texts.has(sizes) || inExprs(sizes) || (writing.exprs.length > 0 && quotesWhole(writing.source, sizes)) || given.has(sizes) || (sizes.trim() === '100vw' && writing.helperDefault);
       return { name: d.name, writes };
     });
   if (!writers.length) return () => [];
