@@ -423,7 +423,10 @@ describe('adding a family from the font library to a project', () => {
     expect(css).not.toMatch(/https?:/);
     const notice = fontLicenseNotice(s.state)!;
     expect(notice.match(/JetBrains Mono: @fontsource-variable\/jetbrains-mono@5\.3\.0 \(OFL-1\.1\)/g)).toHaveLength(1);
-    expect(generateProject(s.state).get(FONT_LICENSES_FILE)).toBe(notice);
+    // The website's licence file lists them after the theme's own fonts (#2258).
+    const licenses = generateProject(s.state).get(FONT_LICENSES_FILE)!;
+    expect(licenses).toMatch(/^Fonts this site serves that come with the Foundation theme[^]*Inter \(OFL-1\.1\)/);
+    expect(licenses.endsWith(notice)).toBe(true);
     // Added again, it is the same family, with nothing new to undo.
     const again = await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key);
     expect(again).toMatchObject({ ok: true, family: 'JetBrains Mono' });
@@ -583,7 +586,7 @@ describe('a library font in the project record', () => {
     expect(notice.match(/^Other Serif: @fontsource-variable\/other@2\.0\.0 \(OFL-1\.1\)$/gm)).toHaveLength(1);
     expect(notice).not.toContain('Own Sans');
     expect(fontLicenseNotice(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined)))).toBeNull();
-    expect(generateProject(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined))).has(FONT_LICENSES_FILE)).toBe(false);
+    expect(generateProject(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined))).get(FONT_LICENSES_FILE) ?? '').not.toContain('Own Sans');
   });
 
   it('refuses a range that is not one in an operation', () => {

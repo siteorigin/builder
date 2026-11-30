@@ -54,6 +54,7 @@ import {
   SYNC_COMMAND,
   SYNC_SCRIPT,
   themeNotice,
+  fontNoticesIn,
   uncleanableMessage,
   unusedComponents,
   variantCredits,
@@ -408,7 +409,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);
   const readme = await readIfExists(join(dir, 'README.md'));
-  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId)), false, redirectHost(projected.site), false, null, runsOnNode(projected.site)));
+  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), fontNoticesIn(dir)), false, redirectHost(projected.site), false, null, runsOnNode(projected.site)));
   const listed = await publicationFiles(dir);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };

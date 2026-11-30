@@ -8,6 +8,7 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { fontFamilies, installedFontFamilies, installedFonts } from '@catalogue/fonts';
 import { applyOperations } from '@engine/apply';
 import { FONTS_DIR, generateProject, packFileCopies } from '@generator/index';
+import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { parseFontFaces } from '../../src/main/packs/build';
 import { buildFont, buildPack } from '../../src/main/packs/build';
 import type { AuthoredPack, PackFontSource } from '@catalogue/pack';
@@ -185,8 +186,16 @@ describe('bundled fonts', () => {
     expect(packFileCopies(before).map((c) => c.path)).toEqual(urls);
     expect(packFileCopies(before).every((c) => c.pack === 'foundation' && c.file === c.path.replace(`${FONTS_DIR}/`, 'fonts/'))).toBe(true);
     expect(generateProject(before).get(`${FONTS_DIR}/NOTICE.txt`)).toMatch(/^Fonts in this folder come with the Foundation theme\.[^]*Inter \(OFL-1\.1\)[^]*Fraunces \(OFL-1\.1\)/);
+    // The build bundles the font files without NOTICE.txt, so the file it publishes as it is carries their licences too (#2258).
+    const licenses = generateProject(before).get(FONT_LICENSES_FILE)!;
+    expect(licenses).toMatch(/^Fonts this site serves that come with the Foundation theme[^]*Inter \(OFL-1\.1\)[^]*Fraunces \(OFL-1\.1\)/);
+    const notices = getTheme('foundation').fonts.filter((f) => ['Inter', 'Fraunces'].includes(f.name)).map((f) => f.notice.trim());
+    expect(notices).toHaveLength(2);
+    for (const n of notices) expect(licenses).toContain(n);
     const after = setFont(fresh(), font('Lora').stack, 'font.display');
     expect(served(after)).toEqual(['Inter Variable', 'Lora Variable']);
+    expect(generateProject(after).get(FONT_LICENSES_FILE)).toMatch(/Lora \(OFL-1\.1\)/);
+    expect(generateProject(after).get(FONT_LICENSES_FILE)).not.toMatch(/Fraunces/);
     expect(packFileCopies(after).some((c) => c.path.includes('fraunces'))).toBe(false);
   });
 
@@ -195,6 +204,7 @@ describe('bundled fonts', () => {
     expect(served(s)).toEqual([]);
     expect(packFileCopies(s)).toEqual([]);
     expect(generateProject(s).has(`${FONTS_DIR}/NOTICE.txt`)).toBe(false);
+    expect(generateProject(s).has(FONT_LICENSES_FILE)).toBe(false);
   });
 });
 

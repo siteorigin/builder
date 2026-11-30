@@ -113,7 +113,7 @@ describe('incremental generation (#183)', () => {
     const homeInst = firstInstance(s, home);
     s = apply(s, { type: 'instance.setProp', owner: page(home), nodeId: homeInst.id, prop: propOf(s, homeInst), value: lora.family });
     made = check(s, cache);
-    expect(made.clean).toEqual(['tokens.css', 'fonts/NOTICE.txt', `page:${home}#clean`]);
+    expect(made.clean).toEqual(['tokens.css', 'fonts/NOTICE.txt', `page:${home}#clean`, 'font-licenses.txt']);
     expect(generateProject(s).get(`${STYLES_DIR}/tokens.css`)).toContain(`font-family: '${lora.family}'`);
 
     // The shared header: the layout, never a page.
