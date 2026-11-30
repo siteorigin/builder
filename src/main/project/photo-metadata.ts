@@ -88,6 +88,21 @@ export function photoMetadata(buf: Buffer): PhotoMetadata | null {
   return r && { location: r.location, device: r.device };
 }
 
+/**
+ * An XMP packet rebuilt from its credit and rights properties to the exact length of the old one, padded with the
+ * whitespace packets are designed to carry, for a file cleaned in place (a video or recording, #2197). A packet too
+ * small for even the compact form loses its credits rather than growing: they hold nothing private.
+ */
+export function xmpInPlace(payload: Buffer): PhotoMetadata & { data: Buffer } {
+  const f = filterXmp(payload);
+  let packet = f.packet && f.packet.length > payload.length ? filterXmp(payload, { compact: true }).packet : f.packet;
+  if (packet && packet.length > payload.length) packet = null;
+  const replacement = packet ?? Buffer.from(payload.length >= EMPTY_XMP.length ? EMPTY_XMP : '', 'utf8');
+  const data = Buffer.alloc(payload.length, 0x20);
+  replacement.copy(data);
+  return { data, location: f.location, device: f.device };
+}
+
 export function hasCredits(c: PhotoCredits): boolean {
   return !!(c.tiff || c.xmp || c.iptc || c.text?.length);
 }

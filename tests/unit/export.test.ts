@@ -743,7 +743,7 @@ describe('website photo privacy', () => {
     expect(await cleanBuiltSite(dir)).toEqual([]);
     expect(readFileSync(outside).equals(geotaggedJpeg())).toBe(true);
     expect(readFileSync(join(dir, 'assets/linked.jpg')).toString('latin1')).not.toContain('SERIAL');
-    expect(builtPhotosMessage(['a.png'])).toBe('a.png in the built website couldn’t be checked for photo location and camera details, so the website was not exported.');
+    expect(builtPhotosMessage(['a.png'])).toBe('a.png in the built website couldn’t be checked for location and device details, so the website was not exported.');
   });
 
   it('reads a library image only from a regular file directly in static/assets', async () => {

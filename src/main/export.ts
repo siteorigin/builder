@@ -18,7 +18,7 @@ import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/inde
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
 import { archivePages } from '@shared/archives';
@@ -95,6 +95,7 @@ import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
+import { cleanMedia, mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
@@ -993,12 +994,18 @@ export function omittedAssetsWarning(omitted: AssetRecord[]): string | undefined
 const RASTER_NAME = /\.(jpe?g|jfif|png|apng|webp|gif|avif|heic|heif|tiff?)$/i;
 
 /** Raster images under `dirs` of `root`, found by name or by their first bytes, as root-relative paths. */
-async function rasterFiles(root: string, dirs: string[]): Promise<Array<{ rel: string; named: boolean }>> {
+const rasterFiles = (root: string, dirs: string[]) => probedFiles(root, dirs, RASTER_NAME, (head) => !!sniffImageType(head));
+
+/** Videos and recordings under `dirs` of `root`, found by name or by their first bytes, as root-relative paths. */
+const mediaFiles = (root: string, dirs: string[]) => probedFiles(root, dirs, MEDIA_NAME, (head) => !sniffImageType(head) && !!sniffMediaType(head));
+
+/** Files under `dirs` of `root` whose name matches `name` or whose first bytes `sniff` takes, as root-relative paths. */
+async function probedFiles(root: string, dirs: string[], name: RegExp, sniff: (head: Buffer) => boolean): Promise<Array<{ rel: string; named: boolean }>> {
   const out: Array<{ rel: string; named: boolean }> = [];
   for (const dir of dirs) {
     for (const f of await listFiles(join(root, dir))) {
       const rel = (dir ? `${dir}/` : '') + f.split(sep).join('/');
-      if (RASTER_NAME.test(rel)) {
+      if (name.test(rel)) {
         out.push({ rel, named: true });
         continue;
       }
@@ -1012,7 +1019,7 @@ async function rasterFiles(root: string, dirs: string[]): Promise<Array<{ rel: s
         const head = Buffer.alloc(64);
         const { bytesRead } = await handle.read(head, 0, 64, 0);
         countExportRead(bytesRead);
-        if (sniffImageType(head.subarray(0, bytesRead))) out.push({ rel, named: false });
+        if (sniff(head.subarray(0, bytesRead))) out.push({ rel, named: false });
       } catch {
         out.push({ rel, named: false });
       } finally {
@@ -1042,7 +1049,16 @@ const LIBRARY_FILE = /^static\/assets\/[^/\\]+$/;
  * only a regular file directly in static/assets/ is read: no other folder, no link, nothing implausibly large.
  */
 export async function readLibraryImage(root: string, a: AssetRecord): Promise<Buffer | null> {
-  if (a.kind !== 'image' || !LIBRARY_FILE.test(a.file) || a.file.includes('..')) return null;
+  return a.kind === 'image' ? readLibraryFile(root, a) : null;
+}
+
+/** A library video's or recording's bytes, or null, read as readLibraryImage reads a picture. */
+export async function readLibraryMedia(root: string, a: AssetRecord): Promise<Buffer | null> {
+  return a.kind === 'video' || a.kind === 'audio' ? readLibraryFile(root, a) : null;
+}
+
+async function readLibraryFile(root: string, a: AssetRecord): Promise<Buffer | null> {
+  if (!LIBRARY_FILE.test(a.file) || a.file.includes('..')) return null;
   const path = join(root, a.file);
   try {
     const st = await fs.lstat(path);
@@ -1105,13 +1121,60 @@ export async function cleanWebsitePhotos(project: string, state: ProjectState, c
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
 
+/**
+ * Rewrite every video and recording a visitor could download from a staged website copy without where it was
+ * recorded and the device, software and account that made it (#2197), as cleanWebsitePhotos does for photos: in
+ * static/ and src/, on the staging copy only. Located names those that recorded a place; failed, those that could
+ * not be read or cleaned, which must stop the export.
+ */
+export async function cleanWebsiteMedia(project: string, state: ProjectState): Promise<PhotoCleanup> {
+  const owners = assetsByFile(state);
+  const located = new Set<string>();
+  const failed = new Set<string>();
+  for (const { rel } of await mediaFiles(project, ['static', 'src'])) {
+    const path = join(project, rel);
+    const buf = await readExportFile(path).catch(() => null);
+    const name = owners.get(rel)?.name ?? rel;
+    // A picture under a video's name is the photo pass's.
+    if (buf && sniffImageType(buf.subarray(0, 64))) continue;
+    const r = buf && cleanMedia(buf);
+    if (!r) {
+      failed.add(name);
+      continue;
+    }
+    if (r.location) located.add(name);
+    // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
+    // replaced, never written through. A precompressed copy that holds anything else is made again too.
+    if (r.changed || (await staleCompressed(path, r.data))) await rewriteBuilt(path, r.data);
+  }
+  return { located: [...located].sort(), failed: [...failed].sort() };
+}
+
+/** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */
+async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
+  for (const [ext, unzip] of [['.br', brotliDecompressSync], ['.gz', gunzipSync]] as const) {
+    const zipped = await readExportFile(path + ext).catch(() => null);
+    if (!zipped) continue;
+    try {
+      if (!unzip(zipped).equals(bytes)) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Built files that can carry an image inline, as a data: URL. */
 const INLINE_HOST = /\.(html?|css|[cm]?js|json|svg|xml|webmanifest)$/i;
 /**
  * A raster data: URL, with its colon and slash also accepted as HTML character references. It ends at the first
- * character a URL cannot hold, so base64 broken over lines reads as a damaged image and stops the export.
+ * character a URL cannot hold; what follows it is captured too when it is more of the payload after a line break,
+ * which a browser joins up, so base64 broken over lines stops the export rather than being half rewritten.
  */
-const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
+const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
+
+/** A video or recording data: URL of a kind cleanMedia reads, matched as INLINE_IMAGE is. */
+const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
 /** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
 async function rewriteBuilt(path: string, bytes: Buffer) {
@@ -1126,11 +1189,12 @@ function inlineBytes(params: string, payload: string): Buffer {
 }
 
 /**
- * The last pass over a finished build, before anything is published. Every raster file is cleaned again in
- * place: those that came from the cleaned sources are left exactly as they are, and any the build brought in
- * from elsewhere (a package, generated code) is cleaned now. Images inlined as data: URLs in HTML, CSS and
- * scripts are cleaned the same way and written back as base64. Returns the paths holding an image that could
- * not be read or cleaned (those that could not be read as images first); the export must stop if there are any.
+ * The last pass over a finished build, before anything is published. Every raster file, video and recording is
+ * cleaned again in place: those that came from the cleaned sources are left exactly as they are, and any the build
+ * brought in from elsewhere (a package, generated code) is cleaned now. Images, videos and recordings inlined as
+ * data: URLs in HTML, CSS and scripts are cleaned the same way and written back as base64. Returns the paths holding
+ * one that could not be read or cleaned (those that could not be read at all first); the export must stop if there
+ * are any.
  *
  * Each file is read once. `inspect` is given every file read whole (every HTML file and script among them), as the
  * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
@@ -1153,6 +1217,7 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
     // A file read whole anyway shows its first bytes; any other is looked at by them alone (rasterFiles).
     let bytes: Buffer | null = null;
     let raster = RASTER_NAME.test(rel);
+    let media = !raster && !host && MEDIA_NAME.test(rel);
     if (host) {
       bytes = await readExportFile(path).catch(() => null);
       // One that cannot be read fails by name, as an image and as a file that can hold one.
@@ -1163,10 +1228,27 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
       }
       inspect?.(rel, bytes);
       raster = !!sniffImageType(bytes.subarray(0, 64));
-    } else if (!raster) raster = await sniffedRaster(path);
+    } else if (!raster && !media) {
+      const kind = await sniffedKind(path);
+      raster = kind === 'raster';
+      media = kind === 'media';
+    }
+    if (media) {
+      bytes = await readExportFile(path).catch(() => null);
+      if (bytes) inspect?.(rel, bytes);
+      // A picture under a video's name is cleaned as a picture.
+      if (bytes && sniffImageType(bytes.subarray(0, 64))) raster = true;
+      else {
+        const r = bytes && cleanMedia(bytes);
+        if (!r) failed.push(rel);
+        else if (r.changed) await rewrite(rel, path, r.data);
+        continue;
+      }
+    }
     if (raster) {
+      const read = !bytes;
       bytes ??= await readExportFile(path).catch(() => null);
-      if (bytes && !host) inspect?.(rel, bytes);
+      if (bytes && !host && read) inspect?.(rel, bytes);
       const r = bytes && cleanPhoto(bytes);
       if (!r) failed.push(rel);
       // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
@@ -1177,33 +1259,46 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
     }
     if (!host || !bytes) continue;
     const text = bytes.toString('latin1');
-    if (!/data(?::|&#0*58;|&#x0*3a;|&colon;)image/i.test(text)) continue;
+    if (!/data(?::|&#0*58;|&#x0*3a;|&colon;)(?:image|video|audio)/i.test(text)) continue;
     let bad = false;
-    const cleaned = text.replace(INLINE_IMAGE, (match, type: string, params: string, payload: string) => {
-      const r = cleanPhoto(inlineBytes(params, payload));
-      if (!r) {
-        bad = true;
-        return match;
-      }
-      return r.changed ? `data:image/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
-    });
+    const cleaned = text
+      .replace(INLINE_IMAGE, (match, type: string, params: string, payload: string, more?: string) => {
+        const r = more ? null : cleanPhoto(inlineBytes(params, payload));
+        if (!r) {
+          bad = true;
+          return match;
+        }
+        return r.changed ? `data:image/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
+      })
+      .replace(INLINE_MEDIA, (match, kind: string, type: string, params: string, payload: string, more?: string) => {
+        const r = more ? null : cleanMedia(inlineBytes(params, payload));
+        if (!r) {
+          bad = true;
+          return match;
+        }
+        return r.changed ? `data:${kind.toLowerCase()}/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
+      });
     if (bad) inlineFailed.push(rel);
     else if (cleaned !== text) await rewrite(rel, path, Buffer.from(cleaned, 'latin1'));
   }
   return [...failed, ...inlineFailed];
 }
 
-/** Whether a file's first bytes are a raster image's; true when it cannot be opened or read, so reading it fails by name. */
-async function sniffedRaster(path: string): Promise<boolean> {
+/**
+ * Whether a file's first bytes are a raster image's or a video's or recording's; a raster image when it cannot be
+ * opened or read, so reading it fails by name.
+ */
+async function sniffedKind(path: string): Promise<'raster' | 'media' | null> {
   const handle = await fs.open(path, 'r').catch(() => null);
-  if (!handle) return true;
+  if (!handle) return 'raster';
   try {
     const head = Buffer.alloc(64);
     const { bytesRead } = await handle.read(head, 0, 64, 0);
     countExportRead(bytesRead);
-    return !!sniffImageType(head.subarray(0, bytesRead));
+    const h = head.subarray(0, bytesRead);
+    return sniffImageType(h) ? 'raster' : sniffMediaType(h) ? 'media' : null;
   } catch {
-    return true;
+    return 'raster';
   } finally {
     await handle.close();
   }
@@ -1228,14 +1323,51 @@ export async function locatedPhotos(project: string, state: ProjectState): Promi
 
 export const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
 
-/** Why a website export stopped: built files with photo metadata that could not be taken out. */
+/** Why a website export stopped: built photos, videos or recordings whose metadata could not be taken out. */
 export function builtPhotosMessage(failed: string[]): string {
-  return `${listNames(failed)} in the built website couldn’t be checked for photo location and camera details, so the website was not exported.`;
+  return `${listNames(failed)} in the built website couldn’t be checked for location and device details, so the website was not exported.`;
 }
 
 /** Why a website export stopped: images whose metadata could not be taken out. */
 export function uncleanablePhotosMessage(failed: string[]): string {
   return `Photo location and camera details couldn’t be removed from ${listNames(failed)}, so the website was not exported. Replace ${failed.length === 1 ? 'it' : 'them'} with a JPEG, PNG or WebP copy and export again.`;
+}
+
+/** Why a website export stopped: videos or recordings whose metadata could not be taken out (#2197). */
+export function uncleanableMediaMessage(failed: string[]): string {
+  const them = failed.length === 1 ? 'it' : 'them';
+  return `Location and device details couldn’t be removed from ${listNames(failed)}, so the website was not exported. Replace ${them} with a new copy exported from the app that made ${them}, and export again.`;
+}
+
+/** Why a website export stopped over the photos and media its cleanup could not clean, or undefined when it may go on. */
+export function uncleanableMessage(photos: PhotoCleanup, media: PhotoCleanup): string | undefined {
+  if (photos.failed.length) return uncleanablePhotosMessage(photos.failed);
+  if (media.failed.length) return uncleanableMediaMessage(media.failed);
+  return undefined;
+}
+
+/** The export note naming videos and recordings whose location was left out of the website, if any. */
+export function mediaLocationRemovedNote(located: string[]): string | undefined {
+  if (!located.length) return undefined;
+  return located.length === 1
+    ? `The website leaves out where ${located[0]} was recorded. The original in your project keeps its location.`
+    : `The website leaves out where these were recorded: ${listNames(located)}. The originals in your project keep their locations.`;
+}
+
+/** Names of the library videos and recordings in a project copy that record where they were made. */
+export async function locatedMedia(project: string, state: ProjectState): Promise<string[]> {
+  const out: string[] = [];
+  for (const a of Object.values(state.assets.assets)) {
+    const buf = await readLibraryMedia(project, a);
+    if (buf && mediaMetadata(buf)?.location) out.push(a.name);
+  }
+  return out.sort();
+}
+
+/** The source-export note naming videos and recordings that still record a location, if any. */
+export function mediaLocationKeptNote(located: string[]): string | undefined {
+  if (!located.length) return undefined;
+  return `${listNames(located)} still ${located.length === 1 ? 'records' : 'record'} where ${located.length === 1 ? 'it was' : 'they were'} made. The editable project keeps videos and recordings exactly as imported; export Website files to leave locations out.`;
 }
 
 /** The export note naming photos whose location was left out of the website, if any. */
@@ -2806,7 +2938,7 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
 export function nodeUncleanedMessage(files: string[]): string {
   const shown = files.slice(0, 3).map((f) => f.split('/').slice(1).join('/') || f);
   const named = files.length > shown.length ? `${shown.join(', ')} and ${files.length - shown.length} more` : listNames(shown);
-  return `The Node.js server’s build has ${files.length === 1 ? 'an image' : 'images'} with photo details (such as where it was taken) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
+  return `The Node.js server’s build has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
 /** How a website built as a Node.js server is started where it is published, for the export's success screen. */

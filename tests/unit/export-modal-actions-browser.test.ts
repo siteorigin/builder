@@ -383,6 +383,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const pages = page.locator('.export-card:not(.secondary) [data-testid="export-pages"]');
     expect(await pages.innerText()).toMatch(/^The website publishes \d+ pages?: /);
     expect(await page.locator('.modal-body [data-testid="export-pages"]').count()).toBe(0);
+    // The website card promises what the export takes out of photos, videos and recordings alike (#2197).
+    expect(await page.getByTestId('export-photo-privacy').innerText()).toBe('Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and color stay.');
     expect(await inReach()).toEqual([true, true]);
   });
 

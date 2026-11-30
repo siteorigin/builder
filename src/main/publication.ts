@@ -38,6 +38,7 @@ import { sameContent } from './project/session';
 import {
   answeredAddressFile,
   carriesCodeMarker,
+  cleanWebsiteMedia,
   cleanWebsitePhotos,
   draftLinksStop,
   importSpecifiers,
@@ -53,7 +54,7 @@ import {
   SYNC_COMMAND,
   SYNC_SCRIPT,
   themeNotice,
-  uncleanablePhotosMessage,
+  uncleanableMessage,
   unusedComponents,
   variantCredits,
   withheldRoutes,
@@ -399,7 +400,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected);
   const photos = await cleanWebsitePhotos(dir, projected, credits);
-  if (photos.failed.length) return stop(uncleanablePhotosMessage(photos.failed));
+  const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));
+  if (unclean) return stop(unclean);
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);
