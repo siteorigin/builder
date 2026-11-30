@@ -1,8 +1,9 @@
 import './SavedVersions.css';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, Pencil, Trash2 } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
+import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
@@ -151,6 +152,18 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     setOpen((o) => (o?.version.id === version.id ? { version, review: got } : o));
   };
 
+  // Opened to review one version (the Project tab's "Restore original handover…", #2405): once, then it is forgotten.
+  const asking = useStore((s) => (s.modal?.kind === 'history' && s.modal.versionId && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.versionId : undefined));
+  useEffect(() => {
+    if (!active || !asking) return;
+    const m = getState().modal;
+    if (m?.kind === 'history') setState({ modal: { ...m, versionId: undefined } });
+    const version = list.find((v) => v.id === asking);
+    if (version) void review(version);
+    // review() is recreated each render; the request says when to run it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, asking]);
+
   const restore = async () => {
     const key = getState().snapshot?.workspaceKey;
     if (!key || !open?.review || busy || blocked) return;
@@ -176,7 +189,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   };
 
   /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). */
-  const focusRow = (id: string, which: 'rename' | 'restore') =>
+  const focusRow = (id: string, which: 'rename' | 'restore' | 'pin') =>
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`)?.focus());
 
   /** Back from a review to the list, scrolled where it was, with focus on the Restore… that opened it. */
@@ -216,6 +229,22 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     setRenaming((e) => (e?.id === version.id ? null : e));
     if (refocus && still) focusRow(version.id, 'rename');
     toast(`Renamed “${version.name}” to “${clean}”.`, 'success');
+  };
+
+  /** Pin a version, which protects it from being deleted, or unpin it (#2405). */
+  const pin = async (version: SavedVersionInfo) => {
+    const key = getState().snapshot?.workspaceKey;
+    if (!key || busy) return;
+    const pinned = !version.pinned;
+    setBusy(true);
+    setError(null);
+    const r = await api.project.pinVersion(version.id, pinned, key).catch((err: Error) => ({ ok: false, message: err.message }));
+    setBusy(false);
+    if (getState().snapshot?.workspaceKey !== key) return;
+    if (!r.ok) return setError(r.message ?? `The version could not be ${pinned ? 'pinned' : 'unpinned'}.`);
+    // The button was disabled while saving, which drops focus: it goes back.
+    focusRow(version.id, 'pin');
+    toast(pinned ? `Pinned “${version.name}”. It can’t be deleted until you unpin it.` : `Unpinned “${version.name}”.`, 'success');
   };
 
   const remove = async (version: SavedVersionInfo) => {
@@ -331,6 +360,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
             {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
           </p>
           {note}
+          {contentModeOn(snap?.state) && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
           {!r ? (
             <p className="version-loading">
               <Spinner decorative /> Checking what restoring it changes…
@@ -377,7 +407,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
         <>
           <div className={`history-pinned${scrolled ? ' scrolled' : ''}`}>
             {note}
-            <p className="history-intro">Save the site as it is now under a name, to come back to after a redesign or a review. A saved version is kept until you delete it.</p>
+            <p className="history-intro">Save the site as it is now under a name, to come back to after a redesign or a review. A saved version is kept until you delete it; pin one to protect it from being deleted.</p>
             <form className="version-save" onSubmit={(e) => void save(e)}>
               <input ref={nameField} className="input" aria-label="Version name" data-autofocus={blocked || !openedHere ? undefined : true} placeholder="Name, such as “Approved by client”" maxLength={NAME_MAX} value={name} disabled={!!blocked || busy} onChange={(e) => setName(e.target.value)} />
               <button className="btn btn-primary" type="submit" disabled={!!blocked || busy || !name.trim()}>
@@ -436,6 +466,11 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                           </span>
                         )}
                         <small title={fullWhen(v.time)}>
+                          {v.pinned && (
+                            <span className="version-pinned">
+                              <Pin aria-hidden="true" /> Pinned ·{' '}
+                            </span>
+                          )}
                           {v.auto ? 'Saved automatically · ' : ''}
                           {savedAt(v.time)}
                           {twin ? ` (${twin.precise})` : ''} · {plural(v.pages, 'page', 'pages')}
@@ -475,10 +510,21 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                         )}
                         <button
                           className="icon-btn"
-                          aria-label={`Delete ${who}`}
-                          title={listBlocked ? `Can’t delete: ${listBlocked}` : 'Delete'}
+                          data-row-action="pin"
+                          aria-label={`${v.pinned ? 'Unpin' : 'Pin'} ${who}`}
+                          title={listBlocked ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}` : v.pinned ? 'Unpin' : 'Pin to protect from deletion'}
                           aria-disabled={!!listBlocked || undefined}
-                          onClick={() => !listBlocked && void remove(v)}
+                          onClick={() => !listBlocked && void pin(v)}
+                          disabled={busy}
+                        >
+                          {v.pinned ? <PinOff /> : <Pin />}
+                        </button>
+                        <button
+                          className="icon-btn"
+                          aria-label={`Delete ${who}`}
+                          title={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Pinned: unpin it to delete it' : 'Delete'}
+                          aria-disabled={!!listBlocked || !!v.pinned || undefined}
+                          onClick={() => !listBlocked && !v.pinned && void remove(v)}
                           disabled={busy}
                         >
                           <Trash2 />

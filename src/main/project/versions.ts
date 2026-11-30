@@ -77,6 +77,10 @@ export interface SavedVersion {
   auto?: boolean;
   /** With `auto`: the site as a restore left it, saved after it with Git snapshots on (#1155). */
   restored?: boolean;
+  /** Protected (#2405): it can't be deleted until it is unpinned. */
+  pinned?: boolean;
+  /** The project as it was handed over (#2405), saved by the app at its first opening. */
+  handover?: boolean;
   /** Each canonical document, by project-relative path: the object holding it. */
   docs: Record<string, string>;
   /** Each media file, by project-relative path: the object holding it, or null when the documents name a file that
@@ -149,6 +153,8 @@ function validVersion(v: unknown): v is SavedVersion {
   if (typeof v.time !== 'string' || Number.isNaN(Date.parse(v.time))) return false;
   if (!Number.isInteger(v.revision) || !Number.isInteger(v.schemaVersion)) return false;
   if (v.auto !== undefined && typeof v.auto !== 'boolean') return false;
+  if (v.pinned !== undefined && v.pinned !== true) return false;
+  if (v.handover !== undefined && v.handover !== true) return false;
   if (v.restored !== undefined && (v.restored !== true || v.auto !== true || !record(v.git))) return false;
   if (!record(v.docs) || !record(v.media)) return false;
   if (!Object.entries(v.docs).every(([p, h]) => isCanonicalPath(p) && typeof h === 'string' && OBJECT_RE.test(h))) return false;

@@ -124,6 +124,7 @@ const api: BuilderApi = {
     reviewVersion: invoke('project:reviewVersion'),
     restoreVersion: invoke('project:restoreVersion'),
     renameVersion: invoke('project:renameVersion'),
+    pinVersion: invoke('project:pinVersion'),
     deleteVersion: invoke('project:deleteVersion'),
     exportSource: invoke('project:exportSource'),
     exportStatic: invoke('project:exportStatic'),

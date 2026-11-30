@@ -9,6 +9,7 @@ vite.config.js.timestamp-*
 
 # SiteOrigin Builder local state (history, saved versions, conversations, caches)
 /.siteorigin
+/.siteorigin-handover
 
 # Private to this project: its brief for the AI assistant and its to-do list, with any copy an editor or a file manager
 # leaves beside them, and its external sources' settings

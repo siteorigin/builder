@@ -219,6 +219,8 @@
   .version-rename { height: 22px; margin: -2px 0 -2px -5px; padding: 0 4px; font-weight: 500; }
   /* Its ring is drawn inside the field, so it never covers the date line under it. */
   .version-rename:focus { outline-offset: -1px; }
+  .version-pinned { color: var(--accent-text); font-weight: 500; }
+  .version-pinned svg { width: 11px; height: 11px; vertical-align: -1px; }
   .version-tools { display: flex; flex: none; gap: 2px; }
   .version-tools .icon-btn { color: var(--text-2); }
   .version-tools .icon-btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }

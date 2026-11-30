@@ -76,6 +76,7 @@ import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFile
 
 export { statTrusted };
 import { claimedFiles, heldAsMedia, isVersionMedia, newVersionId, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, type PendingOutcome, type SavedVersion } from './versions';
+import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
 import { gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit, type VersionsGit } from './versions-git';
 import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
 import { GitError, type FileInput } from '../git/protocol';
@@ -249,6 +250,8 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
 
 /** The version the app saves of a project that has never had one (#1156). */
 export const STARTING_VERSION = 'Starting version';
+/** The starting version of a project handed over (#2405), pinned. */
+export const ORIGINAL_HANDOVER = 'Original handover';
 /** The version the app saves of the site before its theme is switched (#1156). */
 export const BEFORE_THEME = 'Before changing theme';
 
@@ -5420,6 +5423,8 @@ export class ProjectSession extends EventEmitter {
         time: v.time,
         auto: !!v.auto,
         ...(v.restored ? { restored: true } : {}),
+        ...(v.pinned ? { pinned: true } : {}),
+        ...(v.handover ? { handover: true } : {}),
         pages: Object.keys(v.docs).filter((p) => PAGE_DOC.test(p)).length,
         bytes: store.exclusiveBytes(v),
         missing: Object.keys(v.media).filter((p) => v.media[p] === null)
@@ -5728,10 +5733,21 @@ export class ProjectSession extends EventEmitter {
    * (even one whose versions were all deleted) gets none, so reopening never adds another. Queued in turn with every
    * other command, so it holds the project as it was opened, ahead of any edit. A failure leaves the project as usable
    * as ever, with a notice saying so; the next opening tries again. Gives back whether one was saved.
+   *
+   * A project marked as handed over (#2405) gets "Original handover" instead, pinned, while History holds no change
+   * and its documents are those the first attempt found (stampHandover): one changed since it was delivered is never
+   * saved as what was delivered. The mark is removed once a version is listed.
    */
   recordStartingVersion(): Promise<boolean> {
     return this.serialize(async () => {
-      if (this.leaving || this.readOnly || this.versions.listed || this.versions.problem) return false;
+      if (this.leaving || this.readOnly || this.versions.problem) return false;
+      const marked = await handoverMarked(this.dir);
+      if (this.versions.listed) {
+        // A mark left behind (its removal failed, or it was checked out again) says nothing once there is a list.
+        if (marked && !(await this.writeBlocked())) await clearHandoverMark(this.dir).catch(() => undefined);
+        return false;
+      }
+      let handover = false;
       // Only a project in a settled state, as an edit would find it: never one waiting for a format update, a save to
       // finish on reopening, or a choice between versions of a file.
       if (this.unsettled || this.migrationDue || this.migrationFailed || this.pending.size || this.conflicts.length || this.activeRun) return false;
@@ -5739,15 +5755,23 @@ export class ProjectSession extends EventEmitter {
       try {
         // A change outside the app not loaded yet: the next opening saves it, loaded.
         if (await this.unloadedEdit(new Set())) return false;
-        const v = await this.captureAuto(STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
+        // The record of what was published and the brief are no part of a version.
+        if (marked) handover = (await stampHandover(this.dir, [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE))) && !this.history.entries.length;
+        const captured = await this.captureAuto(handover ? ORIGINAL_HANDOVER : STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
+        const v: SavedVersion = handover ? { ...captured, pinned: true, handover: true } : captured;
         if (this.leaving) return false;
         const late = await this.unloadedEdit(new Set());
         if (late || this.leaving) return false;
         await this.listAuto(v, undefined, () => this.leaving);
+        if (marked) await clearHandoverMark(this.dir).catch(() => undefined);
         return true;
       } catch (e) {
         if (this.leaving || e instanceof CaptureStopped) return false;
-        this.recoveryNotes.push(`The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`);
+        this.recoveryNotes.push(
+          handover
+            ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} Builder tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
+            : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
+        );
         this.emit('history');
         return false;
       }
@@ -6321,7 +6345,32 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
-  /** Delete saved version `id`, and what no other version holds. */
+  /** Pin saved version `id`, which protects it from being deleted (#2405), or unpin it. */
+  pinVersion(id: string, pinned: boolean): Promise<{ ok: boolean; message?: string }> {
+    return this.serialize(async () => {
+      const blocked = await this.writeBlocked();
+      if (blocked) return { ok: false, message: blocked.error?.message };
+      if (this.versions.problem) return { ok: false, message: this.versions.problem };
+      const v = this.versions.versions.find((x) => x.id === id);
+      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
+      if (!!v.pinned === pinned) return { ok: true };
+      try {
+        await this.versions.publish(
+          this.versions.versions.map((x) => {
+            if (x.id !== id) return x;
+            const { pinned: _pinned, ...rest } = x;
+            return pinned ? { ...rest, pinned: true } : rest;
+          })
+        );
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+      this.emit('history');
+      return { ok: true };
+    });
+  }
+
+  /** Delete saved version `id`, and what no other version holds. A pinned one is refused. */
   deleteVersion(id: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     return this.serialize(async () => {
       const blocked = await this.writeBlocked();
@@ -6329,6 +6378,7 @@ export class ProjectSession extends EventEmitter {
       if (this.versions.problem) return { ok: false, message: this.versions.problem };
       const left = this.versions.versions.filter((v) => v.id !== id);
       if (left.length === this.versions.versions.length) return { ok: true, freed: 0 };
+      if (this.versions.versions.some((v) => v.id === id && v.pinned)) return { ok: false, message: 'That version is pinned. Unpin it before deleting it.' };
       try {
         await this.versions.forgetPending(id);
         await this.versions.publish(left);

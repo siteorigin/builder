@@ -7,10 +7,10 @@ import './ProjectBrief.css';
  * visitor-facing one, and stays where it is.
  */
 import { useRef } from 'react';
-import { NotebookPen } from 'lucide-react';
+import { ArchiveRestore, NotebookPen } from 'lucide-react';
 import { briefText } from '@shared/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOps, useStore } from '../store';
+import { applyOps, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ProjectTasks } from './ProjectTasks';
@@ -34,6 +34,19 @@ export function ProjectBrief() {
   if (opening === undefined) return null;
   // Keyed by the project's opening: text typed in one project never shows in the next.
   return <BriefFields key={opening} />;
+}
+
+/** The way back (#2405): to the project as it was handed over when there is that, otherwise to its saved versions. */
+function Recovery() {
+  const handover = useStore((s) => s.snapshot?.versions?.list.find((v) => v.handover)?.id);
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  return (
+    <div className="brief-recovery">
+      <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'history', tab: 'versions', ...(handover ? { versionId: handover, opening } : {}) } })}>
+        <ArchiveRestore aria-hidden="true" /> {handover ? 'Restore original handover…' : 'Saved versions…'}
+      </button>
+    </div>
+  );
 }
 
 function BriefFields() {
@@ -72,6 +85,7 @@ function BriefFields() {
       <div className="brief-content-mode">
         <ContentModeSetting />
       </div>
+      <Recovery />
       <div className="brief-fields">
         {locked ? (
           // Read-only fields stay focusable, so the brief can still be read, selected and copied.
