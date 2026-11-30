@@ -1070,7 +1070,7 @@ export function SeoView({ shown }: { shown: boolean }) {
           }}
         >
           <X aria-hidden="true" />
-          Close SEO view
+          <span className="seo-leave-words">Close SEO view</span>
         </button>
       </div>
       {readOnly && (
