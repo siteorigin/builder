@@ -480,6 +480,11 @@ export interface ProjectSnapshot {
   recentExports: RecentExport[];
   /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
   sourceSyncStatus?: Record<string, SourceSyncStatus>;
+  /**
+   * What a visitor of the website would get that its last export from this computer left out (#2137), with when and
+   * where that export went. Absent before the website's first export; null while nothing has changed since.
+   */
+  unexported?: UnexportedChanges | null;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -863,6 +868,24 @@ export interface RecentExport {
   laterEdits?: true;
   /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
   browserCheck?: ExportBrowserCheck;
+}
+
+/** A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or collection's own settings. */
+export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string };
+
+/**
+ * What changed in the website since it was last exported from this computer (#2137): the published pages and entries,
+ * by title as they read now (or as they did, once gone from the website), and the parts their pages share. Drafts, the
+ * brief and the to-do list are never in it.
+ */
+export interface UnexportedChanges {
+  /** The last website export: when it finished (ISO 8601), the folder or ZIP file it wrote, and which. */
+  exportedAt: string;
+  path: string;
+  format: ExportFormat;
+  pages: Array<{ id: string; title: string; added?: true; removed?: true }>;
+  entries: Array<{ id: string; title: string; collectionId: string; added?: true; removed?: true }>;
+  shared: UnexportedSharedPart[];
 }
 
 // ---------------------------------------------------------------------------

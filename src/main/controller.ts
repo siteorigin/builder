@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
@@ -27,7 +27,8 @@ import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/val
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
-import { laterWebsiteEdits } from './later-edits';
+import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
+import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
@@ -914,8 +915,16 @@ export class Controller {
   private zipOpens: Promise<unknown> = Promise.resolve();
   /** Previews of the open project's exported websites, one per export. */
   private previews = new StaticPreviews();
-  /** What the open project exported since it was opened, newest first. */
+  /** What the open project exported, newest first: those of earlier openings as its `.siteorigin/export-history.json` keeps them (#2137). */
   private recentExports: RecentExport[] = [];
+  /** The open project's website as it was last delivered from this computer (#2137), which what changed since is compared with. */
+  private websiteBaseline: WebsiteBaseline | null = null;
+  /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
+  private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; changes: UnexportedChanges | null } | null = null;
+  /** Openings whose export history file was there but could not be read: never written over. */
+  private exportHistoryUnread = new WeakSet<ProjectSession>();
+  /** The history is written one at a time, in the order it changed, so the file always ends as the last one left it. */
+  private exportHistoryWrites: Promise<unknown> = Promise.resolve();
   /** How the open project's sources' syncs last went (#1859), as its `.siteorigin/source-sync.json` keeps them. */
   private sourceSyncStatus: Record<string, SourceSyncStatus> = {};
   /**
@@ -1221,6 +1230,7 @@ export class Controller {
       localState: this.localState,
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
+      ...(this.websiteBaseline ? { unexported: this.unexported(s) } : {}),
       sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
@@ -2119,6 +2129,9 @@ export class Controller {
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
       if (read.unread) this.syncStatusUnread.add(session);
       const syncStatus = read.statuses;
+      // And its exports from this computer (#2137), so its first snapshot lists them and says what changed since.
+      const kept = await readExportHistory(session.local(EXPORT_HISTORY_FILE));
+      if (kept.unread) this.exportHistoryUnread.add(session);
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
@@ -2128,7 +2141,7 @@ export class Controller {
         return way;
       }
       handed = true;
-      this.attachOpened(session, workspace, shown, syncStatus);
+      this.attachOpened(session, workspace, shown, syncStatus, kept.history);
     } finally {
       if (!handed) shown();
     }
@@ -2139,10 +2152,10 @@ export class Controller {
   }
 
   /** Attach a session opened by openTrusted, closing it again, and saying so, should that fail. */
-  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>) {
+  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>, history?: ExportHistory) {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
-    void this.attach(session, workspace, null, shown, syncStatus).catch(async (e) => {
+    void this.attach(session, workspace, null, shown, syncStatus, history).catch(async (e) => {
       trace('open', `attaching failed: ${traced(e)}`);
       await this.dropEarly(session);
       if (this.session === session) await this.close();
@@ -2248,10 +2261,10 @@ export class Controller {
    * Make `session` the open project, with its own workspace state installed in the same step. With `runtimeError` the
    * preview is not started: the project opens showing that error, and Try again starts it.
    */
-  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}) {
+  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
     const attaching = perf.span('controller.attach');
     try {
-      await this.attachShown(session, workspace, runtimeError, syncStatus);
+      await this.attachShown(session, workspace, runtimeError, syncStatus, history);
     } finally {
       // The opening's publication goes on once the editor has the project, or once attaching has failed.
       shown?.();
@@ -2263,7 +2276,7 @@ export class Controller {
   }
 
   /** attach, up to the editor's first snapshot of the project. */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}) {
+  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
@@ -2271,6 +2284,11 @@ export class Controller {
     this.copiesFailed.clear();
     this.session = session;
     this.sourceSyncStatus = syncStatus;
+    // Its exports from this computer, kept by earlier openings: their folders and ZIP files can be shown again.
+    this.recentExports = history?.exports ?? [];
+    this.websiteBaseline = history?.website ?? null;
+    for (const e of this.recentExports) this.exportPaths.add(e.path);
+    if (this.websiteBaseline) this.exportPaths.add(this.websiteBaseline.path);
     this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
@@ -3950,6 +3968,8 @@ export class Controller {
       await this.dropEarly(s);
       await liveEnded;
       await checksEnded;
+      // Its export history is written in full while this app still holds the folder (#2137).
+      await this.exportHistoryWrites;
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
@@ -8630,6 +8650,9 @@ export class Controller {
     const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), notFoundLanguageSections(state).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
+    // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
+    // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
+    this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
     await this.notePublished(s, live, warn);
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
@@ -8964,8 +8987,45 @@ export class Controller {
       if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
     }
     this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
+    this.saveExportHistory(s);
     this.broadcast();
     return true;
+  }
+
+  /**
+   * Keep the website delivered to `baseline.path` as the open project's last website export (#2137), in this opening
+   * and its export history. Nothing for a project that closed while it was delivered: the next opening reads the file.
+   */
+  private keepWebsiteBaseline(s: ProjectSession, baseline: WebsiteBaseline) {
+    if (this.session !== s) return;
+    this.websiteBaseline = baseline;
+    this.saveExportHistory(s);
+  }
+
+  /**
+   * Write the open project's export history (#2137) as it is now, after any write before it, while this app still owns
+   * the project. A history that cannot be written is still shown in this opening; one that could not be read is never
+   * written over, nor is a read-only opening's.
+   */
+  private saveExportHistory(s: ProjectSession) {
+    if (this.session !== s || s.readOnly || this.exportHistoryUnread.has(s)) return;
+    const history: ExportHistory = { exports: keptExports(this.recentExports), ...(this.websiteBaseline ? { website: this.websiteBaseline } : {}) };
+    this.exportHistoryWrites = this.exportHistoryWrites.then(() => s.whileOwner(() => writeExportHistory(s.local(EXPORT_HISTORY_FILE), history))).catch(() => false);
+  }
+
+  /**
+   * What a visitor of the website would get that its last export from this computer left out (#2137): null while
+   * nothing has changed since. Worked out once for each change of the project, from the parts that changed.
+   */
+  private unexported(s: ProjectSession): UnexportedChanges | null {
+    const baseline = this.websiteBaseline;
+    if (!baseline) return null;
+    const known = this.unexportedFor;
+    if (known && known.state === s.state && known.baseline === baseline) return known.changes;
+    const found = unexportedChanges(baseline.print, websitePrint(s.state));
+    const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
+    this.unexportedFor = { state: s.state, baseline, changes };
+    return changes;
   }
 
   /** Stop every exported-website preview and forget the exports: they belonged to the project that made them. */
@@ -8979,6 +9039,8 @@ export class Controller {
     // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
     forgetOwnIntegrations();
     this.recentExports = [];
+    this.websiteBaseline = null;
+    this.unexportedFor = null;
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
   }
