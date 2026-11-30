@@ -44,23 +44,29 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const [busy, setBusy] = useState<Busy | null>(null);
   const [problem, setProblem] = useState('');
   const [name, setName] = useState('');
+  // The project just made, said until another action: it is chosen like any other.
+  const [made, setMade] = useState('');
   // Each list read's number: an answer to one asked before a later read, a disconnect or the panel going is dropped.
   const lists = useRef(0);
   // Each action's number (connect, choose, make, disconnect): only the latest one's answer is said here.
   const acts = useRef(0);
-  // False once the panel goes: a project being made is still chosen, but nothing more is said.
-  const mounted = useRef(true);
-  const connected = connection.connected;
+  // A token Cloudflare accepted, before the dialog has read the connection again: connected from here on, so no
+  // second token can be sent meanwhile and its projects are read with the token the main process now keeps.
+  const [accepted, setAccepted] = useState(false);
+  const connected = connection.connected || accepted;
   const workspace = () => getState().snapshot?.workspaceKey;
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  useEffect(
+    () => () => {
       lists.current++;
       acts.current++;
-    };
-  }, []);
+    },
+    []
+  );
+  // Once the dialog says connected, it alone says so: a disconnect elsewhere then shows here.
+  useEffect(() => {
+    if (connection.connected) setAccepted(false);
+  }, [connection.connected]);
 
   /** Read the account's Pages projects, in place of any read still on its way. */
   const list = useCallback(async () => {
@@ -122,7 +128,10 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       if (r.ok) refresh();
       if (n !== acts.current) return;
       if (!r.ok) setProblem(said(r, 'Cloudflare could not be connected.'));
-      else setAccounts(r.accounts);
+      else {
+        setAccounts(r.accounts);
+        setAccepted(true);
+      }
     } catch {
       if (n === acts.current) setProblem('Cloudflare could not be connected.');
     } finally {
@@ -145,6 +154,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       if (n !== acts.current) return;
       if (!r.ok) setProblem(said(r, 'Cloudflare could not be disconnected.'));
       else {
+        setAccepted(false);
         setAccounts(null);
         setSites(null);
         setAccountId('');
@@ -156,22 +166,17 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     }
   };
 
-  /** Make `site` the project's target, while the dialog is still on the project `at` it was asked for. */
-  const choose = async (site: HostingSite, at: string | undefined, n: number) => {
-    if (workspace() !== at) return;
-    const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
-    if (n !== acts.current || workspace() !== at) return;
-    if (!r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
-  };
-
+  /** Make `site` the target of the project the dialog is on. */
   const chooseSite = async (site: HostingSite) => {
     if (anyBusy || bound(site)) return;
     const at = workspace();
     const n = ++acts.current;
     setBusy('choose');
     setProblem('');
+    setMade('');
     try {
-      await choose(site, at, n);
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
+      if (n === acts.current && workspace() === at && !r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be chosen.');
     } finally {
@@ -179,6 +184,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     }
   };
 
+  /** Make a Pages project in the account shown: listed, to be chosen. */
   const create = async (e: FormEvent) => {
     e.preventDefault();
     if (anyBusy || !account) return;
@@ -186,14 +192,12 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       setProblem('Give the Pages project a name with letters or numbers in it.');
       return;
     }
-    const at = workspace();
     const n = ++acts.current;
     setBusy('create');
     setProblem('');
+    setMade('');
     try {
       const r = await api.project.hostingCreateSite('cloudflare', account, slug, 'pages');
-      // Made at Cloudflare: chosen as asked, for the project it was made for, though another host is shown now.
-      if (r.ok && !mounted.current) return void (await choose(r.site, at, n).catch(() => undefined));
       if (n !== acts.current) return;
       if (!r.ok) {
         setProblem(said(r, 'The Pages project could not be made.'));
@@ -201,8 +205,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       }
       setSites((all) => [...(all ?? []).filter((s) => !(s.accountId === r.site.accountId && s.id === r.site.id)), r.site]);
       setName('');
-      setBusy('choose');
-      await choose(r.site, at, n);
+      setMade(r.site.name);
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be made.');
     } finally {
@@ -312,12 +315,17 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
               </div>
               <div className="host-panel-actions">
                 <button type="submit" className="btn btn-sm" aria-disabled={anyBusy || !slug || undefined}>
-                  Make and choose
+                  Make project
                 </button>
               </div>
             </form>
           )}
         </>
+      )}
+      {made && !problem && (
+        <p className="host-panel-text" role="status" data-testid="cloudflare-made">
+          Made <strong>{made}</strong>. Choose it above to publish there.
+        </p>
       )}
       {problem && (
         <p className="host-panel-problem" role="alert" data-testid="cloudflare-problem">

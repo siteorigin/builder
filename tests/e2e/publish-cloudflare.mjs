@@ -28,8 +28,8 @@ try {
         { id: 'fedcba9876543210fedcba9876543210', name: 'Agency' }
       ];
       const sites = [
-        { id: 'harbour-lane', name: 'harbour-lane', accountId: accounts[0].id, kind: 'pages', url: 'https://harbour-lane.pages.dev' },
-        { id: 'agency-site', name: 'agency-site', accountId: accounts[1].id, kind: 'pages', url: 'https://agency-site.pages.dev' }
+        { id: 'harbour-lane', name: 'harbour-lane', accountId: accounts[0].id, kind: 'pages', url: 'https://harbour-lane.pages.dev/' },
+        { id: 'agency-site', name: 'agency-site', accountId: accounts[1].id, kind: 'pages', url: 'https://agency-site.pages.dev/' }
       ];
       const check = (t) => {
         host.tokens.push(t === token);
@@ -43,7 +43,7 @@ try {
           check(t);
           if (sites.some((s) => s.accountId === accountId && s.name === name)) throw new hook.HostingError('invalid', `This Cloudflare account already has a Pages project named ${name}. Choose it from the list, or give the new project another name.`);
           // Cloudflare gives a project whose subdomain is taken an address of its own.
-          const site = { id: name, name, accountId, kind, url: `https://${name}-web.pages.dev` };
+          const site = { id: name, name, accountId, kind, url: `https://${name}-web.pages.dev/` };
           sites.push(site);
           host.made.push(`${accountId}/${name}`);
           return site;
@@ -94,16 +94,19 @@ try {
   await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Connected · 2 accounts'));
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, true, 'the token is kept');
 
-  step('the second account is picked, and a new Pages project made there and chosen');
+  step('the second account is picked, and a new Pages project made there and chosen from the list');
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').innerText(), /harbour-lane/));
   await panel.getByLabel('Account').selectOption({ label: 'Agency' });
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').innerText(), /agency-site/));
   await panel.getByLabel('New Pages project').fill('Agency Site');
-  await panel.getByRole('button', { name: 'Make and choose' }).click();
+  await panel.getByRole('button', { name: 'Make project' }).click();
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-problem').innerText(), /already has a Pages project named agency-site/));
   await panel.getByLabel('New Pages project').fill('Harbour Lane');
   assert.match(await panel.getByTestId('cloudflare-slug').innerText(), /harbour-lane/);
-  await panel.getByRole('button', { name: 'Make and choose' }).click();
+  await panel.getByRole('button', { name: 'Make project' }).click();
+  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-made').innerText(), /Made harbour-lane\./));
+  assert.equal(await dialog.getByTestId('publish-target').count(), 0, 'made, not yet chosen');
+  await panel.getByTestId('cloudflare-projects').locator('li', { hasText: 'harbour-lane-web.pages.dev' }).getByRole('button', { name: 'Choose harbour-lane' }).click();
   const target = dialog.getByTestId('publish-target');
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
   assert.deepEqual((await fake()).made, ['fedcba9876543210fedcba9876543210/harbour-lane'], 'made in the account picked, not the one with the same name');
@@ -120,7 +123,7 @@ try {
   await eventually(async () => {
     const said = await banner.innerText();
     assert.match(said, /Uploading to Cloudflare…/);
-    assert.match(said, new RegExp(`1 of ${files} files sent`));
+    assert.match(said, new RegExp(`(^|\\D)1 of ${files} files sent`));
   });
   assert.equal(await panel.getByRole('button', { name: 'Disconnect' }).getAttribute('aria-disabled'), 'true', 'nothing at the host changes while it publishes');
   await app.evaluate(() => globalThis.__fakeCloudflare.release());

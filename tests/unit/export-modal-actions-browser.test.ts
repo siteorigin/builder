@@ -304,7 +304,7 @@ const HOSTING_BRIDGE = `
         const held = await window.__cf.wait('connect');
         if (held) return held;
         if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
-        window.__connected = [...window.__connected, provider];
+        if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
         return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
       }
     : key === 'hostingDisconnect' ? async (provider) => {
@@ -1903,7 +1903,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
     });
 
-    it('makes a Pages project with a valid name and chooses it, and says when the name is taken', async () => {
+    it('makes a Pages project with a valid name, lists it to be chosen, and says when the name is taken', async () => {
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.accounts = [window.__cf.accounts[0]];" });
       await showCloudflare();
       await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
@@ -1911,20 +1911,36 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const name = host().getByLabel('New Pages project');
       await name.fill('Studio Site!');
       expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('studio-site');
-      await host().getByRole('button', { name: 'Make and choose' }).click();
+      await host().getByRole('button', { name: 'Make project' }).click();
       await expect.poll(() => host().getByRole('alert').innerText()).toBe('This Cloudflare account already has a Pages project named studio-site. Choose it from the list, or give the new project another name.');
-      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
 
       await name.fill('  Bookshop Café & Co!  ');
       expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('bookshop-cafe-co');
-      await host().getByRole('button', { name: 'Make and choose' }).click();
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind').map((c) => (c[1] as { siteId: string }).siteId)).toEqual(['bookshop-cafe-co']);
+      await host().getByRole('button', { name: 'Make project' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-made').innerText()).toContain('Made bookshop-cafe-co.');
       expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'bookshop-cafe-co', 'pages']);
-      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Cloudflare');
-      // Listed at once, as the one chosen, with no list read again.
-      await expect.poll(() => row('bookshop-cafe-co-x.pages.dev').innerText()).toContain('Chosen');
-      expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
       expect(await name.inputValue()).toBe('');
+      // Listed at once, with no list read again, and chosen only when the author chooses it.
+      expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
+      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
+      await row('bookshop-cafe-co-x.pages.dev').getByRole('button', { name: 'Choose bookshop-cafe-co' }).click();
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Cloudflare');
+      await expect.poll(() => row('bookshop-cafe-co-x.pages.dev').innerText()).toContain('Chosen');
+    });
+
+    it('takes an accepted token as connected at once, before the dialog reads the connection again', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      // The dialog's own read of the connection says not connected yet: the token form must not come back meanwhile.
+      await page.evaluate(`window.__connectedLater = true`);
+      await page.evaluate(`window.__cf.hold.list = true`);
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await released('list');
+      expect(await host().getByLabel('API token', { exact: true }).count()).toBe(0);
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      await page.evaluate('window.__cf.release.list()');
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
     });
 
     it('says what Cloudflare said when the projects cannot be read', async () => {
