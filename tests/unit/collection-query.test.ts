@@ -9,6 +9,10 @@ import { createStarterState } from '@catalogue/starters';
 import { collectionQueryKey, normalizeCollectionQuery, queryEntries, selectOnDay, todayDates, todayPlan, type CollectionQuery, type DaySelection, type QueryPlace } from '@shared/collection-query';
 import { queriedEntries, queriedEntryIds } from '@generator/collection-query';
 import { TODAY_JS } from '@generator/today';
+import { propLocals } from '@generator/index';
+import { z } from 'zod';
+import { COLLECTION_QUERY } from '@agent/collection-lists';
+import type { ComponentDefinition } from '@shared/types';
 import { GenerationCache, derived } from '@generator/cache';
 
 function entry(id: string, over: Partial<EntryDoc> = {}): EntryDoc {
@@ -853,8 +857,15 @@ describe('collection queries comparing a date with today (#2266)', () => {
       posts([
         { field: 'publishedAt', op: 'gt', value: '2026-01-31' },
         { field: 'publishedAt', op: 'lte', value: 'today' }
+      ]),
+      // Two dates compared with today, each passed by different entries: every one must pass.
+      posts([
+        { field: 'publishedAt', op: 'gte', value: 'today' },
+        { field: 'updatedAt', op: 'lt', value: 'today' }
       ])
     ];
+    s.collections.posts.entries.en_second.updatedAt = '2026-01-15';
+    s.collections.posts.entries.en_third.updatedAt = '2026-12-01';
     const days = ['2025-12-31', '2026-01-10', '2026-02-19', '2026-02-20', '2026-03-02', '2027-01-01'];
     const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
     for (const q of queries) {
@@ -879,6 +890,22 @@ describe('collection queries comparing a date with today (#2266)', () => {
     // The first row listed shows at the top level, marked or not.
     expect(selectOnDay(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
     expect(selectOnDay(dates, { ops: ['gte'], top: 2, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2, 3, 4]);
+    // The website's copy caps the same way.
+    const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
+    expect(pick(dates, { ops: ['gte'], max: 2 }, '2026-02-01')).toEqual([1, 2]);
+    expect(pick(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
+    expect(pick(dates, { ops: ['gte'], offset: 1, limit: 2, max: 1 }, '2026-01-01')).toEqual([1]);
+  });
+
+  it('never gives a component’s property the name of what a list picked by day reads', () => {
+    const def = { kind: 'managed', properties: Object.fromEntries(['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i'].map((n) => [n, { type: 'string', label: n, default: '' }])) } as unknown as ComponentDefinition;
+    const locals = [...propLocals(def).values()];
+    for (const name of ['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i']) expect(locals).not.toContain(name);
+  });
+
+  it('tells the assistant a date can be compared with today', () => {
+    const schema = JSON.stringify(z.toJSONSchema(COLLECTION_QUERY, { unrepresentable: 'any', io: 'input' }));
+    expect(schema).toContain('\\"today\\" with eq, ne, gt, gte, lt or lte');
   });
 
   it('works a cached run’s queries out again for a state on a later day', () => {

@@ -26,7 +26,7 @@ import { searchesSite } from './search';
 import { playsVideo } from './video';
 import { archiveFile } from './archive';
 import { loopBrowses } from './collection-loops';
-import { mayReadToday, normalizeCollectionQuery } from '@shared/collection-query';
+import { CURRENT_COLLECTION, isTodayClause, mayReadToday, normalizeCollectionQuery, queryCollection } from '@shared/collection-query';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
 import { entryFile, isDraftPage, liveRedirects, offersSearchTool, pageFile, redirectFile } from './index';
 
@@ -331,7 +331,7 @@ class Checker {
           if (n.filter !== undefined && n.filter !== null) return no('filter');
           // A collection's entries that visitors search, filter and sort get the browse controls, which run in its script.
           if (n.list && typeof n.list === 'object' && loopBrowses(n)) return no('filter');
-          if (n.list && typeof n.list === 'object' && readsToday((n.list as { $query?: unknown }).$query)) return no('today');
+          if (n.list && typeof n.list === 'object' && readsToday(this.state, (n.list as { $query?: unknown }).$query)) return no('today');
           return all(n.children, at);
         case 'slot':
           // The design's fallback, shown while a placement gives the slot nothing (what it gives is the placement's).
@@ -347,7 +347,7 @@ class Checker {
           if (sources !== undefined && sources !== null) {
             if (typeof sources !== 'object' || Array.isArray(sources)) return { blocker: 'unknown', name: placed };
             for (const source of Object.values(sources)) if (source && typeof source === 'object' && (source as { browse?: unknown }).browse === true) return { blocker: 'filter', name: placed };
-            for (const source of Object.values(sources)) if (source && typeof source === 'object' && readsToday((source as { query?: unknown }).query)) return { blocker: 'today', name: placed };
+            for (const source of Object.values(sources)) if (source && typeof source === 'object' && readsToday(this.state, (source as { query?: unknown }).query)) return { blocker: 'today', name: placed };
           }
           // What the placement puts in each slot is its own tree's content.
           const slots: unknown = n.slots;
@@ -411,11 +411,16 @@ class Checker {
   }
 }
 
-/** Whether a list's query may compare a date with today: told by its clauses alone, so a doubt keeps the scripts. */
-function readsToday(query: unknown): boolean {
+/**
+ * Whether a list's query compares a date with today. A query of the collection whose page it is on (`$current`), or
+ * of one the project lacks, is told by its clauses alone, so a doubt keeps the scripts.
+ */
+function readsToday(state: ProjectState, query: unknown): boolean {
   if (query === undefined) return false;
   const q = normalizeCollectionQuery(query);
-  return !!q && mayReadToday(q);
+  if (!q || !mayReadToday(q)) return false;
+  const collection = q.collectionId === CURRENT_COLLECTION ? undefined : queryCollection(state, q);
+  return !collection || (q.where ?? []).some((c) => isTodayClause(collection, c));
 }
 
 /** A component's name, for the reason a page keeps its scripts. */

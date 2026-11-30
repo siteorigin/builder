@@ -148,19 +148,20 @@ describe.skipIf(!browserInstalled)('a list comparing a date with today, for a vi
   let browser: Browser;
   let ssr: { head: string; body: string };
   let chunks: Map<string, string>;
+  let files: Map<string, string>;
+  let route: string;
 
   beforeAll(async () => {
     const s = site();
     // Generated, and rendered, on the first of May.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 4, 1, 12));
-    let files: Map<string, string>;
     try {
       files = generateProject(publishedState(s));
     } finally {
       vi.useRealTimers();
     }
-    const route = pageFile(s.pages[s.site.homePageId]);
+    route = pageFile(s.pages[s.site.homePageId]);
     ssr = await serverRender(files, route);
     chunks = await bundle(files, route);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -211,6 +212,37 @@ describe.skipIf(!browserInstalled)('a list comparing a date with today, for a vi
       await page.clock.runFor(120_000);
       await expect.poll(() => page.evaluate(NEXT)).toEqual(['Delta Show']);
       await expect.poll(() => page.evaluate(PAST)).toEqual(['Bravo Night', 'Alpha Fair']);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('is built with the lists of the day the site is built on, where its build gives it', async () => {
+    (globalThis as { __SO_BUILD_DAY__?: string }).__SO_BUILD_DAY__ = '2026-05-03';
+    try {
+      const built = await serverRender(files, route);
+      // On the third: Delta Show follows Charlie Run, and the fair and the night are past.
+      expect(built.body).toContain('Delta Show');
+      expect(built.body).not.toContain('Charlie Run');
+      expect(built.body).toContain('Bravo Night');
+      expect(built.body).toContain('Alpha Fair');
+    } finally {
+      delete (globalThis as { __SO_BUILD_DAY__?: string }).__SO_BUILD_DAY__;
+    }
+  });
+
+  it('keeps a search to the day it is, as midnight passes', async () => {
+    const { page, problems } = await open(new Date(2026, 4, 2, 23, 59, 0));
+    try {
+      await page.clock.runFor(50);
+      const search = page.getByRole('search', { name: 'Browse Events' }).getByRole('searchbox', { name: 'Search' });
+      await search.fill('bravo');
+      await page.clock.runFor(1000);
+      // Bravo Night is the second's own: not past yet.
+      await expect.poll(() => page.evaluate(PAST)).toEqual([]);
+      await page.clock.runFor(120_000);
+      await expect.poll(() => page.evaluate(PAST)).toEqual(['Bravo Night']);
       expect(problems).toEqual([]);
     } finally {
       await page.close();

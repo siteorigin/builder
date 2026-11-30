@@ -451,6 +451,15 @@ describe('what keeps a page’s scripts', () => {
     const upcoming = structuredClone(s);
     (upcoming.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'c_team', where: [{ field: 'publishedAt', op: 'gte', value: 'today' }] }, fields: { name: 'title' } } } as unknown as InstanceNode['listSources'];
     expect(blocked(upcoming)).toMatchObject({ blocker: 'today', name: 'Team' });
+    // A text that reads "today" is that text: the list is fixed when the site is generated.
+    const events = run(s, { type: 'collection.create', collectionId: 'events', kind: 'structured', hasBody: false, pages: { detail: false, archive: false }, fields: { when: { type: 'date', label: 'Date' } } } as EditOperation);
+    const source = (field: string) => {
+      const copy = structuredClone(events);
+      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'events', where: [{ field, op: 'eq', value: 'today' }] }, fields: { name: 'title' } } } as unknown as InstanceNode['listSources'];
+      return copy;
+    };
+    expect(blocked(source('title'))).toBeNull();
+    expect(blocked(source('field.when'))).toMatchObject({ blocker: 'today', name: 'Team' });
   });
 
   it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {

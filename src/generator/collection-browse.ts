@@ -574,6 +574,9 @@ export function browse(entries, controls, criteria, locale) {
  *   given the entries that match (none until a control is used and they have loaded) and, while more match than it
  *   shows, the button that shows more, to place where the design's page links would be.
  *
+ * \`only\`, when given, keeps what the controls find to the entries of the index at those places (\`i\`): a listing
+ * picked on the visitor's date gives those it lists that day (see generator/today.ts), whatever day they loaded on.
+ *
  * \`frame\`, when given, places the controls: it is given them to show. The controls work once the page's script runs
  * (until then they are disabled, and on a page whose scripts never run they are left out, as site search is);
  * printed, they are left out.
@@ -588,7 +591,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	import { rememberSearch } from './search-history.js';
 	import { fill, visitorText, visitorTextLang } from './visitor-text.js';
 
-	let { controls, load, size = 10, name = '', results, children, content, frame, address } = $props();
+	let { controls, load, size = 10, name = '', results, children, content, frame, address, only } = $props();
 	const uid = $props.id();
 	const text = visitorText();
 	const textLang = visitorTextLang();
@@ -623,7 +626,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	// A number filter whose minimum is above its maximum is a mistake to point out, not a search that found nothing.
 	const reversed = $derived(controls.filters.filter((f) => f.kind === 'range' && above(bound(min[f.key]), bound(max[f.key]))));
 	// While one is, nothing is listed, whether or not the entries have loaded.
-	const found = $derived(!active ? null : reversed.length ? [] : entries ? browse(entries, controls, criteria, locale) : null);
+	const found = $derived(!active ? null : reversed.length ? [] : entries ? browse(only ? entries.filter((e) => only.includes(e.i)) : entries, controls, criteria, locale) : null);
 	const sorts = $derived(sortChoices(controls, text(), fill));
 	// A range is often reversed only until its number is typed in full, so it is pointed out once the typing pauses.
 	const pointed = $derived(reversed.filter((f) => f.key !== typing));
