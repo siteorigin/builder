@@ -15,7 +15,8 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms, hasArchiveLayout } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { collectionKind, hasArchivePages } from '@shared/collections';
+import { collectionKind, hasArchivePages, isDraftEntry } from '@shared/collections';
+import { siteLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
@@ -197,13 +198,32 @@ function controlValue(ctx: EntryReadContext, key: string, kind: BrowseFilterKind
     return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && !!own(terms, id)))] : [];
   }
   const raw = entryFieldValue(ctx, key, 'raw');
-  if (kind === 'choice') return typeof raw === 'string' ? [raw] : [];
+  if (kind === 'choice') {
+    // A choice holds one option (an empty one too, when the field offers it); a reference names one entry, or a list of
+    // them, and none as '' or [].
+    const reference = own(ctx.collection.settings.fields, key.slice(6))?.type === 'reference';
+    if (Array.isArray(raw)) return [...new Set(raw.filter((v): v is string => typeof v === 'string' && v !== ''))];
+    return typeof raw === 'string' && !(reference && raw === '') ? [raw] : [];
+  }
   if (kind === 'yesno') return raw === true;
   if (kind === 'range' || kind === 'number') return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
   return typeof raw === 'string' ? raw : '';
 }
 
-/** The labels of a choice control's options, by value. */
+/** How the site's language sorts text: the runtime's own way for a tag the site accepts that it does not know (zh-yue). */
+function siteCollator(language: string): Intl.Collator {
+  try {
+    return new Intl.Collator(language);
+  } catch {
+    return new Intl.Collator();
+  }
+}
+
+/**
+ * The labels of a choice control's options, by value: a grouping's terms, a choice field's options, or the entries a
+ * reference field can name, each by its title, in the order of their titles as the site's language sorts them. A
+ * draft, or an entry with no title, is none: the website shows neither.
+ */
 function choiceOptions(state: ProjectState, collectionId: string, key: string): Array<{ value: string; label: string }> {
   const settings = state.collections[collectionId].settings;
   if (key.startsWith('terms.')) {
@@ -211,6 +231,13 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
     return Object.keys(terms).map((id) => ({ value: id, label: typeof terms[id]?.label === 'string' && terms[id].label.trim() ? terms[id].label.trim() : id }));
   }
   const f = own(settings.fields, key.slice(6));
+  if (f?.type === 'reference') {
+    // Read from the collection itself, not its pages: a data-only collection's records are named too.
+    const entries = Object.values(own(state.collections, f.collection)?.entries ?? {});
+    const options = entries.flatMap((e) => (e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : []));
+    const collator = siteCollator(siteLanguage(state.site));
+    return options.sort((a, b) => collator.compare(a.label, b.label) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+  }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];
   return options.filter((o) => typeof o?.value === 'string').map((o) => ({ value: o.value, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : o.value }));
 }
@@ -252,10 +279,11 @@ export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls 
 
 /**
  * How the matching code reads each entry of a collection for a set of controls: the value each control reads and, while
- * visitors can search, the words a search finds it by (its title and excerpt, and the labels of its categories and of
- * the options its choice filters show: nothing the site does not show of it).
+ * visitors can search, the words a search finds it by (its title and excerpt, the labels of its categories, the facts
+ * its card shows when `cards` says the ready-made cards list it, and the labels of the options its choice filters
+ * show: nothing the site does not show of it).
  */
-function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[] } {
+function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls, cards = false): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[]; facts: RecordFact[] } {
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const keys = [...new Set([...controls.filters.map((f) => f.key), ...controls.sorts.map((s) => s.key)])];
   const kinds = new Map<string, BrowseFilterKind | BrowseSortKind>([...controls.sorts.map((s) => [s.key, s.kind] as const), ...controls.filters.map((f) => [f.key, f.kind] as const)]);
@@ -266,13 +294,15 @@ function matchReader(state: ProjectState, collection: Collection, controls: Brow
     const categories = Array.isArray(entry.terms?.categories) ? entry.terms.categories.filter((t) => terms.has(t)) : [];
     const values: BrowseMatch['values'] = {};
     for (const key of keys) values[key] = controlValue(ctx, key, kinds.get(key)!);
-    const out: BrowseMatch & { row: typeof row; categories: string[] } = { id: entry.id, values, row, categories };
+    const facts = cards ? recordFacts(state, collection, entry) : [];
+    const out: BrowseMatch & { row: typeof row; categories: string[]; facts: RecordFact[] } = { id: entry.id, values, row, categories, facts };
     if (controls.search && !entrySearchHidden(entry)) {
       const labels = choices.flatMap((f) => {
         const v = values[f.key];
         return Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label) : [];
       });
-      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
+      // A fact's value, never its label, which every card shows over it.
+      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...facts.map((f) => f.value), ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
     }
     return out;
   };
@@ -289,7 +319,8 @@ const matchOnly = ({ id, text, values }: BrowseMatch): BrowseMatch => (text === 
 export function buildBrowseIndex(state: ProjectState, collectionId: string): BrowseEntry[] {
   const collection = state.collections[collectionId];
   const settings = collection.settings;
-  const read = matchReader(state, collection, browseControls(state, collectionId));
+  // The ready-made cards show a record's facts, so a search finds it by them (#2228).
+  const read = matchReader(state, collection, browseControls(state, collectionId), true);
   const archives = new Map(
     siteArchives(state)
       .filter((p) => p.collectionId === collectionId && p.term?.taxonomy === 'categories' && p.page === 1)
@@ -307,7 +338,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       excerpt: row.excerpt,
       // A record's card shows its facts where an article's shows its date and author (#1857).
       ...(records ? { date: '', dateLabel: '', byline: '' } : { date: row.date, dateLabel: row.dateLabel, byline: row.byline }),
-      facts: recordFacts(state, collection, entry),
+      facts: m.facts,
       image: row.image?.assetId ? resolveImage(row.image, { state }) : null,
       categories: m.categories.map((t) => ({ label: terms.get(t)!, route: archives.get(t) ?? null })),
       values: m.values,

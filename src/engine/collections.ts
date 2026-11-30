@@ -644,7 +644,7 @@ function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionB
   // A field it has by its label; any other name as given.
   const label = (k: string) => (entryFieldSchema({ settings }, k) ? `“${entryFieldLabel({ settings }, k)}”` : `"${k.slice(0, 80)}"`);
   for (const k of input.filters ?? [])
-    if (!browseFilterKind(settings, k)) fail(`Visitors can filter ${name} by one of its groupings (terms.<ID>) or by a choice, yes/no or number field (field.<name>), and ${label(k)} is none of those.`);
+    if (!browseFilterKind(settings, k)) fail(`Visitors can filter ${name} by one of its groupings (terms.<ID>) or by a choice, reference, yes/no or number field (field.<name>), and ${label(k)} is none of those.`);
   for (const k of input.sort ?? [])
     if (!browseSortKind(settings, k)) fail(`Visitors can sort ${name} by title, publishedAt, or a text, number or date field (field.<name>), and ${label(k)} is none of those.`);
   return storedBrowse({ ...settings, browse: input });
