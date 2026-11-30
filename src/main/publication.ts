@@ -299,16 +299,26 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
   await fs.writeFile(path, `${JSON.stringify({ ...pkg, scripts: rest }, null, indent)}\n`.replace(/\n/g, text!.includes('\r\n') ? '\r\n' : '\n'));
 }
 
+/** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
+const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published']);
+
 /**
- * Whether `rel` is a copy of a canonical document that is no document itself (`siteorigin/brief (1).json`, a page's
- * document under another name), which may still say what a draft did. Other files of the author's own under
- * siteorigin/ (data a component imports) stay.
+ * Whether `rel` in the staged copy `dir` is a copy of a canonical document that is no document itself, which may still
+ * say what a draft or the brief did: any other file in the documents' own folders (pages/, components/, collections/,
+ * sources/), or a file at the top of siteorigin/ named after a document (`Copy of brief.json`, `site (1).json`) that
+ * reads as one, with its schema version. Other files of the author's own there (data a component imports) stay.
  */
-function strayDocumentCopy(rel: string): boolean {
+async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   const parts = rel.split('/');
   if (parts[0] !== 'siteorigin' || snapshotPlace(rel).kind === 'tree') return false;
-  if (parts.length === 2) return /^(?:site|tokens|assets|theme-lock|brief|tasks|published)\b/i.test(parts[1]);
-  return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
+  if (parts.length > 2) return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
+  if (!parts[1].toLowerCase().split(/[^a-z0-9]+/).some((w) => DOCUMENT_WORDS.has(w))) return false;
+  try {
+    const doc: unknown = JSON.parse((await readIfExists(join(dir, rel))) ?? '');
+    return !!doc && typeof doc === 'object' && Object.hasOwn(doc, 'schemaVersion');
+  } catch {
+    return false;
+  }
 }
 
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
@@ -370,7 +380,7 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
-  for (const rel of await stagedFiles(dir)) if (strayDocumentCopy(rel)) await fs.rm(join(dir, rel), { force: true });
+  for (const rel of await stagedFiles(dir)) if (await strayDocumentCopy(dir, rel)) await fs.rm(join(dir, rel), { force: true });
   return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
 }
 
