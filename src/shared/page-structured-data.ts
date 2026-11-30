@@ -39,7 +39,7 @@ export const STRUCTURED_FACTS: Record<PageStructuredData['type'], readonly Struc
   ContactPage: [],
   Service: ['serviceType', 'areaServed'],
   Product: ['price', 'currency', 'availability', 'offerUrl'],
-  Event: ['startDate', 'endDate', 'venue', 'address']
+  Event: ['startDate', 'endDate', 'venue', 'address', 'price', 'currency', 'availability', 'offerUrl']
 };
 export const STRUCTURED_FACT_NAMES: readonly StructuredFact[] = Object.values(STRUCTURED_FACTS).flat();
 

@@ -47,7 +47,7 @@ export const ENTRY_TYPE_FACTS: Record<EntryStructuredType, readonly EntryStructu
   WebPage: [],
   Product: ['price', 'availability', 'offerUrl'],
   Service: ['serviceType', 'areaServed'],
-  Event: ['startDate', 'endDate', 'venue', 'address'],
+  Event: ['startDate', 'endDate', 'venue', 'address', 'price', 'availability', 'offerUrl'],
   Person: ['jobTitle'],
   Course: ['courseCode', 'price', 'availability', 'offerUrl'],
   LocalBusiness: ['address', 'telephone']
@@ -66,7 +66,7 @@ export const PUBLISHER_ROLES: Partial<Record<EntryStructuredType, 'seller' | 'pr
 };
 
 /** The types whose facts include an offer's price, which is in the collection's one currency. */
-export const PRICED_TYPES: ReadonlySet<EntryStructuredType> = new Set(['Product', 'Course']);
+export const PRICED_TYPES: ReadonlySet<EntryStructuredType> = new Set(['Product', 'Course', 'Event']);
 
 export const ENTRY_FACT_LABELS: Record<EntryStructuredFact, string> = {
   price: 'Price',
@@ -339,12 +339,12 @@ export function inspectEntryStructuredData(site: EntrySite, settings: Collection
   }
   // A product is no product to compare without its currency, which is said at once, beside a price still to come; a
   // course is still a course without its price, so its currency is asked for once it has one.
-  if (type === 'Product' || (type === 'Course' && facts.price)) {
+  if (type === 'Product' || ((type === 'Course' || type === 'Event') && facts.price)) {
     const c = checkCurrency(typeof sd?.currency === 'string' ? sd.currency : '');
     if (c.ok && c.value) facts.currency = c.value;
     else issues.push({ fact: 'currency', message: 'Choose the currency its prices are in.', blocking: type === 'Product', collection: true });
   }
-  if (type === 'Course' && !facts.currency) delete facts.price;
+  if ((type === 'Course' || type === 'Event') && !facts.currency) delete facts.price;
   for (const need of NEEDED[type] ?? []) {
     if (need.facts.some((f) => facts[f])) continue;
     const fromNothing = need.facts.every((f) => unmapped.has(f));

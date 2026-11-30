@@ -335,6 +335,8 @@ function FactField(props: FactProps & { required?: boolean; hint?: ReactNode }) 
 function PriceGroup(
   props: Omit<FactProps, 'fact' | 'saved'> & {
     currency?: string;
+    /** Whether the price may be left out (an event's tickets). */
+    optional?: boolean;
     savedPrice?: string;
     savedCurrency?: string;
   }
@@ -351,10 +353,10 @@ function PriceGroup(
         label={
           <>
             Price
-            <RequiredMark />
+            {!props.optional && <RequiredMark />}
           </>
         }
-        hint={`${code ? `${currencyName(code)}. ` : ''}The amount on its own, such as 129.50, or 0 when it is free.`}
+        hint={`${code ? `${currencyName(code)}. ` : ''}The amount on its own, such as 129.50, or 0 when it is free.${props.optional && !code && typeof stored.price === 'string' && stored.price ? ' Choose its currency, or the price is left out.' : ''}`}
         error={amount.error || undefined}
       >
         <div className="sd-row sd-price">
@@ -534,8 +536,8 @@ function offsetWords(o: string): string {
 }
 
 /** An event's when and where: its start and end, the time zone their times are in, and its location. */
-function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: StructuredInspection }) {
-  const { stored, set, found } = props;
+function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: StructuredInspection; availabilityField: ReactNode; savedProblem: (fact: StructuredFact) => string | undefined }) {
+  const { stored, set, found, availabilityField, savedProblem } = props;
   const problem = (fact: StructuredFact) => found.issues.find((i) => i.field === fact && !i.blocking)?.message;
   const start = problem('startDate') ? null : eventParts(found.facts.startDate ?? '');
   const end = problem('endDate') ? null : eventParts(found.facts.endDate ?? '');
@@ -613,6 +615,15 @@ function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: Structu
           {address.control}
         </Field>
       </div>
+      <div className="sd-group" role="group" aria-labelledby="page-structured-tickets">
+        <div className="sd-group-head" id="page-structured-tickets">
+          Tickets
+        </div>
+        <p className="field-hint sd-group-hint">Optional. Search engines show a ticketed event’s price and where to book.</p>
+        <PriceGroup key="Event:price" {...props} currency={found.facts.currency} optional savedPrice={savedProblem('price')} savedCurrency={savedProblem('currency')} />
+        {availabilityField}
+        <FactField key="Event:offerUrl" {...props} fact="offerUrl" saved={savedProblem('offerUrl')} />
+      </div>
     </div>
   );
 }
@@ -671,6 +682,34 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
     const r = await commitOps(u.operations, u.label);
     if (r?.ok) toast(`Changed to ${PAGE_STRUCTURED_TYPE_LABELS[next]}. Removed the ${details}.`, 'info', undoAction(r));
   };
+
+  const availabilityField = (
+    <Field
+      label="Availability"
+      hint="Whether people can buy it now."
+      error={
+        badAvailability && (
+          <>
+            <bdi>“{factText(stored.availability)}”</bdi> isn’t an availability. Choose one, or Not stated.
+          </>
+        )
+      }
+    >
+      <select id="page-structured-availability" className="select" value={availability} onChange={(e) => !e.target.value.startsWith(':') && set({ availability: e.target.value as ProductAvailability | '' }, 'Change availability')}>
+        {badAvailability && (
+          <option value=":saved" disabled>
+            {factText(stored.availability)}
+          </option>
+        )}
+        <option value="">Not stated</option>
+        {PRODUCT_AVAILABILITY.map((a) => (
+          <option key={a} value={a}>
+            {PRODUCT_AVAILABILITY_LABELS[a]}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
 
   const { add, fix } = needs(stored, found.issues);
   // Saved details the website leaves out while the rest are included.
@@ -769,35 +808,11 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
       {type === 'Product' && (
         <>
           <PriceGroup key="Product:price" {...common} currency={found.facts.currency} savedPrice={savedProblem('price')} savedCurrency={savedProblem('currency')} />
-          <Field
-            label="Availability"
-            hint="Whether people can buy it now."
-            error={
-              badAvailability && (
-                <>
-                  <bdi>“{factText(stored.availability)}”</bdi> isn’t an availability. Choose one, or Not stated.
-                </>
-              )
-            }
-          >
-            <select id="page-structured-availability" className="select" value={availability} onChange={(e) => !e.target.value.startsWith(':') && set({ availability: e.target.value as ProductAvailability | '' }, 'Change availability')}>
-              {badAvailability && (
-                <option value=":saved" disabled>
-                  {factText(stored.availability)}
-                </option>
-              )}
-              <option value="">Not stated</option>
-              {PRODUCT_AVAILABILITY.map((a) => (
-                <option key={a} value={a}>
-                  {PRODUCT_AVAILABILITY_LABELS[a]}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {availabilityField}
           <FactField key="Product:offerUrl" {...common} fact="offerUrl" saved={savedProblem('offerUrl')} />
         </>
       )}
-      {type === 'Event' && <EventFields key="Event" {...common} found={found} />}
+      {type === 'Event' && <EventFields key="Event" {...common} found={found} availabilityField={availabilityField} savedProblem={savedProblem} />}
     </div>
   );
 }

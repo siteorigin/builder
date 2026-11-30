@@ -130,6 +130,8 @@ describe('the sections of a graph', () => {
     const { state } = seoSite();
     const event = at(sections(typed(state, { type: 'Event', startDate: '2027-05-14T19:30+02:00', endDate: '2027-05-15', venue: 'The Boathouse', address: '2 River Road' })), 'Event');
     expect(event.statement).toBe('The page is about the event “Services”.');
+    const ticketed = rows(at(sections(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Hall', price: '25', currency: 'ZAR', availability: 'InStock', offerUrl: 'https://example.com/t' })), 'Event'));
+    expect(ticketed).toMatchObject({ Price: '25 ZAR', Availability: 'In stock', 'Offer address': 'https://example.com/t' });
     const bare = rows(at(sections(typed(state, { type: 'Event', startDate: '2027-05-14', address: '2 River Road' })), 'Event'));
     expect(bare).toMatchObject({ 'Venue address': '2 River Road' });
     expect(bare).not.toHaveProperty('Venue');

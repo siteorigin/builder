@@ -296,6 +296,28 @@ describe('what an entry’s page is about', () => {
       graphOf(run(s, { type: 'entry.create', collectionId: 'events', entryId: 'en_fair', title: 'Craft fair', draft: false, publishedAt: '2027-01-05', values } as EditOperation), 'events', 'en_fair')['@graph'].find((n) => n['@type'] === 'Event');
     expect(event({ starts: '2027-06-02', ends: '2027-06-01', venue: 'Mill Hall' })).toBeUndefined();
     expect(event({ starts: '2027-06-01', ends: '2027-06-02', venue: 'Mill Hall' })).toMatchObject({ startDate: '2027-06-01', endDate: '2027-06-02', location: { '@type': 'Place', name: 'Mill Hall' } });
+    expect(event({ starts: '2027-06-01', ends: '2027-06-02', venue: 'Mill Hall' })).not.toHaveProperty('offers');
+  });
+
+  it('offers an event’s tickets from its price, availability and booking address', () => {
+    const tickets = (structuredData: Record<string, unknown>) =>
+      run(seoSite().state, {
+        type: 'collection.create',
+        collectionId: 'events',
+        kind: 'structured',
+        route: '/events/',
+        fields: { starts: { type: 'date', label: 'Starts' }, venue: { type: 'string', label: 'Venue' }, cost: { type: 'number', label: 'Cost' }, status: { type: 'string', label: 'Status' }, book: { type: 'link', label: 'Book' } },
+        structuredData
+      } as EditOperation);
+    const fields = { Event: { startDate: 'starts', venue: 'venue', price: 'cost', availability: 'status', offerUrl: 'book' } };
+    const event = (s: ProjectState, values: Record<string, unknown>) =>
+      graphOf(run(s, { type: 'entry.create', collectionId: 'events', entryId: 'en_gig', title: 'Gig', draft: false, publishedAt: '2027-01-05', values } as EditOperation), 'events', 'en_gig')['@graph'].find((n) => n['@type'] === 'Event');
+    const values = { starts: '2027-06-01', venue: 'Mill Hall', cost: 20, status: 'PreOrder', book: 'https://example.com/book' };
+    expect(event(tickets({ type: 'Event', currency: 'EUR', fields }), values)?.offers).toEqual({ '@type': 'Offer', price: '20', priceCurrency: 'EUR', availability: 'https://schema.org/PreOrder', url: 'https://example.com/book' });
+    // No currency: the price is left out, the booking address stays.
+    expect(event(tickets({ type: 'Event', fields }), values)?.offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/PreOrder', url: 'https://example.com/book' });
+    expect(event(tickets({ type: 'Event', fields }), { starts: '2027-06-01', venue: 'Mill Hall', status: 'SoldOut' })?.offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
+    expect(event(tickets({ type: 'Event', currency: 'EUR', fields }), { starts: '2027-06-01', venue: 'Mill Hall', cost: 0 })?.offers).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'EUR' });
   });
 
   it('refuses a fact read from a field that is not there or can’t state it', () => {
