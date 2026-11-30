@@ -2300,7 +2300,7 @@ export interface BuilderApi {
     /** The accounts the saved token for `provider` reaches, every one of them, and their sites. */
     hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
     /** Make a site named `name` in account `accountId` at `provider`; no project's target until one chooses it. */
-    hostingCreateSite(provider: HostingProviderId, accountId: string, name: string): Promise<HostingSiteResult>;
+    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string): Promise<HostingSiteResult>;
     /** The open project's deployment target and its last receipt, or null when it has none here. */
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, or none (null). */

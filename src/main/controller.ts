@@ -57,6 +57,7 @@ import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialE
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
 import { HostingError, type HostingProviders } from './hosting/provider';
+import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
 import {
@@ -7720,7 +7721,7 @@ export class Controller {
   // -------------------------------------------------------------------------
 
   /** The providers' adapters (main/hosting/provider.ts), as each provider's lands; tests give fakes. */
-  hostingProviders: HostingProviders = { vercel: createVercelAdapter() };
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter() };
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
@@ -7841,14 +7842,18 @@ export class Controller {
     }
   }
 
-  /** Make a site named `name` in account `accountId` at `provider`. It becomes no project's target until one chooses it. */
+  /**
+   * Make a site named `name` in account `accountId` at `provider`, or with no name (empty or left out), one the provider
+   * names itself. It becomes no project's target until one chooses it.
+   */
   async hostingCreateSite(provider: unknown, accountId: unknown, name: unknown): Promise<HostingSiteResult> {
     const access = await this.hostingAccess(provider);
     if ('ok' in access) return access;
     const siteName = typeof name === 'string' ? name.trim() : '';
-    if (!opaqueOk(accountId) || !opaqueOk(siteName) || siteName.length > 100) return { ok: false, code: 'invalid', message: 'Give the site a name of up to 100 characters, on one line.' };
+    if (!opaqueOk(accountId) || (name !== undefined && typeof name !== 'string') || (siteName !== '' && !opaqueOk(siteName)) || siteName.length > 100)
+      return { ok: false, code: 'invalid', message: 'Give the site a name of up to 100 characters, on one line.' };
     try {
-      const site = this.shownSite(await access.adapter.createSite(access.token, { accountId, name: siteName }), [access.token]);
+      const site = this.shownSite(await access.adapter.createSite(access.token, siteName ? { accountId, name: siteName } : { accountId }), [access.token]);
       if (!site) return { ok: false, code: 'failed', message: 'The host made the site, but its reply could not be read. Choose it from the host’s sites.' };
       return { ok: true, site };
     } catch (e) {
