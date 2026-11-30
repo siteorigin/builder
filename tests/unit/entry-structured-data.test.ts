@@ -276,6 +276,9 @@ describe('what an entry’s page is about', () => {
     const product = run(mixed, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: 'Product' } as EditOperation);
     expect(entityOf(product, 'product')).toMatchObject({ offers: { seller: { '@id': `${ROOT}#organization` } } });
     expect(entityOf(run(product, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: null } as EditOperation), 'creativework')).toBeDefined();
+    // And one work among products is a creative work by its own choice.
+    const own = run(products({ type: 'Product' }), { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: 'CreativeWork' } as EditOperation);
+    expect(entities(own)).toEqual([expect.objectContaining({ '@type': 'CreativeWork', name: 'Large serving bowl' })]);
   });
 
   it('keeps an event out until it says when and where it is, and one that ends before it starts', () => {
