@@ -8,7 +8,7 @@
 import type { Collection, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, ProjectState, PropSchema } from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { asType } from '@shared/collection-rows';
-import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldValue, entryValuePresent, isEntryDateField, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
 import { isDraftEntry, siteEntries } from './index';
 import { collectionHasBody } from '@shared/collections';
 import { derived } from './cache';
@@ -161,7 +161,7 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
       const ref = conditionRef(c);
       if (readsRow(ref)) continue;
       if (ref && isEntryBinding(ref)) {
-        const holds = conditionHolds(c as Parameters<typeof conditionHolds>[0], entryFieldValue(read, ref.$entry, 'raw'), entryValuePresent);
+        const holds = conditionHolds(c as Parameters<typeof conditionHolds>[0], entryFieldValue(read, ref.$entry, 'raw'), (v) => entryFieldPresent(read, ref.$entry, v));
         if (key === 'when' ? !holds : holds) hidden.add(node.id);
       }
       delete r[key];

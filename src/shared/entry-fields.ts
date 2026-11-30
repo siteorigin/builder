@@ -492,6 +492,17 @@ export function entryValuePresent(v: unknown): boolean {
 }
 
 /**
+ * Whether an entry holds `field`, whose raw value (entryFieldValue's) is `v`: as entryValuePresent judges it, except
+ * that a zero the entry gives a number field is a value like any other (no seats left, a free event; #2227). A field
+ * left at its default of zero holds nothing, so a record never filled in shows no "0".
+ */
+export function entryFieldPresent(ctx: Pick<EntryReadContext, 'collection' | 'entry'>, field: string, v: unknown): boolean {
+  if (v !== 0 || typeof field !== 'string' || !field.startsWith('field.')) return entryValuePresent(v);
+  const name = field.slice(6);
+  return own(ctx.collection.settings?.fields, name)?.type === 'number' && own(ctx.entry.values, name) === 0;
+}
+
+/**
  * Why a choice field cannot fill a placed section's choice: an option the section does not offer, which every entry
  * choosing it would show as the section's fallback. Null when it fits (or either is not a choice).
  */
