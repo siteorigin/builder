@@ -112,10 +112,12 @@ describe('exporting the website into its earlier export folder', () => {
     writeFileSync(join(site, 'CNAME'), 'bookshop.example\n');
     const before = filesIn(site);
 
-    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_winter01', draft: true }] })).ok).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_winter01', draft: true }, { type: 'page.create', pageId: 'pg_spring01', title: 'Spring sale' }] })).ok).toBe(true);
     env.pick = async () => site;
     const r = await c.exportStatic('folder');
     expect(r, r.message).toMatchObject({ ok: true, path: site });
+    const spring = filesIn(site).find((f) => f.includes('spring'))!;
+    expect(spring).toBeTruthy();
     expect(r.message).toMatch(/^Updated the website folder with /);
     // Nothing nested, nothing beside it.
     expect(existsSync(join(site, 'bookshop-site'))).toBe(false);
@@ -125,7 +127,7 @@ describe('exporting the website into its earlier export folder', () => {
     expect(existsSync(dirname(join(site, winter)))).toBe(false);
     expect(readFileSync(join(site, '.git/HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
     expect(readFileSync(join(site, 'CNAME'), 'utf8')).toBe('bookshop.example\n');
-    expect(after).toEqual(before.filter((f) => f !== winter));
+    expect(after).toEqual([...before.filter((f) => f !== winter), spring].sort());
     // No temporary file of the update is left behind.
     expect(after.filter((f) => f.includes('siteorigin-tmp'))).toEqual([]);
 

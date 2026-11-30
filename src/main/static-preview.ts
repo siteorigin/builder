@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createReadStream, existsSync, lstatSync, promises as fs, type BigIntStats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import { extname, isAbsolute, join, normalize, relative } from 'node:path';
+import { extname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
@@ -80,6 +80,8 @@ export class StaticPreviews {
           const real = await fs.realpath(normalize(join(root, path)));
           const rel = relative(realRoot, real);
           if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('denied');
+          // Nor through a link that leads into it.
+          if (rel.split(sep).some((part) => part.toLowerCase() === '.git')) throw new Error('denied');
           return real;
         };
         let real = await contained(p);

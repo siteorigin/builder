@@ -4,7 +4,7 @@ import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrat
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@engine/sample-content';
-import { applySiteFolderUpdate, enclosingSiteFolder, exportFolderName, hashSiteFiles, keptSiteFilesNote, planSiteFolderUpdate, recordSiteFolder, recordedFolder, recordedSiteFolder } from './site-folder-update';
+import { SiteFolderChanged, applySiteFolderUpdate, enclosingSiteFolder, exportFolderName, folderIdentity, hashSiteFiles, keptSiteFilesNote, namesList, planSiteFolderUpdate, prepareSiteFolderUpdate, recordSiteFolder, recordedFolder, recordedSiteFolder } from './site-folder-update';
 import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
@@ -7047,11 +7047,17 @@ export class Controller {
       if (recorded?.projectId === s.state.manifest.projectId) return picked;
       if (recorded) return { refused: `“${basename(picked)}” holds the website of another project. Choose the folder that holds it to export beside it, or another folder.` };
       const around = await enclosingSiteFolder(userData, picked);
-      if (around) return { refused: `“${basename(picked)}” is inside the website folder “${basename(around)}”. Choose “${basename(around)}” itself to update it, or a folder outside it.` };
+      if (around)
+        return {
+          refused:
+            around.record.projectId === s.state.manifest.projectId
+              ? `“${basename(picked)}” is inside the website folder “${basename(around.root)}” (${around.root}). Choose “${basename(around.root)}” itself to update it, or a folder outside it.`
+              : `“${basename(picked)}” is inside “${basename(around.root)}” (${around.root}), which holds the website of another project. Choose a folder outside it.`
+        };
       // Named like an earlier export this computer has no record of (exported elsewhere, or moved here): nothing in it
       // can be told apart from the author's own files, so it is never written into, and nothing is nested inside it.
       if (exportFolderName(basename(picked), base))
-        return { refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Builder has no record of exporting it here, so it can’t update it. Choose the folder that holds it to export a new copy beside it, or delete it and export again.` };
+        return { refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Builder has no record of exporting it, so it can’t tell its files from yours and won’t update it. Choose the folder that holds it to export a new copy beside it.` };
     }
     return uniqueChild(picked, base);
   }
@@ -7105,7 +7111,7 @@ export class Controller {
     }
   }
 
-  /** The website folders being updated now (#2300), so two exports never update one at once. */
+  /** The website folders being updated now (#2300), by identity, so two exports never update one at once. */
   private updatingFolders = new Set<string>();
 
   /**
@@ -7114,39 +7120,49 @@ export class Controller {
    * since, where the website puts a file stops it with nothing changed. Like `publish`, it checks the project is still
    * this app's and the export not called off just before the first change, and is past calling off from there.
    */
-  private async publishUpdate(s: ProjectSession, from: string, dest: string, next: ReadonlyMap<string, string>, job?: SiteExportJob): Promise<{ problem: string | null; kept: string[] }> {
+  private async publishUpdate(s: ProjectSession, from: string, dest: string, next: ReadonlyMap<string, string>, job?: SiteExportJob): Promise<{ problem: string | null; kept: string[]; unrecorded?: true }> {
     const refused = (problem: string) => ({ problem, kept: [] });
-    const root = await fs.realpath(dest).catch(() => dest);
-    if (this.updatingFolders.has(root)) return refused(`${basename(dest)} is already being updated by another export. Export again once it has finished.`);
-    this.updatingFolders.add(root);
+    const name = basename(dest);
+    const id = await folderIdentity(dest);
+    if (!id) return refused('Choose a new folder; the export never overwrites an existing location.');
+    if (this.updatingFolders.has(id)) return refused(`${name} is already being updated by another export. Export again once it has finished.`);
+    this.updatingFolders.add(id);
+    const userData = app.getPath('userData');
+    const projectId = s.state.manifest.projectId;
+    let begun = false;
     try {
-      const userData = app.getPath('userData');
-      const projectId = s.state.manifest.projectId;
       const record = await recordedSiteFolder(userData, dest, projectId);
-      if (!record) return refused('Choose a new folder; the export never overwrites an existing location.');
+      if (!record || (await folderIdentity(dest)) !== id) return refused('Choose a new folder; the export never overwrites an existing location.');
       const plan = await planSiteFolderUpdate(dest, record, next);
-      if (plan.conflicts.length)
-        return refused(
-          `${basename(dest)} has ${plan.conflicts.length === 1 ? 'a file' : 'files'} that SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own: ${listNames(plan.conflicts.slice(0, 5))}${plan.conflicts.length > 5 ? ` and ${plan.conflicts.length - 5} more` : ''}. Move or delete ${plan.conflicts.length === 1 ? 'it' : 'them'}, then export again; nothing in the folder was changed.`
-        );
+      if (plan.conflicts.length) {
+        const one = plan.conflicts.length === 1;
+        return refused(`${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`);
+      }
+      // Recorded as pending before the last check, so nothing is awaited between it and the first change.
+      await prepareSiteFolderUpdate(userData, projectId, dest, id, record, next, plan);
       if (this.session !== s) return refused(EXPORT_CLOSED);
       if (!(await s.stillOwner())) return refused(s.readOnly?.reason ?? READ_ONLY);
       if (this.session !== s) return refused(EXPORT_CLOSED);
-      // The last moment it can be called off: nothing is awaited between this and the first change to the folder.
       if (job?.signal.aborted) return refused(this.calledOff(job.signal).message);
       job?.commit();
-      try {
-        await applySiteFolderUpdate(userData, projectId, from, dest, record, next, plan);
-      } catch (e) {
-        const changed = (e as { changedPath?: string }).changedPath;
-        if (changed) return refused(`${changed} in ${basename(dest)} changed while the export was updating the folder, so it was left as it is and the update stopped part way. Export again to finish it.`);
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return refused(`SiteOrigin Builder cannot write to ${dest}. Choose another location for the export.`);
-        throw e;
+      begun = true;
+      // The folder's earlier proof would serve the files as they change: it is no longer this export's.
+      for (const old of this.recentExports) {
+        if (old.path !== dest) continue;
+        if (old.previewUrl) this.previews.stop(old.previewUrl);
+        if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
       }
-      return { problem: null, kept: plan.kept };
+      const recorded = await applySiteFolderUpdate(userData, projectId, from, dest, id, record, next, plan);
+      return { problem: null, kept: plan.kept, ...(recorded ? {} : { unrecorded: true as const }) };
+    } catch (e) {
+      const partly = begun ? ' The update stopped part way: export again to finish it.' : ' Nothing in the folder was changed.';
+      if (e instanceof SiteFolderChanged) return refused(`${e.changedPath} in ${name} changed while the export was updating the folder, so it was left as it is.${partly}`);
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return refused(`SiteOrigin Builder cannot write to ${dest}.${partly}`);
+      if (code === 'ENOSPC') return refused(`There is not enough disk space to update ${dest}.${partly}`);
+      throw e;
     } finally {
-      this.updatingFolders.delete(root);
+      this.updatingFolders.delete(id);
     }
   }
 
@@ -8652,12 +8668,17 @@ export class Controller {
     // The files the host or crawlers read only at a root, listed while the built website is still in `out` (#2291).
     const rootFiles = node ? [] : rootOnlyFiles(out);
     // A website folder is remembered with the files it was given, so exporting into it again updates it (#2300).
-    const delivered = format === 'folder' && !opts.review ? await hashSiteFiles(out) : null;
-    const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered, job))() : null;
+    const delivered = format === 'folder' && !opts.review ? await hashSiteFiles(out, () => !!job?.signal.aborted) : null;
+    if ((off = calledOff())) return off;
+    // Only regular files can be told apart from the author's own once delivered: a build with links in it goes to a new folder.
+    if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
+    const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
+    const unremembered = `The website was exported, but SiteOrigin Builder couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
-    if (delivered && !updated) await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered).catch(() => warn(`The website was exported, but SiteOrigin Builder couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`));
+    if (updated?.unrecorded) warn(unremembered);
+    if (delivered && !updated) await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered.files).catch(() => warn(unremembered));
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
     if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live, snap.review?.shown), ...(node ? { nodeServer: true } : {}) };
     // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
