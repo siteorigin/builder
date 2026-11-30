@@ -121,11 +121,6 @@ export function seoText(value: unknown): string {
   return typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
 }
 
-/** How many characters text is, as a reader counts them (an emoji or an accented letter is one). */
-export function seoLength(value: string): number {
-  return [...value].length;
-}
-
 /** The most characters a canonical URL keeps. */
 export const CANONICAL_URL_MAX = 2000;
 

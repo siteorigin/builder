@@ -10,7 +10,8 @@
  */
 import type { EditorDestination } from '@shared/api';
 import type { EffectiveSeo, SeoFinding, SeoPillar } from '@shared/seo';
-import { checkCanonicalUrl, seoLength, seoText } from '@shared/seo';
+import { checkCanonicalUrl, seoText } from '@shared/seo';
+import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
@@ -33,11 +34,12 @@ import { bodyImageProblems } from './collections';
 import type { SeoAuditContext, SeoAuditRule } from './seo-audit';
 
 /**
- * The browser title lengths, in characters, that read well in search results: shorter says little about the page;
- * longer is cut short in most results.
+ * The browser title lengths, in Latin characters, that read well in search results: shorter says little about the
+ * page; longer is cut short in most results. A Chinese, Japanese or Korean character counts as two (serpLength), as it
+ * takes the room of two.
  */
 export const SEO_TITLE_RANGE = { min: 15, max: 60 } as const;
-/** The description lengths, in characters, search results show whole and that say enough to choose the page by. */
+/** The description lengths, in Latin characters (a full-width one counting as two), search results show whole and that say enough to choose the page by. */
 export const SEO_DESCRIPTION_RANGE = { min: 50, max: 160 } as const;
 
 /**
@@ -190,17 +192,20 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
             })
           );
         }
-        const length = seoLength(value);
-        if (length < range.min || length > range.max)
+        const length = serpLength(value);
+        const status = lengthStatus(range, length);
+        if (status !== 'good') {
+          const reads = rangeFor(range, length);
           out.push(
             finding('content', {
               severity: 'info',
               code: `${CODE}_LENGTH`,
-              message: `${named(state, d)} has a ${what} of ${length} characters; ${range.min} to ${range.max} reads best.`,
-              explanation: length > range.max ? `Search results cut a ${what} this long short.` : `A ${what} this short says little about the page in search results.`,
+              message: `${named(state, d)} has a ${what} of ${length.chars} characters; ${reads.min} to ${reads.max} reads best.`,
+              explanation: status === 'long' ? `Search results cut a ${what} this long short.` : `A ${what} this short says little about the page in search results.`,
               ...where
             })
           );
+        }
       }
       return out;
     }

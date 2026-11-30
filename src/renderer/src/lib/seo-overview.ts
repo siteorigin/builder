@@ -16,7 +16,8 @@
  * problem itself.
  */
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
-import { seoLength, seoText } from '@shared/seo';
+import { seoText } from '@shared/seo';
+import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { readableState } from '@engine/seo-audit';
@@ -106,9 +107,9 @@ const LEVEL_RANK: Record<SeoOverviewLevel, number> = { warning: 0, note: 1, ok: 
 /** A title's or description's words as search results show them, and how their length measures up. */
 export function seoTextStatus(value: string, field: 'title' | 'description'): Pick<SeoOverviewText, 'text' | 'chars' | 'status'> {
   const text = seoText(value);
-  const chars = seoLength(text);
+  const length = serpLength(text);
   const range = field === 'title' ? SEO_TITLE_RANGE : SEO_DESCRIPTION_RANGE;
-  return { text, chars, status: !chars ? 'missing' : chars < range.min ? 'short' : chars > range.max ? 'long' : 'good' };
+  return { text, chars: length.chars, status: !length.chars ? 'missing' : lengthStatus(range, length) };
 }
 
 function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImageStatus {

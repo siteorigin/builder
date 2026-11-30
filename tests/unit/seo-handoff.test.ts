@@ -107,6 +107,10 @@ describe('the request for a finding', () => {
     const asked = Object.fromEntries(entryFindings.map((f) => [f.code, findingHandoff(posted.state, f)]));
     expect(asked.SEO_TITLE_LENGTH).toEqual(post('Write a search title of 15 to 60 characters for the post “Spring”, in its Search & sharing settings'));
     expect(asked.SEO_DESCRIPTION_LENGTH).toEqual(post('Write a meta description of 50 to 160 characters for the post “Spring”, in its Search & sharing settings'));
+    // A Japanese title too long for a results line is asked for in its own characters, as the audit judges it (#2214).
+    const japanese = applyOperations(s, [{ type: 'page.update', pageId: about, seoTitle: '陶'.repeat(52) }]).state;
+    const long = runSeoAudit(japanese).find((f) => f.code === 'SEO_TITLE_LENGTH' && f.owner?.id === about)!;
+    expect(findingHandoff(japanese, long)).toEqual({ mode: 'edit', scope: 'page', pageId: about, text: 'Rewrite the search title of the “About” page in 8 to 30 characters' });
   });
 
   it('asks for a post’s skipped heading and generic link in its own text, and none for a synced post’s', () => {

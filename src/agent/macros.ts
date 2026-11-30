@@ -69,7 +69,7 @@ const DRAFT_DESCRIPTION = 'true keeps the page as a draft: editable and previewe
 const LANGUAGE_DESCRIPTION = 'Language code such as "fr", when not the site language. "" uses the site language. Omit to leave it.';
 const TRANSLATION_DESCRIPTION = 'Slug of the page this one translates, such as "about": links them, joining any versions it has. Each version needs its own language; a page without one uses the site language. "" unlinks. Omit to leave it.';
 
-const SEO_TITLE_DESCRIPTION = 'Search result title, about 50 to 60 characters. "" uses the page title.';
+const SEO_TITLE_DESCRIPTION = 'Search result title, about 50 to 60 characters, a Chinese, Japanese or Korean character counting as two. "" uses the page title.';
 const SOCIAL_IMAGE_DESCRIPTION = 'Link preview image assetId. "" uses the site\'s.';
 const NOINDEX_DESCRIPTION = 'true keeps the page out of search engines and AI answers.';
 const CANONICAL_DESCRIPTION = 'The original https:// address, when published elsewhere first. "" uses its own.';

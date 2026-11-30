@@ -104,6 +104,56 @@ export function textWidth(text: string, fontPx: number): number {
   return (units * fontPx) / 1000;
 }
 
+/** How long text is, as a reader counts it and as the room it takes. */
+export interface SerpLength {
+  /** Characters as a reader sees them: a letter with its accents, or a joined emoji, is one. */
+  chars: number;
+  /**
+   * The same, with each character set a full square wide (Chinese, Japanese, Korean, a full-width form or an emoji)
+   * counted as two: it takes about the room of two Latin letters, so a length range written for Latin text holds for it.
+   */
+  units: number;
+}
+
+/** Whether a character is set a full square wide. */
+function isWide(g: string): boolean {
+  if (PICTURE.test(g)) return true;
+  for (const ch of g) if (!ZERO.test(ch) && WIDE.test(ch)) return true;
+  return false;
+}
+
+/** How long text is (collapsed first, as a page's `<head>` reads), in characters and in Latin-letter units. */
+export function serpLength(value: string): SerpLength {
+  let chars = 0;
+  let units = 0;
+  for (const g of graphemes(seoText(value))) {
+    chars++;
+    units += isWide(g) ? 2 : 1;
+  }
+  return { chars, units };
+}
+
+/** A length range written in Latin letters, the way search guidance gives it ("15 to 60 characters"). */
+export interface LengthRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * A range written in Latin letters, in the characters of text of this make: a Japanese title's 15–60 is 8–30, as each
+ * of its characters takes the room of two. Text of mixed widths gets the range in proportion to its mix.
+ */
+export function rangeFor(range: LengthRange, length: SerpLength): LengthRange {
+  if (!length.units || length.units === length.chars) return { min: range.min, max: range.max };
+  // Multiplied before dividing, so a whole answer stays whole ("50 × 14 ÷ 25" is 28, where "50 × 0.56" is a hair over).
+  return { min: Math.ceil((range.min * length.chars) / length.units), max: Math.floor((range.max * length.chars) / length.units) };
+}
+
+/** Whether text of this length is shorter than `range` reads well, longer than results show whole, or in it. */
+export function lengthStatus(range: LengthRange, length: SerpLength): 'short' | 'long' | 'good' {
+  return length.units < range.min ? 'short' : length.units > range.max ? 'long' : 'good';
+}
+
 /** Text as a results page shows it: whole, or cut short with "…". */
 export interface SerpText {
   /** What shows: the text, or as much of it as fits followed by "…". Empty when there is no text. */

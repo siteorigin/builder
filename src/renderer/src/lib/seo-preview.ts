@@ -9,8 +9,8 @@
  * is published and its structured data read the whole website, so the editor works them out only while they show.
  */
 import type { AssetRecord, Collection, EntrySeo, PageSeo, ProjectState } from '@shared/types';
-import { seoLength, seoText, type SeoFinding, type SeoSubject } from '@shared/seo';
-import { serpAddress, serpSnippet, type SerpAddress, type SerpDevice, type SerpResult } from '@shared/serp';
+import { seoText, type SeoFinding, type SeoSubject } from '@shared/seo';
+import { lengthStatus, rangeFor, serpAddress, serpLength, serpSnippet, type SerpAddress, type SerpDevice, type SerpResult } from '@shared/serp';
 import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
 import { isArticleDate } from '@shared/articles';
@@ -207,7 +207,8 @@ export interface LengthMeter {
  */
 export function lengthMeter(kind: 'title' | 'description', preview: DocumentPreview): LengthMeter {
   const text = seoText(kind === 'title' ? preview.meta.title : preview.meta.description);
-  const chars = seoLength(text);
+  const length = serpLength(text);
+  const chars = length.chars;
   const range = kind === 'title' ? SEO_TITLE_RANGE : SEO_DESCRIPTION_RANGE;
   const own = preview.own[kind];
   const from = own ? '' : 'Default · ';
@@ -220,7 +221,11 @@ export function lengthMeter(kind: 'title' | 'description', preview: DocumentPrev
     const where = cutOn.length === 2 ? 'too long' : cutOn[0] === 'desktop' ? 'cut on desktop' : 'cut on phones';
     return { chars, fill, tone: 'cut', label: `${from}${count} · ${where}`, cutOn };
   }
-  if (chars < range.min) return { chars, fill, tone: 'short', label: `${from}${count} · aim for ${range.min}–${range.max}`, cutOn };
+  if (lengthStatus(range, length) === 'short') {
+    // The range in this text's own characters: a Japanese title's is 8–30, as each character takes the room of two.
+    const aim = rangeFor(range, length);
+    return { chars, fill, tone: 'short', label: `${from}${count} · aim for ${aim.min}–${aim.max}`, cutOn };
+  }
   return { chars, fill, tone: 'good', label: `${from}${count} · fits everywhere`, cutOn };
 }
 
