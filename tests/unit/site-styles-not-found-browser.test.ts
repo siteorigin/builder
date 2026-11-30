@@ -181,6 +181,24 @@ describe.skipIf(!browserInstalled)('Site styles’ Not-found page (#2174)', { ti
     expect(await cardLinks()).toHaveLength(3);
   });
 
+  it('#2211: shows the links as the page reads them in the language chosen', async () => {
+    let s = addPage(addPage(withTranslatedHome('ar'), 'pg_visit', 'Visit', '/visit/'), 'pg_arvisit', 'زورونا', '/ar/visit/', { language: 'ar' });
+    s.pages.pg_visit.translationGroup = 'tg_visit';
+    s.pages.pg_arvisit.translationGroup = 'tg_visit';
+    s = run(s, { type: 'site.update', notFoundLinks: [link('pg_visit', 'Visit'), link('pg_visit', 'Plan a visit')] });
+    await open(s);
+    await expect.poll(cardLinks).toEqual(['Visit', 'Plan a visit']);
+    expect(await card().locator('.nf-links-shown li').nth(1).getAttribute('lang')).toBeNull();
+    const language = page.getByLabel('Language', { exact: true }).filter({ has: page.locator('option[value="ar"]') });
+    await language.selectOption('ar');
+    // The Arabic version's title names the link whose label is the page's title; the author's own label stays, marked.
+    await expect.poll(cardLinks).toEqual(['زورونا', 'Plan a visit']);
+    const items = card().locator('.nf-links-shown li');
+    expect(await items.nth(0).getAttribute('lang')).toBeNull();
+    expect(await items.nth(1).getAttribute('lang')).toBe('en');
+    expect(await items.nth(1).getAttribute('dir')).toBe('ltr');
+  });
+
   it('words the card’s search box in the language chosen, marking built-in English', async () => {
     let s = addPage(withTranslatedHome('ar'), 'pg_eohome', 'Hejmo', '/eo/', { language: 'eo' });
     s.pages.pg_eohome.translationGroup = 'tg_home';
