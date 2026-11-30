@@ -1040,11 +1040,44 @@ describe('source export helpers', () => {
     state.assets.assets['a_hero'] = { id: 'a_hero', name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'x', kind: 'image', createdAt: '' };
     const dest = temp();
     write(dest, 'README.md', projectReadme('Old Name'));
+    write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
+    write(dest, 'static/font-licenses.txt', 'served fonts');
     const notice = join(temp(), 'NOTICE.md');
     writeFileSync(notice, 'sample images');
     await finishExportedSource(dest, state, notice);
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(projectReadme('New Name'));
     expect(readFileSync(join(dest, 'NOTICE.md'), 'utf8')).toBe('sample images');
+  });
+
+  it('#2258: names in the README only the font licence files the project has', async () => {
+    const state = createStarterState('blank', 'Fonts', false);
+    const readmeWith = async (files: string[]) => {
+      const dest = temp();
+      write(dest, 'README.md', projectReadme('Old'));
+      for (const f of files) write(dest, f, 'licenses');
+      await finishExportedSource(dest, state, join(dest, 'missing.md'));
+      const readme = readFileSync(join(dest, 'README.md'), 'utf8');
+      // Whichever files it names, the README is still the app's, to refresh on the next export.
+      expect(isGeneratedReadme(readme)).toBe(true);
+      return readme;
+    };
+    // A site on system or uploaded fonts ships no theme font, so it has neither file.
+    const none = await readmeWith([]);
+    expect(none).not.toContain('NOTICE.txt');
+    expect(none).not.toContain('font-licenses.txt');
+    expect(none).toContain('Icons come from Lucide (ISC license). Sample images');
+    // Library fonts only: the website's licence file, and no theme font folder.
+    const library = await readmeWith(['static/font-licenses.txt']);
+    expect(library).not.toContain('src/lib/siteorigin/fonts/');
+    expect(library).toContain('`static/font-licenses.txt` gives the license of every font the website serves');
+    // Theme fonts whose folder is there without the website's file (an owner removed it): only the folder.
+    const theme = await readmeWith(['src/lib/siteorigin/fonts/NOTICE.txt']);
+    expect(theme).toContain('whose NOTICE.txt gives their licenses.');
+    expect(theme).not.toContain('font-licenses.txt');
+    // Theme fonts: both.
+    const both = await readmeWith(['src/lib/siteorigin/fonts/NOTICE.txt', 'static/font-licenses.txt']);
+    expect(both).toContain('in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.');
+    expect(both).toContain('`static/font-licenses.txt`');
   });
 
   it("keeps a README the owner has edited", async () => {
@@ -1138,6 +1171,8 @@ describe('source export helpers', () => {
       state.site.redirectHost = host;
       const dest = temp();
       write(dest, 'README.md', cloudflare);
+      write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
+      write(dest, 'static/font-licenses.txt', 'served fonts');
       await finishExportedSource(dest, state, join(dest, 'missing.md'));
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(projectReadme('Old', false, undefined, false, host));
     }

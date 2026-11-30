@@ -777,11 +777,29 @@ export function preloadFontFiles(state: ProjectState): string[] {
   return [...files].filter((f): f is string => !!f);
 }
 
-/** The licence notices of the theme fonts the site ships. */
-function generateFontNotice(state: ProjectState): string | null {
+/** The licence notice of each theme font the site ships, one section per font; null when it ships none. */
+function themeFontSections(state: ProjectState): string | null {
   const fonts = usedFonts(state);
   if (!fonts.length) return null;
-  return `Fonts in this folder come with the ${getTheme(state.site.themeId).name} theme.\n\n${fonts.map((f) => `${f.name} (${f.license})\n${'-'.repeat(f.name.length + f.license.length + 3)}\n\n${f.notice.trim()}\n`).join('\n')}`;
+  return fonts.map((f) => `${f.name} (${f.license})\n${'-'.repeat(f.name.length + f.license.length + 3)}\n\n${f.notice.trim()}\n`).join('\n');
+}
+
+/** The licence notices of the theme fonts the site ships, beside their files in the source. */
+function generateFontNotice(state: ProjectState): string | null {
+  const sections = themeFontSections(state);
+  return sections && `Fonts in this folder come with the ${getTheme(state.site.themeId).name} theme.\n\n${sections}`;
+}
+
+/**
+ * The licence notices of every font file the website serves (#2258), for FONT_LICENSES_FILE, which the build publishes
+ * with the site: the theme's fonts, whose files the build bundles without their NOTICE.txt, then those the project
+ * added from the font library. Null when it serves none.
+ */
+function generateFontLicenses(state: ProjectState): string | null {
+  const theme = themeFontSections(state);
+  const library = fontLicenseNotice(state);
+  const parts = [theme && `Fonts this site serves that come with the ${getTheme(state.site.themeId).name} theme, with the license each comes with.\n\n${theme}`, library];
+  return parts.filter((p): p is string => !!p).join('\n') || null;
 }
 
 export function generateTokensCss(state: ProjectState): string {
@@ -6883,8 +6901,8 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // The web app manifest; the PNG icons it names are pictures the editor renders (siteIconSet).
   files.set(`static/${WEB_MANIFEST}`, file('manifest.webmanifest', generateWebManifest));
   files.set('static/robots.txt', file('robots.txt', generateRobots));
-  // The licences of the fonts the project added from the font library, served beside their files (#1916).
-  const fontLicenses = file('font-licenses.txt', (s) => fontLicenseNotice(s) ?? '');
+  // The licences of every font the site serves, the theme's (#2258) and those added from the font library (#1916).
+  const fontLicenses = file('font-licenses.txt', (s) => generateFontLicenses(s) ?? '');
   if (fontLicenses) files.set(FONT_LICENSES_FILE, fontLicenses);
   const sitemap = file('sitemap.xml', (s) => generateSitemap(s) ?? '');
   if (sitemap) files.set('static/sitemap.xml', sitemap);

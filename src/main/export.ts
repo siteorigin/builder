@@ -26,8 +26,9 @@ import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
-import { BROWSE_DATA_PREFIX, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
+import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { SEARCH_INDEX_FILE } from '@generator/search';
+import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries } from '@generator/rss';
 import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
@@ -1896,7 +1897,7 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -1974,7 +1975,7 @@ export function isGeneratedReadme(text: string): boolean {
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
   // owner's change to them (another licence, say) makes the README theirs.
-  const notices = [...new Set([NOTICE, ...listThemes().map(themeNotice)])];
+  const notices = [...new Set([NOTICE, ...listThemes().flatMap((t) => FONT_NOTICE_VARIANTS.map((f) => themeNotice(t, f)))])];
   // The installed theme it names is whatever the project used when it was written, installed here or not: read back
   // from the section, which is the app's only when it says exactly what the app would for that theme.
   const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
@@ -2023,12 +2024,36 @@ The website's pages are made from those documents by SiteOrigin Builder, so \`np
 
 `;
 
-/** The notices of a site with this theme: its name and licence, the icons' and the fonts' (whose own notice travels with them). */
-export function themeNotice(theme: { name: string; license: string }): string {
-  return `The ${theme.name} theme is licensed under ${theme.license}. Icons come from Lucide (ISC license). The fonts come with the theme, in \`src/lib/siteorigin/fonts/\`, whose NOTICE.txt gives their licenses. Sample images from the starters, where still used, are described in NOTICE.md.`;
+/** Which of the generated font licence files a project has (#2258): the theme fonts' NOTICE.txt beside their files, and the website's font-licenses.txt. */
+export interface FontNotices {
+  theme: boolean;
+  served: boolean;
 }
-/** The notices of a site on Foundation, the theme every new project starts with. */
-const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' });
+
+/** The font licence files a project folder holds, for its README to name only those that are there. */
+export function fontNoticesIn(dir: string): FontNotices {
+  return { theme: existsSync(join(dir, FONTS_DIR, 'NOTICE.txt')), served: existsSync(join(dir, FONT_LICENSES_FILE)) };
+}
+
+/** Every combination of font licence files a README can name. */
+const FONT_NOTICE_VARIANTS: FontNotices[] = [false, true].flatMap((theme) => [false, true].map((served) => ({ theme, served })));
+
+/**
+ * The notices of a site with this theme: its name and licence, the icons', and where the licences of the fonts it
+ * ships are, naming only the files the project has.
+ */
+export function themeNotice(theme: { name: string; license: string }, fonts: FontNotices): string {
+  return [
+    `The ${theme.name} theme is licensed under ${theme.license}. Icons come from Lucide (ISC license).`,
+    fonts.theme && 'The fonts that come with the theme are in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.',
+    fonts.served && '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
+    'Sample images from the starters, where still used, are described in NOTICE.md.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+/** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
+const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true });
 /** What the README says about each host a site's redirect rules can be written for (see redirectHost). */
 const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; caching: string }> = {
   cloudflare: {
