@@ -12,6 +12,7 @@ import { contentfulRichText, htmlRichText, isPortableText, isStrapiBlocks, markd
 import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
+import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import type { FieldKinds, NormalizedRecord, RecordSeo, SourceImageRef, TermNames } from './protocol';
 
 /** The most terms of one grouping an entry is filed under. */
@@ -165,7 +166,7 @@ function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown
   return out;
 }
 
-const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text' };
+const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text', audio: 'a recording’s https:// address' };
 
 /** A value as the kind of custom field it is synced into holds it, or undefined when it cannot be. */
 export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead = { dropped: 0 }): unknown {
@@ -189,6 +190,11 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
     case 'richtext': {
       const blocks = richTextOf(v, typeof v === 'string' && /<\/?[a-z][^>]*>/i.test(v) ? 'html' : 'text', read);
       return blocks && withoutArticleForms(blocks);
+    }
+    // A recording plays from the address the record gives, while it is an https:// one.
+    case 'audio': {
+      const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
+      return t && t.length <= MAX_AUDIO_URL && !audioUrlProblem(t) ? { url: t } : undefined;
     }
     case 'reference':
     case 'gallery':

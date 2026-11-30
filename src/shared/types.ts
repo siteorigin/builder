@@ -1654,10 +1654,13 @@ export interface GalleryFieldSchema extends PropBase {
 }
 /** The most photos one entry's gallery field holds: as many as a Gallery or a Carousel shows. */
 export const MAX_GALLERY_PHOTOS = 24;
-/** The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date, other entries or photos. */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[];
+/**
+ * The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date,
+ * other entries, photos or a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207).
+ */
+export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp;
+export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio'] as const;
+export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue;
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';

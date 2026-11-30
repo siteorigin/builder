@@ -50,7 +50,7 @@ function placesOf(state: ProjectState, node: GraphNode, fields: Record<string, P
     case 'instance': {
       const def = state.components[node.definitionId];
       if (!def) return [];
-      const kinds = new Set(['string', 'richtext', 'number', 'boolean', 'enum', 'image', 'link']);
+      const kinds = new Set(['string', 'richtext', 'number', 'boolean', 'enum', 'image', 'link', 'audio']);
       // Where a contact form sends is never an entry's (#1127): its settings are not offered, unless one already reads
       // an entry (written by hand), so it can be set back to its own value.
       const destination = formDestinationLookup(state);

@@ -42,6 +42,7 @@ import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
 import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
 import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
@@ -460,8 +461,10 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const type = raw?.type;
   if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
   if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
+    // Which recording plays is each entry's own, as a gallery's photos are: a default would follow every new entry.
+    if (type === 'audio' && raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(EMPTY_AUDIO)) fail(`Field "${name}": a recording field plays nothing until an entry chooses one, so its default is { "url": "" }.`);
     // An entry's field has no sample content to mark: every entry is written by its author (shared/sample-defaults.ts).
-    const { sampleDefault: _sample, ...field } = normalizePropSchema(raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
+    const { sampleDefault: _sample, ...field } = normalizePropSchema(type === 'audio' ? { ...raw, default: { ...EMPTY_AUDIO } } : raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
     void _sample;
     return field as CollectionFieldSchema;
   }
@@ -1584,6 +1587,16 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           if (readable) out.push(...linkProblems(state, v, `${what}: ${f.label}`, eo, `values|${k}`));
           continue;
         }
+        if (f.type === 'audio') {
+          // A recording that can't play shows a player that plays nothing, and the feed leaves the episode's audio out.
+          if (!isAudioValue(v) || ('url' in v && audioUrlProblem(v.url))) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a recording the field takes.`, owner: eo, site: `values|${k}` });
+          else if ('assetId' in v) {
+            const a = own(assets, v.assetId);
+            if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: ${f.label} plays a recording that is not in the library.`, owner: eo, site: `values|${k}` });
+            else if (a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${what}: ${f.label} plays “${a.name}”, which is a ${a.kind}, not a recording.`, owner: eo, site: `values|${k}|${a.id}` });
+          }
+          continue;
+        }
         if (f.type === 'reference') {
           // One naming an entry that is gone is broken, as a link to it would be: removing an entry never leaves one.
           for (const problem of referenceProblems(state, f, v))
@@ -1707,6 +1720,8 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
+  // A recording field plays nothing by default (see normalizeField).
+  if (f.type === 'audio') return JSON.stringify(f.default) !== JSON.stringify(EMPTY_AUDIO);
   if (f.type === 'richtext') return !Array.isArray(f.default) || !f.default.every((b) => isRichBlock(b) && !isArticleBlock(b));
   return false;
 }
