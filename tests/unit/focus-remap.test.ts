@@ -255,7 +255,7 @@ describe('cropping and turning a picture moves its focus', () => {
   it('leaves a list connected to a collection alone: it shows the entries’ pictures, not its own items’', () => {
     const s = project();
     for (const item of node(s, 'n_grid').props!.items as Array<{ image: { assetId: string } }>) item.image.assetId = 'a_photo';
-    s.collections.people = { settings: { name: 'People', fields: {} }, entries: {} } as unknown as ProjectState['collections'][string];
+    s.collections.people = { settings: { id: 'people', name: 'People', fields: {} }, entries: { e1: { id: 'e1', title: 'Ann', featuredImage: 'a_other', values: {}, body: [] } } } as unknown as ProjectState['collections'][string];
     (home(s).nodes.n_grid as InstanceNode).listSources = { items: { query: { collectionId: 'people' }, fields: { image: 'featuredImage' } } } as unknown as InstanceNode['listSources'];
     const edited = applyOperations(s, [editOp({ rotate: 180 })]).state;
     expect(node(edited, 'n_grid').overrides).toEqual({ tile: { base: { objectPosition: '25% 40%' } } });
