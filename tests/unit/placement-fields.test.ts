@@ -7,7 +7,7 @@ import { checkAuthority, type Authority } from '@agent/scope';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { upsertToolSchema } from '@agent/macros';
 import { SELECTION_BRIEFS, selectionTools, type SelectionTarget } from '@agent/selection';
-import { PLACEMENT_BRIEF } from '@agent/placement-fields';
+import { placementBrief } from '@agent/placement-fields';
 import { compactNode } from '@agent/context';
 
 /** A project session's apply, for one authority, with a selection when there is one. */
@@ -65,7 +65,8 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     // A theme section takes both, beside its props; it is not a form.
     expect(Object.keys(params(s, target))).toEqual(expect.arrayContaining(['props', 'anchor', 'appear']));
     expect(params(s, target)).not.toHaveProperty('webmcpToolName');
-    expect(updater(s, target).brief).toBe(`${SELECTION_BRIEFS.update_selected_props} ${PLACEMENT_BRIEF}`);
+    // Its brief names only the fields it offers.
+    expect(updater(s, target).brief).toBe(`${SELECTION_BRIEFS.update_selected_props} "" clears anchor or appear.`);
     const authority: Authority = { kind: 'selection', owner: home(s), nodeId, label: 'the section' };
     const { host, state } = hostFor(s, authority, target);
     const out = await executeTool('update_selected_props', JSON.stringify({ anchor: '#pricing', appear: 'lift' }), host, 'c1');
@@ -84,6 +85,7 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     const nodeId = s.pages[s.site.homePageId].rootIds.at(-1)!;
     const target = { owner: home(s), nodeId };
     expect(Object.keys(params(s, target))).toEqual(expect.arrayContaining(['webmcpToolName', 'webmcpToolDescription']));
+    expect(updater(s, target).brief).toContain('the webmcp fields.');
     const { host, state } = hostFor(s, { kind: 'selection', owner: home(s), nodeId, label: 'the form' }, target);
     const out = await executeTool('update_selected_props', JSON.stringify({ webmcpToolName: 'book_a_class', webmcpToolDescription: 'Book a yoga class.' }), host, 'c1');
     expect(out.ok).toBe(true);

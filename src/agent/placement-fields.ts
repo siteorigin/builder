@@ -27,8 +27,14 @@ const DESCRIPTIONS: Record<PlacementField, string> = {
   webmcpToolDescription: 'What the form is for, as those agents are told. "": the default.'
 };
 
-/** What a small model's brief says of them, when the tool offers any. */
-export const PLACEMENT_BRIEF = '"" clears anchor, appear or webmcp fields.';
+/**
+ * What a small model's brief says of the fields a tool offers: only those, since every byte of it is read before the
+ * model answers. Empty when it offers none.
+ */
+export function placementBrief(offered: readonly string[]): string {
+  const names = [...(offered.includes('anchor') ? ['anchor'] : []), ...(offered.includes('appear') ? ['appear'] : []), ...(offered.some((f) => f.startsWith('webmcp')) ? ['the webmcp fields'] : [])];
+  return names.length ? `"" clears ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]}.` : '';
+}
 
 
 /**

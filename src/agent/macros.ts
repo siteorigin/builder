@@ -1146,7 +1146,8 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         type: 'object',
         properties: {
           componentId: { type: 'string', enum: [d.owner === 'project' ? d.id : d.componentId] },
-          index: { type: 'integer', minimum: 0 },
+          // Bare, as in placements: it is repeated in every section's entry, and a negative index is refused by the parse.
+          index: { type: 'integer' },
           ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
           ...(byAxis ? { variants: byAxis } : {}),
           props: formServiceNotes(d, compactPropsSchema(d))

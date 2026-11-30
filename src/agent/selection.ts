@@ -19,7 +19,7 @@ import { answered, applyFailure, toolError } from './result';
 import { repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
-import { PLACEMENT_ARGS, PLACEMENT_BRIEF, placementFields, placementFieldsSchema, placementOps } from './placement-fields';
+import { PLACEMENT_ARGS, placementBrief, placementFields, placementFieldsSchema, placementOps } from './placement-fields';
 
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];
 
@@ -59,7 +59,9 @@ export const SELECTION_ARGS = {
 const STYLE_DESCRIPTION_HEAD =
   'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' + STATE_STYLE_WORDS + '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token at part strength, {"token":"color.surface","alpha":0.7} for 70% (a plain {"token"} is full strength again); add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes {"assetId": the ID of a library image, "size": "cover", "contain" or "tile" (repeat; "tileSize" is one tile\'s width in px), "position": "X% Y%", "scrim": a color such as "rgba(0, 0, 0, 0.55)" or one gradient}; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+/** What the style brief adds where a part repeats per item, so itemId is offered. */
+const STYLE_ITEM_BRIEF = ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
 /** Code whose buttons can be chosen, which the selected state styles. */
 const SELECTABLE_CODE = /aria-(?:selected|pressed|expanded)/;
 const STYLE_DESCRIPTION_GROUP_STATES = 'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus, and may also shift, scale or rotate it; ';
@@ -79,8 +81,9 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
   edit_selected_table: 'Set a cell, rename or align a column, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size. A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.',
-  request_wider_scope: 'Ask permission to change more than the selected element.'
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size.',
+  // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.
+  request_wider_scope: ''
 };
 
 export interface SelectionTarget {
@@ -291,7 +294,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
     tools.push({
       name: 'update_selected_props',
       description: SELECTION_DESCRIPTIONS.update_selected_props,
-      brief: Object.keys(own).length ? `${SELECTION_BRIEFS.update_selected_props} ${PLACEMENT_BRIEF}` : SELECTION_BRIEFS.update_selected_props,
+      brief: Object.keys(own).length ? `${SELECTION_BRIEFS.update_selected_props} ${placementBrief(Object.keys(own))}` : SELECTION_BRIEFS.update_selected_props,
       parameters: {
         type: 'object',
         properties: {
@@ -366,7 +369,8 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   tools.push({
     name: 'style_selected_element',
     description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL,
-      brief: SELECTION_BRIEFS.style_selected_element,
+      // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
+      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.'),
     parameters: {
       type: 'object',
       properties: {
@@ -384,7 +388,8 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         state: {
           type: 'string',
           enum: states,
-          description: `Style only this state: hover, focus (keyboard)${selectable ? ', active (pressed) or selected (a chosen tab or an on toggle)' : ' or active (pressed)'}${grouped ? '; groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it' : ''}. Omit for the resting style.`
+          // The tool's description says what each state is (the group states with them); only selected is said here.
+          description: `${selectable ? 'Also selected (a chosen tab or an on toggle). ' : ''}Omit for the resting style.`
         },
         styles: {
           type: 'array',
