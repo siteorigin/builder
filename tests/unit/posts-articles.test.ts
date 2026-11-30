@@ -579,6 +579,7 @@ describe('the Posts list', () => {
     broken.entries.en_bowls.values.notes = [{ type: 'p', spans: [null] }] as unknown as RichText;
     broken.entries.en_bowls.body = [{ type: 'p', spans: [null] }] as unknown as RichText;
     expect(postRows(broken, 'ws-', 'newest').map((r) => r.id)).toEqual(['en_vases', 'en_bowls']);
+    expect(postRows(broken, 'apron', 'newest').map((r) => r.id)).toEqual([]);
     // A renamed entry is found by its new title.
     const renamed = run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_mara', title: 'Mara Ekström' });
     expect(postRows(renamed.collections.workshops, 'ekstrom', 'newest', {}, renamed.collections).map((r) => r.id)).toEqual(['en_vases', 'en_bowls']);

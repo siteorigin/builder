@@ -168,13 +168,18 @@ function kept(e: EntryDoc, filter: PostFilter): boolean {
   return !filter.grouping || filedUnder(e, filter.grouping);
 }
 
-/** Text as the find compares it, kept for the next keystroke: a project's names and values are compared on every one. */
+/**
+ * Text as the find compares it. Short text (a title, a name, a value) is kept for the next keystroke, since a project's
+ * names and values are compared on every one; longer text is folded each time rather than held.
+ */
 const foldedWords = new Map<string, string>();
+const KEPT_WORDS = 20_000;
 function words(s: unknown): string {
   if (typeof s !== 'string') return '';
+  if (s.length > 120) return fold(s);
   let f = foldedWords.get(s);
   if (f === undefined) {
-    if (foldedWords.size >= 20_000) foldedWords.clear();
+    if (foldedWords.size >= KEPT_WORDS) foldedWords.clear();
     foldedWords.set(s, (f = fold(s)));
   }
   return f;
@@ -187,12 +192,13 @@ function words(s: unknown): string {
 interface Searchable {
   text: string;
   folded: string;
-  /** For each folded unit, the index of the character (as [...text] counts them) it came from: worked out once it is first found. */
-  at?: number[];
+  /** For each folded unit, the index of the character (as [...text] counts them) it came from. */
+  at: number[];
 }
 const searchable = (text: string): Searchable => {
   const line = text.replace(/\s+/g, ' ').trim();
-  return { text: line, folded: fold(line) };
+  const f = folded(line);
+  return { text: line, folded: f.text, at: f.at };
 };
 const plainOf = new WeakMap<object, Searchable>();
 function richSearchable(blocks: RichText): Searchable {
@@ -218,7 +224,7 @@ function around(s: Searchable, q: string): string | undefined {
   q = q.replace(/\s+/g, ' ');
   const i = s.folded.indexOf(q);
   if (i < 0) return undefined;
-  const at = (s.at ??= folded(s.text).at);
+  const at = s.at;
   const chars = [...s.text];
   const start = at[i];
   const end = at[i + q.length - 1] + 1;

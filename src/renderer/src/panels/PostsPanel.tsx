@@ -514,6 +514,9 @@ export function PostsPanel() {
   // A term renamed, deleted or undone away, or one of another collection, filters nothing.
   const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
   const grouping = groupKeyToFilter(groupKey);
+  // What the filter is called, by the groupings it offers ("categories and tags").
+  const filterNames = filterGroups.map((g) => g.label);
+  const filterTitle = (filterNames.length > 1 ? `${filterNames.slice(0, -1).join(', ')} and ${filterNames.at(-1)}` : (filterNames[0] ?? '')).toLowerCase();
   // Forgotten once gone (deleted, undone away), so a later category given the same address is never chosen on its own;
   // one renamed to is kept while the project's copy with it is on its way.
   const known = useRef<Set<string>>(new Set());
@@ -1471,8 +1474,8 @@ export function PostsPanel() {
             />
             {filterGroups.length > 0 && (
               // One term of any grouping: each grouping a group of options when there are several.
-              <select className="select sm posts-category" aria-label={`Filter by ${filterGroups.length === 1 ? filterGroups[0].label.toLowerCase() : termsManagerTitle(collection).toLowerCase()}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
-                <option value="">All {(filterGroups.length === 1 ? filterGroups[0].label : termsManagerTitle(collection)).toLowerCase()}</option>
+              <select className="select sm posts-category" aria-label={`Filter by ${filterTitle}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">All {filterTitle}</option>
                 {filterGroups.length === 1
                   ? filterGroups[0].terms.map((t) => (
                       <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>
