@@ -116,12 +116,12 @@ describe('what an entry’s page is about', () => {
     // Neither a price written with an exponent nor a stock status with more in it than its words is guessed at.
     const odd = run(s, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { where: '0 in stock', retailPrice: 1e-21 } } as EditOperation);
     expect(entities(odd)).toEqual([]);
-    expect(inspectEntryStructuredData(odd.collections.products.settings, odd.collections.products.entries.en_bowl).issues.map((i) => i.fact)).toEqual(['price', 'availability', 'price']);
+    expect(inspectEntryStructuredData(odd, odd.collections.products.settings, odd.collections.products.entries.en_bowl).issues.map((i) => i.fact)).toEqual(['price', 'availability', 'price']);
     const as = (structuredType: string, state = s) => run(state, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType } as EditOperation);
     expect(entityOf(as('Service'), 'service')).toMatchObject({ serviceType: '10 Main St' });
     // "Potter" is no telephone number: the business is described without one.
     expect(entityOf(as('LocalBusiness'), 'localbusiness')).toEqual(expect.not.objectContaining({ telephone: expect.anything() }));
-    expect(inspectEntryStructuredData(as('LocalBusiness').collections.products.settings, as('LocalBusiness').collections.products.entries.en_bowl).issues).toEqual([expect.objectContaining({ fact: 'telephone', blocking: false })]);
+    expect(inspectEntryStructuredData(as('LocalBusiness'), as('LocalBusiness').collections.products.settings, as('LocalBusiness').collections.products.entries.en_bowl).issues).toEqual([expect.objectContaining({ fact: 'telephone', blocking: false })]);
     // A course without its currency is still a course, with no offer.
     const noCurrency = run(s, { type: 'collection.update', collectionId: 'products', structuredData: { type: 'Course', fields: { Course: { price: 'retailPrice' } } } } as EditOperation);
     expect(entityOf(noCurrency, 'course')).toBeDefined();
@@ -137,22 +137,89 @@ describe('what an entry’s page is about', () => {
     expect((entityOf(priced, 'product')!.offers as Record<string, unknown>).price).toBe('25');
   });
 
-  it('says an offer address that links to a page of the site can’t be used', () => {
-    const s = run(
-      seoSite().state,
-      {
-        type: 'collection.create',
-        collectionId: 'shop',
-        kind: 'structured',
-        route: '/shop/',
-        fields: { cost: { type: 'number', label: 'Cost' }, buy: { type: 'link', label: 'Buy' } },
-        structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost', offerUrl: 'buy' } } }
-      } as EditOperation,
-      { type: 'entry.create', collectionId: 'shop', entryId: 'en_cup', title: 'Cup', draft: false, publishedAt: '2027-01-05', values: { cost: 9, buy: { type: 'page', target: 'pg_services' } } } as EditOperation
-    );
-    const found = inspectEntryStructuredData(s.collections.shop.settings, s.collections.shop.entries.en_cup);
-    expect(found.ready).toBe(true);
-    expect(found.issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false })]);
+  describe('an offer address that links to a page or entry of the site', () => {
+    const shop = (buy: unknown, ...more: EditOperation[]) =>
+      run(
+        seoSite().state,
+        {
+          type: 'collection.create',
+          collectionId: 'shop',
+          kind: 'structured',
+          route: '/shop/',
+          fields: { cost: { type: 'number', label: 'Cost' }, buy: { type: 'link', label: 'Buy' } },
+          structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost', offerUrl: 'buy' }, Course: { price: 'cost', offerUrl: 'buy' } } }
+        } as EditOperation,
+        ...more,
+        { type: 'entry.create', collectionId: 'shop', entryId: 'en_cup', title: 'Cup', draft: false, publishedAt: '2027-01-05', values: { cost: 9, buy } } as EditOperation
+      );
+    const CUP = `${ROOT}shop/cup/`;
+    const offerOf = (s: ProjectState) => node(graphOf(s, 'shop', 'en_cup'), `${CUP}#product`)?.offers as Record<string, unknown> | undefined;
+    const inspect = (s: ProjectState) => inspectEntryStructuredData(s, s.collections.shop.settings, s.collections.shop.entries.en_cup);
+
+    it('states a page’s full web address, with the section it links to', () => {
+      const s = shop({ type: 'page', target: 'pg_services', anchor: 'prices' });
+      expect(inspect(s).issues).toEqual([]);
+      expect(offerOf(s)?.url).toBe(`${ROOT}services/#prices`);
+    });
+
+    it('states the full address of a page whose address is long, as its own pages name it', () => {
+      const route = `/${'講'.repeat(32)}/`;
+      const s = shop({ type: 'page', target: 'pg_long' }, { type: 'page.create', pageId: 'pg_long', title: 'Long', route } as EditOperation);
+      expect(inspect(s).issues).toEqual([]);
+      expect(offerOf(s)?.url).toBe(`${ROOT}${encodeURI(route.slice(1))}`);
+      expect((offerOf(s)?.url as string).length).toBeGreaterThan(300);
+    });
+
+    it('still states an address on the web as it is', () => {
+      expect(offerOf(shop({ type: 'url', target: 'https://shop.example/cup' }))?.url).toBe('https://shop.example/cup');
+    });
+
+    it('says a section that can’t be spelled in an address goes nowhere, rather than failing', () => {
+      const s = structuredClone(shop({ type: 'page', target: 'pg_services' }));
+      (s.collections.shop.entries.en_cup.values as Record<string, unknown>).buy = { type: 'page', target: 'pg_services', anchor: '\uD800' };
+      expect(inspect(s).issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false })]);
+    });
+
+    it('states an entry’s full web address, with its query', () => {
+      const s = shop({ type: 'entry', target: 'en_spring', query: '?mode=book' });
+      expect(inspect(s).issues).toEqual([]);
+      expect(offerOf(s)?.url).toBe(`${SPRING}?mode=book`);
+    });
+
+    it('says a link to a page the site doesn’t publish can’t be used, and leaves it out', () => {
+      const drafted = shop({ type: 'page', target: 'pg_draft' }, { type: 'page.create', pageId: 'pg_draft', title: 'Draft', route: '/draft/', draft: true } as EditOperation);
+      const draftEntry = shop({ type: 'entry', target: 'en_later' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Later', draft: true } as EditOperation);
+      for (const s of [drafted, draftEntry]) {
+        const found = inspect(s);
+        expect(found.ready).toBe(true);
+        expect(found.issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false, message: expect.stringMatching(/doesn’t publish/) })]);
+        expect(offerOf(s)).toBeDefined();
+        expect(offerOf(s)?.url).toBeUndefined();
+        // The audit, which reads the project with its drafts, says so too.
+        expect(runSeoAudit(s).filter((f) => f.code === 'SEO_ENTRY_STRUCTURED_DATA_UNUSABLE').map((f) => f.message)).toEqual([expect.stringMatching(/Cup.*doesn’t publish/)]);
+      }
+    });
+
+    it('says a link that is no web page can’t be used', () => {
+      const found = inspect(shop({ type: 'email', target: 'shop@example.com' }));
+      expect(found.issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false, message: expect.stringMatching(/is a web page/) })]);
+    });
+
+    it('says nothing of a page link while the site has no public URL', () => {
+      const s = shop({ type: 'page', target: 'pg_services' }, { type: 'site.update', baseUrl: '' } as EditOperation);
+      expect(s.site.baseUrl).toBeFalsy();
+      expect(inspect(s)).toMatchObject({ ready: true, issues: [] });
+      expect(inspect(s).facts.offerUrl).toBeUndefined();
+    });
+
+    it('offers a course with no price where it is enrolled in', () => {
+      const course = run(shop({ type: 'page', target: 'pg_services' }), { type: 'entry.update', collectionId: 'shop', entryId: 'en_cup', structuredType: 'Course' } as EditOperation);
+      const offers = (s: ProjectState) => node(graphOf(s, 'shop', 'en_cup'), `${CUP}#course`)?.offers;
+      // Priced, its offer keeps the price beside the address.
+      expect(offers(course)).toEqual({ '@type': 'Offer', price: '9', priceCurrency: 'USD', url: `${ROOT}services/` });
+      const free = run(course, { type: 'entry.update', collectionId: 'shop', entryId: 'en_cup', values: { cost: null } } as EditOperation);
+      expect(offers(free)).toEqual({ '@type': 'Offer', url: `${ROOT}services/` });
+    });
   });
 
   it('describes a product with its offer from the fields its collection names, and no seller', () => {
@@ -230,6 +297,32 @@ describe('what an entry’s page is about', () => {
     expect(entities(after)).toEqual([]);
     const cleared = run(after, { type: 'collection.update', collectionId: 'products', structuredData: null } as EditOperation);
     expect(cleared.collections.products.settings.structuredData).toBeUndefined();
+  });
+
+  it('names the publisher as seller, provider or organizer only once its collection says the entries are its own', () => {
+    const fields = { Product: { price: 'retailPrice' }, Service: { serviceType: 'role' }, Event: { startDate: 'opens', address: 'where' }, Course: { price: 'retailPrice' }, Person: { jobTitle: 'role' } };
+    const publisher = { '@id': `${ROOT}#organization` };
+    const as = (s: ProjectState, structuredType: string) => run(s, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType } as EditOperation);
+    const theirs = products({ type: 'Product', currency: 'USD', fields });
+    const said = (s: ProjectState) => [
+      (entityOf(s, 'product')!.offers as Record<string, unknown>).seller,
+      entityOf(as(s, 'Service'), 'service')!.provider,
+      entityOf(as(s, 'Course'), 'course')!.provider,
+      entityOf(as(s, 'Event'), 'event')!.organizer
+    ];
+    expect(said(theirs)).toEqual([undefined, undefined, undefined, undefined]);
+    const roles = (n: GraphNode) => Object.keys(n).filter((k) => ['seller', 'provider', 'organizer', 'publisher'].includes(k));
+    const ours = products({ type: 'Product', currency: 'USD', byPublisher: true, fields });
+    expect(ours.collections.products.settings.structuredData?.byPublisher).toBe(true);
+    expect(said(ours)).toEqual([publisher, publisher, publisher, publisher]);
+    // Each in its one role, and nothing else claimed.
+    expect([roles(entityOf(ours, 'product')!), roles(entityOf(as(ours, 'Service'), 'service')!), roles(entityOf(as(ours, 'Course'), 'course')!), roles(entityOf(as(ours, 'Event'), 'event')!)]).toEqual([[], ['provider'], ['provider'], ['organizer']]);
+    // A course's own offer names no seller, and a person is employed by no one it says.
+    expect((entityOf(as(ours, 'Course'), 'course')!.offers as Record<string, unknown>).seller).toBeUndefined();
+    expect(Object.keys(entityOf(as(ours, 'Person'), 'person')!)).not.toEqual(expect.arrayContaining(['worksFor']));
+    // false is no setting at all; anything else is refused.
+    expect(products({ type: 'Product', byPublisher: false }).collections.products.settings.structuredData).toEqual({ type: 'Product' });
+    expect(() => fail(products(), { type: 'collection.update', collectionId: 'products', structuredData: { byPublisher: 'yes' } } as unknown as EditOperation)).toThrow();
   });
 
   it('names no entity whose image is only the site’s', () => {

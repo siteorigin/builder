@@ -1135,6 +1135,12 @@ export interface CollectionStructuredData {
   type?: EntryStructuredType;
   /** The currency every entry's price is in, as its three-letter code. */
   currency?: string;
+  /**
+   * The entries are the site's publisher's own: it sells the products, provides the services and courses and organizes
+   * the events, and their structured data says so. Absent: nothing says who does, since a collection may list other
+   * people's events or a dealer's shops.
+   */
+  byPublisher?: true;
   fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 

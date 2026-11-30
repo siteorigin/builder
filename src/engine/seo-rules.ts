@@ -685,7 +685,7 @@ export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo,
   if (d.subject.kind !== 'entry' || !d.visibility.indexable) return null;
   const e = entryOf(state, d);
   if (!e?.entry || !e.collection?.settings) return null;
-  const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+  const found = inspectEntryStructuredData(state, e.collection.settings, e.entry);
   const issues = found.issues.filter((i) => !only || only(i));
   if (!issues.length) return null;
   // Whether these issues keep the entity out; and whether anything does (another of its issues, said apart).
@@ -730,7 +730,7 @@ const entryStructuredData: SeoAuditRule = {
       if (own) out.push(own);
       const e = entryOf(state, d);
       if (!e?.entry || !e.collection?.settings || !d.visibility.indexable) continue;
-      const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+      const found = inspectEntryStructuredData(state, e.collection.settings, e.entry);
       const gaps = found.issues.filter((i) => i.collection);
       if (!gaps.length) continue;
       const key = `${e.collection.settings.id}\n${found.type}\n${gaps.map((i) => i.message).join('\n')}`;
