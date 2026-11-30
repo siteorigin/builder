@@ -38,6 +38,27 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
   return !!loaders && ids.every((id) => new RegExp(`\\/nodes\\/${id}(?:\\.js)?(?:\\?[^"']*)?["']`).test(loaders));
 }
 
+/**
+ * Wait until the preview has API endpoint `route` in its route list (#2234): SvelteKit takes a new route file a moment
+ * after Vite does. Asked with OPTIONS, which runs none of the endpoint's handlers: a route it has answers anything but
+ * 404 (405 for a method the endpoint leaves out). True once it does, false when `timeoutMs` pass first.
+ */
+export async function waitForEndpointRoute(address: string, route: string, request: typeof fetch = fetch, timeoutMs = 5_000): Promise<boolean> {
+  const url = new URL(route, address);
+  const deadline = Date.now() + timeoutMs;
+  do {
+    try {
+      const response = await request(url, { method: 'OPTIONS', signal: AbortSignal.timeout(2_000) });
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status !== 404) return true;
+    } catch {
+      // Not answering yet: asked again.
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  } while (true);
+}
+
 /** Wait until Vite can serve the generated home page, not merely accept connections. */
 export async function waitForPreviewPage(
   address: string,

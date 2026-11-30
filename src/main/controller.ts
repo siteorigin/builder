@@ -106,7 +106,7 @@ import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
-import { waitForPreviewPage } from '../runtime/preview-ready';
+import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
 import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
 import { MAX_COPY_NAME, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
@@ -5643,33 +5643,40 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence));
+    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), route);
   }
 
   /**
    * Run an endpoint write (`write`, given the fence to write through) so the preview runs what it wrote before this
    * resolves (#2234): its files land with the preview's hot updates held and are then handed to it, as a save's are,
-   * so Vite and SvelteKit's route list take them at once (a route added in a folder made just now is otherwise missed
-   * by the watcher, and a test request answers 404). A preview of a private copy brings the copy up to date instead.
+   * so Vite takes them at once (a file made in a folder made just now is otherwise missed by the watcher, and a test
+   * request answers 404). A preview of a private copy brings the copy up to date instead. A new endpoint's `route` is
+   * waited for too, as SvelteKit adds a route to its list a moment after Vite has the file.
    */
-  private async landEndpoint(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<EndpointWrite>): Promise<EndpointWrite> {
+  private async landEndpoint(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<EndpointWrite>, route?: string): Promise<EndpointWrite> {
     const fence = this.writeFence(s);
-    const r = await write((change) =>
-      fence(async () => {
-        const release = this.stage ? null : await s.previewHold?.().catch(() => null);
-        try {
+    let release: ((files: string[]) => void) | null = null;
+    let r: EndpointWrite | null = null;
+    try {
+      r = await write((change) =>
+        fence(async () => {
+          release = this.stage ? null : ((await s.previewHold?.().catch(() => null)) ?? null);
           await change();
-        } finally {
-          release?.(files);
-        }
-      })
-    );
+        })
+      );
+    } finally {
+      // Only what was written is handed over: a refused save or a route already taken changed nothing.
+      (release as ((files: string[]) => void) | null)?.(r?.ok ? files : []);
+    }
     if (!r.ok || this.session !== s) return r;
     if (this.stage) {
       this.syncStage(s);
       await this.stageSync.catch(() => undefined);
     } else this.notifyPreview(s.revision);
-    await this.previewPublished(s.revision, 10_000);
+    const dev = this.dev;
+    if (!(await this.previewPublished(s.revision, 10_000)) || !route || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
+    const preview = loopbackPreview(dev.url);
+    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route);
     return r;
   }
 

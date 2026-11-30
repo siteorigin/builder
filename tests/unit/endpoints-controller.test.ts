@@ -106,12 +106,23 @@ describe('the Endpoints panel', () => {
     const { c, dir, opening } = await opened();
     const file = 'src/routes/api/search/+server.ts';
     const events: string[] = [];
+    // SvelteKit has the new route only a moment after Vite reports the files published: until then it answers 404.
+    let routed = false;
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      res.statusCode = routed && req.url === '/api/search' ? 405 : 404;
+      res.end();
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const ctl = c as unknown as { dev: unknown; early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void };
     // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
     ctl.early = null;
     ctl.dev = {
-      url: 'http://127.0.0.1:1',
-      status: { state: 'ready', url: 'http://127.0.0.1:1' },
+      url,
+      status: { state: 'ready', url },
       stop: async () => undefined,
       // Only the holds whose release names files are recorded: the session's own publications may hold too.
       hold: async () => {
@@ -128,22 +139,31 @@ describe('the Endpoints panel', () => {
           ctl.publishedRevision = Math.max(ctl.publishedRevision ?? 0, revision);
           ctl.publishedTicket = Math.max(ctl.publishedTicket, ticket);
           ctl.publishMoved();
+          setTimeout(() => {
+            events.push('routed');
+            routed = true;
+          }, 250);
         }, 30);
       }
     };
     try {
       const made = await c.createEndpoint('/api/search', 'ts', opening);
       expect(made).toMatchObject({ ok: true, endpoint: { file } });
-      expect(events).toEqual(['hold before the file', `release ${file} after the file`, 'revision', 'published']);
+      expect(events).toEqual(['hold before the file', `release ${file} after the file`, 'revision', 'published', 'routed']);
+      // Asked without running the endpoint's own handlers.
+      expect(new Set(asked)).toEqual(new Set(['OPTIONS /api/search']));
       events.length = 0;
+      asked.length = 0;
       if (!made.ok) return;
       const saved = await c.saveEndpoint(file, 'export const GET = () => new Response("hi");\n', made.hash, opening);
       expect(saved).toMatchObject({ ok: true });
-      expect(events).toEqual(['hold after the file', `release ${file} after the file`, 'revision', 'published']);
+      // A save changes no route: the preview is waited for, its route list is not asked.
+      expect(events.slice(0, 4)).toEqual(['hold after the file', `release ${file} after the file`, 'revision', 'published']);
+      expect(asked).toEqual([]);
       events.length = 0;
       // A save refused as a conflict changes nothing, so the preview is not waited for.
       expect(await c.saveEndpoint(file, 'x', made.hash, opening)).toMatchObject({ ok: false, conflict: true });
-      expect(events).not.toContain('revision');
+      expect(events.filter((e) => e !== 'routed')).toEqual([]);
     } finally {
       ctl.dev = null;
     }
