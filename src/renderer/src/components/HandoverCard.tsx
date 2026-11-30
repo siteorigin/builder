@@ -18,7 +18,8 @@ import './HandoverCard.css';
  */
 export function useHandoverWelcome(): void {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  const free = useStore((s) => !s.modal);
+  // Free of every dialog the store keeps: the editor's, Join live session, and why a project was not opened.
+  const free = useStore((s) => !s.modal && !s.joinOpen && !s.damagedProject);
   const offered = useRef<string | null>(null);
   useEffect(() => {
     if (!opening || !free || offered.current === opening) return;
@@ -37,9 +38,21 @@ export function HandoverCard() {
   const connected = !!providers.find((p) => p.id === chosen)?.configured;
   // Opened read-only (another window has it): nothing can be saved or exported from here, so those wait.
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
-  // Seen once it is on screen, never before: a project left before its card showed still greets its owner next time.
+  // Seen once it is on screen, never before: a project left before its card showed (the window minimised meanwhile,
+  // say) still greets its owner next time.
   useEffect(() => {
-    if (note) markHandoverSeen(note);
+    if (!note) return;
+    if (document.visibilityState !== 'hidden') {
+      markHandoverSeen(note);
+      return;
+    }
+    const shown = () => {
+      if (document.visibilityState === 'hidden') return;
+      markHandoverSeen(note);
+      document.removeEventListener('visibilitychange', shown);
+    };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
   }, [note]);
   const close = () => setState({ modal: null });
   // The note was cleared while the card was up (History, another window): nothing is left to show.

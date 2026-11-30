@@ -36,7 +36,7 @@ const ENTRY = [
   '};',
   "const snapshot = { state, revision: 1, workspaceKey: 'w1' };",
   // As the project arrives, with a dialog up when the test asks for one (Export, chosen while it was on its way).
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'chat', modal: window.__dialog ? { kind: 'export' } : null }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'chat', modal: window.__dialog ? { kind: 'export' } : null, joinOpen: !!window.__join }));",
   // As the editor does: it offers the card, and shows it for its own opening only.
   "const Card = () => { useHandoverWelcome(); const m = useStore((s) => s.modal); const o = useStore((s) => s.snapshot?.workspaceKey); return m?.kind === 'handover' && m.opening === o ? h(HandoverCard) : null; };",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'panel-body' }, h(ProjectBrief)), h(Card))));",
@@ -175,5 +175,24 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     expect(await page.getByRole('button', { name: /Export the site/ }).isDisabled()).toBe(true);
     expect(await page.getByRole('button', { name: /Connect an AI provider/ }).isDisabled()).toBe(false);
     expect(await dialog().textContent()).toContain('Hi Ana!');
+  });
+
+  it('waits for Join live session to close before greeting', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const project = JSON.stringify(state).replace(/</g, '\\u003c');
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = false;</script><script>window.__join = true;</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByLabel('Handover note').waitFor();
+    expect(await dialog().count()).toBe(0);
+    expect(await page.evaluate('window.unseen()')).toBe(true);
+    await page.evaluate('window.store.setState({ joinOpen: false })');
+    await expect.poll(() => dialog().count()).toBe(1);
   });
 });

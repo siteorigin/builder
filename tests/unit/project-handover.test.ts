@@ -176,7 +176,8 @@ describe('copies of the project', () => {
     } finally {
       await removePreviewStage(stage);
     }
-    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/handover.json*');
+    // The note and the copies an editor leaves beside it.
+    expect(previewFsPolicy('/p').deny).toEqual(expect.arrayContaining(['**/siteorigin/handover.json*', '**/siteorigin/.handover.json*', '**/siteorigin/#handover.json#']));
     const state = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
     expect(publicationState(state).handover).toBeUndefined();
   });

@@ -453,7 +453,10 @@ async function buildInputProblem(dir: string, staged: readonly string[]): Promis
  * the copy has it, its markers taken out.
  */
 async function documentsUnread(dir: string, state: ProjectState): Promise<boolean> {
-  const docs = stateToDocs(state);
+  // The handover note (#2406) is the project's but never the website's: the build's copy leaves it out.
+  const { handover: _handover, ...built } = state;
+  void _handover;
+  const docs = stateToDocs(built);
   const paths = new Set([...(await stagedFiles(dir)).filter(isCanonicalPath), ...[...docs.keys()].filter((p) => snapshotPlace(p).kind === 'tree')]);
   for (const p of paths) {
     let mine = docs.get(p) ?? null;
