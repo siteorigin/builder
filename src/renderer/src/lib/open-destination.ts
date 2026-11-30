@@ -69,9 +69,9 @@ export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
  * A contact form is selected where it is (its page, a page showing the shared header or footer, its collection's
  * layout, or its component in Component Studio) with Content open and the setting it needs focused; a site setting
  * opens Site styles with its section expanded and its field focused, and a colour pair Colors, in its palette. A form that has gone since is said, and nothing
- * moves.
+ * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the Pages view it was opened from.
  */
-export function openEditorDestination(dest: EditorDestination) {
+export function openEditorDestination(dest: EditorDestination, sidebar: DestinationSidebar = 'layers') {
   const s = getState();
   const snap = s.snapshot;
   if (!snap) return;
@@ -111,8 +111,8 @@ export function openEditorDestination(dest: EditorDestination) {
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
     return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture);
   }
-  if (dest.kind === 'element') return showElement(snap.state, dest);
-  if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest);
+  if (dest.kind === 'element') return showElement(snap.state, dest, sidebar);
+  if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest, sidebar);
   const field = formDestinationField(snap.state, dest);
   if (!field) return toast('That form is no longer on the site.', 'info');
   const { owner, nodeId } = dest;
@@ -138,6 +138,9 @@ export function openEditorDestination(dest: EditorDestination) {
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
 }
+
+/** The sidebar view shown beside a selected element. */
+type DestinationSidebar = 'layers' | 'pages';
 
 /** The control a style's row is reached by in each section of Site styles (as its jumpToToken has it). */
 const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {
@@ -214,7 +217,7 @@ function openCollectionShell(state: ProjectState): boolean {
  * Select an element where it is: its page, a page showing the shared header or footer, or its collection's layout
  * (on the entry named, else the first). One no longer there is said, and nothing moves.
  */
-function showElement(state: ProjectState, dest: Extract<EditorDestination, { kind: 'element' }>, focus?: InspectorFocus) {
+function showElement(state: ProjectState, dest: Extract<EditorDestination, { kind: 'element' }>, sidebar: DestinationSidebar, focus?: InspectorFocus) {
   const s = getState();
   const { owner, nodeId } = dest;
   const tree = treeFor(state, owner);
@@ -236,14 +239,14 @@ function showElement(state: ProjectState, dest: Extract<EditorDestination, { kin
     else if (!openCollectionShell(state)) return toast(`No page shows the shared ${owner.id} right now.`, 'info');
   }
   // A named element destination shows its selected row in Layers, including when opened from Insert or a dialog.
-  setState({ modal: null, selection: ref, showSelection: getState().showSelection + 1, leftTab: 'layers', rightTab: 'inspect', dockOpen: true, ...(focus ? { inspectorFocus: focus } : {}) });
+  setState({ modal: null, selection: ref, showSelection: getState().showSelection + 1, leftTab: sidebar, rightTab: 'inspect', dockOpen: true, ...(focus ? { inspectorFocus: focus } : {}) });
 }
 
 /**
  * Select a placement where it is (as showElement does) with Content open at one of its fields: a list item's row is
  * opened first. One whose property has gone since is said, and nothing moves.
  */
-function showField(state: ProjectState, opening: string, dest: Extract<EditorDestination, { kind: 'prop' }>) {
+function showField(state: ProjectState, opening: string, dest: Extract<EditorDestination, { kind: 'prop' }>, sidebar: DestinationSidebar) {
   const tree = treeFor(state, dest.owner);
   const node = tree && Object.hasOwn(tree.nodes, dest.nodeId) ? tree.nodes[dest.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -252,7 +255,7 @@ function showField(state: ProjectState, opening: string, dest: Extract<EditorDes
   const field = dest.field !== undefined && (schema.type === 'list' || schema.type === 'object') && Object.hasOwn(schema.fields, dest.field) ? schema.fields[dest.field] : undefined;
   const { owner, nodeId, prop, itemId } = dest;
   const focus = inspectorFocusRequest({ opening, owner, nodeId, prop, ...(itemId ? { itemId } : {}), ...(dest.field !== undefined ? { field: dest.field } : {}), label: field ? `${schema.label} → ${field.label}` : schema.label });
-  showElement(state, { kind: 'element', owner, nodeId }, focus);
+  showElement(state, { kind: 'element', owner, nodeId }, sidebar, focus);
 }
 
 /** Frames to wait for the Inspector of a new selection (or the post writer) to show a control, before giving up quietly. */

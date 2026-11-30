@@ -12,6 +12,7 @@ import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, stylesShortcutCloses } from './lib/workspace';
 import { waitingPreview } from './lib/posts';
+import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
 import { withoutSlot } from './lib/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
@@ -663,15 +664,7 @@ export function Editor() {
     for (const text of now) if (!refusalToasts.current.has(text)) refusalToasts.current.set(text, toastWithId(text, 'error'));
   }, [refusedSources]);
 
-  // In a small window, starting an edit gives the canvas the Pages list's width (the rail stays, and an
-  // explicit reopen is respected for the rest of the session).
-  useEffect(() => {
-    let userReopened = false;
-    return useStore.subscribe((s, prev) => {
-      if (s.leftTab && !prev.leftTab) userReopened = true;
-      if (!userReopened && s.selection && !prev.selection && s.leftTab === 'pages' && window.innerWidth < 1360) setState({ leftTab: null });
-    });
-  }, []);
+  useEffect(() => followSmallWindowEdits(), []);
 
   useEffect(() => {
     const unsub = useStore.subscribe((s, prev) => {

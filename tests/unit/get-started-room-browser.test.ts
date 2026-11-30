@@ -30,12 +30,19 @@ const ENTRY = [
   `import { PagesPanel } from ${renderer('panels/PagesPanel')};`,
   `import { FirstSteps } from ${renderer('panels/FirstSteps')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { openEditorDestination } from ${renderer('lib/open-destination')};`,
+  `import { followSmallWindowEdits } from ${renderer('lib/small-window-pages')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, firstSteps: window.__record, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: window.__width, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(PagesPanel), h(FirstSteps)))));",
-  'window.store = useStore;'
+  'window.store = useStore;',
+  'followSmallWindowEdits();',
+  'window.openDestination = openEditorDestination;',
+  // The Inspector, for a test that follows a step into it: beside the view, out of the measured room.
+  "window.showInspector = () => { const dock = document.body.appendChild(document.createElement('aside')); dock.id = 'dock-panel-inspect'; dock.style.cssText = 'position:fixed;top:0;right:0;width:320px;height:100vh;overflow:auto'; flushSync(() => createRoot(dock).render(h(Inspector))); };"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -155,10 +162,10 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   }, 60_000);
 
   /** The Pages view in a sidebar `width` wide and `height` tall: the editor's chrome above and below it left out. */
-  async function open(state: ProjectState, width: number, height: number, folded = false): Promise<Page> {
+  async function open(state: ProjectState, width: number, height: number, folded = false, wide = 1100): Promise<Page> {
     const page = await (
       await browser.newContext({
-        viewport: { width: 1100, height },
+        viewport: { width: wide, height },
         reducedMotion: 'reduce'
       })
     ).newPage();
@@ -195,6 +202,51 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     expect(room.panel.bottom).toBeLessThanOrEqual(room.card.top + 0.5);
     expect(room.card.bottom).toBeLessThanOrEqual(room.view.bottom + 0.5);
   }
+
+  // #2144: the heading step used to turn the sidebar to Layers, taking the list with it. At 1100px the first selection
+  // also closes the Pages view (lib/small-window-pages), which the step must not set off.
+  for (const wide of [1440, 1100]) {
+    it(`keeps the Pages view while the heading step opens its field, in a ${wide}px window`, async () => {
+      const page = await open(business, 280, 820, false, wide);
+      try {
+        await page.evaluate(
+          `window.store.setState({ rightTab: 'chat' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+        );
+        await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
+        const heading = firstStepsStart(business, colorIds(business)).heading!;
+        // The Inspector takes the request and puts the caret in the heading's own text.
+        await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`)).toBe(heading.value);
+        expect(await page.evaluate(`window.store.getState().selection?.nodeId`)).toBe(heading.nodeId);
+        expect(await page.evaluate(`window.store.getState().rightTab`)).toBe('inspect');
+        // Never closed or turned, even for a moment.
+        expect(await page.evaluate(`window.sidebars`)).toEqual([]);
+        expect(await page.locator('.get-started').isVisible()).toBe(true);
+        // The next ordinary selection still gives a small window's canvas the list's width.
+        await page.evaluate(`(() => { const ref = window.store.getState().selection; window.store.setState({ selection: null }); window.store.setState({ selection: ref }); })()`);
+        expect(await page.evaluate(`window.store.getState().leftTab`)).toBe(wide < 1360 ? null : 'pages');
+        // Any other way to the same field still shows its row in Layers.
+        await page.evaluate(`window.openDestination({ kind: 'prop', owner: { kind: 'page', id: ${json(business.site.homePageId)} }, nodeId: ${json(heading.nodeId)}, prop: ${json(heading.prop)} })`);
+        expect(await page.evaluate(`window.store.getState().leftTab`)).toBe('layers');
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+
+  // A step taken from Preview goes back to Edit, which selects again what was selected before.
+  it('keeps the Pages view when a step leaves Preview in a small window', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      const home = business.site.homePageId;
+      const nodeId = firstStepsStart(business, colorIds(business)).heading!.nodeId;
+      const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
+      await page.evaluate(`window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`);
+      await page.getByRole('button', { name: 'Add a page' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection?.nodeId, s.leftTab]; })()`)).toEqual(['edit', nodeId, 'pages']);
+    } finally {
+      await page.context().close();
+    }
+  });
 
   // The narrowest sidebar in the smallest window (1100x700), at 150%: 387px under the editor's chrome.
   it('shows all three pages whole at 150%, the card giving way to them', async () => {
