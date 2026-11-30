@@ -140,14 +140,14 @@ describe('putting every style back on a theme whose colours follow each other', 
     return back;
   }
 
-  it('resets styles whose theme chains and saved order each strand a reset made alone', () => {
-    resetAll(
-      linked(
-        [color('a', link('u')), color('u', link('b')), color('b', link('y')), color('x', link('a')), color('w', link('x')), color('v', '#111111'), color('y', '#222222')],
-        { x: '#333333', a: link('v'), b: link('w') },
-        { u: '#444444', w: '#555555', v: link('b'), y: link('x') }
-      )
+  it('resets styles that cannot all be put back one at a time in their saved order, or along the theme chains', () => {
+    const saved = linked(
+      [color('a', link('u')), color('u', link('b')), color('b', link('y')), color('x', link('a')), color('w', link('x')), color('v', '#111111'), color('y', '#222222')],
+      { x: '#333333', a: link('v'), b: link('w') },
+      { u: '#444444', w: '#555555', v: link('b'), y: link('x') }
     );
+    expect(() => applyOperations(saved, Object.keys(saved.tokens.overrides).map((tokenId) => ({ type: 'token.set' as const, tokenId, value: null })))).toThrow(/loop/);
+    resetAll(saved);
     resetAll(
       linked(
         [color('a', link('c')), color('b', link('a')), color('c', link('d')), color('f', link('b')), color('d', '#111111'), color('e', '#222222')],

@@ -1280,7 +1280,8 @@ export function SiteStyles() {
     const panel = e.currentTarget.closest('.ss');
     const trigger = e.currentTarget;
     const n = changedIds.length;
-    void applyOps([{ type: 'token.resetAll' }], 'Use theme defaults').then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}.${remakesDark ? ' Dark colors remade from the light ones.' : ''} You can undo this.`));
+    // It resets whatever the project holds, so it is refused if that moved on from what Review listed.
+    void applyOps([{ type: 'token.resetAll' }], 'Use theme defaults', undefined, snap.revision).then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}.${remakesDark ? ' Dark colors remade from the light ones.' : ''} You can undo this.`));
     // The changes bar goes with the reset: focus moves to the theme, the next thing down, not back to the top.
     refocus(trigger, null, null, () => panel?.querySelector<HTMLElement>('.ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
   };
@@ -2075,11 +2076,11 @@ export function SiteStyles() {
               {reviewing && (
                 <li className="ss-review-all">
                   {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
-                  <button className="btn btn-sm btn-ghost" onClick={resetAll}>
+                  <button className="btn btn-sm btn-ghost" aria-describedby={`${reviewId}-undo`} onClick={resetAll}>
                     <RotateCcw />
                     Reset all to {theme.name}
                   </button>
-                  <span className="ss-review-undo">
+                  <span className="ss-review-undo" id={`${reviewId}-undo`}>
                     {remakesDark ? `Also remakes the ${dual ? '' : 'saved '}dark colors, including ones you changed. ` : ''}You can undo this.
                   </span>
                 </li>

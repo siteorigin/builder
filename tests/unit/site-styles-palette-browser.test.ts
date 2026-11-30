@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
-import type { EditOperation } from '@shared/ops';
+import type { EditBatch } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -134,13 +134,13 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     expect(await background(p)).toBe(dark);
   });
 
-  /** Press Review, then Reset all, and answer with the operations the panel sent to be applied. */
-  async function resetAll(p: Page): Promise<EditOperation[]> {
-    await p.evaluate(`window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch.operations); return new Promise(() => {}); } } };`);
+  /** Press Review, then Reset all, and answer with the batch the panel sent to be applied. */
+  async function resetAll(p: Page): Promise<EditBatch> {
+    await p.evaluate(`window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch); return new Promise(() => {}); } } };`);
     await p.getByRole('button', { name: 'Review', exact: true }).click();
     await p.getByRole('button', { name: 'Reset all to Foundation' }).click();
     await expect.poll(() => p.evaluate<number>('window.__sent.length')).toBe(1);
-    return p.evaluate<EditOperation[]>('window.__sent[0]');
+    return p.evaluate<EditBatch>('window.__sent[0]');
   }
 
   it('remakes the dark colors when every style is reset (#2201)', async () => {
@@ -152,9 +152,15 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     ]).state;
     const p = await open('light', 'light', edited);
     await p.getByRole('button', { name: 'Review', exact: true }).click();
-    await p.getByText('Also remakes the dark colors, including ones you changed. You can undo this.').waitFor();
+    // The note is the button's description, so it is read with it.
+    const note = 'Also remakes the dark colors, including ones you changed. You can undo this.';
+    await expect.poll(() => p.getByRole('button', { name: 'Reset all to Foundation', description: note }).count()).toBe(1);
     await p.getByRole('button', { name: 'Review', exact: true }).click();
-    const back = applyOperations(edited, await resetAll(p)).state;
+    const batch = await resetAll(p);
+    // One step, refused if the project moved on from the revision Review listed.
+    expect(batch.operations).toEqual([{ type: 'token.resetAll' }]);
+    expect(batch.expectedRevision).toBe(1);
+    const back = applyOperations(edited, batch.operations).state;
     const fresh = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'token.setColorScheme', mode: 'toggle' }]).state;
     expect(back.tokens.overrides).toEqual({});
     expect(back.tokens.darkOverrides).toEqual(fresh.tokens.darkOverrides);

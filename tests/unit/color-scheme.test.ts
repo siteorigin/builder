@@ -137,8 +137,8 @@ describe('choosing the palettes', () => {
     );
     // What "Remake dark colors" gives for the restored light palette.
     const remade = withMode(created.state, 'toggle').tokens.darkOverrides;
-    for (const mode of ['toggle', 'single'] as const) {
-      const before = mode === 'single' ? withMode(edited, 'single') : edited;
+    for (const mode of ['toggle', 'system', 'single'] as const) {
+      const before = withMode(edited, mode);
       const back = run(before, { type: 'token.resetAll' });
       expect(back.tokens.overrides).toEqual({});
       expect(back.tokens.darkOverrides).toEqual(remade);
@@ -154,13 +154,15 @@ describe('choosing the palettes', () => {
     const edited = run(fresh(), { type: 'token.set', tokenId: 'color.brand', value: '#0a7d32' });
     const back = run(edited, { type: 'token.resetAll' });
     expect(back.tokens).toEqual(fresh().tokens);
-    // Dark colors imported components brought stay staged for the first palette.
-    const pending = structuredClone(edited);
-    pending.tokens.darkOverrides = { 'color.accent': '#ffffff' };
+    // Dark colors imported components brought, for colors of their own, stay staged for the first palette.
+    const created = applyOperations(edited, [{ type: 'token.create', group: 'color', label: 'Foam', value: '#e8f4f0' }]);
+    const foam = created.results[0].tokenId as string;
+    const pending = structuredClone(created.state);
+    pending.tokens.darkOverrides = { [foam]: '#ffffff' };
     pending.tokens.darkPending = true;
     const staged = run(pending, { type: 'token.resetAll' });
     expect(staged.tokens.overrides).toEqual({});
-    expect(staged.tokens.darkOverrides).toEqual({ 'color.accent': '#ffffff' });
+    expect(staged.tokens.darkOverrides).toEqual({ [foam]: '#ffffff' });
     expect(staged.tokens.darkPending).toBe(true);
   });
 

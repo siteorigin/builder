@@ -2917,6 +2917,8 @@ export function labelForOps(ops: EditOperation[], state: ProjectState): string {
       return `Edit ${first.prop}`;
     case 'token.set':
       return `Change ${first.tokenId}`;
+    case 'token.resetAll':
+      return 'Use theme defaults';
     case 'page.update':
       return `Update ${page(first.pageId)}`;
     default:
