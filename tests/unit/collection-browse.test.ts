@@ -268,7 +268,8 @@ describe('the matching code', () => {
     const rows = [
       { id: 'ch', text: 'Gefäßchirurgie, Bahnhofstraße' },
       { id: 'ja', text: '小児科の診療時間とWeb予約' },
-      { id: 'de', text: 'Strasse' }
+      { id: 'de', text: 'Strasse' },
+      { id: 'hours', text: '内科の診療時間' }
     ];
     const found = (query: string) => h.browse(rows, controls, { ...none, query }, 'en').map((e) => e.id);
     expect(found('Gefässchirurgie bahnhofstrasse')).toEqual(['ch']);

@@ -537,27 +537,45 @@ describe('site search as the website runs it', () => {
 
   it('splits a word typed without spaces only when it is not found as typed, and only into telling words (#2213)', async () => {
     const { searchPages } = await runtime('export default [];');
-    const routes = (pages: unknown, q: string) => searchPages(pages, q).results.map((r) => r.route);
-    // The page with the words as typed comes first, even after the others and with them in its title.
-    const ranked = [
-      { route: '/apart/', title: '診療時間と予約', text: '' },
-      { route: '/whole/', title: '案内', text: '診療時間予約' }
-    ];
-    expect(routes(ranked, '診療時間予約')).toEqual(['/whole/', '/apart/']);
+    const routes = (q: string, ...pages: Array<{ route: string; title: string; text: string }>) => searchPages(pages, q).results.map((r) => r.route);
+    const page = (route: string, text: string, title = '案内') => ({ route, title, text });
+    // The page with the words as typed comes first, even after one whose title has them apart and so scores higher.
+    const apart = page('/apart/', '', '小児科の予約と診療時間');
+    const whole = page('/whole/', '診療時間：小児科予約');
+    expect(routes('小児科予約 診療時間', apart, whole)).toEqual(['/whole/', '/apart/']);
     // 東京都 is 東京 and a single character: it is only found whole, not by a page naming Tokyo and Kyoto.
-    expect(routes([{ route: '/trip/', title: '旅行', text: '東京と京都のホテル' }], '東京都')).toEqual([]);
+    expect(routes('東京都', page('/trip/', '東京と京都のホテル'))).toEqual([]);
+    // Korean is read in whole syllables: 차 is one character, so there is only one longer word to go by.
+    expect(routes('小児科차', page('/k/', '小児科と차'))).toEqual([]);
     // A particle is needed, but not marked wherever it shows.
-    const particle = [{ route: '/ja/', title: 'の', text: '予約の前に小児科へ' }];
-    const found = searchPages(particle, '小児科の予約');
+    expect(routes('小児科の予約', page('/no/', '小児科へ予約'))).toEqual([]);
+    const found = searchPages([page('/ja/', '予約の前に小児科へ', 'の')], '小児科の予約');
     expect(marked(found.results[0].title)).toEqual([]);
     expect(marked(found.results[0].excerpt)).toEqual(['予約', '小児科']);
+    const chinese = searchPages([page('/zh/', '预约的时间和儿科')], '儿科的预约');
+    expect(marked(chinese.results[0].excerpt)).toEqual(['预约', '儿科']);
+    // A single character that says something is marked, and tells the page that names it in its title apart.
+    const cat = page('/cat/', '犬も。', '猫の健康診断と予約');
+    const dog = page('/dog/', '', '犬の健康診断と予約');
+    expect(routes('犬健康診断予約', cat, dog)).toEqual(['/dog/', '/cat/']);
+    expect(marked(searchPages([dog], '犬健康診断予約').results[0].title)).toContain('犬');
+    // Punctuation only parts the words.
+    for (const q of ['診療時間、予約', '診療時間予約？', '小児科・予約']) expect(routes(q, page('/p/', '小児科の診療時間とWeb予約')), q).toEqual(['/p/']);
     // Half-width katakana is split as the full-width letters are.
-    expect(routes([{ route: '/k/', title: 'ガイドの予約', text: '' }], 'ｶﾞｲﾄﾞ予約')).toEqual(['/k/']);
-    // A browser without a word segmenter finds words as typed.
+    expect(routes('ｶﾞｲﾄﾞ予約', page('/h/', '', 'ガイドの予約'))).toEqual(['/h/']);
+  });
+
+  it('finds words typed without spaces only as typed in a browser without a word segmenter (#2213)', async () => {
     const segmenter = Intl.Segmenter;
     Object.defineProperty(Intl, 'Segmenter', { value: undefined, configurable: true, writable: true });
     try {
-      expect(routes(ranked, '診療時間予約')).toEqual(['/whole/']);
+      // Loaded afresh, so no segmenter made earlier is there to use.
+      const { searchPages } = await runtime('export default [];');
+      const pages = [
+        { route: '/apart/', title: '診療時間と予約', text: '' },
+        { route: '/whole/', title: '案内', text: '診療時間予約' }
+      ];
+      expect(searchPages(pages, '診療時間予約').results.map((r) => r.route)).toEqual(['/whole/']);
     } finally {
       Object.defineProperty(Intl, 'Segmenter', { value: segmenter, configurable: true, writable: true });
     }
@@ -578,6 +596,7 @@ describe('site search as the website runs it', () => {
     expect(marked(searchPages(pages, 'Bahnhofstrasse').results[0].excerpt)).toEqual(['Bahnhofstraße']);
     // Half of a ß marks the whole letter.
     expect(marked(searchPages(pages, 'gefäs').results[0].title)).toEqual(['Gefäß']);
+    expect(marked(searchPages([{ route: '/s/', title: 'Straße', text: '' }], 'se').results[0].title)).toEqual(['ße']);
   });
 
   it('tells Hindi and Tamil words apart by their vowel signs (#1889)', async () => {

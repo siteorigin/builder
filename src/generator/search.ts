@@ -470,13 +470,17 @@ function fold(text) {
 const UNSPACED = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]/u;
 /** A word long enough to tell something by: two characters or more. */
 const LONG = /^.{2}/su;
+/** A single character that says something by itself ("犬", a dog): a Chinese character, but not a common particle. */
+const TELLING = /^(?![的了之和与與])\\p{Script=Han}$/u;
+const PUNCTUATION = /^\\p{P}+$/u;
 let segmenter;
 
 /**
  * A folded word searched for, and what finds it when it is not found whole: for Chinese or Japanese typed without
  * spaces ("小児科予約"), the words in it ("小児科" and "予約"), as the browser's dictionary tells them apart. All of
- * them are needed (\`parts\`), and the longer ones are what a result marks (\`marks\`). A word with fewer than two
- * different longer ones in it ("東京都") is only found whole: single characters are found nearly anywhere.
+ * them are needed (\`parts\`). A result marks (\`marks\`) the longer ones and telling single characters, not kana or
+ * letters on their own, which show nearly anywhere. Punctuation only parts the words. A word with fewer than two
+ * different longer ones in it ("東京都") is only found whole.
  */
 function searchTerm(word) {
 	const term = { word, parts: null, marks: null };
@@ -484,14 +488,17 @@ function searchTerm(word) {
 	segmenter ??= new Intl.Segmenter('ja', { granularity: 'word' });
 	const parts = new Set();
 	const marks = new Set();
+	const long = new Set();
 	// Composed again first: folding takes Korean syllables apart, and the dictionary reads them whole.
 	for (const s of segmenter.segment(word.normalize('NFC'))) {
+		if (PUNCTUATION.test(s.segment)) continue;
 		if (!s.isWordLike) return term;
 		const part = fold(s.segment);
 		parts.add(part);
-		if (LONG.test(s.segment)) marks.add(part);
+		if (LONG.test(s.segment)) long.add(part);
+		if (LONG.test(s.segment) || TELLING.test(s.segment)) marks.add(part);
 	}
-	if (marks.size > 1) {
+	if (long.size > 1) {
 		term.parts = [...parts];
 		term.marks = [...marks];
 	}
