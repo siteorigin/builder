@@ -9,7 +9,8 @@ import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhea
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
-import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
+import { providerLabel, remoteServerHost, turnModelText, type TurnModel } from '@shared/turn-model';
+import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
@@ -634,7 +635,7 @@ export function Chat() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLocal, conversation?.id, running, settingsOpen]);
-  const next = nextRecipient(provider, settings?.ai.models, autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null);
+  const next = nextRecipient(provider, settings?.ai.models, autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null, settings ? localServerKey(settings.ai.local.baseURL) : null);
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
   // say never holds up the recipient.
   const contextModel = (configured && provider?.id === 'local' && next?.id) || '';
@@ -1247,7 +1248,7 @@ export function Chat() {
         id: `m-${row.provider}-${row.id ?? ''}`,
         label: row.label,
         description: row.description,
-        ariaLabel: `${row.label}, ${PROVIDER_LABELS[row.provider]}`,
+        ariaLabel: `${row.label}, ${providerLabel(row.provider, row.provider === 'local' ? localServerKey(ai.local.baseURL) : null)}`,
         checked: row.checked,
         // The message being sent names the model it was written for; a choice waits until it has gone.
         disabled: busy || undefined,
@@ -1291,7 +1292,7 @@ export function Chat() {
       type="button"
       className="btn btn-sm btn-ghost composer-model"
       title={`Next message: ${recipientText(next)}. Change AI provider or model`}
-      aria-label={`${pending && runModelShown ? 'Next: ' : 'Next message: '}${next.id ? `${next.label}, ${PROVIDER_LABELS[next.provider]}` : PROVIDER_LABELS[next.provider]}. Change AI provider or model`}
+      aria-label={`${pending && runModelShown ? 'Next: ' : 'Next message: '}${next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change AI provider or model`}
       {...modelMenu.triggerProps()}
       onClick={(e) => openModelMenu(e.currentTarget)}
       onKeyDown={(e) => {
@@ -1303,7 +1304,8 @@ export function Chat() {
       <span className="label">
         {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
         {pending && runModelShown ? 'Next: ' : ''}
-        {next.id ? next.label : PROVIDER_LABELS[next.provider]}
+        {/* A server on another machine says so even where the model alone has the room. */}
+        {next.id ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}` : providerLabel(next.provider, next.localServer)}
       </span>
       <ChevronDown className="caret" aria-hidden="true" />
     </button>
@@ -1492,7 +1494,7 @@ export function Chat() {
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
     try {
-      r = await api.ai.send(text.trim(), ctx, conversationId, next ? { provider: next.provider, model: next.id } : undefined);
+      r = await api.ai.send(text.trim(), ctx, conversationId, next ? { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null } : {}) } : undefined);
     } catch (e) {
       // A send that never got an answer leaves the composer usable, as a refused one does.
       r = { ok: false, message: e instanceof Error && e.message ? e.message : 'Could not start the request.' };

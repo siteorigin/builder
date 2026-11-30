@@ -1,5 +1,5 @@
 import type { ChatMessage, ProviderId, ProviderStatus } from '@shared/api';
-import { readTurnModel, turnModelText, type TurnModel } from '@shared/turn-model';
+import { leavesComputer, readTurnModel, turnModelText, type TurnModel } from '@shared/turn-model';
 import { sentMessages } from '@shared/earlier-summary';
 
 /**
@@ -10,24 +10,33 @@ export interface NextRecipient {
   provider: ProviderId;
   id: string | null;
   label: string;
+  /** Local only: the saved server (`localServerKey`), which may be on another machine. */
+  localServer?: string | null;
 }
 
 /**
  * The next message's recipient from the chosen provider and the models chosen in Settings. With no local model
  * chosen, `serverModel` is the one the server offers first now (what the main process sends to), when it is known.
+ * `localServer` is the saved local server (`localServerKey`), kept on a local recipient.
  */
-export function nextRecipient(provider: Pick<ProviderStatus, 'id' | 'models'> | undefined, models: Partial<Record<ProviderId, string>> | undefined, serverModel?: string | null): NextRecipient | null {
+export function nextRecipient(provider: Pick<ProviderStatus, 'id' | 'models'> | undefined, models: Partial<Record<ProviderId, string>> | undefined, serverModel?: string | null, localServer?: string | null): NextRecipient | null {
   if (!provider) return null;
   const chosen = models?.[provider.id];
   const id = typeof chosen === 'string' && chosen.trim() ? chosen : null;
-  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: serverModel };
-  if (!id) return { provider: provider.id, id: null, label: provider.id === 'local' ? "server's model" : 'default model' };
-  return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? id };
+  const server = provider.id === 'local' && localServer ? { localServer } : {};
+  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: serverModel, ...server };
+  if (!id) return { provider: provider.id, id: null, label: provider.id === 'local' ? "server's model" : 'default model', ...server };
+  return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? id, ...server };
 }
 
 /** "OpenAI · GPT-6.2 Sol", or "Local model · server's model" when the server picks. */
-export function recipientText(r: Pick<NextRecipient, 'provider' | 'label'>): string {
+export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'localServer'>): string {
   return turnModelText(r);
+}
+
+/** Whether two recipients are the same provider and, for a local provider, the same server. */
+function sameServer(a: { provider: ProviderId; localServer?: string | null }, b: { provider: ProviderId; localServer?: string | null }): boolean {
+  return a.provider === b.provider && (a.provider !== 'local' || (a.localServer ?? null) === (b.localServer ?? null));
 }
 
 /** The model a turn went to, or null for a user message, a turn that never reached a model, or an old transcript. */
@@ -36,11 +45,12 @@ export function turnRecipient(m: ChatMessage | null | undefined): TurnModel | nu
 }
 
 /**
- * Whether the next message goes where this turn went, by model ID. While the server's own model is not known yet, a
- * turn the server picked matches (the turn shows which model that was) and one chosen by name does not.
+ * Whether the next message goes where this turn went: the same provider and local server, and the same model ID.
+ * While the server's own model is not known yet, a turn the server picked matches (the turn shows which model that
+ * was) and one chosen by name does not.
  */
 export function sameRecipient(turn: TurnModel, next: NextRecipient): boolean {
-  if (turn.provider !== next.provider) return false;
+  if (!sameServer(turn, next)) return false;
   return next.id === null ? turn.auto === true : turn.id === next.id;
 }
 
@@ -56,7 +66,7 @@ export function modelLines(messages: readonly ChatMessage[], next: NextRecipient
   for (const m of messages) {
     const model = turnRecipient(m);
     if (!model) continue;
-    const moved = last ? model.provider !== last.provider || model.id !== last.id : !next || !sameRecipient(model, next);
+    const moved = last ? !sameServer(model, last) || model.id !== last.id : !next || !sameRecipient(model, next);
     if (moved || model.unanswered) shown.add(m.id);
     if (!model.unanswered) last = model;
   }
@@ -70,7 +80,10 @@ export interface SwitchNotice {
   earlier: TurnModel[];
   /** Some of them name no model: stored before turns did, or never sent to one. */
   unknown: boolean;
-  /** They would go to a hosted provider, and may have been for a local server or for no model yet. */
+  /**
+   * They would go off this computer (a hosted provider, or a local provider's server on another machine), and may have
+   * been for a server on this computer or for no model yet.
+   */
   leavesComputer: boolean;
 }
 
@@ -79,13 +92,14 @@ export interface SwitchNotice {
  * Each request carries the replayed window and a summary of the turns before it (`sentMessages`), so the recipient has
  * seen every turn in them up to the newest one it answered: only turns after that are new to it. A summarised turn
  * counts like a recent one, since what it said goes out too. A turn it never answered (stopped, refused) does not
- * count, and a turn that names no model may have been for anyone, so both keep the notice.
+ * count, and a turn that names no model may have been for anyone, so both keep the notice. A live-session guest's
+ * turns are never replayed to the author's requests, so they neither keep nor end it.
  */
 export function switchNotice(messages: readonly ChatMessage[], next: NextRecipient | null): SwitchNotice | null {
   if (!next) return null;
   const earlier: TurnModel[] = [];
   let unknown = false;
-  for (const m of [...sentMessages(messages)].reverse()) {
+  for (const m of [...sentMessages(messages.filter((m) => !m.guest))].reverse()) {
     if (m.role !== 'assistant') continue;
     const turn = turnRecipient(m);
     if (!turn) {
@@ -94,10 +108,10 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
     }
     const same = sameRecipient(turn, next);
     if (same && !turn.unanswered) break;
-    if (!same && !earlier.some((t) => t.provider === turn.provider && t.id === turn.id)) earlier.push(turn);
+    if (!same && !earlier.some((t) => sameServer(t, turn) && t.id === turn.id)) earlier.push(turn);
   }
   if (!earlier.length && !unknown) return null;
-  return { next, earlier, unknown, leavesComputer: next.provider !== 'local' && (unknown || earlier.some((t) => t.provider === 'local')) };
+  return { next, earlier, unknown, leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t))) };
 }
 
 /** "A", "A and B", "A, B and C". */

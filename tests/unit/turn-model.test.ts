@@ -51,11 +51,11 @@ async function setup(opts: { compileAll?: () => Promise<[]> } = {}) {
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
   const models: Record<string, HeldAdapter> = { 'studio-a': new HeldAdapter('Noted by A.'), 'studio-b': new HeldAdapter('Noted by B.'), 'gpt-6.2-sol': new HeldAdapter('Noted by OpenAI.') };
   /** What Settings choose now: read once per run, when it starts, as the app does. `auto`: the server picked it. */
-  const selected: { provider: ProviderId; model: string; auto?: boolean } = { provider: 'local', model: 'studio-a' };
+  const selected: { provider: ProviderId; model: string; auto?: boolean; localServer?: string } = { provider: 'local', model: 'studio-a' };
   const events: AiEvent[] = [];
   const orch = new Orchestrator({
     session: () => session,
-    adapter: async () => ({ adapter: models[selected.model], model: selected.model, provider: selected.provider, ...(selected.auto ? { auto: true } : {}) }),
+    adapter: async () => ({ adapter: models[selected.model], model: selected.model, provider: selected.provider, ...(selected.auto ? { auto: true } : {}), ...(selected.localServer ? { localServer: selected.localServer } : {}) }),
     emit: (e) => events.push(e),
     compileAll: opts.compileAll ?? (async () => []),
     inspectLayout: async () => ({ issues: [] }),
@@ -311,6 +311,33 @@ describe('the model that handled each turn', () => {
     expect(orch.conversation!.messages).toHaveLength(count);
   });
 
+  it('sends nothing when the local server changed to another one offering the same model (#2251)', async () => {
+    const { models, selected, orch, ctx, settle, lastTurn, saved } = await setup();
+    const loopback = 'http://127.0.0.1:8080/v1';
+    const remote = 'http://10.0.0.5:8080/v1';
+    // Written for studio-a on this computer, but Settings now point at a server on another machine with that model.
+    selected.localServer = remote;
+    await orch.send('A note for this computer', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: loopback });
+    await settle();
+    expect(lastTurn().result?.summary).toBe('Nothing was sent. This message was for Local model · studio-a, but it would now go to Remote server (10.0.0.5:8080) · studio-a. Check where your next message goes, then send it again.');
+    expect(lastTurn().model).toBeUndefined();
+    expect(models['studio-a'].requests).toHaveLength(0);
+    // A local recipient that names no server is not sent to one.
+    await orch.send('For some server', ctx, undefined, { provider: 'local', model: 'studio-a' });
+    await settle();
+    expect(lastTurn().result?.status).toBe('failed');
+    expect(models['studio-a'].requests).toHaveLength(0);
+    // Sent for the remote server: it goes, and the turn names that server, in the transcript too.
+    await orch.send('For the remote server', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: remote });
+    await settle();
+    expect(lastTurn().model).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a', localServer: remote });
+    expect(models['studio-a'].requests).toHaveLength(1);
+    const file = await saved(orch.conversation!.id, orch.conversation!.messages.length);
+    expect(file.messages.at(-1)?.model).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a', localServer: remote });
+    // A server address that is not one cannot be read.
+    expect(await orch.send('Hello', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: 'not a url' })).toEqual({ ok: false, message: 'Your message could not be read. Try sending it again.' });
+  });
+
   it('is left unset when the run never reached a model', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-turn-model-'));
     dirs.push(dir);
@@ -343,6 +370,11 @@ describe('readTurnModel', () => {
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', auto: true })?.auto).toBeUndefined();
     expect(readTurnModel({ provider: 'local', id: 'studio-a', unanswered: true })?.unanswered).toBe(true);
     expect(readTurnModel({ provider: 'local', id: 'studio-a', unanswered: 1 })?.unanswered).toBeUndefined();
+    // The server a local turn went to is kept as `localServerKey` gives it, and only for a local turn.
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBe('http://10.0.0.5:8080/v1');
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1/' })?.localServer).toBeUndefined();
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 7 })?.localServer).toBeUndefined();
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBeUndefined();
     for (const bad of [undefined, null, 'studio-a', {}, { provider: 'gemini', id: 'x' }, { provider: 'toString', id: 'x' }, { provider: 'local', id: '' }, { provider: 'local', id: '   ' }, { provider: 'local', id: 7 }]) expect(readTurnModel(bad)).toBeNull();
   });
 

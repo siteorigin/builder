@@ -29,6 +29,7 @@ import { captureMainErrors, createMainLog } from './main-log';
 import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
+import { localServerKey } from '@shared/local';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { liveHostAi } from './live/host-ai';
 import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
@@ -455,7 +456,10 @@ const orchestratorDeps = {
       const opened = await openLocalAdapter(endpoint, { signal, onCheck: (check) => record(check, used) });
       if ('error' in opened) return opened.setup ? { error: opened.error, repair: 'settings' } : { error: opened.error };
       used = opened.model;
-      return { ...opened, provider, ...(auto ? { auto: true } : {}) };
+      // The server the request goes to, from the same reading of Settings: the turn names it, and a message the composer
+      // meant for another server is refused before anything is sent.
+      const localServer = localServerKey(endpoint.baseURL);
+      return { ...opened, provider, ...(auto ? { auto: true } : {}), ...(localServer ? { localServer } : {}) };
     }
     const key = await getKey(provider);
     if (!key) return { error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`, repair: 'key' };
@@ -463,7 +467,7 @@ const orchestratorDeps = {
     const made = await cloudProviders.adapter(provider, key.key, model);
     return 'error' in made ? made : { adapter: made.adapter, model, provider };
   }
-} as { adapter: (signal?: AbortSignal) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean } | { error: string; repair?: 'settings' | 'key' }> };
+} as { adapter: (signal?: AbortSignal) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string } | { error: string; repair?: 'settings' | 'key' }> };
 
 /**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
