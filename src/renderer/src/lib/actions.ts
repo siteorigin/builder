@@ -1984,6 +1984,30 @@ export async function openCollectionList(collectionId: string, still: () => bool
 }
 
 /**
+ * A collection's list, or one of its entries in the writer, as the command menu goes to them (#2297): everything the
+ * entry open now holds is saved first, and it stays when something could not be. A choice made while that save runs,
+ * a dialog opened meanwhile or another project takes its place.
+ */
+export async function openFromMenu(collectionId: string, entryId?: string) {
+  // A new or duplicated entry on its way holds what is typed ahead for it.
+  if (getState().postOpening) return toast('A new entry is still opening. Try again once it has.', 'info');
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const workspaceKey = getState().snapshot?.workspaceKey;
+  const still = () => getState().snapshot?.workspaceKey === workspaceKey && contentChoiceCount() === choice && !getState().modal;
+  if (!entryId) return openCollectionList(collectionId, still);
+  const saved = getState().post?.entryId === entryId || (await saveOpenPost());
+  if (!still()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  // One started while that save ran takes its place.
+  if (getState().postOpening) return;
+  const ref = { collectionId, entryId };
+  const state = getState().snapshot?.state;
+  if (!state || !postAt(state, ref)) return toast('That entry is no longer in the site.', 'info');
+  setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null });
+}
+
+/**
  * An entry Chat opens in Content's writer: as the Content panel opens one, everything the entry open now holds is
  * saved first (its fields as well as its text, #675), and it stays when something could not be. Asked for again once
  * that save is done, the request may have moved on, or a dialog been opened meanwhile.

@@ -562,6 +562,17 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.collection-switch',
+    area: 'pages',
+    intent: 'Go to a collection or one of its entries from anywhere',
+    start: 'A site with two collections, one of them a large archive',
+    routes: ['command:collection:*', 'command:entry:*:*', 'command:entry:more'],
+    outcome: 'The command menu finds a collection or entry by words of its title or collection name in any order, by slug or by address, lists a few of a large collection with the rest a row away, and opens the collection’s list or the entry in the writer once what the open entry holds is saved',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/command-menu-content-browser.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e script goes to a collection or entry from the command menu', owner: 'pages' }]
+  },
+  {
     id: 'pages.shell',
     area: 'pages',
     intent: 'Leave the site’s header or footer off one landing page',
