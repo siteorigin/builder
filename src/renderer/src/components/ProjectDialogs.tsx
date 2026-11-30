@@ -111,7 +111,7 @@ const STARTER_BLURBS: Record<StarterId, string> = {
   blank: 'One empty page with a header and footer.',
   showcase: 'Every component the theme ships, a page for each kind.'
 };
-const STARTERS = CATALOGUE_STARTERS.map((s) => ({ id: s.id, name: s.id === 'business' ? 'Business' : s.name, blurb: STARTER_BLURBS[s.id] }));
+const ALL_STARTERS = CATALOGUE_STARTERS.map((s) => ({ id: s.id, name: s.id === 'business' ? 'Business' : s.name, blurb: STARTER_BLURBS[s.id], devOnly: !!s.devOnly }));
 
 /**
  * The site's own colours and type, from the theme it starts with, so the sketch around the thumbnails matches them.
@@ -764,10 +764,14 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [parent, setParent] = useState('');
   const [starter, setStarter] = useState<StarterId>('business');
+  // Development fixtures are offered only when the app is not packaged; until that is known, none is.
+  const [dev, setDev] = useState(false);
+  useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
+  const STARTERS = useMemo(() => ALL_STARTERS.filter((s) => !s.devOnly || dev), [dev]);
   // The themes each starter can start with, the default first: development fixtures are only for switching, and an
   // installed pack must have every section the starter places. A starter the chosen theme cannot make shows the first
   // that can.
-  const eligible = useMemo(() => new Map(STARTERS.map((s) => [s.id, listThemes().filter((t) => !t.devOnly && !starterProblem(s.id, t.id))])), []);
+  const eligible = useMemo(() => new Map(ALL_STARTERS.map((s) => [s.id, listThemes().filter((t) => !t.devOnly && !starterProblem(s.id, t.id))])), []);
   const themes = eligible.get(starter) ?? [];
   const [themeId, setThemeId] = useState(() => defaultTheme().id);
   const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);

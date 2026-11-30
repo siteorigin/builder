@@ -939,7 +939,10 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
     const node = getNode(tree, op.nodeId);
     const holder = (op.field === 'prop' ? (node as InstanceNode).props : node) as Record<string, unknown> | undefined;
     const current = holder?.[op.field === 'prop' ? op.prop ?? '' : op.field];
-    const ref = op.field === 'when' || op.field === 'unless' ? conditionRef(current) : current;
+    const condition = op.field === 'when' || op.field === 'unless';
+    // A row's condition that is not set has nothing to clear (Entry content clears the other test's with each rule).
+    if (condition && current === undefined && op.eq === undefined && op.ne === undefined) return {};
+    const ref = condition ? conditionRef(current) : current;
     if (!(isBinding(ref) && '$item' in ref)) return undefined;
   }
   const collection = loopCollection(state, op.owner, loop) ?? fail(`${describeNode(getNode(tree, loop.id))} shows a collection the project does not have. Choose its collection first.`);

@@ -1,13 +1,16 @@
 import type { EditOperation } from '@shared/ops';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, RichSpan, TableValue } from '@shared/types';
+import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
 import { cellSpans, cellWords } from '@shared/table-cells';
 import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
 import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
-import { displayName, enclosingRepeatProp } from '@engine/tree';
+import { displayName, enclosingRepeatProp, getTree } from '@engine/tree';
+import { loopCollection, loopMembers } from '@engine/collection-sources';
+import { rowFieldSchema } from '@shared/collection-rows';
+import { entryFieldSchema } from '@shared/entry-fields';
 import { boundSchema } from '@engine/schema';
 import { followsPage, inheritedValue } from '@shared/page-teasers';
 import { pagesWithin } from '@shared/page-tree';
@@ -443,6 +446,12 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const typed = op.eq ?? op.ne;
       if ((op.field !== 'when' && op.field !== 'unless') || !op.binding || (typeof typed !== 'string' && typeof typed !== 'number')) return null;
       const def = op.owner.kind === 'component' ? has(state.components, op.owner.id) : undefined;
+      // A collection's layout reads its entry's field, and a collection loop's row its entry's: the collection and,
+      // for a row, the loop it is in are part of the field, as a component's list is.
+      if (op.owner.kind === 'template' || '$item' in op.binding) {
+        const read = entryConditionRead(state, op.owner, op.nodeId, op.binding);
+        if (read) return read.found ? found({ value: (read.node as unknown as Record<string, unknown>)[op.field], schema: read.schema, collection: read.collection, ...(read.loop ? { loop: read.loop } : {}) }) : gone(read.what);
+      }
       if (!def?.tree) return gone('component');
       const node = has(def.tree.nodes, op.nodeId);
       if (!node) return gone('element');
@@ -458,6 +467,33 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
     }
   }
   return null;
+}
+
+/**
+ * The node and field schema a condition of a collection's layout (`$entry`) or of a collection loop's row (`$item`)
+ * reads, or null when the binding reads neither (a component's own property or item field).
+ */
+function entryConditionRead(state: ProjectState, owner: OwnerRef, nodeId: string, binding: object): ({ found: true; node: GraphNode; schema: PropSchema; collection: string; loop?: string } | { found: false; what: string }) | null {
+  let tree: NodeTree;
+  try {
+    tree = getTree(state, owner);
+  } catch {
+    return { found: false, what: owner.kind === 'template' ? 'layout' : owner.kind === 'component' ? 'component' : 'page' };
+  }
+  const node = has(tree.nodes, nodeId);
+  if (!node) return { found: false, what: 'element' };
+  const b = binding as Record<string, unknown>;
+  if (typeof b.$item === 'string') {
+    const loop = loopMembers(tree).get(node.id);
+    if (!loop) return owner.kind === 'component' ? null : { found: false, what: 'list' };
+    const collection = loopCollection(state, owner, loop);
+    const schema = collection ? rowFieldSchema(collection, b.$item) : undefined;
+    return collection && schema ? { found: true, node, schema, collection: collection.settings.id, loop: loop.id } : { found: false, what: 'field' };
+  }
+  if (owner.kind !== 'template' || typeof b.$entry !== 'string') return null;
+  const collection = has(state.collections, owner.id);
+  const schema = collection ? entryFieldSchema(collection, b.$entry) : undefined;
+  return collection && schema ? { found: true, node, schema, collection: collection.settings.id } : { found: false, what: 'field' };
 }
 
 /** null and a missing value both mean "not set". (Empty text does not: an empty property hides its default.) */
@@ -478,8 +514,27 @@ export function sameValue(a: unknown, b: unknown): boolean {
 /** The fields a batch writes, as it is in `state`; null when any operation is not a field edit. */
 export function readFields(state: ProjectState, operations: EditOperation[]): FieldRead[] | null {
   if (!operations.length) return null;
-  const reads = operations.map((op) => readField(state, op));
+  const reads = operations.map((op) => readField(state, op) ?? companionClear(state, op, operations));
   return reads.every((r): r is FieldRead => r !== null) ? reads : null;
+}
+
+/**
+ * A condition cleared in the same batch as a value typed for the node's other condition (Entry content saves a whole
+ * rule: `when` compared, `unless` cleared), read too, so a rule changed meanwhile in either slot is never written over.
+ * Cleared on its own, a condition is a gesture and is not read.
+ */
+function companionClear(state: ProjectState, op: EditOperation, operations: EditOperation[]): FieldRead | null {
+  if (op.type !== 'node.setBinding' || op.binding !== null || (op.field !== 'when' && op.field !== 'unless')) return null;
+  const typed = operations.find((o) => o !== op && o.type === 'node.setBinding' && o.nodeId === op.nodeId && JSON.stringify(o.owner) === JSON.stringify(op.owner) && (o.field === 'when' || o.field === 'unless') && o.field !== op.field && o.binding && (typeof (o.eq ?? o.ne) === 'string' || typeof (o.eq ?? o.ne) === 'number'));
+  if (!typed) return null;
+  let tree: NodeTree;
+  try {
+    tree = getTree(state, op.owner);
+  } catch {
+    return gone('element');
+  }
+  const node = has(tree.nodes, op.nodeId);
+  return node ? found({ value: node[op.field] ?? null }) : gone('element');
 }
 
 export type HeldCheck =

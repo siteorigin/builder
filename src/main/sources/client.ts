@@ -38,7 +38,9 @@ export type SyncErrorCode = SyncFailure | 'timeout' | 'crashed' | 'stopped' | 'n
 export class SyncError extends Error {
   constructor(
     public readonly code: SyncErrorCode,
-    message: string
+    message: string,
+    /** A failed sample's first few records as the source sent them, when it answered before the failure. */
+    public readonly raw?: unknown[]
   ) {
     super(message);
   }
@@ -113,14 +115,14 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
       return new Promise<SyncResult>((resolve, reject) => {
         const secrets = Object.values(request.secrets ?? {});
         // Always rejects: a detail that cannot be put in words is left out, never left to stop the sync from settling.
-        const refuse = (code: SyncErrorCode, detail?: string) => {
+        const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[]) => {
           let message: string;
           try {
             message = syncFailureMessage(name, code, typeof detail === 'string' && detail ? redactSecrets(detail, secrets).slice(0, MAX_DETAIL) : undefined);
           } catch {
             message = syncFailureMessage(name, code);
           }
-          reject(new SyncError(code, message));
+          reject(new SyncError(code, message, raw));
         };
         if (signal?.aborted) return refuse('stopped');
         const id = ++ids;
@@ -141,7 +143,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           end(w);
           settle();
         };
-        const fail = (code: SyncErrorCode, detail?: string) => finish(() => refuse(code, detail));
+        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[]) => finish(() => refuse(code, detail, raw));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -173,7 +175,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                 })
               );
           }
-          else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code)) fail(m.code, m.detail);
+          else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))
+            // Only a sample shows the records as sent, and never more of them than a passing one would.
+            fail(m.code, m.detail, request.mode === 'sample' && Array.isArray(m.raw) && m.raw.length <= SAMPLE_SIZE ? m.raw : undefined);
           else fail('failed');
         });
         w.on('exit', () => fail('crashed'));

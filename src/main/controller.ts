@@ -1499,6 +1499,7 @@ export class Controller {
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
     if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly) return { ok: false, message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.` };
+    if (app.isPackaged && STARTERS.find((s) => s.id === opts.starter)?.devOnly) return { ok: false, message: `The ${STARTERS.find((s) => s.id === opts.starter)?.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
     const { folder, fallback } = projectFolder(name);
@@ -5639,7 +5640,7 @@ export class Controller {
    * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
    * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
    */
-  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string }> {
+  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }> {
     const s = this.session;
     if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };

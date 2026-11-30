@@ -41,6 +41,9 @@ const PRIMITIVE_NAMES: Record<SlotPrimitive, [one: string, many: string]> = {
   divider: ['a divider', 'dividers']
 };
 
+/** A component category in words, before "components": "social proof components". */
+const CATEGORY_WORDS: Record<string, string> = { hero: 'hero', content: 'content', 'social-proof': 'social proof', conversion: 'conversion', media: 'media', layout: 'layout', primitive: 'basic', custom: 'your own', header: 'header', footer: 'footer' };
+
 /**
  * "hero or media components, “Feature card”, text and images", or "anything", or "nothing". A component named by ID
  * is called by its name in `state` when the project has it, and by the ID otherwise.
@@ -48,7 +51,7 @@ const PRIMITIVE_NAMES: Record<SlotPrimitive, [one: string, many: string]> = {
 export function slotAccepts(d: SlotDef, state?: Pick<ProjectState, 'components'>): string {
   if (!restrictsKinds(d)) return 'anything';
   const named = [...new Set((d.componentIds ?? []).map((id) => `“${namedDefinitions(state, id)[0]?.name ?? id}”`))];
-  const parts = [...(d.categories?.length ? [`${d.categories.join(' or ')} components`] : []), ...named, ...(d.primitives ?? []).map((p) => PRIMITIVE_NAMES[p]?.[1] ?? p)];
+  const parts = [...(d.categories?.length ? [`${d.categories.map((c) => CATEGORY_WORDS[c] ?? c).join(' or ')} components`] : []), ...named, ...(d.primitives ?? []).map((p) => PRIMITIVE_NAMES[p]?.[1] ?? p)];
   if (!parts.length) return 'nothing';
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
 }
