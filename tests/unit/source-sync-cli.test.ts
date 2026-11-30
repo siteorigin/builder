@@ -26,10 +26,12 @@ const { createStarterState } = await import('@catalogue/starters');
 const { createSyncRunner } = await import('../../src/main/sources/client');
 const { runSync } = await import('../../src/main/sources/run');
 const { ADAPTERS } = await import('../../src/main/sources/adapters');
-const { commitWrites, finishPending, PENDING_DIR, secretEnvName, secretsFromEnv, syncProject, SyncCliError } = await import('../../src/main/sources/standalone');
-const { copyProjectSource, finishExportedSource, isGeneratedReadme, projectReadme, SYNC_COMMAND, SYNC_SCRIPT, writeExportedSources, writeSyncScript } = await import('../../src/main/export');
+const { commitWrites, finishPending, PENDING_DIR, readSyncTheme, secretEnvName, secretsFromEnv, syncProject, SyncCliError } = await import('../../src/main/sources/standalone');
+const { holdDraftAssets } = await import('../../src/main/project/draft-assets');
+const { copyProjectSource, editedGeneratedFile, finishExportedSource, isGeneratedReadme, leaveOutDrafts, projectReadme, SYNC_COMMAND, SYNC_SCRIPT, SYNC_THEME, writeExportedSources, writeSyncScript } = await import('../../src/main/export');
+const { generateProject, publishedState } = await import('@generator/index');
 const { buildSyncCli, syncPacks } = await import('../../scripts/sync-cli');
-const { getTheme } = await import('@catalogue/index');
+const { getTheme, listThemes, registerPacks } = await import('@catalogue/index');
 import type { SyncHandle } from '../../src/main/sources/client';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
@@ -69,7 +71,7 @@ async function api(people: () => unknown[]) {
 const person = (id: string, name: string, role: string, photo?: string) => ({ id, name, role, joined: '2026-03-04', ...(photo ? { photo } : {}) });
 
 /** A project with a Team collection synced from the API by a mapping that names its token, written and closed. */
-async function project(origin: string, removal?: 'remove', mapping: Record<string, unknown> = {}): Promise<string> {
+async function project(origin: string, removal?: 'remove', mapping: Record<string, unknown> = {}, site: Record<string, unknown> = {}): Promise<string> {
   const dir = temp('so-sync-cli-');
   const s = await ProjectSession.create(dir, createStarterState('business', 'Crew', false));
   const r = await s.apply(
@@ -85,7 +87,8 @@ async function project(origin: string, removal?: 'remove', mapping: Record<strin
           config: { url: `${origin}/v1/people`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
           mapping: { externalId: 'id', title: 'name', publishedAt: 'joined', featuredImageUrl: 'photo', values: { role: 'role' }, ...mapping },
           ...(removal ? { removal } : {})
-        }
+        },
+        ...(Object.keys(site).length ? [{ type: 'site.update', ...site }] : [])
       ] as EditOperation[]
     },
     { label: 'Connect' }
@@ -137,15 +140,18 @@ describe('syncing a project without the app', () => {
     const ana = Object.values(state.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!;
     expect(ana).toMatchObject({ slug: 'ana-ruiz', publishedAt: '2026-03-04', draft: false, values: { role: 'Architect' }, source: { sourceId: 'crew', externalId: '1', syncedAt: now().toISOString() } });
     const picture = state.assets.assets[ana.featuredImage!];
-    expect(picture).toMatchObject({ kind: 'image', mime: 'image/png', width: 6, height: 4 });
+    expect(picture).toMatchObject({ kind: 'image', mime: 'image/png', width: 6, height: 4, copiesPending: true });
     expect(picture.file).toMatch(/^static\/assets\/ana-[0-9a-f]{8}\.png$/);
     expect(existsSync(join(dir, picture.file))).toBe(true);
     const ben = Object.values(state.collections.team.entries).find((e) => e.title === 'Ben Okafor')!;
     expect(ben.featuredImage).toBe(ana.featuredImage);
     expect(Object.values(state.assets.assets).filter((a) => a.mime === 'image/png' && a.hash === picture.hash)).toHaveLength(1);
-    // No secret anywhere in the project, and the generated site and its build settings untouched.
+    // No secret anywhere in the project, and the generated site written again for the entries it now has (#2125): their
+    // pages added, nothing else of it touched.
     for (const f of readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())) expect(readFileSync(join(f.parentPath, f.name)).includes(SECRET), f.name).toBe(false);
-    expect(fileTimes(dir, 'src')).toEqual(generated);
+    const regenerated = fileTimes(dir, 'src');
+    expect(regenerated.filter((f) => !generated.includes(f)).map((f) => f.split('@')[0].replace(/\\/g, '/'))).toEqual(expect.arrayContaining(['/src/routes/team/ana-ruiz/+page.svelte', '/src/routes/team/ben-okafor/+page.svelte']));
+    expect(generated.filter((f) => !regenerated.includes(f)).every((f) => regenerated.some((g) => g.split('@')[0] === f.split('@')[0]))).toBe(true);
     expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
     // Unchanged: no file is written again.
     const synced = fileTimes(dir);
@@ -193,6 +199,32 @@ describe('syncing a project without the app', () => {
     const named = (n: string) => ({ config: { headers: { Authorization: `Bearer \${secret:${n}}` } } }) as never;
     expect(() => secretsFromEnv([named('crew-token')], { CREW_TOKEN: 'ab' })).toThrow('CREW_TOKEN is shorter than any secret can be.');
     expect(() => secretsFromEnv([named('crew-token'), named('CREW_TOKEN')], { CREW_TOKEN: SECRET })).toThrow(/are both read from CREW_TOKEN/);
+  });
+
+  it('writes nothing, documents or pages, when a later source fails after an earlier one was read (#2125)', async () => {
+    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
+    const dir = await project(server.origin, undefined, {}, { baseUrl: 'https://crew.example' });
+    const s = await ProjectSession.open(dir, 'test');
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'zoo', name: 'Zoo', kind: 'structured', pages: { detail: true, archive: true }, route: '/zoo/', fields: {} },
+          { type: 'source.upsert', sourceId: 'zoo', name: 'Zoo API', adapter: 'rest', collectionId: 'zoo', config: { url: 'http://127.0.0.1:1/v1/animals', itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } }, mapping: { externalId: 'id', title: 'name' } }
+        ] as EditOperation[]
+      },
+      { label: 'Connect' }
+    );
+    expect(r.error?.message).toBeUndefined();
+    await s.close();
+    // The first source ("crew") reads fine; the second cannot be reached.
+    const { runner } = await inline();
+    const before = fileTimes(dir);
+    const lines: string[] = [];
+    await expect(syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).rejects.toThrow(/“Zoo API” was not synced/);
+    expect(server.seen).toContain('/v1/people');
+    expect(fileTimes(dir)).toEqual(before);
+    expect(lines).toEqual([]);
+    expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
   });
 
   it('never writes a record that holds the secret it was sent', async () => {
@@ -333,6 +365,15 @@ describe('syncing a project without the app', () => {
     await expect(commitWrites(dir, [{ rel: 'package.json', data: '{}' }])).rejects.toThrow('A sync never writes package.json.');
     await expect(commitWrites(dir, [{ rel: 'siteorigin/collections/team/entries/../../../../x.json', data: '{}' }])).rejects.toThrow(/never writes/);
     await expect(commitWrites(dir, [{ rel: 'siteorigin/site.json', data: null }])).rejects.toThrow('A sync never takes away siteorigin/site.json.');
+    // The website's generated files, by plain paths only, and never the library's pictures as one of them (#2125).
+    await expect(commitWrites(dir, [{ rel: 'src/routes/../../package.json', data: '{}' }])).rejects.toThrow(/never writes/);
+    await expect(commitWrites(dir, [{ rel: 'static/assets/ana-01234567.png', data: null }])).rejects.toThrow('A sync never takes away static/assets/ana-01234567.png.');
+    await expect(commitWrites(dir, [{ rel: 'src/routes\\x.svelte', data: '' }])).rejects.toThrow(/never writes/);
+    await commitWrites(dir, [{ rel: 'src/routes/team/ana/+page.svelte', data: '<h1>Ana</h1>' }, { rel: 'siteorigin/generated-manifest.json', data: '{}' }]);
+    expect(readFileSync(join(dir, 'src/routes/team/ana/+page.svelte'), 'utf8')).toBe('<h1>Ana</h1>');
+    // Taken away with its route's folder, as far as the folders it leaves empty.
+    await commitWrites(dir, [{ rel: 'src/routes/team/ana/+page.svelte', data: null }]);
+    expect(existsSync(join(dir, 'src/routes'))).toBe(false);
     // A folder on the way that is a link out of the project.
     const outside = temp('so-sync-outside-');
     mkdirSync(join(dir, 'siteorigin/collections/team'), { recursive: true });
@@ -355,9 +396,232 @@ describe('an exported project with sources', () => {
     copyFileSync(join(process.cwd(), 'templates/sveltekit-brochure/files/package.json'), join(dest, 'package.json'));
     const state: ProjectState = await readState(dir);
     await writeExportedSources(dest, state, { keep: true });
+    // The generated files of the published site, as both exports carry them.
+    await leaveOutDrafts(dest, state);
     await finishExportedSource(dest, state, join(dest, 'no-notice.md'), cli);
     return { dest, state };
   }
+
+  /** Every generated file the published site has, against what the folder holds and its manifest lists. */
+  function expectPublished(dest: string, state: ProjectState) {
+    const want = generateProject(publishedState(state), { instrument: false });
+    const manifest = JSON.parse(readFileSync(join(dest, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> };
+    for (const [rel, text] of want) {
+      expect(readFileSync(join(dest, rel), 'utf8'), rel).toBe(text);
+      expect(manifest.files[rel], rel).toBe(createHash('sha256').update(text).digest('hex'));
+    }
+    // Nothing listed that the site no longer makes, beyond the theme's font copies.
+    expect(Object.keys(manifest.files).filter((rel) => !want.has(rel) && !rel.startsWith('src/lib/siteorigin/fonts/') && !rel.startsWith('static/icons/') && !/^static\/[^/]+\.(?:png|ico)$/.test(rel))).toEqual([]);
+  }
+
+  it('writes the pages, archives, sitemap and agent files of the synced entries, as the app would (#2125)', async () => {
+    let people = [person('1', 'Ana Ruiz', 'Architect'), person('2', 'Ben Okafor', 'Engineer'), person('3', 'Cy Lee', 'Designer')];
+    const server = await api(() => people);
+    const dir = await project(server.origin, undefined, {}, { baseUrl: 'https://crew.example', llmsFull: true, markdownMirrors: true });
+    const { dest } = await exported(dir, null);
+    const { runner } = await inline();
+    expect(existsSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'))).toBe(false);
+    await syncProject(dest, { env, runner, now });
+    let state = await readState(dest);
+    expectPublished(dest, state);
+    expect(readFileSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'), 'utf8')).toContain('Architect');
+    expect(readFileSync(join(dest, 'static/sitemap.xml'), 'utf8')).toContain('https://crew.example/team/ana-ruiz/');
+    expect(readFileSync(join(dest, 'static/llms-full.txt'), 'utf8')).toContain('Ben Okafor');
+    expect(readFileSync(join(dest, 'static/llms.txt'), 'utf8')).toContain('Cy Lee');
+    expect(readFileSync(join(dest, 'src/routes/team/+page.svelte'), 'utf8')).toContain('Cy Lee');
+    expect(existsSync(join(dest, 'static/team/ben-okafor/index.html.md'))).toBe(true);
+    // The copy reopens without conflicts: every file the manifest lists is as it says.
+    expect(await editedGeneratedFile(dest)).toBeNull();
+    // One record changed, one gone (made a draft, the source's removal setting), one new: their pages follow.
+    people = [person('1', 'Ana Ruiz', 'Principal'), person('2', 'Ben Okafor', 'Engineer'), person('4', 'Dee Moss', 'Writer')];
+    await syncProject(dest, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') });
+    state = await readState(dest);
+    expectPublished(dest, state);
+    expect(readFileSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'), 'utf8')).toContain('Principal');
+    expect(existsSync(join(dest, 'src/routes/team/cy-lee'))).toBe(false);
+    expect(existsSync(join(dest, 'static/team/cy-lee/index.html.md'))).toBe(false);
+    expect(readFileSync(join(dest, 'static/sitemap.xml'), 'utf8')).not.toContain('cy-lee');
+    expect(readFileSync(join(dest, 'static/sitemap.xml'), 'utf8')).toContain('https://crew.example/team/dee-moss/');
+    expect(readFileSync(join(dest, 'src/routes/team/+page.svelte'), 'utf8')).not.toContain('Cy Lee');
+    expect(await editedGeneratedFile(dest)).toBeNull();
+    // Unchanged: nothing is written again, generated files included.
+    const synced = fileTimes(dest);
+    await syncProject(dest, { env, runner, now: () => new Date('2026-11-28T09:00:00Z') });
+    expect(fileTimes(dest)).toEqual(synced);
+  });
+
+  it('changes nothing when a generated file it would replace was edited outside the app (#2125)', async () => {
+    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
+    const dir = await project(server.origin, undefined, {}, { baseUrl: 'https://crew.example' });
+    const { dest } = await exported(dir, null);
+    const { runner } = await inline();
+    writeFileSync(join(dest, 'static/sitemap.xml'), '<!-- mine -->');
+    const before = fileTimes(dest);
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(/static\/sitemap\.xml was changed outside SiteOrigin Builder/);
+    expect(fileTimes(dest)).toEqual(before);
+    expect(existsSync(join(dest, PENDING_DIR))).toBe(false);
+  });
+
+  it('keeps a file of the author’s own where a generated one goes, and says so (#2125)', async () => {
+    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
+    const dir = await project(server.origin);
+    const { dest } = await exported(dir, null);
+    // The author's own llms.txt, which SiteOrigin Builder never wrote.
+    const manifestPath = join(dest, 'siteorigin/generated-manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    delete manifest.files['static/llms.txt'];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    writeFileSync(join(dest, 'static/llms.txt'), '# Mine\n');
+    const { runner } = await inline();
+    const lines: string[] = [];
+    await syncProject(dest, { env, runner, now, log: (l) => lines.push(l) });
+    expect(readFileSync(join(dest, 'static/llms.txt'), 'utf8')).toBe('# Mine\n');
+    expect(lines).toContain('static/llms.txt is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.');
+    expect(existsSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'))).toBe(true);
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).files['static/llms.txt']).toBeUndefined();
+  });
+
+  it('changes nothing when a file is where a generated file’s folder goes (#2125)', async () => {
+    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
+    const dir = await project(server.origin, undefined, {}, { markdownMirrors: true });
+    const { dest } = await exported(dir, null);
+    mkdirSync(join(dest, 'static/team'), { recursive: true });
+    writeFileSync(join(dest, 'static/team/ana-ruiz'), 'mine');
+    const { runner } = await inline();
+    const before = fileTimes(dest);
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow('static/team/ana-ruiz/index.html.md cannot be written (a file is where one of its folders goes), so nothing was synced.');
+    expect(fileTimes(dest)).toEqual(before);
+    expect(existsSync(join(dest, PENDING_DIR))).toBe(false);
+  });
+
+  it('refuses to make pages with a theme the script does not carry, writing nothing (#2125)', async () => {
+    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
+    const dir = await project(server.origin);
+    const { dest } = await exported(dir, null);
+    const sitePath = join(dest, 'siteorigin/site.json');
+    writeFileSync(sitePath, JSON.stringify({ ...JSON.parse(readFileSync(sitePath, 'utf8')), themeId: 'acme' }));
+    const { runner } = await inline();
+    const before = fileTimes(dest);
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(/does not carry the project's theme \(acme\), so nothing was synced/);
+    expect(fileTimes(dest)).toEqual(before);
+  });
+
+  it('gives the sync an installed theme beside its script, and takes it away again (#2125)', async () => {
+    const shipped = listThemes();
+    const foundation = getTheme('foundation');
+    const acme = { ...foundation, id: 'acme', name: 'Acme', source: 'user' as const };
+    registerPacks([...shipped, acme]);
+    try {
+      const dest = temp('so-sync-theme-');
+      copyFileSync(join(process.cwd(), 'templates/sveltekit-brochure/files/package.json'), join(dest, 'package.json'));
+      const on = (themeId: string) => ({ sources: { crew: {} }, site: { themeId } }) as unknown as ProjectState;
+      expect(await writeSyncScript(dest, on('acme'), '// Generated by SiteOrigin Builder. x\n')).toBe(true);
+      const theme = await readSyncTheme(dest);
+      expect(theme).toMatchObject({ id: 'acme', name: 'Acme', components: foundation.components, fonts: foundation.fonts });
+      expect(theme!.previews).toBeUndefined();
+      // On a shipped theme, or with no sources, the file goes; one of the author's own at that name stays.
+      await writeSyncScript(dest, on('foundation'), '// Generated by SiteOrigin Builder. x\n');
+      expect(existsSync(join(dest, SYNC_THEME))).toBe(false);
+      expect(await readSyncTheme(dest)).toBeUndefined();
+      // Written again, then the project has no sources: this app's goes with its script.
+      await writeSyncScript(dest, on('acme'), '// Generated by SiteOrigin Builder. x\n');
+      expect(existsSync(join(dest, SYNC_THEME))).toBe(true);
+      await writeSyncScript(dest, {} as ProjectState, null);
+      expect(existsSync(join(dest, SYNC_THEME))).toBe(false);
+      // One of the author's own at that name is theirs: never replaced, and no theme to the sync.
+      mkdirSync(join(dest, 'scripts'), { recursive: true });
+      writeFileSync(join(dest, SYNC_THEME), '{"theme":{}}');
+      await writeSyncScript(dest, on('acme'), '// Generated by SiteOrigin Builder. x\n');
+      await writeSyncScript(dest, {} as ProjectState, null);
+      expect(readFileSync(join(dest, SYNC_THEME), 'utf8')).toBe('{"theme":{}}');
+      expect(await readSyncTheme(dest)).toBeUndefined();
+      writeFileSync(join(dest, SYNC_THEME), JSON.stringify({ about: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.' }));
+      expect(await readSyncTheme(dest)).toBeUndefined();
+      writeFileSync(join(dest, SYNC_THEME), '');
+      expect(await readSyncTheme(dest)).toBeUndefined();
+      // This app's, damaged.
+      writeFileSync(join(dest, SYNC_THEME), JSON.stringify({ note: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.', theme: { id: 'acme' } }));
+      await expect(readSyncTheme(dest)).rejects.toThrow('scripts/sync-theme.json is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.');
+    } finally {
+      registerPacks(shipped);
+    }
+  });
+
+  it('puts back the pictures an export held for drafts when a synced entry shows them again (#2125)', async () => {
+    let people = [person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png'), person('2', 'Ben Okafor', 'Engineer')];
+    const server = await api(() => people);
+    const dir = await project(server.origin);
+    const { runner } = await inline();
+    await syncProject(dir, { env, runner, now });
+    // Ana gone at the source: her entry is a draft when the project is exported, and her picture is held with it.
+    people = [person('2', 'Ben Okafor', 'Engineer')];
+    await syncProject(dir, { env, runner, now });
+    const { dest, state } = await exported(dir, null);
+    const picture = Object.values(state.assets.assets).find((a) => a.mime === 'image/png' && a.name.startsWith('ana'))!;
+    await holdDraftAssets(dest, [picture.file]);
+    expect(existsSync(join(dest, picture.file))).toBe(false);
+    // Back at the source, unchanged: her page shows the picture, which is back in the library's folder.
+    people = [person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png'), person('2', 'Ben Okafor', 'Engineer')];
+    await syncProject(dest, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') });
+    expect(readFileSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'), 'utf8')).toContain(`/${picture.file.slice('static/'.length)}`);
+    expect(readFileSync(join(dest, picture.file))).toEqual(readFileSync(join(dir, picture.file)));
+    // The library's own record of it, not a second one.
+    const after = await readState(dest);
+    expect(Object.values(after.assets.assets).filter((a) => a.hash === picture.hash)).toEqual([after.assets.assets[picture.id]]);
+    expect(Object.values(after.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!.featuredImage).toBe(picture.id);
+  });
+
+  it('never replaces or takes away a generated file that was changed after its sync decided to (#2125)', async () => {
+    const dir = temp('so-sync-replay-');
+    const page = 'src/routes/team/cy-lee/+page.svelte';
+    mkdirSync(join(dir, 'src/routes/team/cy-lee'), { recursive: true });
+    writeFileSync(join(dir, page), 'generated');
+    const hash = (t: string) => createHash('sha256').update(t).digest('hex');
+    const cutShort = () => {
+      mkdirSync(join(dir, PENDING_DIR), { recursive: true });
+      writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: page, staged: null, was: hash('generated') }]));
+    };
+    // Edited meanwhile: kept as it is, and named; the plan is finished.
+    cutShort();
+    writeFileSync(join(dir, page), 'edited');
+    const named: string[] = [];
+    expect(await finishPending(dir, (rel) => named.push(rel))).toBe(true);
+    expect(readFileSync(join(dir, page), 'utf8')).toBe('edited');
+    expect(named).toEqual([page]);
+    // As the plan found it: taken away, with its route's folder.
+    writeFileSync(join(dir, page), 'generated');
+    cutShort();
+    expect(await finishPending(dir)).toBe(true);
+    expect(existsSync(join(dir, 'src/routes/team'))).toBe(false);
+    // What the sync decided on is what a step replaces, never what is there by the time it is written: an edit made
+    // since is kept, and named, while the rest of the plan lands.
+    mkdirSync(join(dir, 'src/routes'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/x.svelte'), 'edited since');
+    named.length = 0;
+    await commitWrites(dir, [{ rel: 'src/routes/x.svelte', data: 'new', was: hash('generated') }, { rel: 'src/routes/y.svelte', data: 'y', was: null }], (rel) => named.push(rel));
+    expect(readFileSync(join(dir, 'src/routes/x.svelte'), 'utf8')).toBe('edited since');
+    expect(readFileSync(join(dir, 'src/routes/y.svelte'), 'utf8')).toBe('y');
+    expect(named).toEqual(['src/routes/x.svelte']);
+    expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
+    // A removal kept for an edit leaves the file as it is.
+    mkdirSync(join(dir, 'src/routes/team/cy-lee'), { recursive: true });
+    writeFileSync(join(dir, page), 'edited');
+    await commitWrites(dir, [{ rel: page, data: null, was: hash('generated') }]);
+    expect(readFileSync(join(dir, page), 'utf8')).toBe('edited');
+    // One that landed and was then taken away before the plan was finished is left for the app; the rest lands.
+    mkdirSync(join(dir, PENDING_DIR), { recursive: true });
+    writeFileSync(join(dir, PENDING_DIR, '1'), 'z');
+    writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: 'src/routes/gone.svelte', staged: '0', sha: hash('g'), was: null }, { rel: 'src/routes/z.svelte', staged: '1', sha: hash('z'), was: null }]));
+    named.length = 0;
+    expect(await finishPending(dir, (rel) => named.push(rel))).toBe(true);
+    expect(named).toEqual(['src/routes/gone.svelte']);
+    expect(readFileSync(join(dir, 'src/routes/z.svelte'), 'utf8')).toBe('z');
+    expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
+    // A generated file's step that does not say what it replaces is no plan of this script's.
+    mkdirSync(join(dir, PENDING_DIR), { recursive: true });
+    writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: page, staged: null }]));
+    await expect(finishPending(dir)).rejects.toThrow(/are damaged/);
+  });
 
   it('checks a sync against the shipped Foundation release, carried in the script without its files', async () => {
     const [foundation, ...others] = syncPacks();
@@ -366,17 +630,17 @@ describe('an exported project with sources', () => {
     expect([foundation.id, foundation.digest, foundation.devOnly]).toEqual(['foundation', shipped.digest, undefined]);
     expect(foundation.components).toEqual(shipped.components);
     expect(foundation.tokens).toEqual(shipped.tokens);
-    // Which fonts it has, and none of their files or notices.
-    expect(foundation.fonts.map((f) => f.name)).toEqual(shipped.fonts.map((f) => f.name));
-    expect(foundation.fonts.every((f) => f.faces.length === 0 && f.notice === '')).toBe(true);
+    // Its fonts as the generator reads them, their faces and notices (#2125), with none of their files.
+    expect(foundation.fonts).toEqual(shipped.fonts);
     expect(foundation.previews).toBeUndefined();
-    // The built script carries exactly that, and no preview or font file of it.
+    expect(Object.hasOwn(foundation, 'files')).toBe(false);
+    // The built script carries exactly that, and no preview of it.
     const cli = await buildSyncCli();
     expect(cli).toContain(shipped.digest!);
     expect(cli).toContain(shipped.components[0].id);
     expect(cli).not.toMatch(/previews\/[\w.-]+\.webp/);
-    expect(cli).not.toMatch(/fonts\/[\w.-]+\.woff2/);
-    expect(cli).not.toContain('SIL OPEN FONT LICENSE');
+    // Nor a font file's bytes: the script stays the size of its code and the theme's text.
+    expect(cli.length).toBeLessThan(6_000_000);
   });
 
   it('takes the shipped releases in the app\'s order, and refuses a release folder that holds another pack', () => {
@@ -407,6 +671,7 @@ describe('an exported project with sources', () => {
     const readme = readFileSync(join(dest, 'README.md'), 'utf8');
     expect(readme).toContain('## External sources');
     expect(readme).toContain('`CONTENTFUL_TOKEN`');
+    expect(readme).toContain('`npm run sync && npm run build` builds the synced site');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(existsSync(join(dest, 'node_modules'))).toBe(false);
     const generated = fileTimes(dest, 'src');
@@ -427,8 +692,12 @@ describe('an exported project with sources', () => {
       ['Ana Ruiz', 'Architect'],
       ['Ben Okafor', 'Engineer']
     ]);
-    // The pages a build makes are the export's own, untouched: they show the synced entries once the app writes them again.
-    expect(fileTimes(dest, 'src')).toEqual(generated);
+    // The pages a build makes are written again for the synced entries (#2125), as the app would write them, so the
+    // copy reopens without conflicts; the build settings are untouched.
+    expect(fileTimes(dest, 'src')).not.toEqual(generated);
+    expectPublished(dest, state);
+    expect(readFileSync(join(dest, 'src/routes/team/ben-okafor/+page.svelte'), 'utf8')).toContain('Engineer');
+    expect(await editedGeneratedFile(dest)).toBeNull();
     expect(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'))).toEqual(pkg);
   });
 
