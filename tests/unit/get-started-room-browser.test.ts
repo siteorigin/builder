@@ -271,6 +271,27 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // The sidebar's 200px minimum (#2153): the heading shows whole, never cut to "Get st…".
+  it('keeps the Get started heading whole at the sidebar minimum width', async () => {
+    const page = await open(business, 200, 600);
+    try {
+      const title = await page.evaluate<{ cut: boolean; text: string }>(
+        `(() => { const t = document.querySelector('.get-started-title'); return { cut: t.scrollWidth > t.clientWidth, text: t.textContent }; })()`
+      );
+      expect(title).toEqual({ cut: false, text: 'Get started' });
+      const fits = await page.evaluate<boolean>(
+        `(() => { const h = document.querySelector('.get-started-head').getBoundingClientRect(); return [...document.querySelectorAll('.get-started-head > *')].every((e) => e.getBoundingClientRect().right <= h.right + 0.5); })()`
+      );
+      expect(fits).toBe(true);
+      const toggleCut = await page.evaluate<boolean>(
+        `(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`
+      );
+      expect(toggleCut).toBe(false);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   // At 200%: 270px. The list scrolls now, and every row can still be scrolled to and pointed at.
   it('keeps every page reachable at 200%', async () => {
     const page = await open(business, 200, 270);
