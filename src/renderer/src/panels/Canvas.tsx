@@ -790,6 +790,12 @@ export function Canvas() {
     frameLoadFailed.current = true;
     frameAt.current = null;
     setState({ frameReady: false });
+    // The frame is Component Studio's: the page is not loaded into it. Try again prepares the preview anew.
+    if (showsStudio()) {
+      setFrameError(`${studioDefName() ?? 'The component'} couldn’t be loaded.`);
+      setRetrying(false);
+      return;
+    }
     const s = getState();
     const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
     if (shown?.route) recoverRoute(shown.route, s.snapshot!.revision, session);

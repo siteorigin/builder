@@ -182,6 +182,13 @@ await frame.locator('body').evaluate((body) => {
   body.append(form);
   form.submit();
 });
+// One to the preview's own address is answered with nothing, so the component stays.
+await frame.locator('body').evaluate((body) => {
+  const form = body.ownerDocument.createElement('form');
+  form.method = 'post';
+  body.append(form);
+  form.submit();
+});
 await win.waitForTimeout(1500);
 assert.equal(await frame.locator('#e2e-away').count(), 1, 'the same preview document is still shown');
 assert.equal(await shownRoot().count(), 1, 'with the component in it');

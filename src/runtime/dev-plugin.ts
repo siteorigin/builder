@@ -242,7 +242,14 @@ export function devPlugin(dir: string) {
       const forgotten = new WeakSet<object>();
       // Registered ahead of Vite's own middleware and SvelteKit's pages: the address is never a page of the site.
       server.middlewares.use((req, res, next) => {
-        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          if (!previewKeyOf(req.url)) return next();
+          // A form a component submits to its preview's own address stops here, never reaching the site's server, and
+          // "no content" leaves the component on screen.
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
         // A module of a released preview is gone, even where Vite still holds what it made of it.
         const moduleKey = previewModuleKey(req.url, names);
         if (moduleKey) {
