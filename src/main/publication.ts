@@ -372,15 +372,19 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
     if (typeof source !== 'string' || shownFiles.has(source.toLowerCase()) || !(await fs.lstat(join(dir, source)).then((st) => st.isFile(), () => false))) continue;
     return stop(`The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`);
   }
-  const photos = await cleanWebsitePhotos(dir, projected, credits);
-  const media = await cleanWebsiteMedia(dir, projected);
+  // Every photo, video and recording the handoff carries, wherever it is: one the author's own code imports from
+  // outside src/ and static/ is handed over too (#2140).
+  const photos = await cleanWebsitePhotos(dir, projected, credits, ['']);
+  const media = await cleanWebsiteMedia(dir, projected, ['']);
   const unclean = uncleanableMessage(photos, media, 'the published content');
   if (unclean) return stop(unclean);
   await shipFeedSizes(dir, projected);
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
-  for (const rel of await stagedFiles(dir)) if (await strayDocumentCopy(dir, rel)) await fs.rm(join(dir, rel), { force: true });
+  // A document the handoff holds stays, whatever a saved version would make of its path.
+  const docs = stateToDocs(projected);
+  for (const rel of await stagedFiles(dir)) if (!docs.has(rel) && (await strayDocumentCopy(dir, rel))) await fs.rm(join(dir, rel), { force: true });
   return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
 }
 

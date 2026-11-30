@@ -1117,11 +1117,11 @@ export interface PhotoCleanup {
  * inlined by the build. Responsive copies get their original's credits. The project's own files are never
  * touched; this runs on the staging copy only.
  */
-export async function cleanWebsitePhotos(project: string, state: ProjectState, credits: Map<string, PhotoCredits>): Promise<PhotoCleanup> {
+export async function cleanWebsitePhotos(project: string, state: ProjectState, credits: Map<string, PhotoCredits>, dirs: string[] = ['static', 'src']): Promise<PhotoCleanup> {
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  for (const { rel } of await rasterFiles(project, ['static', 'src'])) {
+  for (const { rel } of await rasterFiles(project, dirs)) {
     const path = join(project, rel);
     const buf = await readExportFile(path).catch(() => null);
     const owner = owners.get(rel);
@@ -1145,11 +1145,11 @@ export async function cleanWebsitePhotos(project: string, state: ProjectState, c
  * static/ and src/, on the staging copy only. Located names those that recorded a place; failed, those that could
  * not be read or cleaned, which must stop the export.
  */
-export async function cleanWebsiteMedia(project: string, state: ProjectState): Promise<PhotoCleanup> {
+export async function cleanWebsiteMedia(project: string, state: ProjectState, dirs: string[] = ['static', 'src']): Promise<PhotoCleanup> {
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  for (const { rel } of await mediaFiles(project, ['static', 'src'])) {
+  for (const { rel } of await mediaFiles(project, dirs)) {
     const path = join(project, rel);
     const buf = await readExportFile(path).catch(() => null);
     const name = owners.get(rel)?.name ?? rel;

@@ -70,7 +70,7 @@ const MENU = 'static/assets/menu-4d5e6f7a.pdf';
  * that records where it was taken, and links to a menu; a draft page shows a sketch; a draft entry beside a published
  * one; and a PDF nothing uses.
  */
-async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; files?: Record<string, string> } = {}) {
+async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; files?: Record<string, string | Buffer> } = {}) {
   const dir = temp('project');
   const svg = (label: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`);
   const bytes: Record<string, Buffer> = { [CROPPED]: svg('cropped'), [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'), [PHOTO]: geotaggedJpeg(), [SKETCH]: svg('sketch'), [SPARE]: Buffer.from('%PDF-1.4 spare'), [MENU]: Buffer.from('%PDF-1.4 menu') };
@@ -112,7 +112,7 @@ async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean
 
 describe('exporting the editable project with published content only (#2140)', () => {
   it('leaves out drafts, unused and draft-only files, the uncropped original and photo locations, and opens with nothing missing', async () => {
-    const { dir, bytes, c } = await privateProject();
+    const { dir, bytes, c } = await privateProject({ files: { 'images/team-outing.jpg': geotaggedJpeg() } });
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', { publishedOnly: true });
     expect(r.ok, r.message).toBe(true);
@@ -133,12 +133,14 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(filesIn(join(out, 'static/assets')).sort()).toEqual(['menu-4d5e6f7a.pdf', 'porch-6a7b8c9d.jpg', 'team-5e6f7a8b.svg']);
     expect(existsSync(join(out, 'siteorigin/draft-assets'))).toBe(false);
     expect(readFileSync(join(out, CROPPED))).toEqual(bytes[CROPPED]);
+    // Nor does one of the author's own outside src/ and static/.
+    expect(readFileSync(join(out, 'images/team-outing.jpg'), 'latin1')).not.toContain('Shot at 12 Main St');
     // The photo no longer says where it was taken; the author's own keeps it.
     const photo = readFileSync(join(out, PHOTO), 'latin1');
     expect(photo).not.toContain('Shot at 12 Main St');
     expect(photo).not.toContain('GPSLatitude');
     expect(readFileSync(join(dir, PHOTO))).toEqual(bytes[PHOTO]);
-    expect(r.warnings).toContain('The exported project leaves out where Porch was taken. The original in your project keeps its location.');
+    expect(r.warnings.filter((w) => w.startsWith('The exported project leaves out where'))).toEqual(['The exported project leaves out where these photos were taken: Porch and images/team-outing.jpg. The originals in your project keep their locations.']);
     // The library lists what it ships, with no crop to go back to.
     const library = (JSON.parse(readFileSync(join(out, 'siteorigin/assets.json'), 'utf8')) as { assets: Record<string, AssetRecord> }).assets;
     expect(Object.keys(library).sort()).toEqual(['a_menu', 'a_porch', 'a_team']);
