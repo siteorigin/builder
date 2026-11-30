@@ -82,10 +82,15 @@ export interface ReadHtmlOptions {
   gallery?: GalleryPictures;
 }
 
+/** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
+export interface GalleryPicture extends HtmlImage {
+  caption?: string;
+}
+
 /** The pictures a WordPress export lists, as a [gallery] shortcode names them. */
 export interface GalleryPictures {
   /** The picture an attachment ID names, or null when the export does not list it. */
-  picture: (id: string) => HtmlImage | null;
+  picture: (id: string) => GalleryPicture | null;
   /** The IDs of the pictures attached to a post, in WordPress's order: `post` null for the post being read. */
   attached: (post: string | null) => readonly string[];
 }
@@ -253,7 +258,9 @@ function galleryFigures(attrs: string, gallery: GalleryPictures, report: HtmlRep
     else if (budget.left <= 0) report.galleryOverflow++;
     else {
       budget.left--;
-      out += `<figure><img src="${escapeAttr(pic.src)}" alt="${escapeAttr(pic.alt)}"></figure>`;
+      // The caption is plain text, so nothing in it is read as markup, nor as the marks code stands in as (outsideCode).
+      const caption = pic.caption?.replace(/[\uE000\uE001]/g, '');
+      out += `<figure><img src="${escapeAttr(pic.src)}" alt="${escapeAttr(pic.alt.replace(/[\uE000\uE001]/g, ''))}">${caption ? `<figcaption>${escapeAttr(caption)}</figcaption>` : ''}</figure>`;
     }
   }
   if (missing || !ids.length) report.galleries.push({ pictures: ids.length, missing });

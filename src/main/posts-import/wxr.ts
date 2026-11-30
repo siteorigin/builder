@@ -10,7 +10,7 @@ import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { emptyReport, htmlToPlain, htmlToRichText, type Footnote, type HtmlImage } from './html';
+import { emptyReport, htmlToPlain, htmlToRichText, type Footnote, type GalleryPicture } from './html';
 import { MediaTable } from './media';
 import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
@@ -171,7 +171,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     language
   });
   /** Each attachment the export lists, by its ID, and the IDs attached to each post, in WordPress's gallery order. */
-  const attachments = new Map<string, HtmlImage>();
+  const attachments = new Map<string, GalleryPicture>();
   const attachedTo = new Map<string, Array<{ id: string; order: number }>>();
   // What is left out, by kind, with each item's title so the author can tell which page it was. Revisions and menu
   // items are counted only: an export can hold thousands, and none is content the author would look for.
@@ -184,7 +184,10 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     if (type === 'attachment') {
       const id = childText(item, 'wp:post_id').trim();
       const altMeta = metaValue(item, '_wp_attachment_image_alt');
-      attachments.set(id, { src: childText(item, 'wp:attachment_url').trim(), alt: altMeta ? childText(altMeta, 'wp:meta_value').trim().slice(0, FIELD_CHARS) : '' });
+      // An attachment's caption is its excerpt, as WordPress's media library writes it.
+      // Read before it is cut, so a long address in a link never takes the caption's words with it.
+      const caption = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)).replace(/\s+/g, ' ').trim().slice(0, FIELD_CHARS);
+      attachments.set(id, { src: childText(item, 'wp:attachment_url').trim(), alt: altMeta ? childText(altMeta, 'wp:meta_value').trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
       const parent = childText(item, 'wp:post_parent').trim();
       // A gallery that names no pictures shows the post's attached images, never its documents or sound.
       if (parent && parent !== '0' && isImageAttachment(item)) {
@@ -401,7 +404,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     }
     const thumb = metaValue(item, '_thumbnail_id');
     const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
-    const thumbUrl = thumbId ? attachments.get(thumbId)?.src : undefined;
+    const thumbPicture = thumbId ? attachments.get(thumbId) : undefined;
+    const thumbUrl = thumbPicture?.src;
+    const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = childText(item, 'dc:creator').trim();
     const { date } = about;
     const notes = [...read.notes, ...search.notes];
@@ -424,7 +429,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       categories: terms(item, 'category'),
       tags: terms(item, 'post_tag'),
       body: read.body,
-      ...(thumbUrl ? { featured: media.key(thumbUrl) } : thumbId ? { featuredLost: true } : {}),
+      ...(thumbUrl ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) } : thumbId ? { featuredLost: true } : {}),
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       notes

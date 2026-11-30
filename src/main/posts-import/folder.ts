@@ -94,6 +94,8 @@ async function findPostsIn(root: string, at: string[], dir = join(root, ...at)):
 
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
 const FIELD_CHARS = 1000;
+/** The frontmatter keys a post's featured picture is written under, the first that has one naming it. */
+const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner'];
 const text = (v: FrontValue | undefined): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : Array.isArray(v) ? v[0]?.trim() : undefined;
   return t ? t.slice(0, FIELD_CHARS) : undefined;
@@ -276,7 +278,17 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     } catch {
       notes.push('Its excerpt could not be read, so it was left out.');
     }
-    const picture = text(fm.data.image) ?? text(fm.data.featured_image) ?? text(fm.data.featuredimage) ?? text(fm.data.cover) ?? text(fm.data.thumbnail) ?? text(fm.data.hero) ?? text(fm.data.banner);
+    // A YAML null names no picture and describes none.
+    const given = (k: string) => {
+      const t = text(fm.data[k]);
+      return t && !/^(?:null|~)$/i.test(t) ? t : undefined;
+    };
+    const pictureKey = PICTURE_KEYS.find(given);
+    const picture = pictureKey ? given(pictureKey) : undefined;
+    // Its description: the one beside the key the picture came from, or one beside a key that names no other picture
+    // (`image_alt` for a `cover`), or else a plain `alt`.
+    const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !given(k)).map((k) => `${k}_alt`), 'alt'];
+    const pictureAlt = picture ? altKeys.map(given).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
     const author = text(fm.data.author);
     add({
       key,
@@ -292,7 +304,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       categories: termList(fm.data.categories ?? fm.data.category, true),
       tags: termList(fm.data.tags ?? fm.data.tag ?? fm.data.keywords, false),
       body: blocks,
-      ...(picture ? { featured: media.key(picture, f.dir) } : {}),
+      ...(picture ? { featured: media.key(picture, f.dir), ...(pictureAlt ? { featuredAlt: pictureAlt } : {}) } : {}),
       notes
     });
   }
