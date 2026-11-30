@@ -2616,7 +2616,7 @@ export class Orchestrator {
     const macros = newMacroMemory();
     /** Pages this request tried to create in a change that never landed. */
     const wanted: WantedPage[] = [];
-    /** A page is owed only where one can be made: Content mode (#2407) refuses every new page, so none is ever owed there. */
+    /** A page this run asks for is owed only where one can be made: Content mode (#2407) refuses every new page. */
     const owe = (p: Parameters<typeof rememberPage>[1]) => {
       if (!contentModeOn(session.state)) rememberPage(wanted, p);
     };
@@ -2629,7 +2629,8 @@ export class Orchestrator {
     // An unfinished request that changed the site carries on only while its changes are known to be in it.
     const continuing = !ask && CONTINUE.test(userMsg.text) && canCarryOn(previousTurn);
     if (continuing) {
-      for (const p of previous!.unfinished ?? []) owe({ title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
+      // Carried as they were, Content mode or not: pages owed from before it was turned on are still named as unfinished.
+      for (const p of previous!.unfinished ?? []) rememberPage(wanted, { title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
       // Links that were waiting for a missing page; each is connected only if its slot is still empty.
       macros.pendingLinks.push(...(previous!.pendingLinks ?? []));
     }
@@ -2867,6 +2868,8 @@ export class Orchestrator {
     let activeMs = 0;
     let lastResume = Date.now();
     const failures = new Map<string, number>();
+    /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
+    const designRefusals = new Map<string, number>();
     /** The run's tokens, and each model turn's as the provider reported them (#977). */
     let usage: RunUsage = { inputTokens: 0, outputTokens: 0, turns: [] };
     let finalText = '';
@@ -4435,6 +4438,16 @@ export class Orchestrator {
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) owe({ ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
             if (counts) failures.set(key, n);
+            // The same design change asked for again, after it was refused as one not to try again: the run ends with
+            // the content it changed kept and checked, and says why.
+            if (designLocked) {
+              const again = (designRefusals.get(key) ?? 0) + 1;
+              designRefusals.set(key, again);
+              if (again >= LIMITS.repeatedFailures) {
+                await stopAtLimit('asking again for a design change', 'The site’s design is protected in Content mode. The site’s owner can unlock design editing in the editor to change it.');
+                return;
+              }
+            }
             if (n >= LIMITS.repeatedFailures) {
               await revertAndFinish('failed', 'Stopped because the same step failed twice. The details are in the steps.', activity.detail);
               return;

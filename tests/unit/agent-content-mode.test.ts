@@ -215,26 +215,31 @@ describe('a whole-site AI request in Content mode', () => {
     expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe(heading);
   });
 
-  it('keeps the copy already changed when a design change is asked for again and again, and owes no refused page', async () => {
+  it('keeps the copy already changed, owes no refused page, and stops with why when the same design change is asked for again', async () => {
     let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
+    const darker = { expectedRevision: 1, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] };
     const { session, adapter, run, events } = await setup([
       () => [call('r1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Book a visit' }] })],
-      () => [call('r2', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] })],
-      () => [call('r3', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] })],
-      () => [call('r4', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.create', title: 'Pricing', route: '/pricing/' }] })],
-      () => finish('Changed the heading. The brand color and a new page are design changes, which Content mode protects.')
+      () => [call('r2', 'apply_operations', darker)],
+      () => [call('r3', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.create', title: 'Pricing', route: '/pricing/' }] })],
+      () => [call('r4', 'apply_operations', darker)],
+      () => finish('Never asked for.')
     ]);
     cta = placed(session.state, 'foundation.cta.banner');
     await run('Change the heading, make the brand color darker and add a pricing page');
     expect(resultOf(adapter.requests[1], 'r1').isError).toBe(false);
-    for (const [i, id] of ['r2', 'r3', 'r4'].entries()) expect(resultOf(adapter.requests[i + 2], id).text).toMatch(/Content mode/);
-    // The run ends on the model's own answer, its copy kept: never rolled back as a failing step, nor asked to go on for the page.
-    expect(adapter.requests).toHaveLength(5);
+    for (const [i, id] of ['r2', 'r3'].entries()) expect(resultOf(adapter.requests[i + 2], id).text).toMatch(/Content mode/);
+    // The second ask for the same refused change ends the run: its copy kept and checked, never rolled back as a
+    // failing step, the refused page never owed, and the author told why.
+    expect(adapter.requests).toHaveLength(4);
     expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe('Book a visit');
     expect(Object.values(session.state.pages).some((p) => p.route === '/pricing/')).toBe(false);
-    const result = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
-    expect(JSON.stringify(result)).not.toMatch(/Stopped because the same step failed/);
-    expect(JSON.stringify(result)).not.toMatch(/Pricing/);
+    expect(session.historyInfo().undoLabel).toBeTruthy();
+    const result = JSON.stringify([...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result);
+    expect(result).toMatch(/design is protected in Content mode/);
+    expect(result).toMatch(/unlock design editing/);
+    expect(result).not.toMatch(/Stopped because the same step failed/);
+    expect(result).not.toMatch(/Pricing/);
   });
 
   it('owes no page skipped beside a change in the same response', async () => {
