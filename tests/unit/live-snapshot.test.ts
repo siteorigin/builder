@@ -53,13 +53,13 @@ const FINDINGS: Diagnostic[] = [
   { severity: 'warning', code: 'HTML_ID_DUPLICATE', message: 'Home: 2 elements on the page have the ID “contact”.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_b', site: 'id:contact' }
 ];
 
-const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] }, diagnostics: FINDINGS }, hostPaths);
+const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] }, shipped: { 'foundation.layout.section': 'sha256:abc' }, diagnostics: FINDINGS }, hostPaths);
 
 describe('the project as guests are given it', () => {
   it('holds only the documents and whether they can be edited now', () => {
     const snap = share();
-    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'diagnostics', 'readOnly', 'revision', 'runtime', 'state']);
-    expect(snap).toMatchObject({ revision: 7, readOnly: true, aiBusy: true, runtime: { state: 'starting' }, copyEditable: { theme_form: ['heading'] } });
+    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'diagnostics', 'readOnly', 'revision', 'runtime', 'shipped', 'state']);
+    expect(snap).toMatchObject({ revision: 7, readOnly: true, aiBusy: true, runtime: { state: 'starting' }, copyEditable: { theme_form: ['heading'] }, shipped: { 'foundation.layout.section': 'sha256:abc' } });
     expect(Object.keys(snap.state).sort()).toEqual(['assets', 'collections', 'components', 'manifest', 'pages', 'site', 'themeLock', 'tokens'].sort());
   });
 

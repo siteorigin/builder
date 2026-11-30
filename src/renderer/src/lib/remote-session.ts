@@ -222,6 +222,13 @@ export function followRemote(): Array<() => void> {
       if (shown?.joinId === joinId) toast(undoneByHost(label), 'info');
     })
   ];
+  // The host's project as the editor reads it puts this app's own copy of the sections it ships back in
+  // (remoteSnapshot): a project that arrived before the theme catalogue is shown again once it has.
+  offs.push(
+    useStore.subscribe((s, prev) => {
+      if (s.packs.ready && !prev.packs.ready && shown?.live) publish(shown, true);
+    })
+  );
   let gone = false;
   void api.remote
     .state()

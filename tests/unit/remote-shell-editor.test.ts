@@ -6,6 +6,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
+import { registerPacks } from '@catalogue/index';
+import { shippedHashes } from '@engine/shipped-copy';
+import { restorePacks } from './fixtures/packs';
 
 /**
  * The editor as a remote shell (#766): one API whose calls reach this computer's project or, while the editor shows a
@@ -346,6 +349,42 @@ describe('the host’s project as the editor shows it', () => {
     expect(snapshots.remoteSnapshot(admitted(), live(7)).diagnostics).toEqual(snapshots.HEALTH_WITHHELD);
     expect(snapshots.HEALTH_WITHHELD).toEqual([expect.objectContaining({ severity: 'warning' })]);
     expect(snapshots.remoteSnapshot(admitted(), live(7, { diagnostics: [] })).diagnostics).toEqual([]);
+  });
+
+  it('puts this app’s own copy of a section Foundation ships back, from the host’s word, and once the catalogue arrives (#2184)', async () => {
+    let host = createStarterState('blank', 'Shared', false);
+    const owner = { kind: 'page' as const, id: host.site.homePageId };
+    host = applyOperations(host, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]).state;
+    const id = Object.keys(host.components).find((k) => host.components[k].componentId === 'layout.section')!;
+    const bundled = host.components[id];
+    expect(bundled.source).toEqual(expect.any(String));
+    const shared = (shipped: Record<string, string>) => JSON.parse(JSON.stringify(liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']))) as LiveProjectSnapshot;
+    const hashes = shippedHashes(host);
+    expect(Object.keys(hashes)).toContain(id);
+    const sent = shared(hashes);
+    expect(sent.state.components[id]).not.toHaveProperty('source');
+    // Vouched for with the hash of what this app bundles: its own copy, code and all, once for each snapshot.
+    const snap = snapshots.remoteSnapshot(admitted({ role: 'copy-editor' }), sent);
+    expect(snap.state.components[id]).toEqual(bundled);
+    expect(snapshots.remoteSnapshot(admitted({ role: 'copy-editor' }), sent).state).toBe(snap.state);
+    // Not vouched for, or with another hash (another release, or a copy the host changed): as sent.
+    for (const other of [{}, { [id]: 'sha256:0' }]) expect(snapshots.remoteSnapshot(admitted(), shared(other)).state.components[id]).not.toHaveProperty('source');
+
+    // The host's project arriving before this app's catalogue shows again once the catalogue has arrived.
+    try {
+      registerPacks([]);
+      store.setState({ packs: { ready: false, refused: [], userDir: '' } });
+      const events = await shown({ role: 'copy-editor' }, sent);
+      offs.push(...session.followRemote());
+      await flush();
+      expect(events.changed.at(-1)!.state.components[id]).not.toHaveProperty('source');
+      await restorePacks();
+      store.setState({ packs: { ready: true, refused: [], userDir: '' } });
+      expect(events.changed.at(-1)!.state.components[id]).toEqual(bundled);
+    } finally {
+      await restorePacks();
+      store.setState({ packs: { ready: false, refused: [], userDir: '' } });
+    }
   });
 
   it('is read-only, saying why, whenever the guest cannot edit it now', () => {

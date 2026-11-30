@@ -250,6 +250,8 @@ function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   // could not never keeps the documents from being shown; findings that are no list are as good as not sent.
   if (Array.isArray(value.diagnostics)) value.diagnostics = value.diagnostics.filter(isDiagnostic);
   else delete value.diagnostics;
+  // The definitions the host vouches are as the app bundles them, by hash (#2184): anything else vouches for none.
+  if (!isRecord(value.shipped) || !Object.values(value.shipped).every((hash) => typeof hash === 'string')) delete value.shipped;
   const state = value.state;
   if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder)) return false;
   if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId])) return false;

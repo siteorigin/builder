@@ -2,6 +2,9 @@ import type { ProjectSnapshot, RemoteState, RuntimeState } from '@shared/api';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type { RpcError } from '@shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '@shared/live/snapshot';
+import type { ProjectState } from '@shared/types';
+import { packsGeneration } from '@catalogue/index';
+import { withShippedCode } from '@engine/shipped-copy';
 
 /**
  * The host's project, as the remote shell's editor shows it (#766). A guest is sent the host's documents and what it
@@ -70,6 +73,25 @@ export const HEALTH_WITHHELD: ProjectSnapshot['diagnostics'] = [
   { severity: 'warning', code: 'LIVE_HEALTH_WITHHELD', message: 'The host’s project is too large to share what Project health finds in it during this live session. The host still sees each problem.' }
 ];
 
+const restored = new WeakMap<LiveProjectSnapshot, { generation: number; state: ProjectState }>();
+
+/**
+ * The host's documents as the editor reads them: each definition the host vouches is exactly one the app bundles has
+ * this app's own copy, code and all, put back when it bundles the same (engine/shipped-copy.ts withShippedCode), so
+ * what the editor works out from that code, such as the words a copy editor may change in a Section (#2184), is what
+ * the host works out. Once for each snapshot and catalogue.
+ */
+export function remoteState(live: LiveProjectSnapshot): ProjectState {
+  const generation = packsGeneration();
+  const known = restored.get(live);
+  if (known && known.generation === generation) return known.state;
+  const sent = live.state as ProjectState;
+  const components = withShippedCode(sent.components, live.shipped);
+  const state = components === sent.components ? sent : { ...sent, components: { ...components } };
+  restored.set(live, { generation, state });
+  return state;
+}
+
 /**
  * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can undo,
  * export, version or save anything locally; the host's AI never shows as this editor's own (it would offer a Stop
@@ -78,7 +100,7 @@ export const HEALTH_WITHHELD: ProjectSnapshot['diagnostics'] = [
 export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot): ProjectSnapshot {
   return {
     dir: '',
-    state: live.state,
+    state: remoteState(live),
     revision: live.revision,
     history: { canUndo: false, canRedo: false, entries: [] },
     // The host's findings for these documents: some read code guests are never sent, so only the host can find them.

@@ -17,6 +17,7 @@ import { copyBatchProblem, copyEditablePropsOf, copyEditableText } from '../../s
 import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
+import { shippedHashes } from '@engine/shipped-copy';
 import { normalizePropSchema } from '@engine/schema';
 import { FOUNDATION_AUTHOR, ROOT, restorePacks } from './fixtures/packs';
 import { HERO, SECTION, heroDesign, sectionDesign } from './fixtures/live-copy-editor-designs';
@@ -717,7 +718,7 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     ];
     /** The host's project as a copy editor's editor holds it, from what the host sends over the relay. */
     const guest = (host: ProjectState) => {
-      const shared = liveSnapshot({ state: host, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: copyEditableProps(host), diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']);
+      const shared = liveSnapshot({ state: host, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: copyEditableProps(host), shipped: shippedHashes(host), diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']);
       // Over the wire: JSON, as the relay carries it.
       const live = JSON.parse(JSON.stringify(shared)) as LiveProjectSnapshot;
       expect(Object.values(live.state.components).some((def) => 'source' in def || 'sourcePath' in def)).toBe(false);
