@@ -209,9 +209,9 @@ describe('reading Elementor layouts', () => {
     );
     expect(Date.now() - started).toBeLessThan(2000);
     expect(Array.isArray(parts)).toBe(true);
-    expect(elementorWidget('html', { html: '<p>Before</p><!-- unfinished' })).toEqual([{ kind: 'text', title: '', html: '<p>Before</p>', autop: false }]);
-    // A closed comment stays for the reader, as WordPress's footnotes block is one.
-    expect(elementorWidget('html', { html: '<!-- wp:footnotes /--><p>Kept</p>' })).toEqual([{ kind: 'text', title: '', html: '<!-- wp:footnotes /--><p>Kept</p>', autop: false }]);
+    // A shortcode widget's plugin shortcodes are taken out in one read, however many brackets it holds.
+    const bracketed = elementorWidget('shortcode', { shortcode: `[products]${'[x '.repeat(600_000)}` });
+    expect(bracketed[0]).toEqual({ kind: 'unsupported', name: 'shortcode [products]' });
     // A hero's lead never reaches the heading reader unbounded.
     const plainHero = elementorParts('builder', JSON.stringify([section({ background_background: 'classic', background_image: OVEN }, column(widget('heading', { title: `${'<h2>'.repeat(50_000)}x`, header_size: 'p' }), widget('text-editor', { editor: '<'.repeat(300_000) })))]));
     expect((plainHero as Array<{ widgets: SoWidget[] }>)[0].widgets.map((w) => w.kind)).toEqual(['text', 'text']);
@@ -239,10 +239,14 @@ describe('reading Elementor layouts', () => {
     expect(elementorWidget('heading', { title: 'Note', header_size: 'h4' })).toEqual([{ kind: 'text', title: '', html: '<h4>Note</h4>', autop: false }]);
     expect(elementorWidget('button', { text: 'Go', link: { url: 'https://shop.example/', is_external: 'yes' } })).toEqual([{ kind: 'button', button: { label: 'Go', href: 'https://shop.example/', newTab: true } }]);
     // A plugin's shortcode is named as left out, and the rest of the widget is brought without it.
-    expect(elementorWidget('shortcode', { shortcode: '<p>Our range</p>[products limit="4"]' })).toEqual([
+    expect(elementorWidget('shortcode', { shortcode: '<p>Our range</p>[products limit="4"][recent_reviews][cart]' })).toEqual([
       { kind: 'unsupported', name: 'shortcode [products]' },
-      { kind: 'text', title: '', html: '<p>Our range</p>', autop: false }
+      { kind: 'unsupported', name: 'shortcode [cart]' },
+      { kind: 'text', title: '', html: '<p>Our range</p>[recent_reviews]', autop: false }
     ]);
+    // A layout with no widget in it at all brings its content.
+    expect(elementorParts('builder', JSON.stringify([{ elType: 'widget' }]))).toBe('empty');
+    expect(elementorParts('builder', JSON.stringify([container({}, widget('spacer'))]))).toBe('empty');
   });
 
   it('puts cards side by side together, never one a section can’t show with the rest', () => {
@@ -327,6 +331,34 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     expect((story.body as RichText)[0]).toMatchObject({ type: 'h2', spans: expect.arrayContaining([expect.objectContaining({ text: 'bake', em: true, link: { type: 'page', target: visit.id } })]) });
     expect(JSON.stringify(story.body)).toMatch(/"assetId":"a_el\d+"/);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('reads each widget alone, so a comment or quote one leaves open never takes the widgets after it', async () => {
+    const s = site();
+    const layout = [
+      container(
+        {},
+        widget('html', { html: '<p title="Example <!-- literal">Before</p>' }),
+        widget('heading', { title: 'Still here' }),
+        widget('html', { html: '<p>Open<!-- never closed' }),
+        widget('heading', { title: 'And here', header_size: 'h3' }),
+        widget('html', { html: '<p class="unclosed>Quote' }),
+        widget('text-editor', { editor: '<p>Last</p>' })
+      )
+    ];
+    const source = await read(wxr([entry('post', 1, 'Open', 'open', COPY, elementor(layout)), entry('page', 20, 'Open page', 'open-page', COPY, elementor(layout))]), s);
+    for (const body of [source.posts[0].body, source.pages!.find((p) => p.title === 'Open page')!.body]) {
+      expect(text(body)).toEqual(expect.arrayContaining(['h2:Still here', 'h3:And here', 'p:Last']));
+      expect(text(body)[0]).toBe('p:Before');
+    }
+  });
+
+  it('keeps tabs with footnotes in the page’s text, never a list of questions without them', async () => {
+    const s = site();
+    const layout = [container({}, widget('tabs', { tabs: [{ tab_title: 'One', tab_content: '<p>First.</p><!-- wp:footnotes /-->' }, { tab_title: 'Two', tab_content: '<p>Second.</p>' }] }))];
+    const source = await read(wxr([entry('page', 20, 'Notes', 'notes', COPY, elementor(layout))]), s);
+    expect(source.pages![0].widgets).toBeUndefined();
+    expect(text(source.pages![0].body)).toEqual(expect.arrayContaining(['h3:One', 'p:First.', 'h3:Two', 'p:Second.']));
   });
 
   it('reads the content when the layout can’t be read, and says so; with no content either, the page is not brought as written', async () => {

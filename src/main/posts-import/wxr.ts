@@ -442,11 +442,15 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
         const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
-        // Its footnotes' shortcodes are read as its text's are.
-        const notes = footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
+        // Its footnotes' shortcodes are read as its text's are. An Elementor layout's widgets are read one by one (#2491),
+        // so nothing one leaves open (a comment, a quote) takes the widgets after it; its footnotes are the block editor's,
+        // which it has none of.
+        const alone = builder === ELEMENTOR;
+        const notes = alone ? [] : footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
         const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
         const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
-        if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
+        if (!asPage && alone) body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
+        else if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
           body = [];
@@ -489,6 +493,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
               const sections = widgetSections(w, reader);
               if (!sections) {
                 pending += `${asHtml(w)}\n`;
+                if (alone) flush();
                 continue;
               }
               flush();

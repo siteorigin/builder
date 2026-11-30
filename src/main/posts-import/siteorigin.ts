@@ -682,7 +682,7 @@ export interface SectionReader<L> {
 const SECTION_ITEMS = { features: 12, rows: 6, faq: 30, testimonials: 12, plans: 6 };
 
 /** Whether HTML holds a link, a picture (a gallery's too) or a footnote, which a section's plain words would lose. */
-const linksOrPictures = (html: string) => /<a\s|<img\b|\[gallery\b|\bdata-fn\b/i.test(html);
+const linksOrPictures = (html: string) => /<a\s|<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(html);
 
 const chunks = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = [];

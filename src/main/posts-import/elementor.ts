@@ -47,12 +47,6 @@ const buttonOf = (label: string, link: unknown): SoButton | null => {
 /** A heading's text as HTML, its own links taken out when the heading links somewhere as a whole. */
 const unlinked = (html: string) => html.replace(/<\/?a\b[^<>]*>/gi, '');
 
-/** HTML without a comment it leaves open at its end, which would otherwise hide every widget after it. */
-const uncommented = (html: string) => {
-  const open = html.lastIndexOf('<!--');
-  return open >= 0 && html.indexOf('-->', open + 4) < 0 ? html.slice(0, open) : html;
-};
-
 /** Plain words as HTML a post's reader leaves as written: its brackets never read as shortcodes. */
 const unbracketed = (html: string) => html.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
 
@@ -90,22 +84,23 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       return [{ kind: 'text', title: '', html: `<${level}>${inner}</${level}>`, autop: false }];
     }
     case 'text-editor': {
-      const html = uncommented(rich(s.editor));
+      const html = rich(s.editor);
       return html.trim() ? [{ kind: 'text', title: '', html, autop: true }] : [];
     }
     case 'html': {
-      const html = uncommented(rich(s.html));
+      const html = rich(s.html);
       return html.trim() ? [{ kind: 'text', title: '', html, autop: false }] : [];
     }
     case 'shortcode': {
-      const html = uncommented(rich(s.shortcode));
+      const html = rich(s.shortcode);
       if (!html.trim()) return [];
       // A plugin's shortcode shows what only that plugin can: named as left out, never brought as its bracketed words,
-      // while the rest of what the widget holds is brought.
+      // while the rest of what the widget holds is brought. The old site ran every shortcode in it, in code or not.
       const unread = new Set(unreadShortcodes(html));
       if (!unread.size) return [{ kind: 'text', title: '', html, autop: false }];
-      const rest = html.replace(/\[\/?([a-z][a-z0-9_-]{0,40})\b[^\]]{0,2000}\]/gi, (m, name: string) => (unread.has(name.toLowerCase()) ? '' : m));
-      return [{ kind: 'unsupported', name: `shortcode [${[...unread][0]}]` }, ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])];
+      // Each tag is read no further than the next bracket, so the widget is read once.
+      const rest = html.replace(/\[\/?([a-z][a-z0-9_-]{0,40})\b[^[\]]*\]/gi, (m, name: string) => (unread.has(name.toLowerCase()) ? '' : m));
+      return [...[...unread].map((n): SoWidget => ({ kind: 'unsupported', name: `shortcode [${n}]` })), ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])];
     }
     case 'image': {
       const picture = pictureOf(s.image);
@@ -183,7 +178,7 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       const items = list(s.icon_list)
         .slice(0, MAX_ITEMS)
         // Each item's words as Elementor shows them: HTML, its marks kept.
-        .map((i) => ({ text: unbracketed(uncommented(rich(obj(i).text).slice(0, FIELD_HTML_CHARS))).trim(), ...linkOf(obj(i).link) }))
+        .map((i) => ({ text: unbracketed(rich(obj(i).text).slice(0, FIELD_HTML_CHARS)).trim(), ...linkOf(obj(i).link) }))
         .filter((i) => i.text);
       if (!items.length) return [];
       const li = items.map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${unlinked(i.text)}</a>` : i.text}</li>`).join('');
@@ -306,8 +301,9 @@ export function elementorParts(editMode: string | undefined, data: string | unde
       widgets.push(w);
     }
   }
-  // A layout none of whose elements could be read is a damaged one.
+  // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
   if (!known) return 'damaged';
+  if (!produced && !cut) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
   return [{ widgets }];
