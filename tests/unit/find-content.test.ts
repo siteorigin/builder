@@ -310,6 +310,7 @@ describe('replacing content', () => {
     expect(find('zurich', { wholeWord: true }).map((m) => m.match)).toEqual(['Zürich']);
     // Match case keeps the characters exact: accents and capitals both count.
     expect(find('zurich', { matchCase: true })).toEqual([]);
+    expect(find('zürich', { matchCase: true })).toEqual([]);
     expect(find('Zürich', { matchCase: true }).map((m) => m.match)).toEqual(['Zürich']);
     // A search of accents alone searches for nothing.
     expect(find('\u0301')).toEqual([]);
@@ -320,9 +321,24 @@ describe('replacing content', () => {
 
   it('never matches inside what one character folds to, and goes on to the next match (#2296)', () => {
     // 각 decomposes into three jamo: a search for its vowel alone is not a match of the syllable.
-    const search = contentSearch('\u1161')!;
-    expect(search('각 \u1161')).toEqual([[2, 3]]);
-    expect(contentSearch('각')!('x각x')).toEqual([[1, 2]]);
+    const all = (q: string, t: string) => [...contentSearch(q)!(t)];
+    expect(all('\u1161', '각 \u1161')).toEqual([[2, 3]]);
+    expect(all('각', 'x각x')).toEqual([[1, 2]]);
+    // A match turned down inside a syllable never hides one that overlaps it, nor stalls before an emoji.
+    expect(all('\u11a8\u11a8', '각\u11a8\u11a8')).toEqual([[1, 3]]);
+    expect(all('🌿\u1100', '🌿각 🌿\u1100')).toEqual([[4, 7]]);
+  });
+
+  it('keeps the marks that make another letter or symbol, so replacing never takes a different word (#2296)', () => {
+    const all = (q: string, t: string, wholeWord = false) => [...contentSearch(q, { wholeWord })!(t)];
+    // A Devanagari vowel sign, kana voicing and an emoji keycap are part of what is written, not accents.
+    expect(all('कल', 'काल', true)).toEqual([]);
+    expect(all('か', 'が')).toEqual([]);
+    expect(all('1', '1\ufe0f\u20e3', true)).toEqual([]);
+    expect(all('काल', 'काल')).toEqual([[0, 3]]);
+    // Found one at a time: a capped search stops at its cap, however long the text.
+    const { s } = withParagraph([{ type: 'p', spans: [{ text: 'a'.repeat(5000) }] }]);
+    expect(findContent(s, 'a', { limit: 1 })).toHaveLength(1);
   });
 
   it('replaces only the chosen occurrence of two in one field, literally', () => {

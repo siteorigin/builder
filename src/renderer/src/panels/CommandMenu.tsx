@@ -119,15 +119,20 @@ function strength(name: string, typed: string): number {
 
 /** The label with the words of the search picked out, wherever case and accents hide them ("zurich" marks Zürich). */
 function Marked({ text, query }: { text: string; query: string }) {
-  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+  // A single letter or digit is picked out only where it starts a word, so "p" does not light up every p on the row.
+  const words = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => ({ w: fold(w), single: /^[\p{L}\p{N}]\p{M}*$/u.test(w) }))
+    .filter(({ w }) => w);
   if (!words.length) return <>{text}</>;
   const chars = [...text];
   const f = folded(text);
   const hit = new Array<boolean>(chars.length).fill(false);
-  for (const w of words)
+  for (const { w, single } of words)
     for (let i = f.text.indexOf(w); i >= 0; i = f.text.indexOf(w, i + 1)) {
-      // A single letter is picked out only where it starts a word, so "p" does not light up every p on the row.
-      if ([...w].length === 1 && /[\p{L}\p{N}]$/u.test(f.text.slice(Math.max(0, i - 2), i))) continue;
+      if (single && /[\p{L}\p{N}]$/u.test(f.text.slice(Math.max(0, i - 2), i))) continue;
       for (let k = i; k < i + w.length; k++) hit[f.at[k]] = true;
     }
   // A combining mark goes with the letter before it.
@@ -470,7 +475,10 @@ export function CommandMenu() {
       ];
   // An address typed exactly (its closing slash optional) finds just that page. Otherwise a command named exactly, that can run now, comes first.
   // Pages never leave Pages, so "Go to Portfolio" typed in full still lists both Portfolio pages there.
-  const exactPage = matched.filter((c) => !!typed && isAddress(c.detail, q));
+  // An address as typed, accents and all, goes before one that only folds to it (/が/ before /か/).
+  const addressed = matched.filter((c) => !!typed && isAddress(c.detail, q));
+  const literal = addressed.filter((c) => isAddress(c.detail, q, true));
+  const exactPage = literal.length ? literal : addressed;
   const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && fold(c.label.replace(/…$/, '')) === folds);
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace

@@ -78,6 +78,8 @@ function withAccentedPages(state: ProjectState): ProjectState {
   add('pg_zurich', 'Zürich office', '/zurich-office/', 'Lunch at the Café Terrace in Zürich.');
   add('pg_transport', 'Transport', '/departments/transport/');
   add('pg_routes', 'Routes', '/departments/transport/routes/');
+  add('pg_ka', 'Plain', '/か/');
+  add('pg_ga', 'Voiced', '/が/');
   return state;
 }
 
@@ -217,6 +219,11 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const options = page.locator('[role="option"]');
     await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Transport')]);
     expect(await options.first().textContent()).not.toContain('Routes');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/departments/transport/');
+    await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Transport')]);
+    // A literal address goes before one that only folds to it.
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/が/');
+    await expect.poll(() => options.allTextContents()).toEqual([expect.stringContaining('Voiced')]);
     expect(errors).toEqual([]);
   });
 });

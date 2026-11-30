@@ -668,30 +668,32 @@ export function contentPattern(query: string, opts: FindOptions = {}): RegExp | 
 }
 
 /**
- * Where a search is in a run of text, as [start, end) ranges of the text as written. With Match case off, case and
- * accents never stop a match ("zurich" finds Zürich, as the sidebar lists find it); with it on, the characters must be
- * the same. Null when there is nothing to search for (a search of accents alone folds to nothing).
+ * Where a search is in a run of text, as [start, end) ranges of the text as written, found one at a time so a capped
+ * search stops early. With Match case off, case and accents never stop a match ("zurich" finds Zürich); with it on,
+ * the characters must be the same. Null when there is nothing to search for (a search of accents alone folds to
+ * nothing).
  */
-export function contentSearch(query: string, opts: FindOptions = {}): ((text: string) => Array<[number, number]>) | null {
-  const re = contentPattern(opts.matchCase ? query : fold(query), opts);
+export function contentSearch(query: string, opts: FindOptions = {}): ((text: string) => Generator<[number, number]>) | null {
+  const re = contentPattern(opts.matchCase ? query : foldedRanges(query).text, opts);
   if (!re) return null;
-  if (opts.matchCase) return (text) => [...text.matchAll(re)].map((m): [number, number] => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
-  return (text) => {
+  if (opts.matchCase)
+    return function* (text) {
+      for (const m of text.matchAll(re)) yield [m.index ?? 0, (m.index ?? 0) + m[0].length];
+    };
+  return function* (text) {
     const f = foldedRanges(text);
-    const out: Array<[number, number]> = [];
-    re.lastIndex = 0;
-    for (let m = re.exec(f.text); m; m = re.exec(f.text)) {
+    const g = new RegExp(re.source, re.flags);
+    for (let m = g.exec(f.text); m; m = g.exec(f.text)) {
       const a = m.index;
       const b = a + m[0].length;
       // A match that starts or ends inside what one character folds to (a Hangul syllable's letters) is not one: the
-      // search goes on from the next character, so it never hides a match that follows.
+      // search goes on from the next character (a whole one, never half an emoji), so it never hides a match after it.
       if (!f.first[a] || !f.last[b - 1]) {
-        re.lastIndex = a + 1;
+        g.lastIndex = a + ((f.text.codePointAt(a) ?? 0) > 0xffff ? 2 : 1);
         continue;
       }
-      out.push([f.from[a], f.to[b - 1]]);
+      yield [f.from[a], f.to[b - 1]];
     }
-    return out;
   };
 }
 

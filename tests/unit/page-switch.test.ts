@@ -101,12 +101,19 @@ describe('page switchers', () => {
     expect(matchesWords('zurich', 'Go to Zu\u0308rich')).toBe(true);
     expect(matchesWords('Zu\u0308rich', 'Go to Zürich')).toBe(true);
     expect(matchesWords('zurich', 'Go to Zagreb')).toBe(false);
+    expect(matchesWords('cafe terrace', 'Go to Café Terrace')).toBe(true);
+    // A search of accents alone matches nothing.
+    expect(matchesWords('\u0301', 'Go to Café')).toBe(false);
   });
 
   it('takes an address typed without its closing slash, or in other case or accents, as that address (#2296)', () => {
     expect(isAddress('/departments/transport/', '/departments/transport')).toBe(true);
     expect(isAddress('/departments/transport/', ' /Departments/Transport/ ')).toBe(true);
     expect(isAddress('/zürich/', '/zurich')).toBe(true);
+    expect(isAddress('/zurich/', '/Zürich')).toBe(true);
+    // Literally, only the accents as typed: /が/ is not /か/.
+    expect(isAddress('/か/', '/が/', true)).toBe(false);
+    expect(isAddress('/が/', '/が', true)).toBe(true);
     expect(isAddress('/', '/')).toBe(true);
     expect(isAddress('/departments/transport/', '/departments')).toBe(false);
     expect(isAddress('/departments/transport/', 'departments/transport')).toBe(false);

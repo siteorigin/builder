@@ -20,10 +20,21 @@ export function folded(s: string): { text: string; at: number[] } {
 export const fold = (s: string) => folded(s).text;
 
 /**
- * Text folded as `folded` folds it, with where each folded UTF-16 unit came from in the original text: the start and
- * end (UTF-16 offsets) of its character, and whether it is the first or last unit that character folded to. A match
- * in the folded text maps back onto the text as written; a combining mark that folds away goes with the letter before
- * it, so a match takes the accent along.
+ * One character folded for searching words that can be replaced: lower-case, with only the accents written over or
+ * under a letter dropped (é, ü, ñ, ŏ). Marks that make a different letter or symbol stay: a vowel sign (का is not
+ * क), kana voicing (が is not か), an emoji's presentation or keycap (1️⃣ is not 1).
+ */
+const foldAccents = (c: string) =>
+  c
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\ufe20-\ufe2f]/gu, '')
+    .toLowerCase()
+    .replace(/ς/g, 'σ');
+
+/**
+ * Text folded for a search that maps back onto the text as written (`foldAccents`), with where each folded UTF-16 unit
+ * came from: the start and end (UTF-16 offsets) of its character, and whether it is the first or last unit that
+ * character folded to. A combining accent that folds away goes with the letter before it, so a match takes it along.
  */
 export function foldedRanges(s: string): { text: string; from: number[]; to: number[]; first: boolean[]; last: boolean[] } {
   let text = '';
@@ -35,7 +46,7 @@ export function foldedRanges(s: string): { text: string; from: number[]; to: num
   // How many folded units the last character that kept any made: a mark after it belongs to all of them.
   let kept = 0;
   for (const c of s) {
-    const f = foldChar(c);
+    const f = foldAccents(c);
     for (let k = 0; k < f.length; k++) (text += f[k]), from.push(i), to.push(i + c.length), first.push(k === 0), last.push(k === f.length - 1);
     if (!f) for (let k = to.length - kept; k < to.length; k++) to[k] = i + c.length;
     else kept = f.length;

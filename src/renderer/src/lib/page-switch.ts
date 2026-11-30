@@ -41,25 +41,27 @@ export function pageMenuItems(state: ProjectState, checked: string | null, open:
 /** Whether every word of the query is in the text, in any order, case or accents ("zurich" finds Zürich, as the sidebar lists find it); an empty query matches everything. */
 export function matchesWords(query: string, text: string): boolean {
   const hay = fold(text);
-  return fold(query.trim())
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w));
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+  // A search of accents alone (a pasted combining mark) matches nothing, not everything.
+  return words.length ? words.every((w) => hay.includes(w)) : !query.trim();
 }
 
 /** The text a command is searched by: its label, then its detail (a page's address) when it has one. */
 export const commandText = (label: string, detail?: string): string => (detail ? `${label} ${detail}` : label);
 
-/** An address as typed or listed, compared: folded, and without a closing slash, so "/departments/transport" is the page at /departments/transport/. */
-const addressKey = (s: string): string => {
-  const f = fold(s.trim());
+/** An address as typed or listed, compared: folded (only lower-cased when `literal`), and without a closing slash, so "/departments/transport" is the page at /departments/transport/. */
+const addressKey = (s: string, literal = false): string => {
+  const f = literal ? s.trim().toLowerCase() : fold(s.trim());
   return f.length > 1 ? f.replace(/\/+$/, '') || '/' : f;
 };
 
-/** Whether a page's address is the query, in any case or accents and with or without its closing slash. */
-export function isAddress(address: string | undefined, query: string): boolean {
-  const q = addressKey(query);
-  return !!q && address !== undefined && addressKey(address) === q;
+/**
+ * Whether a page's address is the query, in any case and with or without its closing slash; in any accents too unless
+ * `literal`, which tells /が/ from /か/ when both are pages.
+ */
+export function isAddress(address: string | undefined, query: string, literal = false): boolean {
+  const q = addressKey(query, literal);
+  return !!q && address !== undefined && addressKey(address, literal) === q;
 }
 
 /** Puts the entries whose detail is exactly the query first (stable otherwise), so a page typed by its full address survives a result cap. */

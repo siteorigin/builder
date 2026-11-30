@@ -76,7 +76,7 @@ const call = async (host: ToolHost, name: string, args: unknown) => {
 };
 
 describe('whole-word matching', () => {
-  const words = (q: string, t: string, wholeWord = true) => contentSearch(q, { wholeWord })!(t).map(([a, b]) => t.slice(a, b));
+  const words = (q: string, t: string, wholeWord = true) => [...contentSearch(q, { wholeWord })!(t)].map(([a, b]) => t.slice(a, b));
 
   it('finds a word on its own, never inside a longer one, accents and all', () => {
     expect(words('art', 'Art party, art-deco and artisans')).toEqual(['Art', 'art']);
