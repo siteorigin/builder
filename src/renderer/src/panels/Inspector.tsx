@@ -3526,6 +3526,7 @@ function TranslationReview({ page, state }: { page: PageDoc; state: ProjectState
             <button
               className="insp-translation"
               data-translation-review={p.id}
+              data-review-state={at}
               onClick={() => {
                 selectPage(p.id);
                 focusName();

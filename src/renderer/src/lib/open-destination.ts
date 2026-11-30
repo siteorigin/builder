@@ -52,8 +52,8 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   draft: '#page-draft',
   showHeader: '#page-show-header',
   showFooter: '#page-show-footer',
-  // The first version to check, before the button that clears the review.
-  translationReview: '[data-translation-review]'
+  // The first version still to check, before the button that clears the review.
+  translationReview: '[data-review-state="pending"]'
 };
 
 /** The page Inspector section each page setting is in. */

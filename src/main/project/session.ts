@@ -6704,8 +6704,9 @@ export class ProjectSession extends EventEmitter {
     const clash = removal.ids.map((id) => before.nodes[id].anchor).find((a) => a && taken.has(a));
     if (clash) return refuse(`Something else on the page now uses its anchor “#${clash}”.`);
     const next: ProjectState = { ...this.state, pages: { ...this.state.pages, [pageId]: { ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes } } };
-    // What it brings back is news to the page's versions in other languages, as any edit is.
-    settleTranslationReview(this.state, next);
+    // What it brings back is news to the page's versions in other languages, as any edit is; the page itself is not
+    // brought up to date by it.
+    settleTranslationReview(this.state, next, { catchUp: false });
     // What it brings back must still make sense with everything changed since (a component or image it uses may be
     // gone). Diagnostics are told apart by where they are, as two missing images on one page share a message.
     const known = new Set(this.savingProblems(this.state).map(diagnosticKey));
@@ -6829,7 +6830,9 @@ export class ProjectSession extends EventEmitter {
     const versions = await this.stepVersions(entry);
     // Pages whose translation review alone the turn moved, by flagging them for its edits of their other versions
     // (#2127): a later change to one is not built on the turn, and taking the turn back leaves them as they are.
-    const reviewOnly = new Set((versions ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path));
+    // A turn that changed nothing else (an edit it took back itself) is taken back whole.
+    const flagged = (versions ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
+    const reviewOnly = new Set(flagged.length < Object.keys(entry.docs).length ? flagged : []);
     const applied = at < h.cursor;
     const reverter = h.entries.slice(0, h.cursor).find((e) => e.revertsRunId === entry.runId);
     // What the turn made or published that taking it back takes away (by page, and by the address it answers at), and
@@ -6944,8 +6947,9 @@ export class ProjectSession extends EventEmitter {
     if (restored.duplicates.length) return refuse(`${restored.duplicates[0]} would share its entry ID with another entry.`);
     // The documents it does not change are the very objects the project holds (shareUnchanged).
     const next = { ...shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs) };
-    // What it takes back is news to the other versions of the pages it changed, as any edit is.
-    settleTranslationReview(this.state, next);
+    // What it takes back is news to the other versions of the pages it changed, as any edit is. A page it puts back
+    // comes back with its own records as they were: going back is not bringing it up to date.
+    settleTranslationReview(this.state, next, { catchUp: false });
     const pin = themePinProblem(next);
     if (pin) return refuse(pin);
     const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);
