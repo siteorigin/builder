@@ -115,6 +115,16 @@ const HOST_ONLY_METHODS = [
   'project.syncSource',
   'project.sourceSecretNames',
   'project.setSourceSecret',
+  // Publishing straight to a hosting provider, with the host's own tokens (#2492).
+  'project.hostingStatus',
+  'project.hostingConnect',
+  'project.hostingDisconnect',
+  'project.hostingListSites',
+  'project.hostingCreateSite',
+  'project.hostingBinding',
+  'project.hostingSetBinding',
+  'project.hostingPublish',
+  'project.hostingCancel',
   // The host's own API endpoints and the environment they read (#1481).
   'project.listEndpoints',
   'project.readEndpoint',
