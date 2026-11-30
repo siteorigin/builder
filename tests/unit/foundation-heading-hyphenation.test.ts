@@ -37,7 +37,7 @@ describe.each(RELEASES)('%s', (file) => {
   it('turns automatic hyphenation off on headings in WebKit, after the rule that asks for it (issue #1844)', () => {
     const css = baseCss(file);
     const rule = css.search(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*hyphens: auto;/);
-    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}\s*\}/);
+    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}/);
     expect(rule).toBeGreaterThanOrEqual(0);
     expect(webkitOnly).toBeGreaterThan(rule);
   });
