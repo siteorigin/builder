@@ -1391,8 +1391,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
-    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…'],
-    outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
+    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…'],
+    outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Project A: a component saved to the personal library from Your components' },
@@ -1400,6 +1400,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'One click imports and places it' },
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Remove from library takes it out of every project’s Insert, leaving the copies' },
       { test: 'tests/unit/saved-components.test.ts', kind: 'unit' },
+      { test: 'tests/unit/component-thumb-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Export component… writes a file through the native save chooser' },
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Import component… brings a file in through the native open chooser, without placing it' },
       { test: 'tests/unit/component-package.test.ts', kind: 'unit' }

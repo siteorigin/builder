@@ -102,6 +102,9 @@ async function saveInput(s: Session, defId: string) {
   return { text, name: s.state.components[defId].name, role: 'section' as const, definitions: packagedDefinitions(pkg.definitions), from: 'Source', origin: { projectId: s.state.manifest.projectId, definitionId: defId } };
 }
 
+/** A stand-in for a thumbnail: what is checked of one is that it is a PNG. */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a thumbnail')]);
+
 /** Everything one import-and-place must leave as it was when it is refused, or put back when it is undone. */
 const documents = (s: Session) => structuredClone({ components: s.state.components, tokens: s.state.tokens, assets: s.state.assets, pages: s.state.pages });
 
@@ -198,6 +201,85 @@ describe('the personal library on disk', () => {
     writeFileSync(join(root, `${again.id}.card.json`), '{ cut short');
     expect(await store.removeSaved(root, again.id, first.digest)).toBe('changed');
     expect(readdirSync(root)).toContain(`${again.id}.${again.digest}.socomponent.json`);
+    await s.close();
+  });
+
+  it('renames in the library: a new package generation under the new name, its picture kept, a stale menu refused (#2205)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId, childId } = await pricingCard();
+    const first = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(first.thumb).toMatch(/^[a-f0-9]{16}$/);
+    expect(await store.keepSavedThumb(root, first.id, first.thumb!, PNG)).toBe(true);
+    const before = JSON.parse(readFileSync(store.savedPackagePath(root, first), 'utf8').replace('"Pricing card"', '"Gold tier"'));
+    const r = await store.renameSaved(root, first.id, first.digest, '  Gold tier  ');
+    expect(r).toMatchObject({ result: 'renamed', card: { id: first.id, name: 'Gold tier', thumb: first.thumb, renamed: true } });
+    const renamed = (r as { card: typeof first }).card;
+    expect(renamed.digest).not.toBe(first.digest);
+    // Only the component's name changed: inserting or exporting it names it so, and what it holds is the same.
+    const after = await readComponentPackage(store.savedPackagePath(root, renamed));
+    expect(after.definitions.find((d) => d.id === rootId)?.name).toBe('Gold tier');
+    expect(after.definitions.find((d) => d.id === childId)?.name).toBe('Plan title');
+    expect(JSON.parse(readFileSync(store.savedPackagePath(root, renamed), 'utf8'))).toEqual(before);
+    expect(renamed.definitions.find((d) => d.id === rootId)?.name).toBe('Gold tier');
+    // The old generation is swept; the picture stays with the card.
+    expect(readdirSync(root).sort()).toEqual([`${first.id}.${renamed.digest}.socomponent.json`, `${first.id}.card.json`, `${first.id}.${first.thumb}.png`].sort());
+    expect(await store.readSavedThumb(root, first.id, first.thumb!)).toEqual(PNG);
+    // A menu opened before the rename acts on nothing; nor on a component no longer there, nor with a name that can't be one.
+    expect(await store.renameSaved(root, first.id, first.digest, 'Silver tier')).toEqual({ result: 'changed' });
+    expect(await store.renameSaved(root, 'sc_missing00000000', first.digest, 'Silver tier')).toEqual({ result: 'gone' });
+    await expect(store.renameSaved(root, first.id, renamed.digest, '   ')).rejects.toThrow(/Enter a component name/);
+    await expect(store.renameSaved(root, first.id, renamed.digest, 'x'.repeat(61))).rejects.toThrow(/up to 60/);
+    expect((await store.listSaved(root)).map((c) => [c.name, c.digest])).toEqual([['Gold tier', renamed.digest]]);
+    // Saved again from its project, it keeps the name given in the library, in its package too.
+    const again = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(again).toMatchObject({ name: 'Gold tier', renamed: true });
+    expect((await readComponentPackage(store.savedPackagePath(root, again))).definitions.find((d) => d.id === rootId)?.name).toBe('Gold tier');
+    await s.close();
+  });
+
+  it('keeps a picture only for the copy it was taken of: never after a newer save or a removal (#2205)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const first = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    // Saved again before the first picture landed: that picture is of the copy replaced, and writes nothing.
+    const second = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(second.thumb).not.toBe(first.thumb);
+    expect(await store.keepSavedThumb(root, first.id, first.thumb!, PNG)).toBe(false);
+    expect(await store.readSavedThumb(root, first.id, first.thumb!)).toBeNull();
+    // Only a PNG of a sensible size is kept.
+    expect(await store.keepSavedThumb(root, second.id, second.thumb!, Buffer.from('not a picture at all'))).toBe(false);
+    expect(await store.keepSavedThumb(root, second.id, second.thumb!, PNG)).toBe(true);
+    expect(await store.hasSavedThumb(root, second)).toBe(true);
+    expect(await store.readSavedThumb(root, second.id, '0'.repeat(16))).toBeNull();
+    expect(await store.readSavedThumb(root, second.id, '../x')).toBeNull();
+    // A new save leaves the earlier picture behind, swept with its package.
+    const third = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(readdirSync(root).filter((f) => f.endsWith('.png'))).toEqual([]);
+    expect(await store.hasSavedThumb(root, third)).toBe(false);
+    expect(await store.keepSavedThumb(root, third.id, third.thumb!, PNG)).toBe(true);
+    // Removed, its picture goes with it, and one that lands after writes nothing.
+    expect(await store.removeSaved(root, third.id, third.digest)).toBe('removed');
+    expect(await store.keepSavedThumb(root, third.id, third.thumb!, PNG)).toBe(false);
+    expect(readdirSync(root)).toEqual([]);
+    await s.close();
+  });
+
+  it('updates only the copy the menu listed: never one removed or saved again since (#2205)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const input = await saveInput(s, rootId);
+    // Nothing to update: the component was never saved, or was removed.
+    await expect(store.saveToLibrary(root, { ...input, replaces: 'a'.repeat(24) })).rejects.toThrow(store.SaveStale);
+    expect(existsSync(root)).toBe(false);
+    const first = (await store.saveToLibrary(root, input)).card;
+    ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: rootId, name: 'Pricing card v2' }] }, { label: 'Rename' }));
+    const updated = await store.saveToLibrary(root, { ...(await saveInput(s, rootId)), replaces: first.digest });
+    expect(updated).toMatchObject({ replaced: true, card: { id: first.id, name: 'Pricing card v2' } });
+    await expect(store.saveToLibrary(root, { ...input, replaces: first.digest })).rejects.toThrow(store.SaveStale);
+    expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Pricing card v2']);
+    expect(await store.removeSaved(root, first.id, updated.card.digest)).toBe('removed');
+    await expect(store.saveToLibrary(root, { ...input, replaces: updated.card.digest })).rejects.toThrow(store.SaveStale);
+    expect(readdirSync(root)).toEqual([]);
     await s.close();
   });
 
@@ -514,6 +596,100 @@ describe('the library through the app (#372)', () => {
     // Gone from the library: the list is out of date.
     expect(await b.removeSavedComponent(band.id, band.digest)).toBe('removed');
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
+  });
+
+  it('pictures, renames, updates and exports a saved component from the library (#2205)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
+    const made = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }]);
+    const heroId = made.results[0].definitionId as string;
+    const a = await opened(await projectFolder(made.state));
+    const s = a.session!;
+    const sent: string[] = [];
+    a.send = (channel: string) => void sent.push(channel);
+    // The picture Insert shows of the component in its project is the one kept, once the save has landed.
+    const shot = `data:image/png;base64,${PNG.toString('base64')}`;
+    const get = vi.spyOn(a.thumbs, 'get').mockResolvedValue({ state: 'ready', key: 'k', url: shot });
+    expect(await a.saveComponentToLibrary(heroId, a.openingKey!)).toMatchObject({ ok: true, name: 'Hero band' });
+    await vi.waitFor(() => expect(sent).toContain('library:changed'));
+    expect(get).toHaveBeenCalledWith(heroId, a.openingKey);
+    let [hero] = await a.savedComponents(a.openingKey!);
+    expect(hero).toMatchObject({ name: 'Hero band', thumb: expect.stringMatching(/^[a-f0-9]{16}$/), source: heroId });
+    expect(await a.savedComponentThumb(hero.id, hero.thumb!)).toBe(shot);
+    expect(await a.savedComponentThumb(hero.id, '0'.repeat(16))).toBeNull();
+
+    // Renamed in the library: listed, inserted and exported under the new name, with its picture.
+    expect(await a.renameSavedComponent(hero.id, hero.digest, 'Dark hero')).toEqual({ ok: true, name: 'Dark hero' });
+    expect(await a.renameSavedComponent(hero.id, hero.digest, 'Light hero')).toMatchObject({ ok: false, changed: true });
+    expect(await a.renameSavedComponent(hero.id, 'f'.repeat(24), '')).toMatchObject({ ok: false, message: expect.stringMatching(/Enter a component name/) });
+    [hero] = await a.savedComponents(a.openingKey!);
+    expect(hero).toMatchObject({ name: 'Dark hero', thumb: expect.any(String), source: heroId });
+
+    // Export writes the file the library keeps, byte for byte; never from a menu out of date, nor into the project.
+    const dest = join(tmp('so-lib-out-'), 'dark-hero.socomponent.json');
+    expect(await a.exportSavedComponent(hero.id, hero.digest, dest)).toEqual({ ok: true, path: dest });
+    expect(readFileSync(dest)).toEqual(readFileSync(join(env.userData, 'saved-components', `${hero.id}.${hero.digest}.socomponent.json`)));
+    expect((await readComponentPackage(dest)).definitions.find((d) => d.id === heroId)?.name).toBe('Dark hero');
+    expect(await a.exportSavedComponent(hero.id, 'f'.repeat(24), dest)).toMatchObject({ ok: false, changed: true });
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(s.dir, 'x.socomponent.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/outside the project/) });
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(env.userData, 'saved-components', 'x.socomponent.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/outside your library/) });
+    // Closed chooser: nothing said, nothing written.
+    expect(await a.exportSavedComponent(hero.id, hero.digest)).toEqual({ ok: false });
+
+    // Update in library: the project's component saved over the copy listed, keeping the name given in the library.
+    ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: heroId, name: 'Hero band 2' }] }, { label: 'Rename' }));
+    const stale = hero.digest;
+    const updated = await a.saveComponentToLibrary(heroId, a.openingKey!, undefined, hero.digest);
+    expect(updated).toMatchObject({ ok: true, name: 'Dark hero', replaced: true });
+    expect(await a.saveComponentToLibrary(heroId, a.openingKey!, undefined, stale)).toMatchObject({ ok: false, changed: true });
+    [hero] = await a.savedComponents(a.openingKey!);
+    expect(await a.removeSavedComponent(hero.id, hero.digest)).toBe('removed');
+    // A stale Update never brings back a component removed from the library.
+    expect(await a.saveComponentToLibrary(heroId, a.openingKey!, undefined, hero.digest)).toMatchObject({ ok: false, changed: true });
+    expect(await a.savedComponents(a.openingKey!)).toEqual([]);
+    expect((await a.saveComponentToLibrary(heroId, a.openingKey!)).ok).toBe(true);
+    await a.close();
+
+    // Listed in another project, nothing there is its source, so Update isn't offered there.
+    const b = await opened(await projectFolder(blank('Studio B')));
+    expect(await b.savedComponents(b.openingKey!)).toEqual([expect.objectContaining({ name: 'Hero band 2' })]);
+    expect((await b.savedComponents(b.openingKey!))[0].source).toBeUndefined();
+  });
+
+  it('pictures a saved component only as it was saved: a change made while it saved leaves it without one (#2205)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
+    const made = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }]);
+    const heroId = made.results[0].definitionId as string;
+    const a = await opened(await projectFolder(made.state));
+    const s = a.session!;
+    const get = vi.spyOn(a.thumbs, 'get').mockResolvedValue({ state: 'ready', key: 'k', url: `data:image/png;base64,${PNG.toString('base64')}` });
+    // The library is busy (another change holds its turn) while the author edits the component being saved.
+    const root = join(env.userData, 'saved-components');
+    mkdirSync(root, { recursive: true });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const readdir = fsp.readdir.bind(fsp);
+    const spy = vi.spyOn(fsp, 'readdir').mockImplementation((async (...args: Parameters<typeof fsp.readdir>) => {
+      if (String(args[0]) === root && held) {
+        await held;
+      }
+      return readdir(...args);
+    }) as typeof fsp.readdir);
+    const busy = store.removeSaved(root, 'sc_somethingelse0000');
+    const saving = a.saveComponentToLibrary(heroId, a.openingKey!);
+    ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: heroId, name: 'Hero band, edited' }] }, { label: 'Rename' }));
+    release();
+    expect(await busy).toBe('gone');
+    expect(await saving).toMatchObject({ ok: true, name: 'Hero band' });
+    spy.mockRestore();
+    // The project no longer shows what was saved: no picture is taken of it.
+    expect(get).not.toHaveBeenCalled();
+    expect((await a.savedComponents(a.openingKey!))[0].thumb).toBeUndefined();
   });
 
   it('lets an AI request save to the library and insert from it as one of its own changes, asking before code (#1970)', async () => {
