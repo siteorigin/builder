@@ -3044,7 +3044,8 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       // leaves the text around it together.
       expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
       expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
-      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', ref: upload('gone.jpg'), problem: NOT_IN_FOLDER }]);
+      // Offered for downloading from the old site, as a post's is (#2131).
+      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, download: upload('gone.jpg') }]);
       const sections = pageAt(after, '/visit/');
       expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
       // The gallery shows no words of its own, as the text sections don't.
