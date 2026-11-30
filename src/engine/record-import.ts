@@ -5,7 +5,7 @@
  * publication or revision date or author, to one of the collection's groupings (its terms named between commas, each
  * matched by name or ID and made when the grouping has none of that name), or to one of the collection's custom fields
  * that holds text a spreadsheet can carry (text, a number, a yes or no, a choice, a date, a link, formatted text
- * written in Markdown); pictures, galleries and other entries are chosen in the editor. A record whose slug cell names
+ * written in Markdown, or the entries a reference field names, by slug or ID); pictures and galleries are chosen in the editor. A record whose slug cell names
  * an entry the collection has is that entry, left as it is or updated with the cells mapped (a blank cell clears what
  * it maps to, a cell the record leaves out leaves it); any other record is a new entry, a draft unless its status says
  * otherwise or the author imports such records published, at its slug when it gives one and otherwise at one made from
@@ -15,20 +15,21 @@
  * problem (a cell its field can't hold, a slug another address has, two records with one slug) stops it, named by
  * record and column, before anything changes.
  */
-import type { Collection, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, ReferenceFieldSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { archiveRouteOwner, assignedTermIds, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
 import { addressSlug, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import { isArticleDate } from '@shared/articles';
+import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
 import { applyOperations } from './apply';
 import { contentModeRefusal } from './content-mode';
-import { fieldValue, MAX_TERMS } from './collections';
+import { fieldValue, MAX_REFERENCES, MAX_TERMS } from './collections';
 
 /** The custom fields a file's cells can fill, as text a spreadsheet holds. */
-export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'enum', 'date', 'link', 'richtext']);
+export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'enum', 'date', 'link', 'richtext', 'reference']);
 
 /** The details of an entry a column can hold, other than its groupings and custom fields, in the order a file of a collection writes them. */
 const BUILT_IN = ['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author'] as const;
@@ -77,7 +78,7 @@ export function recordTaxonomies(collection: Pick<Collection, 'settings'>): Arra
   return Object.entries(collection.settings.taxonomies ?? {}).filter(([, t]) => !!t && typeof t === 'object' && !!t.terms && typeof t.terms === 'object');
 }
 
-/** The labels of the fields a file can't fill (pictures, galleries, other entries), which the review names. */
+/** The labels of the fields a file can't fill (pictures, galleries), which the review names. */
 export function fieldsLeftOut(collection: Pick<Collection, 'settings'>): string[] {
   return Object.values(collection.settings.fields ?? {})
     .filter((f) => !RECORD_FIELD_TYPES.has(f.type))
@@ -176,6 +177,8 @@ function linkText(state: ProjectState, link: LinkValue): string {
   return linkToTarget(link, state.pages);
 }
 
+const REFERENCE_JOIN = '; ';
+
 /** A field's value as a spreadsheet's cell holds it ("" for none), which reading the cell back gives again. */
 function cellText(state: ProjectState, schema: CollectionFieldSchema, v: unknown): string {
   if (v === undefined || v === null) return '';
@@ -188,6 +191,12 @@ function cellText(state: ProjectState, schema: CollectionFieldSchema, v: unknown
       return v && typeof v === 'object' ? linkText(state, v as LinkValue) : '';
     case 'richtext':
       return Array.isArray(v) ? richTextToMarkdown(v, state.pages, schema.plainAs) : '';
+    case 'reference': {
+      // The slugs of the entries named, joined by a semicolon; one that has gone is written as its ID.
+      const target = own(state.collections, (schema as ReferenceFieldSchema).collection);
+      const ids = (Array.isArray(v) ? v : [v]).filter((id): id is string => typeof id === 'string' && id !== '');
+      return ids.map((id) => (target && Object.hasOwn(target.entries, id) ? target.entries[id].slug : id)).join(REFERENCE_JOIN);
+    }
     default:
       return typeof v === 'string' ? v : '';
   }
@@ -305,6 +314,48 @@ const isBlank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim(
 /** A number as a spreadsheet's cell holds one: digits with a point for any fraction ("1200", "-12.5", "3e2"), and nothing else. */
 // Each run of digits has one place to end, so no cell, however long, takes the pattern long to read.
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+/** The currency marks a cell may carry before or after a number. */
+const CURRENCY_SYMBOL = /[$€£¥₹₩₽₺₪฿₫₴₦₱₼₾₸]/;
+/** Digits grouped in threes by commas or spaces, with any fraction ("240,000", "1 234.5"). Each group has one place to end. */
+const GROUPED = /^\d{1,3}(?:,\d{3})+(?:\.\d*)?$|^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:\.\d*)?$/;
+const ISO_CURRENCIES: ReadonlySet<string> = new Set(CURRENCY_CODES);
+/** A currency mark taken off either end of `t` (a symbol, or an ISO 4217 code), or `t` as it was. Linear: only fixed-length ends are read. */
+function withoutCurrency(t: string): string {
+  const head = t.slice(0, 3).toUpperCase();
+  if (t.length > 3 && ISO_CURRENCIES.has(head) && /^[A-Za-z]{3}/.test(t) && !/^[A-Za-z]/.test(t.slice(3))) return t.slice(3).trim();
+  if (CURRENCY_SYMBOL.test(t[0] ?? '')) return t.slice(1).trim();
+  const tail = t.slice(-3).toUpperCase();
+  if (t.length > 3 && ISO_CURRENCIES.has(tail) && /[A-Za-z]{3}$/.test(t) && !/[A-Za-z]/.test(t.slice(-4, -3))) return t.slice(0, -3).trim();
+  if (CURRENCY_SYMBOL.test(t.slice(-1))) return t.slice(0, -1).trim();
+  return t;
+}
+/**
+ * A number as a spreadsheet exports it, with a currency mark and thousands separators ("$240,000", "185,000", "€1,200.50",
+ * "(1,200)" for a negative), as the plain number it is; null when it is not one, or could be read two ways ("1.234,56").
+ */
+function formattedNumber(s: string): number | null {
+  let t = s.trim();
+  const paren = /^\(([^()]*)\)$/.exec(t);
+  if (paren) t = paren[1].trim();
+  let sign = '';
+  if (/^[+-]/.test(t)) {
+    sign = t[0];
+    t = t.slice(1).trim();
+  }
+  // A sign may also sit after the mark ("$-3,000"), but not twice, and not with the brackets of a negative.
+  let bare = withoutCurrency(t);
+  if (/^[+-]/.test(bare)) {
+    if (sign) return null;
+    sign = bare[0];
+    bare = bare.slice(1).trim();
+  }
+  if (bare === t && !paren && !GROUPED.test(t)) return null;
+  if (!GROUPED.test(bare) && !NUMBER.test(bare)) return null;
+  if (paren && sign) return null;
+  const n = Number(bare.replace(/[, \u00a0\u202f]/g, ''));
+  if (!Number.isFinite(n)) return null;
+  return paren || sign === '-' ? -n : n;
+}
 const YES = /^(true|yes|y|1)$/i;
 const NO = /^(false|no|n|0)$/i;
 /** A day, alone or with a time of day after it ("2026-11-18", "2026-11-18T09:00:00Z", "2026-11-18 09:00+13:00"). */
@@ -315,8 +366,44 @@ const refuse = (message: string): never => {
   throw new CellProblem(message);
 };
 
+/** A collection's entries by lowercase slug, made once for each state the entries are read from. */
+const slugIndexes = new WeakMap<object, Map<string, string>>();
+function slugIndex(entries: Record<string, EntryDoc>): Map<string, string> {
+  let index = slugIndexes.get(entries);
+  if (!index) slugIndexes.set(entries, (index = new Map(Object.values(entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e.id] as const] : [])))));
+  return index;
+}
+
+/**
+ * The entries a reference cell names, as the entry IDs the field holds: each by its slug or ID in the field's collection,
+ * several (for a field that takes them) in a JSON list or in text split at semicolons, commas or bars. Entries made by the
+ * same import can't be named: their IDs are only there once it lands.
+ */
+function referenceCell(state: ProjectState, schema: ReferenceFieldSchema, cell: unknown): string | string[] {
+  const target = own(state.collections, schema.collection);
+  const names = Array.isArray(cell) ? cell : [cell];
+  if (names.length > MAX_REFERENCES * 2) return refuse(`it names more than ${MAX_REFERENCES} entries`);
+  const parts = names
+    .flatMap((n) => {
+      if (typeof n !== 'string') return refuse('it names an entry by its slug or ID, written as text');
+      return Array.isArray(cell) ? [n.trim()] : n.split(/[;,|]/).map((x) => x.trim());
+    })
+    .filter(Boolean);
+  if (!parts.length && names.length && (Array.isArray(cell) || names.some((n) => typeof n === 'string' && n.trim()))) return refuse('it names no entry');
+  if (parts.length > MAX_REFERENCES) return refuse(`it names more than ${MAX_REFERENCES} entries`);
+  const idOf = (name: string): string => {
+    if (!target) return refuse('the collection it names is no longer in the project');
+    if (Object.hasOwn(target.entries, name)) return name;
+    return slugIndex(target.entries).get(lower(name)) ?? refuse(`${target.settings.name} has no entry with the slug or ID “${name.slice(0, 40)}”`);
+  };
+  if (schema.multiple) return parts.map(idOf);
+  if (parts.length > 1) return refuse(`${schema.label} takes one entry, and the cell names ${parts.length}`);
+  return parts.length ? idOf(parts[0]) : '';
+}
+
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
-function cellValue(schema: CollectionFieldSchema, cell: unknown): unknown {
+function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown): unknown {
+  if (schema.type === 'reference') return referenceCell(state, schema, cell);
   // Formatted text and links in a JSON file may be given as the project stores them: blocks, or a link with its kind.
   if (schema.type === 'richtext' && Array.isArray(cell)) return cell;
   if (schema.type === 'link' && cell && typeof cell === 'object' && !Array.isArray(cell)) {
@@ -332,8 +419,8 @@ function cellValue(schema: CollectionFieldSchema, cell: unknown): unknown {
   switch (schema.type) {
     case 'number':
       if (typeof cell === 'number') return cell;
-      if (!NUMBER.test(s)) return refuse(`“${s.slice(0, 40)}” is not a number written with digits and a point, such as 1200 or 12.5`);
-      return Number(s);
+      if (NUMBER.test(s)) return Number(s);
+      return formattedNumber(s) ?? refuse(`“${s.slice(0, 40)}” is not a number written with digits and a point, such as 1200, 12.5 or $1,200`);
     case 'boolean':
       if (typeof cell === 'boolean') return cell;
       if (YES.test(s)) return true;
@@ -683,7 +770,7 @@ export function planRecordImport(
       }
       let given: unknown;
       try {
-        given = cellValue(schema, v);
+        given = cellValue(state, schema, v);
         let kept = fieldValue(state, schema, given, schema.label, stored);
         // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel).
         if (schema.type === 'link' && stored && typeof stored === 'object') {

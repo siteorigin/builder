@@ -243,7 +243,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
   it('reviews a spreadsheet column by column, and imports it as one change of drafts and updates', async () => {
     await mount(site(), 'courses');
     await so('answer', {
-      readRecordFile: { ok: true, table: table([['Name', 'slug', 'Course code', 'Fee'], ['Soil science', '', 'SOIL-101', '1200'], ['Summer school', 'summer', 'SUM-1', '1,500']]) }
+      readRecordFile: { ok: true, table: table([['Name', 'slug', 'Course code', 'Fee'], ['Soil science', '', 'SOIL-101', '1200'], ['Summer school', 'summer', 'SUM-1', '1.234,5']]) }
     });
     await (await options('courses')).getByRole('menuitem', { name: /Import from a spreadsheet/ }).click();
     await expect.poll(() => so('asked')).toEqual([['readRecordFile', 'w', 'courses']]);
@@ -261,7 +261,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.getByTestId('record-import-existing').textContent()).toBe('1 record names a course already in Courses, by slug.');
     // Updated, its fee written with a comma is named by its row and column, and nothing can be imported.
     await dialog.getByTestId('record-import-update').check();
-    await expect.poll(() => dialog.getByTestId('record-import-problems').textContent()).toContain('Row 3, Fee: “1,500” is not a number');
+    await expect.poll(() => dialog.getByTestId('record-import-problems').textContent()).toContain('Row 3, Fee: “1.234,5” is not a number');
     expect(await dialog.getByTestId('record-import-confirm').isDisabled()).toBe(true);
     // Left out, the fee column changes nothing.
     await dialog.getByTestId('record-import-column-3').selectOption('');
