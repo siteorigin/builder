@@ -120,7 +120,7 @@ Builder includes an optional flat-file CMS. A site that doesn't need it stays si
 - **Search results and link previews.** Computer or phone, light or dark, plus each platform's share card, so you can see where a title gets cut short or an image is missing.
 - **Structured data in plain words.** What search engines are told about the page, with the raw JSON-LD tucked away.
 - **Built into the export.** `robots.txt` with a crawler policy and redirect rules for Cloudflare, Netlify or Vercel, plus `sitemap.xml`, canonical links and `hreflang` alternates once the site has its public address.
-- **Ready for AI agents.** `llms.txt` by default, and optional Markdown copies of each page and WebMCP declarations for your forms and search.
+- **Ready for AI agents.** `llms.txt` by default (unless Crawlers keeps AI search and assistants out), and optional Markdown copies of each page and WebMCP declarations for your forms and search.
 
 <p align="center">
   <picture>

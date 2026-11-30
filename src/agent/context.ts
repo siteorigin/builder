@@ -389,14 +389,17 @@ function notFoundRecoverySummary(state: ProjectState): { search?: { on: true; se
 }
 
 /**
- * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on, the full text and
+ * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on unless Crawlers keeps AI
+ * search and AI assistants out, the full text and
  * Markdown copies off, the summary taken from the description), so a site that left them alone stays small.
  */
 function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: Record<string, unknown> } {
   const { llmsTxt, llmsFull, markdownMirrors } = agentDiscovery(site);
   const summary = oneLine(site.llmsSummary);
   const webmcp = webMcpOn(site);
-  if (llmsTxt && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
+  // The index's default follows Crawlers (off while it keeps AI search and AI assistants out), so an author's own choice
+  // is told even where it matches that default: it decides what a later change of policy does.
+  if (typeof site.llmsTxt !== 'boolean' && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
   return { agentDiscovery: { llmsTxt, llmsFull, markdownMirrors, ...(summary ? { summary } : {}), ...(webmcp ? { webmcp } : {}) } };
 }
 

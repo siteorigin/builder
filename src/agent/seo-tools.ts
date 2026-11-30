@@ -101,7 +101,7 @@ export const SITE_SEO_ARGS = z
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
     favicon: image('Browser tab icon assetId.'),
-    llmsTxt: z.boolean().optional(),
+    llmsTxt: z.boolean().optional().describe('llms.txt index. Default on; off while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional(),
     markdownMirrors: z.boolean().optional(),
     llmsSummary: text(TEXT_LIMITS.siteDescription),

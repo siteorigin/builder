@@ -767,6 +767,16 @@ describe('the WebMCP readiness suggestion', () => {
     s = withForms(s, 1, { kind: 'page', id: 'pg_draft' });
     expect(finding(s)).toEqual([]);
   });
+
+  it('says nothing while Crawlers keeps AI search and AI assistants out (#2249)', () => {
+    const s = withSearch(withForms(fresh(), 1));
+    expect(finding(run(s, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' } }))).toEqual([]);
+    expect(finding(run(s, { type: 'site.update', crawlerPolicy: { preset: 'block-ai-training' } }))).toHaveLength(1);
+    const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
+    const custom = run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) } });
+    expect(finding(custom)).toEqual([]);
+    expect(finding(run(custom, { type: 'site.update', crawlerPolicy: { overrides: { 'Claude-User': null } } }))).toHaveLength(1);
+  });
 });
 
 describe.skipIf(!existsSync(chromium.executablePath()))('a contact form an agent filled in, sent by the visitor', () => {

@@ -6,6 +6,7 @@
  * Home). The generator writes them (generator/llms.ts) from the same documents as the sitemap.
  */
 import type { SiteDoc } from './types';
+import { blocksAiReaders, crawlerRules } from './crawler-policy';
 
 /** The index, at the root of the website. */
 export const LLMS_TXT_FILE = 'llms.txt';
@@ -19,7 +20,10 @@ export const MARKDOWN_MIRROR_FILE = 'index.html.md';
 
 /** The site's discovery settings, with their defaults. */
 export interface AgentDiscovery {
-  /** The index is written: on unless the author turned it off. */
+  /**
+   * The index is written: on unless the author turned it off, or, while Crawlers keeps AI search and AI assistants
+   * out (blocksAiReaders), off unless the author turned it on.
+   */
   llmsTxt: boolean;
   llmsFull: boolean;
   markdownMirrors: boolean;
@@ -31,9 +35,9 @@ export interface AgentDiscovery {
 export const oneLine = (v: unknown) => (typeof v === 'string' ? v.normalize('NFC').replace(/\s+/g, ' ').trim() : '');
 
 /** The settings as the website reads them: a value of another kind (a hand edit) is no choice, and the default stands. */
-export function agentDiscovery(site: Pick<SiteDoc, 'llmsTxt' | 'llmsFull' | 'markdownMirrors' | 'llmsSummary' | 'description'>): AgentDiscovery {
+export function agentDiscovery(site: Pick<SiteDoc, 'llmsTxt' | 'llmsFull' | 'markdownMirrors' | 'llmsSummary' | 'description' | 'crawlerPolicy'>): AgentDiscovery {
   return {
-    llmsTxt: site.llmsTxt !== false,
+    llmsTxt: typeof site.llmsTxt === 'boolean' ? site.llmsTxt : !blocksAiReaders(crawlerRules(site)),
     llmsFull: site.llmsFull === true,
     markdownMirrors: site.markdownMirrors === true,
     summary: oneLine(site.llmsSummary) || oneLine(site.description)

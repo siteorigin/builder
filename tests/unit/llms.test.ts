@@ -676,6 +676,46 @@ describe('settings, audit and reserved addresses', () => {
     expect(codes(hidden)).toEqual([['SEO_LLMS_TXT_EMPTY', 'agentic', 'warning', 'llmsTxt', null]]);
   });
 
+  it('leaves llms.txt off while Crawlers keeps AI search and AI assistants out, until the author turns it on (#2249)', () => {
+    const { state } = seoSite();
+    const only = run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' } });
+    const agentic = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS') || f.code === 'SEO_WEBMCP_OFF').map((f) => f.code);
+    expect(agentDiscovery(only.site).llmsTxt).toBe(false);
+    expect(llmsTxt(only)).toBeUndefined();
+    expect(agentic(only)).toEqual([]);
+    // Turned off by the author as well: still nothing to report.
+    expect(agentic(run(only, { type: 'site.update', llmsTxt: false }))).toEqual([]);
+    // Turned on against the policy, it is kept, in the same edit as the policy or after it, and off again goes back to the default.
+    for (const on of [run(only, { type: 'site.update', llmsTxt: true }), run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true })]) {
+      expect(on.site.llmsTxt).toBe(true);
+      expect(llmsTxt(on)).toContain('# ');
+      expect(projectSummary(on, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: true } });
+    }
+    expect(projectSummary(only, 1).site).not.toHaveProperty('agentDiscovery');
+    // Turned off, it stays off when Crawlers lets AI readers back in.
+    const off = run(only, { type: 'site.update', llmsTxt: false });
+    expect(off.site.llmsTxt).toBe(false);
+    expect(projectSummary(off, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: false } });
+    expect(agentDiscovery(run(off, { type: 'site.update', crawlerPolicy: { preset: 'allow-all' } }).site).llmsTxt).toBe(false);
+    // Custom keeping every AI search and assistant crawler out reads the same; keeping out only one still has AI readers.
+    const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
+    const custom = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) } });
+    expect(agentDiscovery(custom.site).llmsTxt).toBe(false);
+    // Nor is keeping every AI search engine out reported, as it is when only some are.
+    expect(runSeoAudit(custom).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
+    // Closing the whole site as well leaves that to the search engines' warning.
+    const closed = run(custom, { type: 'site.update', crawlerPolicy: { disallowPaths: ['/'] } });
+    expect(runSeoAudit(closed).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_SEARCH_CRAWLERS_BLOCKED']));
+    expect(runSeoAudit(closed).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
+    const one = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } });
+    expect(agentDiscovery(one.site).llmsTxt).toBe(true);
+    expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual(['SEO_LLMS_TXT_OFF']);
+    expect(runSeoAudit(one).map((f) => f.code)).toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
+    // Search engines only with one AI assistant let back in has an AI reader again.
+    const letIn = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'search-engines-only', overrides: { 'Claude-User': 'allow' } } });
+    expect(agentDiscovery(letIn.site).llmsTxt).toBe(true);
+  });
+
   it('keeps the discovery files’ addresses from pages, and their files out of saved versions', () => {
     for (const route of ['/llms.txt/', '/llms-full.txt/', '/about/index.html.md/']) expect(validateRoute(route)).not.toBeNull();
     expect(validateRoute('/llms/')).toBeNull();

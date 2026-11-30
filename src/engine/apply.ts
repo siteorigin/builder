@@ -51,7 +51,7 @@ import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-id
 import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
-import { patchCrawlerPolicy } from '@shared/crawler-policy';
+import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { checkCanonicalUrl } from '@shared/seo';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
@@ -4024,11 +4024,7 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
   if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
-  // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default.
-  if (op.llmsTxt !== undefined) {
-    if (op.llmsTxt) delete s.llmsTxt;
-    else s.llmsTxt = false;
-  }
+  // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default (llmsTxt below).
   if (op.llmsFull !== undefined) {
     if (op.llmsFull) s.llmsFull = true;
     else delete s.llmsFull;
@@ -4101,6 +4097,14 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (!next.ok) fail(next.message);
     if (next.value) s.crawlerPolicy = next.value;
     else delete s.crawlerPolicy;
+  }
+  // The llms.txt index (shared/llms.ts) follows the policy set just above while unset: on, or off while Crawlers keeps AI
+  // search and AI assistants out. Turned off, it stays off whatever the policy becomes; turned on, it is kept only
+  // against a policy whose default is off.
+  if (op.llmsTxt !== undefined) {
+    if (!op.llmsTxt) s.llmsTxt = false;
+    else if (blocksAiReaders(crawlerRules(s))) s.llmsTxt = true;
+    else delete s.llmsTxt;
   }
   if (op.identity !== undefined) {
     const next = patchIdentity(s.identity, op.identity, (id) => own(state.assets.assets, id)?.kind === 'image');

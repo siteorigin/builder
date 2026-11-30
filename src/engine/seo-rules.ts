@@ -18,7 +18,7 @@ import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
-import { crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
+import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { ownSiteAddress, showsEntryText, type SiteLink } from '@generator/checks';
 import { showsFormTool, showsSiteSearch } from '@generator/webmcp';
@@ -485,12 +485,14 @@ const entryHeadings: SeoAuditRule = {
 
 /**
  * What the website offers AI agents beside its pages (shared/llms.ts): its llms.txt index, which the author may have
- * turned off, and the pages and posts that index lists, which may be none.
+ * turned off, and the pages and posts that index lists, which may be none. An index left off while Crawlers keeps AI
+ * search and AI assistants out is the author's choice, and is never reported.
  */
 const agenticDiscovery: SeoAuditRule = {
   id: 'agentic-discovery',
   check({ state, documents }) {
-    if (!agentDiscovery(state.site).llmsTxt)
+    if (!agentDiscovery(state.site).llmsTxt) {
+      if (blocksAiReaders(crawlerRules(state.site))) return [];
       return [
         finding('agentic', {
           severity: 'info',
@@ -502,6 +504,7 @@ const agenticDiscovery: SeoAuditRule = {
           destination: { kind: 'site', field: 'llmsTxt' }
         })
       ];
+    }
     if (documents.some((d) => d.visibility.llms)) return [];
     return [
       finding('agentic', {
@@ -519,12 +522,13 @@ const agenticDiscovery: SeoAuditRule = {
 /**
  * WebMCP readiness: a website with a contact or signup form or its own search, which agents in a visitor's browser could use
  * through declared tools (shared/webmcp.ts), while the author has not turned WebMCP on. A suggestion only: it is off by
- * choice until the author decides agents may fill in the site's forms.
+ * choice until the author decides agents may fill in the site's forms, and never made while Crawlers keeps AI search and
+ * AI assistants out: the author has opted the website out of AI tools.
  */
 const webMcpReadiness: SeoAuditRule = {
   id: 'webmcp-readiness',
   check({ state }) {
-    if (webMcpOn(state.site)) return [];
+    if (webMcpOn(state.site) || blocksAiReaders(crawlerRules(state.site))) return [];
     // Only forms whose code can declare a tool: an edited copy would declare none, whatever the switch says.
     const forms = showsFormTool(state);
     const search = showsSiteSearch(state);
@@ -555,7 +559,11 @@ function unexpectedlyBlocked(rules: CrawlerRules, token: string): 'named' | 'pat
   return rules.paths.some(isWholeSitePattern) ? 'path' : null;
 }
 
-/** Search engines, and AI search engines, robots.txt keeps out of the whole site without its preset saying so. */
+/**
+ * Search engines, and AI search engines, robots.txt keeps out of the whole site without its preset saying so. AI search
+ * kept out by name along with every AI assistant is the author opting out of AI tools, as Traditional search engines
+ * only does, and is not reported.
+ */
 const crawlerPolicy: SeoAuditRule = {
   id: 'crawler-policy',
   check({ state }) {
@@ -578,7 +586,8 @@ const crawlerPolicy: SeoAuditRule = {
       );
     };
     report('search', 'technical', 'SEO_SEARCH_CRAWLERS_BLOCKED', 'search engines', 'A search engine kept out of every page can’t crawl the website: its results show the pages without their titles and descriptions, if at all. Let it in, or close only the paths you mean to.');
-    report('ai-search', 'agentic', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'AI search engines', 'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.');
+    if (!blocksAiReaders(rules))
+      report('ai-search', 'agentic', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'AI search engines', 'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.');
     return found;
   }
 };
