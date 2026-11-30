@@ -7,17 +7,17 @@
 import { getTheme } from '@catalogue/index';
 import { evaluatePairs, formatRatio, isFailing } from '@shared/contrast';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { effectiveTokens, isDraftEntry, siteEntries } from '@generator/index';
+import { effectiveTokens, isDraftEntry, publishedState, siteEntries } from '@generator/index';
 import { cardKey } from '@generator/card-links';
 import { archivePages } from '@shared/archives';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
-import { accessibilityProblems, pageTrees, partHeadings, treeIdUses, type IdUse, type OutlineHeading, type UnnamedControl, type VideoProblem } from '@generator/checks';
+import { accessibilityProblems, layoutHeadings, pageTrees, partHeadings, treeIdUses, type IdUse, type OutlineHeading, type UnnamedControl, type VideoProblem } from '@generator/checks';
 import { loopEntries } from '@generator/collection-loops';
 import { SHELL_PARTS, pagesShowing } from '@shared/page-shell';
 import { loopMembers } from './collection-sources';
 import { displayName } from './tree';
 import type { Keeper } from './validation-cache';
-import { diagnosticKey, type Diagnostic } from './validate';
+import { diagnosticKey, websiteTrees, type Diagnostic } from './validate';
 
 /** The code of a theme colour pair too faint to read in one of the site's palettes. */
 export const CONTRAST_CODE = 'COLOR_CONTRAST_LOW';
@@ -73,9 +73,14 @@ const nodeName = (state: ProjectState, tree: NodeTree, nodeId: string) => (Objec
  * an element with an id inside a loop renders it once per entry the loop shows.
  */
 function pageIdUses(state: ProjectState, page: PageDoc): IdUse[] {
+  return layoutIdUses(state, { kind: 'page', id: page.id }, pageTrees(state, page));
+}
+
+/** The ids of a layout's trees, in order, and its landmark: a page's, or a collection layout's with the shared parts around it. */
+function layoutIdUses(state: ProjectState, main: OwnerRef, trees: Array<{ owner: OwnerRef; tree: NodeTree }>): IdUse[] {
   // The layout's own landmark, which its skip link goes to.
-  const out: IdUse[] = [{ id: 'main', owner: { kind: 'page', id: page.id }, nodeId: '' }];
-  for (const { owner, tree } of pageTrees(state, page)) {
+  const out: IdUse[] = [{ id: 'main', owner: main, nodeId: '' }];
+  for (const { owner, tree } of trees) {
     out.push(...treeIdUses(state, owner, tree));
     const loops = loopMembers(tree);
     if (!loops.size) continue;
@@ -108,18 +113,29 @@ function pageIdUses(state: ProjectState, page: PageDoc): IdUse[] {
  * the shared part, which is then the same finding on every page showing it.
  */
 export function duplicateIdDiagnostics(state: ProjectState, page: PageDoc): Diagnostic[] {
+  return duplicateIds(pageIdUses(state, page), { kind: 'page', id: page.id }, page.title);
+}
+
+/** The ids a collection layout renders more than once, with the shared header and footer around it. */
+function layoutDuplicateIdDiagnostics(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string): Diagnostic[] {
+  const shell = SHELL_PARTS.map((part) => ({ owner: { kind: 'shell', id: part } as OwnerRef, tree: state.site.shell[part] }));
+  return duplicateIds(layoutIdUses(state, owner, [shell[0], { owner, tree }, shell[1]]), owner, label);
+}
+
+function duplicateIds(uses: IdUse[], own: OwnerRef, label: string): Diagnostic[] {
   const byId = new Map<string, IdUse[]>();
-  for (const use of pageIdUses(state, page)) byId.set(use.id, [...(byId.get(use.id) ?? []), use]);
+  for (const use of uses) byId.set(use.id, [...(byId.get(use.id) ?? []), use]);
   const out: Diagnostic[] = [];
+  const isOwn = (o: OwnerRef) => o.kind === own.kind && o.id === own.id;
   for (const [id, uses] of byId) {
     if (uses.length < 2) continue;
     // The layout's landmark is never the one to change.
     const authored = uses.filter((u) => u.nodeId);
-    const own = authored.filter((u) => u.owner.kind === 'page');
-    const at = own[1] ?? own[0] ?? authored[1] ?? authored[0];
+    const mine = authored.filter((u) => isOwn(u.owner));
+    const at = mine[1] ?? mine[0] ?? authored[1] ?? authored[0];
     // The page's own content first, then the shared parts it shows.
     const places = [...new Set(uses.map((u) => (!u.nodeId ? 'in the page’s layout (its main content)' : u.owner.kind === 'shell' ? `in ${PLACE_NAMES[u.owner.id]}` : 'on the page')))].sort((a, b) => Number(a !== 'on the page') - Number(b !== 'on the page'));
-    const where = at.owner.kind === 'page' ? page.title : partLabel(at.owner.id);
+    const where = isOwn(at.owner) ? label : partLabel(at.owner.id);
     out.push({
       severity: 'warning',
       code: DUPLICATE_ID_CODE,
@@ -227,6 +243,22 @@ export function pageAccessibilityDiagnostics(state: ProjectState, keep: Keeper):
     const tree = state.site.shell[part];
     const label = partLabel(part);
     out.push(...keep.tree({ owner, tree, label }, 'accessibility', () => [...emptyHeadingDiagnostics(state, partHeadings(state, part), label, tree), ...treeAccessibilityDiagnostics(state, owner, tree, label, broken())]));
+  }
+  // The collection entry and index layouts the website shows, each with the shared header and footer around it.
+  for (const { owner, tree, label } of websiteTrees(publishedState(state))) {
+    if (owner.kind !== 'template' && owner.kind !== 'archive') continue;
+    const found = keep.tree({ owner, tree, label }, 'accessibility', () => [
+      ...emptyHeadingDiagnostics(state, layoutHeadings(state, owner, tree), label, tree),
+      ...treeAccessibilityDiagnostics(state, owner, tree, label, broken()),
+      ...layoutDuplicateIdDiagnostics(state, owner, tree, label)
+    ]);
+    for (const d of found) {
+      // A shared part's clash is the same finding on every page and layout showing it: said once.
+      const key = diagnosticKey(d);
+      if (d.owner?.kind === 'shell' && said.has(key)) continue;
+      said.add(key);
+      out.push(d);
+    }
   }
   return out;
 }

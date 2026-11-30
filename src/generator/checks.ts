@@ -4,7 +4,7 @@
 import { hasBackgroundImage } from '@shared/background-image';
 import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
+import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isBindingRef, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
 import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
@@ -3985,6 +3985,16 @@ function collectHeadings(state: ProjectState, pageId: string, shell: boolean): {
   if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, pageShell(state, page, 'header')]);
   if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, pageShell(state, page, 'footer')]);
   return headingsIn(state, trees);
+}
+
+/** The headings of a collection layout (an entry or index layout), as every page it shows renders them. */
+export function layoutHeadings(state: ProjectState, owner: OwnerRef, tree: NodeTree): OutlineHeading[] {
+  // A heading bound to the entry (its title, say) has its words only once an entry fills it in, so it is never empty here.
+  const bound = (h: OutlineHeading) => {
+    const n = Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
+    return !h.text && n?.kind === 'text' && isBindingRef(n.text);
+  };
+  return headingsIn(state, [[owner, tree]]).outline.filter((h) => !bound(h));
 }
 
 /** The headings of the shared header or footer, as every page showing it renders them (see headingOutline). */
