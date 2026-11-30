@@ -272,6 +272,14 @@
   .client-review-pages label > .grow { min-width: 0; overflow-wrap: anywhere; }
   .client-review-draft { flex: none; }
   .client-review-route { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+  .client-review-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .client-review-count { margin-left: auto; color: var(--text-2); }
+  .client-review-widths { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .client-review-widths legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
+  .client-review-widths label { display: flex; align-items: center; gap: 6px; min-height: 26px; cursor: pointer; }
+  .client-review-custom { width: 72px; }
+  .client-review-round { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .client-review-note { margin: 2px 0 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
   .client-review-actions, .git-publish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .client-review-hint, .git-publish-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
   .client-review-path { overflow-wrap: anywhere; color: var(--text-2); }
@@ -279,8 +287,8 @@
   .client-review-editions > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .client-review-editions > ul > li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
   .client-review-editions > ul > li.is-latest { background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); }
-  .client-review-editions > ul > li > .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .client-review-editions > ul > li > .grow > span, .client-review-editions code { color: var(--text-2); }
+  .client-review-editions > ul > li > .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+  .client-review-editions > ul > li > .grow > :is(span, time), .client-review-editions code { color: var(--text-2); }
   .client-review-editions code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
   .client-review-empty, .git-publish-empty { margin: 0; color: var(--text-2); }
   .client-review-missing { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-weight: 400; }

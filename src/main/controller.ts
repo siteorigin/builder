@@ -42,11 +42,11 @@ import { markHandover } from './project/handover-marker';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import { StaticPreviews } from './static-preview';
-import { hasReviewEdition, listReviewEditions, openReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
-import { reviewSheet, writeReviewSheet } from './review-sheet';
+import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
+import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
-import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
+import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -7582,10 +7582,11 @@ export class Controller {
    * Capture a review edition (#1133): build the site for review (stageReviewBuild), serve it over loopback, photograph
    * each of `request.routes` at each of `request.widths` (a desktop and a phone width when none are given), and keep
    * the pictures and their manifest as a new edition in the project's private reviews folder. A page that could not
-   * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
+   * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. The
+   * author's `round` name and `note` to the reviewer, when given, are kept with it. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
     // The AI request it is captured for (#1984): only while that request is the one running.
@@ -7599,6 +7600,8 @@ export class Controller {
     if ('error' in widths) return { ok: false, message: widths.error };
     const routes = reviewRoutes(request.routes);
     if ('error' in routes) return { ok: false, message: routes.error };
+    const words = reviewRoundWords(request.round, request.note);
+    if ('error' in words) return { ok: false, message: words.error };
     // The draft pages and draft entries the author chose to show the client (#1848, #2327), by ID, each one of the
     // pages asked for.
     const drafts = reviewDraftsAsked(request.drafts, request.draftEntries);
@@ -7666,6 +7669,7 @@ export class Controller {
             site,
             server,
             siteName,
+            words,
             basePath: base,
             revision: built.revision ?? s.revision,
             pages,
@@ -7719,6 +7723,34 @@ export class Controller {
   /** The open project's review editions, newest first. */
   async reviewEditions(): Promise<ReviewEditionManifest[]> {
     return this.session ? listReviewEditions(this.session.dir) : [];
+  }
+
+  /**
+   * Delete review edition `editionId` of the open project, at the author's word: its pictures and manifest leave the
+   * project's private reviews folder for good. A file already saved from it stays where it was saved. Written as every
+   * write into the project is (writeFence), so never while the project is read-only or another app's. `opening` names
+   * the opening of the project the author was asked in: nothing is deleted from another.
+   */
+  async deleteReviewEdition(editionId: unknown, opening: unknown): Promise<ReviewDeleteResult> {
+    const s = this.session;
+    const closed = 'The project was closed before the review edition was deleted.';
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: closed };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const gone = 'That review edition is no longer in this project.';
+    if (typeof editionId !== 'string') return { ok: false, message: gone };
+    const open = () => this.session === s && !this.closing;
+    try {
+      let removed: { held: boolean } | null = null as { held: boolean } | null;
+      const wrote = await this.writeFence(s)(async () => {
+        removed = await removeReviewEdition(s.dir, editionId, open);
+      });
+      // Refused with the project still open: it was taken over meanwhile.
+      if (!wrote) return { ok: false, message: open() ? (this.session?.readOnly?.reason ?? READ_ONLY) : closed };
+      if (!removed) return { ok: false, message: gone };
+      return { ok: true, message: removed.held ? `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` : 'Deleted the review edition.' };
+    } catch (e) {
+      return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };
+    }
   }
 
   /** The versions repository of the project in a folder (#1152): the Git worker's. Tests give one of their own. */
@@ -8770,14 +8802,15 @@ export class Controller {
     const s = this.session;
     if (!s) return { ok: false, message: 'Open a project to save its review pages.' };
     const gone = 'That review edition is no longer in this project.';
-    if (typeof editionId !== 'string' || !(await hasReviewEdition(s.dir, editionId))) return { ok: false, message: gone };
+    const kept = typeof editionId === 'string' ? await readReviewEdition(s.dir, editionId) : null;
+    if (typeof editionId !== 'string' || !kept) return { ok: false, message: gone };
     let file = dest;
     // A name typed without ".html": the file is named here, never landing on one the chooser did not ask about.
     let typed: string | null = null;
     if (!file) {
       const r = await dialog.showSaveDialog(this.getWindow()!, {
         title: 'Save the review pages as one file',
-        defaultPath: join(app.getPath('documents'), `${exportBaseName(s.state.site.name)}-review-${editionId}.html`),
+        defaultPath: join(app.getPath('documents'), reviewSheetName(s.state.site.name, kept)),
         filters: [{ name: 'Web page', extensions: ['html'] }],
         buttonLabel: 'Save',
         properties: ['showOverwriteConfirmation', 'createDirectory']

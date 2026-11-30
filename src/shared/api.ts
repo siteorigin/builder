@@ -4,7 +4,7 @@ import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
-import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
+import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
@@ -2441,13 +2441,16 @@ export interface BuilderApi {
      * Build the site for review and picture each page at `routes` at each of `widths` (a desktop and a phone width when
      * none are given), keeping the pictures as a new review edition in the project. Its `review:progress` events carry
      * `id` (#1413). `drafts` names, by their page IDs, the draft pages among `routes` the review shows (#1848), and
-     * `draftEntries`, by their IDs, the draft collection entries among them (#2327).
+     * `draftEntries`, by their IDs, the draft collection entries among them (#2327). `round` and `note` are the round's
+     * name and the note to the reviewer, kept with the edition.
      */
-    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[] }): Promise<ReviewEditionResult>;
+    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[]; round?: string; note?: string }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
     /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */
     exportReviewSheet(editionId: string): Promise<ReviewSheetResult>;
+    /** Delete review edition `editionId` from the project for good, if the project open is still the opening the author was asked in (`opening`, the snapshot's workspaceKey). */
+    deleteReviewEdition(editionId: string, opening: string): Promise<ReviewDeleteResult>;
     retryPreview(): Promise<void>;
     /**
      * Prepare an isolated preview of one component (a definition of the project, or a component of the theme's

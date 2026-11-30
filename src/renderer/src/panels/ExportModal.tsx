@@ -1525,7 +1525,7 @@ export function ExportModal() {
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}
-            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} otherBusy={!!busy || !!gitBusy} busy={reviewBusy} onBusy={setReviewBusy} />}
+            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy} busy={reviewBusy} onBusy={setReviewBusy} />}
             {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
           </>
         )}

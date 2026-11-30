@@ -151,6 +151,7 @@ const api: BuilderApi = {
     captureReviewEdition: invoke('project:captureReviewEdition'),
     stopReviewCapture: invoke('project:stopReviewCapture'),
     exportReviewSheet: invoke('project:exportReviewSheet'),
+    deleteReviewEdition: invoke('project:deleteReviewEdition'),
     retryPreview: invoke('project:retryPreview'),
     prepareComponentPreview: invoke('project:prepareComponentPreview'),
     releaseComponentPreview: invoke('project:releaseComponentPreview'),
