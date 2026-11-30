@@ -28,7 +28,8 @@ const ENTRY = [
   'window.__store = useStore;',
   // As the editor's own panels change it, so the panel before the SEO view is remembered.
   'window.storeSet = (patch) => flushSync(() => setState(patch));',
-  'window.set = (patch) => flushSync(() => useStore.setState(patch));'
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.current = () => useStore.getState().snapshot;'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -117,6 +118,26 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await set({ templateMode: null });
     expect(await place()).toBe(home);
     expect(await homeGlyphs()).toBe(1);
+  });
+
+  it('marks Export while the website has changes its last export left out, keeping its name (#2137)', async () => {
+    const button = page.locator('.toolbar .export-btn');
+    expect(await button.getAttribute('data-unexported')).toBeNull();
+    expect(await button.locator('.export-unexported-dot').count()).toBe(0);
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
+      w.set({ snapshot: { ...w.current(), unexported: { exportedAt: '2026-09-14T10:42:00.000Z', path: '/exports/site', format: 'folder', pages: [{ id: 'pg_home', title: 'Home' }], entries: [], shared: [] } } });
+    });
+    expect(await button.getAttribute('data-unexported')).toBe('true');
+    expect(await button.locator('.export-unexported-dot').count()).toBe(1);
+    expect(await button.getAttribute('title')).toMatch(/^Website changes not exported yet\. Export your website/);
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet');
+    expect(await page.getByRole('button', { name: 'Export', exact: true }).count()).toBe(1);
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
+      w.set({ snapshot: { ...w.current(), unexported: null } });
+    });
+    expect(await button.locator('.export-unexported-dot').count()).toBe(0);
   });
 
   it('names what covers a layout: the SEO view, a post previewed, or a component edited everywhere', async () => {

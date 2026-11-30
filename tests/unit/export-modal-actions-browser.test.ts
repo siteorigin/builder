@@ -33,7 +33,7 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
@@ -290,7 +290,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     return state;
   })();
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[] } = {}) => {
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent, unexported }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[]; unexported?: object } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -299,7 +299,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.export-card').first().waitFor();
@@ -570,6 +570,29 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate<boolean>(`(() => { const el = document.activeElement; const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`)).toBe(true);
     await box.click();
     expect(await box.isChecked()).toBe(true);
+  });
+
+  it('says which website changes its last export left out, when and where it went, and marks that export (#2137)', async () => {
+    const exportedAt = '2026-09-14T10:42:00.000Z';
+    const recent = [{ kind: 'site', format: 'folder', path: '/exports/test-studio-site', exportedAt, revision: 3, notes: [] }];
+    const unexported = { exportedAt, path: '/exports/test-studio-site', format: 'folder', pages: [{ id: 'pg_home', title: 'Home' }, { id: 'pg_sale', title: 'Spring sale', removed: true }], entries: [], shared: [{ kind: 'header' }] };
+    await open(1480, 920, { quiet: true, recent, unexported });
+    const note = page.getByTestId('export-unexported');
+    expect(await note.locator('strong').first().innerText()).toBe('Website changes not exported yet');
+    expect(await note.locator('time').getAttribute('dateTime')).toBe(exportedAt);
+    expect(await note.locator('.export-path').getAttribute('title')).toBe('/exports/test-studio-site');
+    expect(await page.getByTestId('export-unexported-changed').innerText()).toBe('Changed since then: “Home” and the header.');
+    expect(await page.getByTestId('export-unexported-removed').innerText()).toBe('Taken off the website: “Spring sale”.');
+    // Information, not a fault: both exports can still be started, and the export it compares with says so.
+    expect(await note.evaluate((el) => el.classList.contains('info'))).toBe(true);
+    expect(await inReach()).toEqual([true, true]);
+    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 3 · newer changes not exported/);
+  });
+
+  it('says nothing of unexported changes when the website has none (#2137)', async () => {
+    await open(1480, 920, { quiet: true, recent: [{ kind: 'site', format: 'folder', path: '/exports/site', exportedAt: '2026-09-14T10:42:00.000Z', revision: 3, notes: [] }] });
+    expect(await page.getByTestId('export-unexported').count()).toBe(0);
+    expect(await page.locator('.export-history-head').first().innerText()).not.toMatch(/not exported|missing/);
   });
 
   it('shows no task reminder once every task is done (#2315)', async () => {
