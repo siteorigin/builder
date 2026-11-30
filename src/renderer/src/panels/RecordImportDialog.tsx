@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import { columnName } from '@shared/record-table';
-import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type RecordMapping, type RecordTarget } from '@engine/record-import';
+import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type NewRecordStatus, type RecordMapping, type RecordTarget } from '@engine/record-import';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { entryNounLower, pluralNoun, withArticle } from '../lib/content';
@@ -62,11 +62,20 @@ function sample(table: RecordTable, column: number): string {
   return '';
 }
 
+/** How a new entry's status is told in the review and the toast: "3 drafts and 2 published". */
+function newStatusText(creates: number, published: number): string {
+  const drafts = creates - published;
+  if (!published) return drafts === 1 ? 'a draft' : 'drafts';
+  if (!drafts) return 'published';
+  return `${counted(drafts, 'draft', 'drafts')} and ${published.toLocaleString()} published`;
+}
+
 /**
  * What importing a file of records into a collection would do (#1917), before anything changes: where each column
- * goes (suggested by its name, chosen by the author), how many new entries arrive (as drafts) and how many already here
- * are skipped or updated, and every problem that stops it, by record and column. Importing makes one change the author
- * can undo; the plan follows the project as it is while the dialog is open.
+ * goes (suggested by its name, chosen by the author), how many new entries arrive (drafts, or published as their
+ * status or the author's choice says) and how many already here are skipped or updated, and every problem that stops
+ * it, by record and column. Importing makes one change the author can undo; the plan follows the project as it is
+ * while the dialog is open.
  */
 export function RecordImportDialog({ collectionId, opening, table }: { collectionId: string; opening: string; table: RecordTable }) {
   const uid = useId();
@@ -79,18 +88,27 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const collection = state && Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const [mapping, setMapping] = useState<RecordMapping>(() => (collection ? suggestMapping(collection, table.columns) : table.columns.map(() => null)));
   const [existing, setExisting] = useState<ExistingRecords>('skip');
+  const [newStatus, setNewStatus] = useState<NewRecordStatus>('draft');
   const [busy, setBusy] = useState(false);
   // The project it was read for has closed, or the collection has gone: the review goes with it.
   useEffect(() => {
     if (!busy && !collection) onClose();
   });
   // Planned again only when the project or a choice changes, never for anything else the snapshot carries.
-  const plan = useMemo(() => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing) : null), [state, collection, collectionId, table, mapping, existing]);
+  const plan = useMemo(() => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus }) : null), [state, collection, collectionId, table, mapping, existing, newStatus]);
   if (!snap || !collection || !plan) return null;
   const name = collection.settings.name;
   const noun = entryNounLower(collection);
   const nouns = pluralNoun(noun);
   const targets = recordTargets(collection);
+  // A field or grouping called as another target is told apart by what it is.
+  const labels = new Map(targets.map((t) => [t, targetLabel(collection, t)]));
+  const shown = (t: RecordTarget) => {
+    const label = labels.get(t) ?? t;
+    if ([...labels.values()].filter((l) => l.toLowerCase() === label.toLowerCase()).length < 2) return label;
+    return t.startsWith('field:') ? `${label} (field)` : t.startsWith('terms:') ? `${label} (grouping)` : label;
+  };
+  const statusMapped = mapping.includes('status');
   const leftOut = fieldsLeftOut(collection);
   const blocked = plan.problems.length > 0;
   const nothing = !blocked && !plan.records.length;
@@ -115,7 +133,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
       if (!r?.ok) return;
       onClose();
-      const done = [plan.creates ? `Imported ${counted(plan.creates, noun, nouns)} as ${plan.creates === 1 ? 'a draft' : 'drafts'}` : '', plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''].filter(Boolean).join(' and ');
+      const done = [plan.creates ? `Imported ${counted(plan.creates, noun, nouns)} as ${newStatusText(plan.creates, plan.published)}` : '', plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''].filter(Boolean).join(' and ');
       toast(`${done} in ${name}.`, 'info', r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
     } finally {
       setBusy(false);
@@ -145,7 +163,27 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         rows={[
           ['From', `${table.name} · ${counted(table.rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records')}`],
           ['Into', name],
-          [`New ${nouns}`, plan.creates ? `${plan.creates.toLocaleString()}, as drafts to publish once checked` : 'None'],
+          [
+            `New ${nouns}`,
+            plan.creates ? (
+              <>
+                <span data-testid="record-import-new">
+                  {plan.creates.toLocaleString()}, {plan.published ? `as ${newStatusText(plan.creates, plan.published)}` : 'as drafts to publish once checked'}
+                  {plan.newTerms ? `, with ${counted(plan.newTerms, 'new term', 'new terms')}` : ''}.
+                </span>
+                <span className="post-import-existing" role="radiogroup" aria-label={statusMapped ? `New ${nouns} whose status is blank` : `New ${nouns}`}>
+                  <label>
+                    <input type="radio" name={`${uid}-new`} checked={newStatus === 'draft'} disabled={busy} onChange={() => setNewStatus('draft')} /> {statusMapped ? 'Blank status: draft' : 'Import as drafts'}
+                  </label>
+                  <label>
+                    <input type="radio" name={`${uid}-new`} checked={newStatus === 'published'} disabled={busy} onChange={() => setNewStatus('published')} data-testid="record-import-publish" /> {statusMapped ? 'Blank status: published' : 'Import published'}
+                  </label>
+                </span>
+              </>
+            ) : (
+              'None'
+            )
+          ],
           plan.existing > 0 && [
             'Already here',
             <>
@@ -167,7 +205,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         ]}
       >
         {existing === 'update' && plan.existing > 0
-          ? 'Updating changes only the columns chosen below: a blank cell clears its excerpt or field (a title can’t be blank). Nothing changes until you import, and you can undo the import in one step.'
+          ? 'Updating changes only the columns chosen below: a blank cell clears its excerpt, field, author, revision date or terms, and leaves a status or publication date as it is (a title can’t be blank). Nothing changes until you import, and you can undo the import in one step.'
           : 'Nothing changes until you import, and you can undo the import in one step.'}
       </ReviewSummary>
       {blocked && (
@@ -199,7 +237,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                   <option value="">Leave out</option>
                   {targets.map((t) => (
                     <option key={t} value={t}>
-                      {targetLabel(collection, t)}
+                      {shown(t)}
                     </option>
                   ))}
                 </select>
