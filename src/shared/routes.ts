@@ -18,9 +18,12 @@ const RESERVED_ROOT_FILES = new Set(['404.html', 'font-licenses.txt']);
 
 /**
  * Names no part of a file's old address can have, at any depth: the file a folder's page is built as
- * (`/services/index.html` is `/services/`), its Markdown copy (shared/llms.ts), and SvelteKit's data files.
+ * (`/services/index.html` is `/services/`) and its Markdown copy (shared/llms.ts).
  */
-const RESERVED_FILE_NAMES = new Set(['index.html', 'index.html.md', '__data.json']);
+const RESERVED_FILE_NAMES = new Set(['index.html', 'index.html.md']);
+
+/** Endings SvelteKit reads as requests of its own, before the site's server hook sees the address asked for. */
+const SVELTEKIT_SUFFIXES = /__(data\.json|route\.js)$/;
 
 /** Names of the home page's and the not-found page's files (`build/index.html`, `build/404.html`), which a page at that address alone cannot be built beside. */
 const ROOT_FILES = new Set(['index', '404']);
@@ -294,7 +297,7 @@ export function fileAddressProblem(address: string): string | null {
   const own =
     first.startsWith('_') ||
     (segments.length > 1 && first === 'api') ||
-    lower.some((s) => RESERVED_FILE_NAMES.has(s)) ||
+    lower.some((s) => RESERVED_FILE_NAMES.has(s) || SVELTEKIT_SUFFIXES.test(s)) ||
     (segments.length === 1 && (RESERVED.has(first) || RESERVED_ROOT_FILES.has(first)));
   if (own) return `The address "${address}" is kept for the website’s own files. Choose another.`;
   return new TextEncoder().encode(routeUrl(address)).length > FILE_ADDRESS_BYTES ? 'An old address is too long. Choose a shorter one.' : null;
