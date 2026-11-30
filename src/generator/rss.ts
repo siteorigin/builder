@@ -268,7 +268,8 @@ function showsTextToVisitors(live: ProjectState, collection: Collection, entry: 
   const shownAt = new Map<string, Set<Size>>();
   const visit = (id: string, from: ReadonlySet<Size>) => {
     const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
-    const styles = n?.kind === 'instance' ? n.overrides?.root : n?.styles;
+    // A repeat writes no element of its own (a bare {#each}), so styles stored on one hide nothing.
+    const styles = n?.kind === 'instance' ? n.overrides?.root : n?.kind === 'repeat' ? undefined : n?.styles;
     const here = new Set([...from].filter((size) => !hiddenAt(styles, size)));
     const had = shownAt.get(id) ?? new Set<Size>();
     const more = [...here].filter((size) => !had.has(size));

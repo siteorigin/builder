@@ -137,6 +137,18 @@ describe('what a feed item carries', () => {
     expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeDefined();
   });
 
+  it('keeps text whose only hidden layer is a repeat, which writes no element to hide', () => {
+    const s = copy(fullSite());
+    const t = s.collections.posts.settings.template;
+    const nodes = t.nodes as Record<string, { id: string; kind: string; children?: string[]; styles?: unknown }>;
+    const body = Object.values(nodes).find((n) => JSON.stringify(n).includes('"$entry":"body"'))!;
+    const parent = Object.values(nodes).find((n) => n.children?.includes(body.id))!;
+    // The body's parent read as a repeat: its stored styles never reach the page.
+    parent.kind = 'repeat';
+    parent.styles = { base: { hidden: true } };
+    expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeDefined();
+  });
+
   it('writes nothing for text with nothing in it, and keeps other addresses as they are', () => {
     expect(articleHtml(fullSite(), [], SITE, SPRING)).toBe('');
     expect(absoluteHref('#kiln', SITE, SPRING)).toBe(`${SPRING}#kiln`);
