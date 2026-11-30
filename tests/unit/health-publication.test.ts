@@ -58,8 +58,8 @@ describe('links on the published website to drafts', () => {
     // A content error: a save, an edit or an import that brings one in is never refused for it, nor an undo or the AI.
     expect(found.some(blocksSaving)).toBe(false);
     expect(found.every(stopsExportOnly)).toBe(true);
-    // On a page, the row shows the element itself.
-    expect(destinationForDiagnostic(s, found[0])).toBeNull();
+    // On a page, the row leads to the field holding the link (#2150).
+    expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'prop', owner: { kind: 'page', id: home }, nodeId: 'n_soon', prop: 'primaryLink' });
     // Publishing the page clears it, as it clears the export's stop.
     const published = run(s, { type: 'page.update', pageId: 'pg_soon', draft: false });
     expect(of(published, 'LINK_TO_DRAFT')).toEqual([]);

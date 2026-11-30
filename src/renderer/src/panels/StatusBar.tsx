@@ -11,12 +11,13 @@ import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples,
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
+import { focusInspector } from '../lib/inspector-focus';
 import { saveFailureNotice } from '../lib/savestate';
 import { isRemoteOpening } from '../lib/remote-snapshot';
 import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
-import { destinationForDiagnostic, destinationLabel } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -24,7 +25,7 @@ import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { HeldStyle } from './StylePaste';
-import { Disclosure as Fold, DisclosureMark, Modal, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { Disclosure as Fold, DisclosureMark, Modal, Spinner, claimDialogFocus, dialogFocusClaimed, useMenu, type MenuItem } from '../components/ui';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { GENERATED_DIR, defFile } from '@generator/index';
 import { instancesOf } from '@engine/tree';
@@ -400,15 +401,6 @@ function assetLead(state: ProjectState, d: Diagnostic): { lead: string; rest: st
   return typeof name === 'string' && name && d.message.startsWith(`${name} `) ? { lead: name, rest: d.message.slice(name.length) } : null;
 }
 
-/** The element a diagnostic is about, when it can be selected on a page. */
-function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null {
-  if (!d.nodeId || !d.owner) return null;
-  const { kind, id } = d.owner;
-  const tree = kind === 'page' && Object.hasOwn(state.pages, id) ? state.pages[id] : kind === 'shell' && (id === 'header' || id === 'footer') ? state.site.shell[id] : null;
-  if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
-  return { owner: d.owner as ElementRef['owner'], instancePath: [], nodeId: d.nodeId };
-}
-
 /**
  * A guest in another computer's live session (#1853) is offered a way to a fix only where its role reaches it there:
  * the destination, or null. This computer's own project offers every one.
@@ -432,12 +424,16 @@ function showElement(ref: ElementRef) {
   const s = getState();
   if (ref.owner.kind === 'page') {
     if (pageOutOfSight(s, ref.owner.id)) selectPage(ref.owner.id);
-  } else if (!goToShellPart(ref.owner.id, ref.instancePath[0] ?? ref.nodeId)) {
-    // Shown only on a post's page or a collection's index: opened there, as the export's notes open it.
+  } else if (ref.owner.kind !== 'shell' || !goToShellPart(ref.owner.id, ref.instancePath[0] ?? ref.nodeId)) {
+    // A collection's layout or a component's design, or a shared part shown only on a post's page or a collection's
+    // index: opened there, as the export's notes open it.
     openEditorDestination({ kind: 'element', owner: ref.owner, nodeId: ref.nodeId });
     return;
   }
+  // Focus goes on to the element's Inspector, not back to the status bar the dialog was opened from.
+  const fromDialog = claimDialogFocus();
   setState({ modal: null, mode: 'edit', selection: ref, rightTab: 'inspect', dockOpen: true });
+  if (fromDialog) focusInspector(1000, () => getState().selection === ref);
 }
 
 /**
@@ -1258,10 +1254,13 @@ export function HealthModal() {
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
   // the Project health count, which is always there.
   useEffect(
-    () => () =>
-      void requestAnimationFrame(() => {
+    () => () => {
+      // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus): read as it closes.
+      if (dialogFocusClaimed()) return;
+      requestAnimationFrame(() => {
         if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
-      }),
+      });
+    },
     []
   );
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may

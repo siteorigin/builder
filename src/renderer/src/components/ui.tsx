@@ -44,6 +44,25 @@ const watchDialogs = (fn: () => void) => {
   dialogWatchers.add(fn);
   return () => void dialogWatchers.delete(fn);
 };
+/** When a dialog's action last took the author elsewhere with focus to follow (claimDialogFocus), by performance.now(). */
+let focusClaimedAt = -Infinity;
+/** How long a claim holds: the dialog closes in the same update as the action, and its focus is restored a frame on. */
+const CLAIM_MS = 1000;
+
+/**
+ * Said by an action in a dialog that closes it to take the author somewhere that takes focus itself (an Inspector
+ * field, say): the dialog closing then leaves focus alone rather than returning it to what opened the dialog, which
+ * would take it away again, or land there for good when the place is slow to show. True when a dialog is open.
+ */
+export function claimDialogFocus(): boolean {
+  if (!openDialogs.length) return false;
+  focusClaimedAt = performance.now();
+  return true;
+}
+
+/** Whether focus was claimed by a dialog's action just now (claimDialogFocus). */
+export const dialogFocusClaimed = () => performance.now() - focusClaimedAt < CLAIM_MS;
+
 /** Whether any dialog is open, kept current as dialogs open and close. */
 export const useDialogOpen = () => useSyncExternalStore(watchDialogs, () => openDialogs.length > 0);
 
@@ -72,6 +91,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
     // lands in the same panel instead of jumping across the window.
     const region = opener?.closest<HTMLElement>('[role="tabpanel"], .side-panel-view, .toolbar') ?? null;
     openDialogs.push(el);
+    // A claim made for another dialog's closing is not this one's.
+    focusClaimedAt = -Infinity;
     const root = document.getElementById('root');
     if (root && !root.contains(el)) root.inert = true;
     // Only the top dialog is live: the one below (and toasts) wait until it closes.
@@ -116,6 +137,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
       const visible = (n: HTMLElement | null) => !!n && document.contains(n) && reachable(n);
       const inRegion = region && document.contains(region) ? [...region.querySelectorAll<HTMLElement>('textarea, input, [tabindex="0"], button:not([disabled])')].find(visible) : undefined;
       const back = visible(opener) && !opener!.closest('[role="menu"]') ? opener : inRegion ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], [role="option"][aria-selected="true"]')].find(visible) ?? null;
+      // Closed by an action that takes focus where it led (claimDialogFocus): that place moves it.
+      if (dialogFocusClaimed()) return;
       // Only restore when focus has nowhere better to be (a dialog action may have focused something new), or is
       // still on a notice it went to from this dialog.
       requestAnimationFrame(() => {

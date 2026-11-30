@@ -429,7 +429,8 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(found.map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
     expect(found[1].prop).toBeUndefined();
     expect(found[1].message).toMatch(/Choose a text color or a background that stands further apart\.$/);
-    expect(destinationForDiagnostic(s, found[1])).toBeNull();
+    // Its row leads to that colour, in the Style of the part it is set on (#2150).
+    expect(destinationForDiagnostic(s, found[1])).toEqual({ kind: 'style', owner: owner(s), nodeId: 'n_strong', partId: 'title', prop: 'color' });
   });
 
   it('points to the background’s property when that is what the placement chose', () => {

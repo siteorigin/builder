@@ -18,6 +18,7 @@ import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findP
 import { shellLanguages } from '@shared/shell-languages';
 import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
+import { contentFieldsHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
 import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
@@ -3490,6 +3491,21 @@ export interface DraftLink {
   anchor?: string;
   /** For a link in a collection's layout: the published entry whose page shows it (one of its link fields, say). */
   shownOn?: string;
+  /** On a page or the shared header or footer: the content field of its node that holds the link, when one does. */
+  at?: ContentField;
+}
+
+/** Whether `x` is a stored link going where `link` goes. */
+const sameLink = (x: unknown, link: LinkValue) => !!x && typeof x === 'object' && (x as LinkValue).type === link.type && (x as LinkValue).target === link.target;
+
+/**
+ * Of the fields holding a link to the same place, the one the rendered link's key names (a code component's link is
+ * keyed by its property, and its list item and field): two buttons going to one draft each lead to their own.
+ */
+function linkField(fields: ContentField[], key: string): ContentField | undefined {
+  const parts = new Set(key.split(':'));
+  const score = (f: ContentField) => Number(parts.has(f.prop)) + Number(f.itemId !== undefined && parts.has(f.itemId)) + Number(f.field !== undefined && parts.has(f.field));
+  return fields.reduce<ContentField | undefined>((best, f) => (!best || score(f) > score(best) ? f : best), undefined);
 }
 
 /** A draft a link can lead to: a page, or a collection entry. */
@@ -3655,7 +3671,13 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
       const id = JSON.stringify([src.owner, reportId, key, to]);
       if (seen.has(id)) continue;
       seen.add(id);
-      draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}) });
+      // On a page or a shared part, the field holding it, found by the link itself: its node's own, or the placement's.
+      const node = src.owner.kind === 'page' || src.owner.kind === 'shell' ? src.tree().nodes[reportId] : undefined;
+      // A code placement's link is keyed by its own fields; any other's by its design, which names none of them.
+      const keyed = node?.kind === 'instance' && state.components[node.definitionId]?.kind === 'code';
+      const fields = contentFieldsHolding(state, node, (x) => sameLink(x, link));
+      const at = keyed ? linkField(fields, key) : fields[0];
+      draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}), ...(at ? { at } : {}) });
     }
   // A published entry's text: a link to a draft entry, a page link to a draft page, or a typed address of one.
   for (const { entry, collection } of entries) {

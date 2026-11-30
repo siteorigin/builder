@@ -341,7 +341,7 @@ describe('draft entries and the website export', () => {
     const home = s.site.homePageId;
     s.pages[home].nodes.n_typed001 = { id: 'n_typed001', kind: 'link', label: 'Our plans', appearance: 'primary', link: { type: 'url', target: 'https://example.com/blog/plans/#soon' } } as never;
     s.pages[home].rootIds.push('n_typed001');
-    expect(publicationPlan(s).draftLinks).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed001', label: 'Our plans', key: ':n_typed001:', inText: false, entryId: 'en_secret', anchor: 'soon' }]);
+    expect(publicationPlan(s).draftLinks).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed001', label: 'Our plans', key: ':n_typed001:', inText: false, entryId: 'en_secret', anchor: 'soon', at: { prop: 'link' } }]);
     const stop = draftLinksStop(s)!;
     expect(stop.message).toBe('A published page links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.');
     expect(stop.warnings).toEqual(['Home: “Our plans” goes to Secret plans (/blog/plans/#soon)']);
@@ -575,7 +575,7 @@ describe('links in entries that the website cannot follow', () => {
     const home = s.site.homePageId;
     s.pages[home].nodes.n_typed002 = { id: 'n_typed002', kind: 'link', label: 'Workshop', appearance: 'primary', link: { type: 'url', target: 'https://example.com/blog/winter-workshop/' } } as never;
     s.pages[home].rootIds.push('n_typed002');
-    expect(publicationPlan(s).draftLinks.filter((l) => l.nodeId === 'n_typed002')).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed002', label: 'Workshop', key: ':n_typed002:', inText: false, entryId: 'en_winter' }]);
+    expect(publicationPlan(s).draftLinks.filter((l) => l.nodeId === 'n_typed002')).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed002', label: 'Workshop', key: ':n_typed002:', inText: false, entryId: 'en_winter', at: { prop: 'link' } }]);
   });
 });
 

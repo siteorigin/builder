@@ -62,7 +62,8 @@ import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
+import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
 import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
@@ -457,7 +458,7 @@ const REVEAL_FIELD_MS = 1000;
  * Take an "Open in inspector" request meant for this component: open Content (the list item opens through
  * `reveal`), then reveal the field once it shows. The request is used once, found or not.
  */
-function useFieldReveal(selection: ElementRef): InspectorFocus | null {
+function useFieldReveal(selection: ElementRef, section = 'content'): InspectorFocus | null {
   const req = useStore((s) => {
     const f = s.inspectorFocus;
     const here = f && f.owner.kind === selection.owner.kind && f.owner.id === selection.owner.id && f.nodeId === selection.nodeId;
@@ -470,19 +471,21 @@ function useFieldReveal(selection: ElementRef): InspectorFocus | null {
     };
     // Too late: the author has moved on since asking for it.
     if (Date.now() - req.at > REVEAL_MS) return done();
-    openSection('content', { scroll: false });
+    openSection(section, { scroll: false });
     const until = Date.now() + REVEAL_FIELD_MS;
     let frame = 0;
     const step = () => {
       const el = findField(document.getElementById('dock-panel-inspect'), req);
       if (el) {
-        revealField(el);
+        revealField(el, req.control);
         done();
       } else if (Date.now() < until) frame = requestAnimationFrame(step);
       else {
-        // It was there when the button was pressed, and has gone since (or is not shown here): say so.
+        // It was there when the button was pressed, and has gone since (or is not shown here): say so, with focus in
+        // the Inspector rather than nowhere.
         done();
         toast(`${req.label} is no longer in the Inspector.`, 'info');
+        if (!document.activeElement || document.activeElement === document.body) focusInspector(0);
       }
     };
     frame = requestAnimationFrame(step);
@@ -1260,6 +1263,12 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
+  // A way to the placement's own Style (a contrast finding's colour) styles the placement itself, whichever part was chosen.
+  useEffect(() => {
+    const own = (e: Event) => (e as CustomEvent<{ owner: OwnerRef; nodeId: string }>).detail?.nodeId === node.id && setCodePart('root');
+    window.addEventListener(SHOW_OWN_STYLE_EVENT, own);
+    return () => window.removeEventListener(SHOW_OWN_STYLE_EVENT, own);
+  }, [node.id]);
   const reveal = useFieldReveal(selection);
   const styleItems = useStyleCopyItems(selection);
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
@@ -2403,6 +2412,8 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const scope = useStore((s) => s.styleScope);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const devUrl = useDevUrl();
+  // A way to its image, link or text from elsewhere (Project health): Content opens at the field.
+  useFieldReveal(selection, 'prim-content');
   const content = (field: Extract<EditOperation, { type: 'node.setContent' }>['field'], value: unknown, edit?: PendingEdit) => void applyWith(edit, [{ type: 'node.setContent', owner, nodeId: node.id, field, value }], contentLabel(state, field, refTo(owner, node.id)), `${node.id}:${field}`);
   const t = structuralTarget(selection);
   const title = refLabel(state, selection);
@@ -2469,7 +2480,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           </>
         )}
         {node.kind === 'image' && !isBinding(node.image) && (
-          <div className="field" role="group" aria-label="Image">
+          <div className="field" role="group" aria-label="Image" data-field="image">
             <FieldHome root={`${owner.kind}:${owner.id}:${node.id}:image`} alive={nodeAlive(owner, node.id)}>
               <ImageEditor value={node.image} onChange={(v) => content('image', v)} state={state} />
             </FieldHome>
