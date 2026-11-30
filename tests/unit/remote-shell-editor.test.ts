@@ -896,7 +896,7 @@ describe('the host’s AI (#769)', () => {
     expect(reaches({ kind: 'pageSeo', pageId: 'p_gone', field: 'title' })).toBe(false);
     // An entry's words and search text are in the writer, for a role with the Content view (#2187), in a collection
     // kept in the project; its canonical address and type are the host's. Components' and collections' layouts are too.
-    const blog = (settings: Record<string, unknown> = {}) => ({ ...state, collections: { blog: { settings: { id: 'blog', name: 'Blog', ...settings }, entries: { e1: { id: 'e1', title: 'Hello' } } } } });
+    const blog = (settings: Record<string, unknown> = {}) => ({ ...state, collections: { blog: { settings: { id: 'blog', name: 'Blog', ...settings }, entries: { e1: { id: 'e1', title: 'Hello' } } } } }) as unknown as typeof state;
     expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, r, blog()))).toEqual([true, false, true]);
     expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'canonical' }, 'collaborator', blog())).toBe(false);
     expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, 'collaborator', blog({ sourceId: 'src_1' }))).toBe(false);
