@@ -39,7 +39,8 @@ const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'structuredData',
   'articleDate',
   'byline',
-  'excerpt'
+  'excerpt',
+  'translationUpToDate'
 ]);
 
 /** A dated article's own details, which a page that is not one never takes. */

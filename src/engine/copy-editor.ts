@@ -272,7 +272,8 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
   for (const [key, was, now] of trees) {
     if (!was || !now) return refused();
     if (was === now) continue;
-    if (!sameExcept(was, now, 'nodes')) return refused();
+    // A version in another language marked for review by the edit is the engine's doing, from the edits checked above (#2127).
+    if (!sameExcept(was, now, 'nodes', 'translationReview')) return refused();
     const nodeIds = new Set([...Object.keys(was.nodes), ...Object.keys(now.nodes)]);
     for (const nodeId of nodeIds) {
       const a = own(was.nodes, nodeId);
