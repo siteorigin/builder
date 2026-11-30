@@ -18,7 +18,7 @@ import { sameValue } from '@shared/same';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
-import { contactInLink, contactInText, sameContact } from '@shared/contact-links';
+import { contactInLink, contactInText } from '@shared/contact-links';
 import { keptField } from './business-details';
 import { placedItemIndex } from './install';
 import { itemLinkPairs } from './tree';
@@ -214,6 +214,9 @@ const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
 /** What a placement shows for a property: its own value, or its design's default. */
 const effective = (node: Extract<GraphNode, { kind: 'instance' }>, prop: string, schema: PropSchema): unknown => (Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default);
 
+/** An address as written to compare, or a number as every digit it dials. */
+const contactKey = (c: NonNullable<ReturnType<typeof contactInText>>) => (c.kind === 'email' ? c.address.toLowerCase() : c.digits.replace(/\D/g, ''));
+
 const isRow = (v: unknown): v is ListItem => !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { id?: unknown }).id === 'string';
 
 /**
@@ -234,11 +237,12 @@ function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, 
         const problem = valueProblem(leaf.type, shown(a, k), shown(b, k), before);
         if (problem) return problem;
         // Words that show an address or number beside a link that opens one are where it goes: reworded to show one,
-        // it is the one the link opens, never another (#2191).
+        // it is exactly the one the link opens, its address or every digit, never another (#2191).
         for (const { link } of leaf.links.filter((l) => l.text === k)) {
+          if (sameValue(shown(a, k), shown(b, k))) continue;
           const opens = contactInLink(shown(b, link));
           const now = contactInText(shown(b, k));
-          if (opens && now && !sameContact(now, opens)) return 'A copy editor rewords an item’s text but does not change where it links.';
+          if (opens && now && contactKey(now) !== contactKey(opens)) return 'A copy editor rewords an item’s text but does not change where it links.';
         }
       } else if (!sameValue(shown(a, k), shown(b, k))) return fieldOf(k)?.type === 'link' ? 'A copy editor rewords an item’s text but does not change where it links.' : COPY_ONLY;
     }

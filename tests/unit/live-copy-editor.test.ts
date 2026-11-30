@@ -752,6 +752,9 @@ describe('the copy of Foundation’s own sections', () => {
     expect(named.problem).toBeNull();
     expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', `${dials}99`)]).problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
     expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', dials)]).problem).toBeNull();
+    // Spaced as people write it, but every digit the link dials; never a number that only ends the same way.
+    expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', '+1 555 0134')]).problem).toBeNull();
+    expect(copyEdit(named.after, [setField(owner, nodeId, 'items', phone.id, 'value', '+44 1 555 0134')]).problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
   });
 
   it('lets an item’s reworded field stop following the site’s details, as the host’s edit would', () => {
