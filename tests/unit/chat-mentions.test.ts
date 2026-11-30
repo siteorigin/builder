@@ -145,11 +145,10 @@ describe('the @ being typed', () => {
     expect(mentionQuery('Move @Solar Calc', 9)).toEqual({ start: 5, end: 9, query: 'Sol' });
   });
 
-  it('is never an email address, a new line, a leading space, a long run of words, or a token already written', () => {
+  it('is never an email address, a new line, a leading space, or a token already written', () => {
     expect(mentionQuery('greg@example', 12)).toBeNull();
     expect(mentionQuery('@solar\nnext', 11)).toBeNull();
     expect(mentionQuery('@ solar', 7)).toBeNull();
-    expect(mentionQuery(`@${'x'.repeat(201 + 40)}`, 242)).toBeNull();
     const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing' });
     expect(mentionQuery(`See ${token}`, 4 + token.length)).toBeNull();
     expect(mentionQuery(`See ${token}`, 8)).toBeNull();
@@ -185,6 +184,19 @@ describe('the @ being typed', () => {
     expect(mentionOptions(state, 'Caf\u00e9-menu').map((r) => r.key)).toEqual(['asset:a_menu']);
     // And the other way round: decomposed words typed against composed names.
     expect(mentionOptions(state, 'Zu\u0308rich').map((r) => r.key)).toEqual(['asset:a_nfd', 'asset:a_nfc']);
+  });
+
+  it('matches a long run of words only against a name that starts with them, so prose is left alone', () => {
+    const state = project();
+    const title = 'Caf\u00e9 pricing and rates for the annual plan update review '.repeat(5).slice(0, 200).trim();
+    state.collections!.journal.entries.en_long = { ...state.collections!.journal.entries.en_panels, id: 'en_long', slug: 'long', title };
+    const typed = `@${title.normalize('NFD')}`;
+    const at = mentionQuery(typed, typed.length)!;
+    expect(at.query.length).toBeGreaterThan(200);
+    expect(mentionOptions(state, at.query).map((r) => r.key)).toEqual(['entry:journal/en_long']);
+    // The same words in another order match while they are short, and not once they run on.
+    expect(mentionOptions(state, 'review caf\u00e9').map((r) => r.key)).toEqual(['entry:journal/en_long']);
+    expect(mentionOptions(state, 'caf\u00e9 review the annual plan and update the rates')).toEqual([]);
   });
 
   it('writes the chosen item in its place with a space after it, and puts the caret after that', () => {

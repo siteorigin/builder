@@ -18,8 +18,8 @@ export interface MentionQuery {
   query: string;
 }
 
-/** The longest query the menu follows, as long as an entry's title can be: past it, the `@` was not the start of a name. */
-const MAX_QUERY = 200;
+/** The longest words matched loosely, each found anywhere in a row: longer ones match only a name that starts with them. */
+const LOOSE_QUERY = 40;
 
 /** Whether the words close a bracket left open before their `@`, as in "(see @Pricing)": the name ended before it. */
 function closesOuter(before: string, query: string): boolean {
@@ -44,9 +44,8 @@ function closesOuter(before: string, query: string): boolean {
  */
 export function mentionQuery(text: string, caret: number | null): MentionQuery | null {
   if (caret === null || caret < 1 || caret > text.length) return null;
-  const from = Math.max(0, caret - MAX_QUERY - 1);
   const at = text.lastIndexOf('@', caret - 1);
-  if (at < from) return null;
+  if (at < 0) return null;
   if (at > 0 && !/[\s([{"'“‘]/.test(text[at - 1])) return null;
   const query = text.slice(at + 1, caret);
   if (/[\n@[\]]/.test(query) || /^\s/.test(query) || closesOuter(text.slice(0, at), query)) return null;
@@ -80,10 +79,12 @@ const words = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 /** How well a row matches: 0 for its name starting with the query, 1 for a word of it starting so, 2 for anything else, null for no match. */
 function rank(q: string[], label: string, detail: string): number | null {
   if (!q.length) return 2;
-  const name = fold(label);
+  const name = fold(label).replace(/\s+/g, ' ').trim();
   const hay = `${name} ${fold(detail)}`;
   if (!q.every((w) => hay.includes(w))) return null;
   const phrase = q.join(' ');
+  // A long run of words is a long title being typed, or the message going on after an `@`: Enter must not replace that.
+  if (phrase.length > LOOSE_QUERY && !name.startsWith(phrase)) return null;
   if (name.startsWith(phrase)) return 0;
   return name.split(/[\s\-_/.,:·()]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
 }
