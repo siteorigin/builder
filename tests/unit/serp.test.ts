@@ -3,7 +3,7 @@
  * a computer and on a phone; the address line names the host and each folder of the path.
  */
 import { describe, expect, it } from 'vitest';
-import { fitLines, fitToWidth, SERP_LAYOUT, serpAddress, serpSnippet, textWidth } from '@shared/serp';
+import { fitLines, fitToWidth, lengthStatus, rangeFor, SERP_LAYOUT, serpAddress, serpLength, serpSnippet, textWidth } from '@shared/serp';
 
 describe('textWidth', () => {
   it('measures with Arial’s letter widths at the given size', () => {
@@ -26,6 +26,31 @@ describe('textWidth', () => {
     expect(textWidth('🇦🇺', 20)).toBe(20);
     expect(textWidth('שָׁלוֹם', 14)).toBe(textWidth('שלום', 14));
     expect(textWidth('Hi', 14)).toBeCloseTo(((722 + 222) * 14) / 1000, 5);
+  });
+});
+
+describe('serpLength', () => {
+  it('counts characters as readers do, and a full-width one as the room of two (#2214)', () => {
+    expect(serpLength('Café 🏺')).toEqual({ chars: 6, units: 7 });
+    // A decomposed accent and a joined family are one character each.
+    expect(serpLength('Cafe\u0301 👨‍👩‍👧')).toEqual({ chars: 6, units: 7 });
+    expect(serpLength('  東京の  陶芸 ')).toEqual({ chars: 6, units: 11 });
+    expect(serpLength('서울 도예')).toEqual({ chars: 5, units: 9 });
+    // Half-width katakana take the room of one.
+    expect(serpLength('ｶﾌｪ')).toEqual({ chars: 3, units: 3 });
+    expect(serpLength('')).toEqual({ chars: 0, units: 0 });
+  });
+
+  it('states a Latin range in the text’s own characters, and judges it on the room it takes', () => {
+    const range = { min: 15, max: 60 };
+    expect(rangeFor(range, serpLength('Pottery'))).toEqual(range);
+    expect(rangeFor(range, serpLength('日本語'))).toEqual({ min: 8, max: 30 });
+    expect(rangeFor({ min: 50, max: 160 }, serpLength('あ'))).toEqual({ min: 25, max: 80 });
+    // Every full-width title of the range's own lengths reads well, and none past either end.
+    for (const n of [7, 8, 30, 31]) expect(lengthStatus(range, serpLength('陶'.repeat(n)))).toBe(n < 8 ? 'short' : n > 30 ? 'long' : 'good');
+    // A full-width title that fits a computer's results line (600px at 20px) is never judged too long.
+    expect(fitToWidth('陶'.repeat(30), SERP_LAYOUT.titleFont, SERP_LAYOUT.desktop.titleLine).cut).toBe(false);
+    expect(fitToWidth('陶'.repeat(31), SERP_LAYOUT.titleFont, SERP_LAYOUT.desktop.titleLine).cut).toBe(true);
   });
 });
 

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { seoLength, seoText } from '@shared/seo';
+import { seoText } from '@shared/seo';
 import { pageSharing } from '@shared/sharing';
 import { createStarterState } from '@catalogue/starters';
 import { createSeoResolver } from '@generator/seo-metadata';
@@ -205,7 +205,6 @@ describe('seo text helpers', () => {
   it('measures text as readers count it', () => {
     expect(seoText('  Pottery \n classes ')).toBe('Pottery classes');
     expect(seoText(7)).toBe('');
-    expect(seoLength('Café 🏺')).toBe(6);
     // Composed and decomposed accents are the same text.
     expect(seoText('Café')).toBe(seoText('Café'));
   });

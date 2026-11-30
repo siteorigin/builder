@@ -134,6 +134,18 @@ describe('baseline rules', () => {
     expect(lengths(61)[0]).toMatchObject({ severity: 'info', pillar: 'content', message: expect.stringContaining('61 characters'), destination: { kind: 'pageSeo', pageId: services, field: 'title' } });
   });
 
+  it('judges a Chinese, Japanese or Korean title or description on the room it takes, and says its range in its own characters (#2214)', () => {
+    const { state, services } = auditSite();
+    const title = (text: string) => only(run(state, { type: 'page.update', pageId: services, seoTitle: text }), 'SEO_TITLE_LENGTH');
+    // A results line fits 30 full-width letters: 31 is cut, and 52 nearly in half.
+    expect([7, 8, 30, 31].map((n) => title('陶'.repeat(n)).length)).toEqual([1, 0, 0, 1]);
+    expect(title('陶'.repeat(52))[0].message).toMatch(/ has a browser title of 52 characters; 8 to 30 reads best\.$/);
+    const description = (n: number) => only(run(state, { type: 'page.update', pageId: services, description: 'あ'.repeat(n) }), 'SEO_DESCRIPTION_LENGTH');
+    // 48 fill a phone's description whole and say enough; 24 say as little as 48 Latin letters.
+    expect([24, 25, 48, 80, 81].map((n) => description(n).length)).toEqual([1, 0, 0, 0, 1]);
+    expect(description(24)[0].message).toMatch(/ has a description of 24 characters; 25 to 80 reads best\.$/);
+  });
+
   it('says when a description is missing, shared, or outside the range search results show', () => {
     const { state, home, services } = auditSite();
     const none = run(state, { type: 'site.update', description: '' }, { type: 'page.update', pageId: services, description: '' });

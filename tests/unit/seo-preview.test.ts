@@ -189,6 +189,19 @@ describe('lengthMeter', () => {
     expect(lengthMeter('description', preview(withTypedSeo(bare, PAGE, { description: '' }), PAGE))).toMatchObject({ tone: 'none', chars: 0, cutOn: [] });
   });
 
+  it('gives Japanese text a range that fits a phone, measured as wide as it shows (#2214)', () => {
+    const { state } = seoSite();
+    const meter = (kind: 'title' | 'description', text: string) => lengthMeter(kind, preview(withTypedSeo(state, PAGE, { [kind]: text }), PAGE));
+    // 48 full-width letters fill a phone's description (680px at 14px) without being cut, and say enough.
+    expect(meter('description', 'あ'.repeat(48))).toMatchObject({ tone: 'good', cutOn: [], label: '48 characters · fits everywhere' });
+    expect(meter('description', 'あ'.repeat(49))).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
+    // Short is judged on the room the letters take: 20 of them is as little as 40 Latin letters.
+    expect(meter('description', 'あ'.repeat(20))).toMatchObject({ tone: 'short', label: '20 characters · aim for 25–80' });
+    expect(meter('description', 'あ'.repeat(25)).tone).toBe('good');
+    expect(meter('title', '日本'.repeat(3))).toMatchObject({ tone: 'short', label: '6 characters · aim for 8–30' });
+    expect(meter('title', '日本'.repeat(5)).tone).toBe('good');
+  });
+
   it('counts a date a dated result opens with against its description', () => {
     const { state } = seoSite();
     // Fits a phone's description alone, but not once the date takes its room.
