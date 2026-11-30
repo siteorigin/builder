@@ -1896,6 +1896,12 @@ export interface CollectionDoc {
   taxonomies: Record<string, CollectionTaxonomy>;
   /** Custom fields every entry can fill in, by stable name. An entry without a value of its own shows the default. */
   fields: Record<string, CollectionFieldSchema>;
+  /**
+   * The facts a record's ready-made card shows on the index (#2165): the names of at most three of its fact fields, in
+   * the order of `fields`; one a record lacks leaves its place empty, and an empty list shows none. Absent: the first
+   * three facts each record holds. Records only (see shared/entry-feed.ts).
+   */
+  cardFields?: string[];
   /** What its entries' pages are about for search engines, and the fields that say it (shared/entry-structured-data.ts). */
   structuredData?: CollectionStructuredData;
   /**

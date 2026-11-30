@@ -370,6 +370,86 @@ describe('a records index (#1857)', () => {
   });
 });
 
+describe('the facts chosen for a record’s card', () => {
+  /** Case studies as the issue has them: an anonymized one with no client, whose card would otherwise show the credits. */
+  const studies = () =>
+    run(
+      site(),
+      {
+        type: 'collection.create',
+        collectionId: 'studies',
+        name: 'Case studies',
+        kind: 'structured',
+        route: '/studies/',
+        fields: {
+          client: { type: 'string', label: 'Client', default: '' },
+          credits: { type: 'string', label: 'Credits', default: '' },
+          completed: { type: 'string', label: 'Completed', default: '' },
+          contribution: { type: 'string', label: 'Contribution', default: '' },
+          year: { type: 'string', label: 'Year', default: '' }
+        }
+      } as EditOperation,
+      { type: 'entry.create', collectionId: 'studies', entryId: 'en_house', title: 'A house', draft: false, values: { credits: 'Ana Ruiz, Ben Okafor', completed: 'Spring', contribution: 'Lead', year: '2025' } } as EditOperation
+    );
+  const labels = (s: ProjectState) => recordFacts(s, s.collections.studies, s.collections.studies.entries.en_house).map((f) => f.label);
+  const choose = (s: ProjectState, cardFields: string[] | null) => run(s, { type: 'collection.update', collectionId: 'studies', cardFields } as EditOperation);
+
+  it('shows only the chosen fields the record holds, in the collection’s order, with none taking a missing one’s place', () => {
+    let s = studies();
+    expect(labels(s)).toEqual(['Credits', 'Completed', 'Contribution']);
+    s = choose(s, ['year', 'client']);
+    expect(s.collections.studies.settings.cardFields).toEqual(['client', 'year']);
+    expect(labels(s)).toEqual(['Year']);
+    const page = generateProject(publishedState(s)).get('src/routes/studies/+page.svelte')!;
+    expect(page).toContain('<dl class="so-archive__facts"><div><dt>{"Year"}</dt><dd>{"2025"}</dd></div></dl>');
+    expect(page).not.toContain('Ben Okafor');
+    // None chosen: the cards have no facts. null goes back to the first three each record holds.
+    expect(labels(choose(s, []))).toEqual([]);
+    s = choose(s, null);
+    expect(Object.hasOwn(s.collections.studies.settings, 'cardFields')).toBe(false);
+    expect(labels(s)).toEqual(['Credits', 'Completed', 'Contribution']);
+  });
+
+  it('takes at most three of the fields that can be facts, each once, and only for records', () => {
+    let s = studies();
+    expect(() => choose(s, ['client', 'credits', 'completed', 'year'])).toThrow();
+    expect(() => choose(s, ['year', 'year'])).toThrow(/each once/);
+    expect(() => choose(s, ['nope'])).toThrow(/"nope" is none of those/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'studies', kind: 'editorial', cardFields: ['year'] } as EditOperation)).toThrow(/only a collection of records/);
+    expect(() => run(s, { type: 'collection.create', collectionId: 'notes', cardFields: [] } as EditOperation)).toThrow(/only a collection of records/);
+    // Checked against what the same change makes of the fields.
+    const fields = structuredClone(s.collections.studies.settings.fields) as Record<string, Record<string, unknown>>;
+    fields.credits.multiline = true;
+    expect(() => run(s, { type: 'collection.update', collectionId: 'studies', fields, cardFields: ['credits'] } as EditOperation)).toThrow(/“Credits” is none of those/);
+    s = run(s, { type: 'collection.create', collectionId: 'awards', kind: 'structured', fields: { year: { type: 'number', label: 'Year' } }, cardFields: ['year'] } as EditOperation);
+    expect(s.collections.awards.settings.cardFields).toEqual(['year']);
+  });
+
+  it('keeps the choice, even of none, as a chosen field goes or stops being a fact, follows a reorder, and drops it for articles', () => {
+    let s = choose(studies(), ['client', 'year']);
+    const refield = (names: string[], patch: Record<string, unknown> = {}) => {
+      const had = s.collections.studies.settings.fields as unknown as Record<string, Record<string, unknown>>;
+      s = run(s, { type: 'collection.update', collectionId: 'studies', fields: Object.fromEntries(names.map((n) => [n, { ...had[n], ...(n === 'client' ? patch : {}) }])) } as EditOperation);
+      return s.collections.studies.settings.cardFields;
+    };
+    expect(refield(['year', 'client', 'credits'])).toEqual(['year', 'client']);
+    expect(refield(['client', 'credits'])).toEqual(['client']);
+    // A line that becomes several is no longer a fact: the card shows none, not the credits.
+    expect(refield(['client', 'credits'], { multiline: true })).toEqual([]);
+    expect(labels(s)).toEqual([]);
+    expect(validateState(s).filter((p) => p.code === 'COLLECTION_INVALID')).toEqual([]);
+    s = run(s, { type: 'collection.update', collectionId: 'studies', kind: 'editorial' } as EditOperation);
+    expect(Object.hasOwn(s.collections.studies.settings, 'cardFields')).toBe(false);
+  });
+
+  it('says a hand-edited choice the website can’t use is damaged, and shows nothing that was not chosen', () => {
+    const s = choose(studies(), ['year']);
+    s.collections.studies.settings.cardFields = ['gone'];
+    expect(validateState(s).filter((p) => p.code === 'COLLECTION_INVALID').map((p) => p.message)).toEqual([expect.stringMatching(/"gone" is none of those/)]);
+    expect(labels(s)).toEqual([]);
+  });
+});
+
 describe('an articles layout', () => {
   it('is the theme’s article layout, with its date, author and reading time, whatever fields it has', () => {
     let s = run(site(), { type: 'collection.create', collectionId: 'posts' });

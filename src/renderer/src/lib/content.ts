@@ -7,6 +7,7 @@ import type { Collection, CollectionFieldSchema, CollectionKind, CollectionStruc
 import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
+import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
@@ -390,6 +391,31 @@ export interface SchemaDraft {
   byPublisher: boolean;
   /** For each type, the field row (its key while it is new, else its name) each fact is read from. */
   factFields: Partial<Record<MappedType, Partial<Record<EntryStructuredFact, string>>>>;
+  /**
+   * The field rows (as `factFields` names them) chosen as the facts on records' index cards; absent, each card shows the
+   * first the record holds. Read it through `draftCardFields`: a row here may have gone, or can no longer be a fact.
+   */
+  cardFields?: string[];
+}
+
+const rowKeyOf = (f: FieldRow) => f.key ?? f.name;
+
+/** The rows chosen for the cards that can still be shown there, in the order of the rows; absent while none are chosen. */
+export const draftCardFields = (draft: SchemaDraft): string[] | undefined =>
+  draft.cardFields && draft.fields.filter((f) => isFactField(f.schema) && draft.cardFields!.includes(rowKeyOf(f))).map(rowKeyOf);
+
+/**
+ * The draft with the choice of card facts turned on or off. On, it starts from the first facts in field order, which
+ * are what a record holding them all shows now.
+ */
+export const draftChooseCards = (draft: SchemaDraft, on: boolean): Pick<SchemaDraft, 'cardFields'> => ({
+  cardFields: on ? draft.fields.filter((f) => isFactField(f.schema)).slice(0, RECORD_CARD_FACTS).map(rowKeyOf) : undefined
+});
+
+/** The draft with one row put on the cards or taken off them; a full card takes no more. */
+export function draftCardChoice(draft: SchemaDraft, key: string, on: boolean): Pick<SchemaDraft, 'cardFields'> {
+  const others = (draftCardFields(draft) ?? []).filter((k) => k !== key);
+  return { cardFields: on && others.length < RECORD_CARD_FACTS ? [...others, key] : others };
 }
 
 /** What the draft's entries are for search engines unless one says otherwise: its own choice, or its kind's. */
@@ -451,7 +477,8 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     entryType: isEntryStructuredType(s.structuredData?.type) ? s.structuredData.type : '',
     currency: typeof s.structuredData?.currency === 'string' ? s.structuredData.currency : '',
     byPublisher: s.structuredData?.byPublisher === true,
-    factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {})
+    factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {}),
+    ...(s.cardFields !== undefined ? { cardFields: chosenCardFields(s.fields, s.cardFields) } : {})
   };
 }
 
@@ -621,7 +648,8 @@ export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaD
   const factFields = Object.fromEntries(
     Object.entries(draft.factFields).map(([type, facts]) => [type, Object.fromEntries(Object.entries(facts ?? {}).flatMap(([fact, key]) => (key && named.has(key) ? [[fact, named.get(key)!]] : [])))])
   ) as SchemaDraft['factFields'];
-  return { ...draft, fields, taxonomies, factFields };
+  const cardFields = draftCardFields(draft)?.map((key) => named.get(key)!);
+  return { ...draft, fields, taxonomies, factFields, cardFields };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -651,6 +679,11 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
   // null leaves it to the collection's kind again.
   if (draft.rss !== was.rss) op.rss = draft.rss ?? null;
   if (draft.rssContent !== was.rssContent) op.rssContent = draft.rssContent;
+  // Against what is stored; articles have no cards of facts, and the engine drops a choice as they become that.
+  if (draft.kind === 'structured') {
+    const cards = draftCardFields(draft);
+    if (!same(cards, s.cardFields)) op.cardFields = cards ?? null;
+  }
   const fields: Record<string, CollectionFieldSchema> = Object.fromEntries(draft.fields.map((f) => [f.name, f.schema]));
   if (!same(fields, s.fields ?? {})) op.fields = fields as unknown as Record<string, Record<string, unknown>>;
   const own = s.taxonomies ?? {};

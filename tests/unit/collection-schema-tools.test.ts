@@ -193,6 +193,20 @@ describe('define_collection', () => {
     expect(now().collections.team.settings.name).toBe('Team');
   });
 
+  it('chooses the facts on a records collection’s cards, says which they are, drops a removed one and goes back with null (#2165)', async () => {
+    const { h, now } = host(team());
+    const chosen = () => projectSummary(now(), 1).collections?.find((c: { id: string }) => c.id === 'team')?.cardFields;
+    const set = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: ['level', 'role'] });
+    expect(set.content, JSON.stringify(set.content)).toMatchObject({ ok: true, cardFields: ['role', 'level'] });
+    expect(chosen()).toEqual(['role', 'level']);
+    const removed = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeFields: ['level'] });
+    expect(removed.content, JSON.stringify(removed.content)).toMatchObject({ ok: true, cardFields: ['role'] });
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: ['level'] })).ok).toBe(false);
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: null })).ok).toBe(true);
+    expect(now().collections.team.settings.cardFields).toBeUndefined();
+    expect(chosen()).toBeUndefined();
+  });
+
   it('puts a collection in or out of the RSS feed, records out by default, and says which it is', async () => {
     const { h, now } = host(team());
     const inRss = () => projectSummary(now(), 1).collections?.find((c: { id: string }) => c.id === 'team')?.inRss;

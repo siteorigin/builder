@@ -34,6 +34,10 @@ import {
   newFieldSchema,
   retypeField,
   schemaDraftOf,
+  type SchemaDraft,
+  draftCardChoice,
+  draftCardFields,
+  draftChooseCards,
   schemaLosses,
   schemaUpdateOp,
   settleDraft,
@@ -164,6 +168,56 @@ describe('custom collections', () => {
     const named = customCollectionOps(s, { name: 'Posts', singularName: '', kind: 'structured', pages: false });
     expect(named.collectionId).toBe('posts-2');
     expect(starterCollectionOps(run(s, named.ops), 'posts')?.collectionId).toBe('posts');
+  });
+});
+
+describe('the facts on index cards, in the schema dialog', () => {
+  const studies = () =>
+    run(createStarterState('business', 'Riverside Studio', false), [
+      {
+        type: 'collection.create',
+        collectionId: 'studies',
+        kind: 'structured',
+        fields: { story: { type: 'string', label: 'Story', multiline: true }, client: { type: 'string', label: 'Client' }, credits: { type: 'string', label: 'Credits' }, done: { type: 'string', label: 'Completed' }, part: { type: 'string', label: 'Contribution' } }
+      }
+    ] as EditOperation[]);
+  const saved = (s: ProjectState, draft: SchemaDraft) => {
+    const settled = settleDraft(s.collections.studies, draft);
+    if (typeof settled === 'string') throw new Error(settled);
+    return schemaUpdateOp(s.collections.studies, settled);
+  };
+
+  it('starts from the first three facts, takes no fourth, and saves a field added in the dialog by the name it is given', () => {
+    const s = studies();
+    let draft = schemaDraftOf(s.collections.studies);
+    expect(draftCardFields(draft)).toBeUndefined();
+    draft = { ...draft, ...draftChooseCards(draft, true) };
+    expect(draftCardFields(draft)).toEqual(['client', 'credits', 'done']);
+    draft = { ...draft, fields: [...draft.fields, { name: '', schema: newFieldSchema('number', 'Year', 'studies'), added: true, key: 'new-1' }] };
+    expect(draftCardFields({ ...draft, ...draftCardChoice(draft, 'new-1', true) })).toEqual(['client', 'credits', 'done']);
+    draft = { ...draft, ...draftCardChoice(draft, 'credits', false) };
+    draft = { ...draft, ...draftCardChoice(draft, 'new-1', true) };
+    expect(saved(s, draft)!.cardFields).toEqual(['client', 'done', 'year']);
+    const after = run(s, [saved(s, draft)!]);
+    expect(after.collections.studies.settings.cardFields).toEqual(['client', 'done', 'year']);
+    const again = schemaDraftOf(after.collections.studies);
+    expect(saved(after, again)).toBeNull();
+    // Turned off, the cards go back to choosing for themselves.
+    expect(saved(after, { ...again, ...draftChooseCards(again, false) })).toEqual({ type: 'collection.update', collectionId: 'studies', cardFields: null });
+  });
+
+  it('frees the place of a field that is removed or no longer a fact, and sends no choice for articles or an untouched one', () => {
+    const start = studies();
+    const s = run(start, [{ type: 'collection.update', collectionId: 'studies', cardFields: ['client', 'credits', 'done'] }]);
+    const draft = schemaDraftOf(s.collections.studies);
+    const lines = { ...draft, fields: draft.fields.map((f) => (f.name === 'client' ? { ...f, schema: { ...f.schema, multiline: true } as typeof f.schema } : f)).filter((f) => f.name !== 'credits') };
+    expect(draftCardFields(lines)).toEqual(['done']);
+    expect(saved(s, lines)!.cardFields).toEqual(['done']);
+    const more = { ...lines, ...draftCardChoice(lines, 'part', true) };
+    expect(draftCardFields(more)).toEqual(['done', 'part']);
+    expect(saved(s, { ...draft, name: 'Work' })).toEqual({ type: 'collection.update', collectionId: 'studies', name: 'Work' });
+    expect(saved(s, { ...draft, kind: 'editorial' })).toEqual({ type: 'collection.update', collectionId: 'studies', kind: 'editorial' });
+    expect(Object.hasOwn(run(s, [saved(s, { ...draft, kind: 'editorial' })!]).collections.studies.settings, 'cardFields')).toBe(false);
   });
 });
 

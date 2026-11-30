@@ -248,9 +248,16 @@ export function isFactField(f: CollectionFieldSchema | undefined): boolean {
   return f.type === 'number' || f.type === 'enum' || f.type === 'date' || f.type === 'reference';
 }
 
+/** Those of `names` that are facts a card can show, in the order the collection's fields are in. */
+export function chosenCardFields(fields: Record<string, CollectionFieldSchema> | undefined, names: unknown): string[] {
+  const wanted = new Set<unknown>(Array.isArray(names) ? names : []);
+  return Object.entries(fields ?? {}).flatMap(([name, f]) => (wanted.has(name) && isFactField(f) ? [name] : []));
+}
+
 /**
  * The facts a record's card on its collection's index shows (#1857): the first few of the collection's facts, in
- * its order, that the record holds, each as its page shows it (a choice by its label, a number as the site's language
+ * its order, that the record holds, or of those the collection chose for its cards (`cardFields`, #2165), where one
+ * the record lacks is not made up for by another; each as its page shows it (a choice by its label, a number as the site's language
  * writes it, a date in words). A fact its page leaves out (no value, or a number left at its default of zero) is left
  * out here too; a zero the record gives is shown (#2227). None for an article, whose card shows its date and author
  * instead.
@@ -259,9 +266,11 @@ export function recordFacts(state: ProjectState, collection: Collection, entry: 
   if (collectionKind(collection.settings) !== 'structured') return [];
   const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };
   const out: RecordFact[] = [];
-  for (const [name, f] of Object.entries(collection.settings.fields ?? {})) {
+  const { cardFields, fields } = collection.settings;
+  const chosen = cardFields === undefined ? undefined : new Set(chosenCardFields(fields, cardFields));
+  for (const [name, f] of Object.entries(fields ?? {})) {
     if (out.length >= max) break;
-    if (!isFactField(f) || !entryFieldPresent(ctx, `field.${name}`, entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
+    if ((chosen && !chosen.has(name)) || !isFactField(f) || !entryFieldPresent(ctx, `field.${name}`, entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
     const shown = entryFieldValue(ctx, `field.${name}`);
     const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').trim();
     if (!value) continue;
