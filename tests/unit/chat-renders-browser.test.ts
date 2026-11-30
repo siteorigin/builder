@@ -97,9 +97,9 @@ const ENTRY = [
   '  }),',
   // The live turn's end as main sends it (#1998): its status first, then the turn with its result.
   "  ended: (status) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode: 'ask' })),",
-  "  result: (result) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: { provider: 'local', id: 'test-model', label: 'Test model' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
+  "  result: (result) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
   // The live turn names the model it went to, as main sends it once the model is set up.
-  "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model' } } })),",
+  "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
   "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
   "  queued: () => useStore.getState().chatQueue.c_r ?? null,",
   "  queueAll: () => useStore.getState().chatQueue,",
@@ -591,7 +591,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.result({})');
       await expect.poll(sends).toHaveLength(1);
       const [text, ctx, conversationId, recipient] = (await sends())[0] as [string, { mode?: string; pageTitle: string }, string, unknown];
-      expect([text, ctx.mode, ctx.pageTitle, conversationId, recipient]).toEqual(['Now the footer', 'ask', 'Home', 'c_r', { provider: 'local', model: 'test-model' }]);
+      expect([text, ctx.mode, ctx.pageTitle, conversationId, recipient]).toEqual(['Now the footer', 'ask', 'Home', 'c_r', { provider: 'local', model: 'test-model', localServer: 'http://127.0.0.1:9/v1' }]);
       await card().waitFor({ state: 'detached' });
       expect(await page.evaluate('so.queued()')).toBeNull();
       // Sent once, whatever renders after it.

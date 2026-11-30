@@ -244,7 +244,7 @@ export interface OrchestratorDeps {
    * says where an error that stops the request before it starts is fixed. `auto`: Settings named no local model, so
    * `model` is the one the server offered first.
    */
-  adapter(signal?: AbortSignal): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean } | { error: string; repair?: 'settings' | 'key' }>;
+  adapter(signal?: AbortSignal): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
   emit(e: AiEvent): void;
   compileAll(): Promise<Diagnostic[]>;
   /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
@@ -2208,16 +2208,19 @@ export class Orchestrator {
     const label = modelInfo(ad.provider, ad.model).label;
     // The message goes only where the composer said it would. Settings may have changed since, or the local server
     // may offer another model first now: then nothing is sent, and the composer shows where the next one goes.
+    // A local server counts as part of the recipient: two servers can offer the same model ID, and one may be on
+    // another machine.
     const intended = run.recipient;
-    if (intended && (intended.provider !== ad.provider || (intended.model !== null && intended.model !== ad.model))) {
-      const meant = turnModelText({ provider: intended.provider, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label });
-      const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${turnModelText({ provider: ad.provider, label })}. Check where your next message goes, then send it again.`;
+    const server = ad.provider === 'local' ? (ad.localServer ?? null) : null;
+    if (intended && (intended.provider !== ad.provider || (intended.model !== null && intended.model !== ad.model) || (intended.provider === 'local' && (intended.localServer ?? null) !== server))) {
+      const meant = turnModelText({ provider: intended.provider, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label, localServer: intended.localServer });
+      const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${turnModelText({ provider: ad.provider, label, localServer: server })}. Check where your next message goes, then send it again.`;
       await finish('failed', why, { error: 'recipient changed' });
       return;
     }
     // The turn names the model it goes to, fixed now: Settings may choose another model for the next message while
     // this one runs, and the transcript keeps saying which model each turn was for.
-    msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}) };
+    msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}), ...(server ? { localServer: server } : {}) };
     this.emitMessage(msg, runId);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;

@@ -1,6 +1,6 @@
 import type { AppSettings, ProviderId, ProviderStatus, SettingsPatch } from '@shared/api';
 import { localServerKey } from '@shared/local';
-import { PROVIDER_LABELS } from '@shared/turn-model';
+import { providerLabel, remoteServerHost } from '@shared/turn-model';
 
 /** What the composer's model menu knows about the local server's models: still being asked, or its answer. */
 export type LocalListing = { state: 'loading' } | { state: 'listed'; ok: boolean; models: string[]; server?: string };
@@ -27,12 +27,13 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
   const rows: ModelPickerRow[] = [];
   // A list from a server other than the saved one (the address changed since it was asked) is not offered: a model
   // chosen from it would be kept for that other server, and the next message would not go to it.
-  const saved = ai.local ? localServerKey(ai.local.baseURL) : null;
-  const local: LocalListing = listing.state === 'listed' && listing.server && saved && localServerKey(listing.server) !== saved ? { state: 'loading' } : listing;
+  const savedServer = ai.local ? localServerKey(ai.local.baseURL) : null;
+  const local: LocalListing = listing.state === 'listed' && listing.server && savedServer && localServerKey(listing.server) !== savedServer ? { state: 'loading' } : listing;
   for (const id of ORDER) {
     const status = providers.find((p) => p.id === id);
     if (!status) continue;
-    const label = status.label || PROVIDER_LABELS[id];
+    // A local provider whose server is on another machine is named as that server, not as a local model.
+    const label = id === 'local' && remoteServerHost(savedServer) ? providerLabel(id, savedServer) : status.label || providerLabel(id);
     rows.push({ kind: 'heading', provider: id, label });
     const active = ai.provider === id;
     if (id !== 'local') {
@@ -51,7 +52,8 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
       continue;
     }
     if (local.state === 'loading') {
-      rows.push({ kind: 'info', provider: id, label: 'Asking your local server for its models…' });
+      const host = remoteServerHost(savedServer);
+      rows.push({ kind: 'info', provider: id, label: host ? `Asking the server at ${host} for its models…` : 'Asking your local server for its models…' });
       continue;
     }
     // Missing a server, not a key: one that does not answer, or answers with no models, is set up in Settings.

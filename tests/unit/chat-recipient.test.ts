@@ -234,3 +234,63 @@ describe('where a turn says its model under it', () => {
     expect(modelLines(msgs, null)).toEqual(new Set([ids[1]]));
   });
 });
+
+describe('a local provider whose server is on another machine (#2251)', () => {
+  const LOOPBACK = 'http://127.0.0.1:8080/v1';
+  const REMOTE = 'http://10.0.0.5:8080/v1';
+  const OTHER_REMOTE = 'http://10.0.0.6:8080/v1';
+  const onHere: TurnModel = { provider: 'local', id: 'qwen2.5-3b-local', label: 'qwen2.5-3b-local', localServer: LOOPBACK };
+  const onRemote: TurnModel = { ...onHere, localServer: REMOTE };
+  const to = (server: string, id = 'qwen2.5-3b-local') => nextRecipient(local, models({ local: id }), null, server)!;
+
+  it('is named as a remote server, not as a local model', () => {
+    expect(to(REMOTE)).toEqual({ provider: 'local', id: 'qwen2.5-3b-local', label: 'qwen2.5-3b-local', localServer: REMOTE });
+    expect(recipientText(to(REMOTE))).toBe('Remote server (10.0.0.5:8080) · qwen2.5-3b-local');
+    expect(recipientText(to(LOOPBACK))).toBe('Local model · qwen2.5-3b-local');
+    expect(recipientText(nextRecipient(local, models({ local: '' }), null, REMOTE)!)).toBe("Remote server (10.0.0.5:8080) · server's model");
+    // A hosted provider never carries a server.
+    expect(nextRecipient(openai, models({}), null, REMOTE)).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' });
+  });
+
+  it('is another recipient than a server on this computer offering the same model ID', () => {
+    expect(sameRecipient(onHere, to(LOOPBACK))).toBe(true);
+    expect(sameRecipient(onHere, to(REMOTE))).toBe(false);
+    expect(sameRecipient(onRemote, to(OTHER_REMOTE))).toBe(false);
+    expect(sameRecipient({ ...onHere, auto: true }, nextRecipient(local, models({ local: '' }), null, REMOTE)!)).toBe(false);
+  });
+
+  it('warns that the messages leave this computer when the conversation was with a server on it', () => {
+    const notice = switchNotice([...exchange(onHere)], to(REMOTE));
+    expect(notice).toMatchObject({ earlier: [onHere], unknown: false, leavesComputer: true });
+    expect(switchNoticeText(notice!)).toBe('Your next message goes to Remote server (10.0.0.5:8080) · qwen2.5-3b-local with recent messages from your conversation with Local model · qwen2.5-3b-local. Those messages leave this computer.');
+    // The server picking its own model on the remote machine warns the same.
+    expect(switchNotice([...exchange({ ...onHere, auto: true })], nextRecipient(local, models({ local: '' }), null, REMOTE))?.leavesComputer).toBe(true);
+    // Turns that name no model may have stayed here.
+    expect(switchNotice([...exchange()], to(REMOTE))).toMatchObject({ unknown: true, leavesComputer: true });
+  });
+
+  it('keeps the warning when a loopback turn sits behind turns on another remote server with the same model', () => {
+    const notice = switchNotice([...exchange(onHere), ...exchange(onRemote)], to(OTHER_REMOTE));
+    expect(notice).toMatchObject({ earlier: [onRemote, onHere], leavesComputer: true });
+  });
+
+  it('says the conversation moves, without the warning, between servers off this computer', () => {
+    expect(switchNotice([...exchange(onRemote)], to(OTHER_REMOTE))).toMatchObject({ earlier: [onRemote], leavesComputer: false });
+    expect(switchNotice([...exchange(SOL)], to(REMOTE))).toMatchObject({ earlier: [SOL], leavesComputer: false });
+    expect(switchNotice([...exchange(onRemote)], to(LOOPBACK))).toMatchObject({ earlier: [onRemote], leavesComputer: false });
+    // The remote server has seen the conversation already: nothing to say.
+    expect(switchNotice([...exchange(onHere), ...exchange(onRemote)], to(REMOTE))).toBeNull();
+  });
+
+  it('is not silenced by a live-session guest turn on the next server, whose request heard none of the conversation', () => {
+    const notice = switchNotice([...exchange(onHere), ...exchange(onRemote, { guest: { name: 'Sam', id: 'grant_1' } })], to(REMOTE));
+    expect(notice).toMatchObject({ earlier: [onHere], leavesComputer: true });
+  });
+
+  it('says the move under the turn that went to another server', () => {
+    const [, first] = exchange(onHere);
+    const [, second] = exchange(onRemote);
+    expect([...modelLines([first, second], to(REMOTE))]).toEqual([first.id, second.id]);
+    expect([...modelLines([first, second], to(LOOPBACK))]).toEqual([second.id]);
+  });
+});

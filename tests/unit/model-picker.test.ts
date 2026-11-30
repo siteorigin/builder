@@ -85,6 +85,18 @@ describe('the composer’s model menu (#954)', () => {
   });
 });
 
+describe('a local server on another machine in the model menu (#2251)', () => {
+  it('is named as that remote server, while it is asked and once it lists its models', () => {
+    const remote = { ...ai('local'), local: { baseURL: 'http://10.0.0.5:8080/v1' } };
+    expect(shape(modelPickerRows([status('local', true)], remote, { state: 'loading' }))).toEqual(['# Remote server (10.0.0.5:8080)', 'local (Asking the server at 10.0.0.5:8080 for its models…)']);
+    const listed = modelPickerRows([status('local', true)], remote, { state: 'listed', ok: true, models: ['llama-3.3-70b-cloud'], server: 'http://10.0.0.5:8080/v1' });
+    expect(shape(listed)).toEqual(['# Remote server (10.0.0.5:8080)', '✓ local:auto Automatic', '  local:llama-3.3-70b-cloud llama-3.3-70b-cloud']);
+    expect(shape(modelPickerRows([status('local', false)], remote, { state: 'loading' }))).toEqual(['# Remote server (10.0.0.5:8080)', 'local [Set up]']);
+    // A server on this computer keeps its name.
+    expect(shape(modelPickerRows([status('local', true)], { ...ai('local'), local: { baseURL: 'http://127.0.0.1:8080/v1' } }, { state: 'loading' }))).toEqual(['# Local model', 'local (Asking your local server for its models…)']);
+  });
+});
+
 describe('the provider a setup in Settings switches Chat to (#1855)', () => {
   it('switches only away from a provider in use that is not set up, and only to one that is', () => {
     expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], 'openai', 'anthropic')).toBe('anthropic');

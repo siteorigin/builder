@@ -1,4 +1,5 @@
 import type { ProviderId } from './api';
+import { checkLocalBaseURL, localServerKey } from './local';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -12,6 +13,8 @@ export interface TurnModel {
   label: string;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
+  /** Local only: the server the request went to, as `localServerKey` gives it. It says whether that is this computer. */
+  localServer?: string;
   /**
    * The turn ended before the model answered (stopped while it waited, refused, never delivered): it was for this
    * model, which may not have its messages. Absent while the turn runs and once the model has answered.
@@ -27,6 +30,8 @@ export interface TurnModel {
 export interface Recipient {
   provider: ProviderId;
   model: string | null;
+  /** Local only: the server the composer named (`localServerKey`), so a message is never sent to another one. */
+  localServer?: string | null;
 }
 
 /** A recipient from the renderer, or null when it cannot be read. */
@@ -35,7 +40,32 @@ export function readRecipient(raw: unknown): Recipient | null {
   const r = raw as Partial<Record<keyof Recipient, unknown>>;
   if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider)) return null;
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
-  return { provider: r.provider as ProviderId, model: r.model };
+  if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
+  if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
+  return { provider: 'local', model: r.model, localServer: readLocalServer(r.localServer) };
+}
+
+/** A server address as `localServerKey` gives it, or null for anything else. */
+function readLocalServer(raw: unknown): string | null {
+  return typeof raw === 'string' && localServerKey(raw) === raw ? raw : null;
+}
+
+/** The host (and port) of a local provider's server when it is on another machine, or null when it is this computer. */
+export function remoteServerHost(localServer: string | null | undefined): string | null {
+  if (!localServer) return null;
+  const check = checkLocalBaseURL(localServer, true);
+  return check.ok && check.remote ? new URL(check.url).host : null;
+}
+
+/** Whether a message to this recipient leaves this computer: a hosted provider, or a local provider's remote server. */
+export function leavesComputer(r: { provider: ProviderId; localServer?: string | null }): boolean {
+  return r.provider !== 'local' || remoteServerHost(r.localServer) !== null;
+}
+
+/** The provider's name, with a local provider's server on another machine named as such: "Remote server (10.0.0.5:8080)". */
+export function providerLabel(provider: ProviderId, localServer?: string | null): string {
+  const host = provider === 'local' ? remoteServerHost(localServer) : null;
+  return host ? `Remote server (${host})` : PROVIDER_LABELS[provider];
 }
 
 export const PROVIDER_LABELS: Record<ProviderId, string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' };
@@ -58,10 +88,11 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   if (typeof m.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, m.provider)) return null;
   if (typeof m.id !== 'string' || !m.id.trim()) return null;
   const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.id;
-  return { provider: m.provider as ProviderId, id: m.id, label, ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}), ...(m.unanswered === true ? { unanswered: true as const } : {}) };
+  const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
+  return { provider: m.provider as ProviderId, id: m.id, label, ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}), ...(localServer ? { localServer } : {}), ...(m.unanswered === true ? { unanswered: true as const } : {}) };
 }
 
-/** "Local model · studio-a": the provider, then the model. */
-export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'>): string {
-  return `${PROVIDER_LABELS[t.provider]} · ${t.label}`;
+/** "Local model · studio-a" or "Remote server (10.0.0.5:8080) · studio-a": where the request went, then the model. */
+export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
+  return `${providerLabel(t.provider, t.localServer)} · ${t.label}`;
 }
