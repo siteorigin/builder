@@ -8,6 +8,7 @@
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +59,8 @@ const { HostingError } = await import('../../src/main/hosting/provider');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
+const { writeDeployBinding } = await import('../../src/main/hosting/binding');
+const { secretInFile } = await import('../../src/main/hosting/publish');
 type HostingProviderAdapter = import('../../src/main/hosting/provider').HostingProviderAdapter;
 type DeployRequest = import('../../src/main/hosting/provider').DeployRequest;
 type HostingProgress = import('@shared/hosting').HostingProgress;
@@ -159,6 +162,12 @@ async function open(dir: string, host = fakeHost()) {
   return { c, dir, host, progress, sent };
 }
 
+/** Publish to the target the project has now, as the editor confirms it (a made-up binding when it has none). */
+async function publish(c: InstanceType<typeof Controller>, id: string) {
+  const now = await c.hostingBinding();
+  return c.hostingPublish({ bindingId: (now.ok && now.binding?.id) || `hb_${'0'.repeat(24)}`, id });
+}
+
 /** Connected to the fake host, with a site made and chosen as the project's target. */
 async function bound(opts: { node?: boolean } = {}) {
   const at = await site(opts);
@@ -219,7 +228,7 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
     const kept = JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
     expect(kept).toMatchObject({ ...binding, owner: { projectId: c.snapshot()!.state.manifest.projectId } });
-    const published = await c.hostingPublish('p1');
+    const published = await publish(c, 'p1');
     if (!published.ok) throw new Error(published.message);
     // Renamed at the host: the same binding, its receipt kept.
     const renamed = await c.hostingSetBinding({ provider: 'netlify', accountId: 'team_books', siteId: 'site-1', siteName: 'bookshop-2026' });
@@ -239,7 +248,7 @@ describe('publishing straight to a host', () => {
   it('builds and checks the website, hands every file over with its digests, says each stage, and keeps the receipt', async () => {
     const { c, dir, host, progress, sent, binding } = await bound();
     const revision = c.snapshot()!.revision;
-    const r = await c.hostingPublish('run-1');
+    const r = await publish(c, 'run-1');
     if (!r.ok) throw new Error(r.message);
     expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', publishedAt: expect.any(String) } });
 
@@ -275,7 +284,11 @@ describe('publishing straight to a host', () => {
 
   it('never carries the target or the token into a duplicate, an editable ZIP file, or a copy of the folder made elsewhere', async () => {
     const { c, dir } = await bound();
-    expect((await c.hostingPublish('p1')).ok).toBe(true);
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    // A copy of the credential file put in the project by mistake is private wherever it is, as the app's others are.
+    mkdirSync(join(dir, 'src/lib/keys'), { recursive: true });
+    writeFileSync(join(dir, 'static/hosting-credentials.json'), JSON.stringify({ netlify: { token: TOKEN } }));
+    writeFileSync(join(dir, 'src/lib/keys/hosting-credentials (1).json'), JSON.stringify({ netlify: { token: TOKEN } }));
     const dup = await c.duplicate({ name: 'Bookshop copy', parentDir: temp('dupes'), opening: c.snapshot()!.workspaceKey });
     if (!dup.ok) throw new Error(dup.message);
     expect(existsSync(join(dup.dir, DEPLOY_STATE_FILE))).toBe(false);
@@ -298,24 +311,24 @@ describe('publishing straight to a host', () => {
     const other = await open(copy);
     expect(existsSync(join(copy, DEPLOY_STATE_FILE))).toBe(true);
     expect(await other.c.hostingBinding()).toEqual({ ok: true, binding: null });
-    expect(await other.c.hostingPublish('p2')).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await publish(other.c, 'p2')).toMatchObject({ ok: false, code: 'not-bound' });
     expect(other.host.deploys).toEqual([]);
   });
 
   it('refuses a Node.js server, and a project with no target, no token or no adapter, before anything is built', async () => {
     const node = await bound({ node: true });
-    expect(await node.c.hostingPublish('p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('Node.js server'), warnings: [] });
+    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('Node.js server'), warnings: [] });
     expect(env.builds).toBe(0);
     await node.c.close();
 
     const { c } = await site();
-    expect(await c.hostingPublish('p')).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.hostingSetBinding({ provider: 'netlify', accountId: 'team_books', siteId: 'site-1', siteName: 'bookshop' })).toMatchObject({ ok: true });
     // The token is the user's, for every project: forgotten, none publishes.
     expect(await c.hostingDisconnect('netlify')).toMatchObject({ ok: true });
-    expect(await c.hostingPublish('p')).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'not-connected' });
     c.hostingProviders = {};
-    expect(await c.hostingPublish('p')).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'unavailable' });
     expect(env.builds).toBe(0);
   });
 
@@ -323,7 +336,7 @@ describe('publishing straight to a host', () => {
     const { c, dir, host, binding } = await bound();
     mkdirSync(join(dir, 'static'), { recursive: true });
     writeFileSync(join(dir, 'static/deploy-notes.txt'), `netlify token ${TOKEN}\n`);
-    const r = await c.hostingPublish('p');
+    const r = await publish(c, 'p');
     expect(r).toMatchObject({ ok: false, code: 'secret', message: 'deploy-notes.txt holds one of your secrets. Take it out, then publish again.' });
     expect(JSON.stringify(r)).not.toContain(TOKEN);
     expect(host.deploys).toEqual([]);
@@ -335,7 +348,7 @@ describe('publishing straight to a host', () => {
     host.duringUpload = async () => {
       throw new HostingError('not-found', `The site site-1 is gone (token ${TOKEN}).`);
     };
-    const r = await c.hostingPublish('p');
+    const r = await publish(c, 'p');
     expect(r).toMatchObject({ ok: false, code: 'not-found', message: expect.stringContaining('The site site-1 is gone') });
     expect(JSON.stringify(r)).not.toContain(TOKEN);
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
@@ -351,9 +364,9 @@ describe('publishing straight to a host', () => {
       reached();
       await new Promise<void>((r) => (signal?.aborted ? r() : signal?.addEventListener('abort', () => r(), { once: true })));
     };
-    const run = c.hostingPublish('p1');
+    const run = publish(c, 'p1');
     await building;
-    expect(await c.hostingPublish('p2')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'busy' });
     expect(await c.hostingDisconnect('netlify')).toMatchObject({ ok: false, code: 'busy' });
     expect(c.hostingCancel('other')).toBe('not-found');
     expect(c.hostingCancel('p1')).toBe('requested');
@@ -369,19 +382,19 @@ describe('publishing straight to a host', () => {
     host.duringUpload = async () => {
       expect(c.hostingCancel('p1')).toBe('requested');
     };
-    expect(await c.hostingPublish('p1')).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'cancelled' });
     host.duringUpload = async (request) => {
       c.hostingCancel('p2');
       expect(request.signal.aborted).toBe(true);
       throw new Error('socket hang up');
     };
-    expect(await c.hostingPublish('p2')).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may or may not have the new version') });
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may or may not have the new version') });
     expect(host.deploys).toEqual([]);
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
   });
 
   it('records a deployment the provider confirmed after the author asked to call it off', async () => {
-    const { c, host } = await bound();
+    const { c, host, progress } = await bound();
     const adapter = host.adapter;
     c.hostingProviders = {
       netlify: {
@@ -393,8 +406,79 @@ describe('publishing straight to a host', () => {
         }
       }
     };
-    const r = await c.hostingPublish('p1');
+    const r = await publish(c, 'p1');
     expect(r).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { deployId: 'dpl_1' } } });
+    // Called off, it says nothing more of the upload; confirmed, it says it is being recorded.
+    expect(progress.filter((p) => p.stage === 'upload').map((p) => p.done)).toEqual([0]);
+    expect(progress.at(-1)).toEqual({ id: 'p1', stage: 'finalize' });
+  });
+
+  it('publishes only to the target the author confirmed, and refuses a request it cannot read', async () => {
+    const { c, host, binding } = await bound();
+    for (const request of [null, {}, { bindingId: 'site-1' }, { bindingId: binding.id, id: '' }, { bindingId: binding.id, id: 'x'.repeat(65) }, { bindingId: binding.id, id: 7 }, { bindingId: binding.id, published: 'home' }])
+      expect(await c.hostingPublish(request), JSON.stringify(request)).toMatchObject({ ok: false, code: 'invalid' });
+    // Confirmed for the site chosen before: the project now publishes elsewhere, so nothing is built or sent.
+    const other = await c.hostingSetBinding({ provider: 'netlify', accountId: 'team_books', siteId: 'site-9', siteName: 'other' });
+    expect(other.ok).toBe(true);
+    expect(await c.hostingPublish({ bindingId: binding.id, id: 'p1' })).toMatchObject({ ok: false, code: 'not-bound', message: expect.stringContaining('has changed') });
+    expect(env.builds).toBe(0);
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('uploads nothing when the target changes while the website is built, and keeps no receipt on a target replaced during the upload', async () => {
+    const { c, dir, host, binding } = await bound();
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    // While it builds, the target can be changed only by hand: the app refuses, and the publish sees the file changed.
+    env.duringBuild = async () => {
+      expect(await c.hostingSetBinding({ provider: 'netlify', accountId: 'team_books', siteId: 'site-9', siteName: 'other' })).toMatchObject({ ok: false, code: 'busy' });
+      expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: false, code: 'busy' });
+      // The same binding ID, with another site: not the target the publish was started for.
+      await writeDeployBinding(dir, owner, { ...binding, siteId: 'site-9' });
+    };
+    expect(await c.hostingPublish({ bindingId: binding.id, id: 'p1' })).toMatchObject({ ok: false, code: 'not-bound', message: expect.stringContaining('nothing was uploaded') });
+    expect(host.deploys).toEqual([]);
+
+    env.duringBuild = null;
+    await writeDeployBinding(dir, owner, binding);
+    const replaced = { ...binding, id: `hb_${'1'.repeat(24)}`, siteId: 'site-9' };
+    host.duringUpload = async () => writeDeployBinding(dir, owner, replaced);
+    const r = await c.hostingPublish({ bindingId: binding.id, id: 'p2' });
+    expect(r).toMatchObject({ ok: true, receiptSaved: false, receipt: { deployId: 'dpl_1' } });
+    expect((r as { warnings: string[] }).warnings).toContain('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: replaced });
+  });
+
+  it('refuses the token in a binary file, a UTF-16 file and a precompressed one', async () => {
+    for (const [name, bytes] of [
+      ['static/logo.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(TOKEN), Buffer.from([0, 0])])],
+      ['static/notes-utf16.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`token ${TOKEN}`, 'utf16le')])],
+      ['static/app.js.gz', gzipSync(Buffer.from(`const t = "${TOKEN}";`))]
+    ] as const) {
+      const { c, dir, host } = await bound();
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), bytes);
+      const r = await publish(c, 'p');
+      expect(r, name).toMatchObject({ ok: false, code: 'secret', message: `${name.slice('static/'.length)} holds one of your secrets. Take it out, then publish again.` });
+      expect(host.deploys).toEqual([]);
+      await c.close();
+    }
+  });
+
+  it('says which pages the browser check could not open before the website went live', async () => {
+    const { c } = await bound();
+    c.pageCheck = async (url) => (url.includes('/about/') ? { status: 'unchecked', detail: 'It did not start in time.' } : { status: 'working' });
+    const r = await publish(c, 'p');
+    expect(r).toMatchObject({ ok: true, browserCheck: { unchecked: [expect.objectContaining({ route: '/about/', detail: 'it did not start in time' })] } });
+  });
+});
+
+describe('searching a file of the website for secrets', () => {
+  it('reads HTML’s character references, and leaves a file without any secret alone', () => {
+    const secret = 'pa&ss<word>1234';
+    expect(secretInFile('index.html', Buffer.from('<p>pa&amp;ss&lt;word&gt;1234</p>'), [secret])).toBe('index.html holds one of your secrets. Take it out, then publish again.');
+    expect(secretInFile('index.html', Buffer.from('<p>nothing here</p>'), [secret])).toBeNull();
+    expect(secretInFile('broken.js.gz', Buffer.from('not gzip'), [secret])).toMatch(/could not be unpacked/);
+    expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
   });
 });

@@ -1102,7 +1102,7 @@ function registerIpc() {
   handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown) => controller.hostingCreateSite(provider, accountId, name));
   handle('project:hostingBinding', () => controller.hostingBinding());
   handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
-  handle('project:hostingPublish', (id?: unknown, published?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(id, published)));
+  handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));

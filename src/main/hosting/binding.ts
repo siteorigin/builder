@@ -38,12 +38,15 @@ export class DeployBindingError extends Error {}
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isTime = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
 
-/** A public HTTPS address with nothing signed into it: what a deployment is served at. */
+/**
+ * A public HTTPS address with nothing signed into it: what a deployment is served at. No query or fragment either,
+ * where a provider's signed preview address carries its signature.
+ */
 export function publicHttpsUrl(v: unknown): v is string {
   if (typeof v !== 'string' || v.length > 2048) return false;
   try {
     const u = new URL(v);
-    return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname && u.href === v;
+    return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname && !u.search && !u.hash && u.href === v;
   } catch {
     return false;
   }

@@ -11,6 +11,8 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { decodeEntities } from '@shared/html-entities';
 import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
 import { HOSTING_OUTCOME_UNKNOWN, HOSTING_CANCELLED, type HostingFailure, type HostingStage } from '@shared/hosting';
 import type { ExportStage } from '@shared/api';
@@ -90,13 +92,44 @@ export async function deployManifest(root: string, opts: { signal?: AbortSignal;
   return files;
 }
 
-/** Why a file of the website cannot be published, when it holds one of `values`: in its name, its text, or its bytes. */
+/** The most a compressed file of the website is read to once unpacked, to be searched. */
+const MAX_UNPACKED = 64 * 1024 * 1024;
+
+/** The text in `bytes`, as UTF-8 or as UTF-16 with its byte order mark; null for a file that is not text. */
+function textOf(bytes: Buffer): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, 2 + ((bytes.length - 2) & ~1))).swap16().toString('utf16le');
+  return bytes.subarray(0, 8000).includes(0) ? null : bytes.toString('utf8');
+}
+
+/** What a precompressed file of the website (`.gz`, `.br`, as SvelteKit's precompress writes them) holds; null when it cannot be unpacked. */
+function unpacked(path: string, bytes: Buffer): Buffer | null {
+  try {
+    if (/\.gz$/i.test(path)) return gunzipSync(bytes, { maxOutputLength: MAX_UNPACKED });
+    if (/\.br$/i.test(path)) return brotliDecompressSync(bytes, { maxOutputLength: MAX_UNPACKED });
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Why a file of the website cannot be published, when it holds one of `values`: in its name, its text (UTF-8 or
+ * UTF-16, and with HTML's character references read), its raw bytes, or what it unpacks to when it is precompressed.
+ */
 export function secretInFile(path: string, bytes: Buffer, values: readonly string[]): string | null {
   if (!values.length) return null;
   if (holdsSecret(path, values)) return 'A file of the website is named with one of your secrets. Rename it, then publish again.';
-  const isText = !bytes.subarray(0, 8000).includes(0);
-  if ((isText && holdsSecretValue(bytes.toString('utf8'), values)) || values.some((v) => bytes.includes(v))) return `${path} holds one of your secrets. Take it out, then publish again.`;
-  return null;
+  const held = `${path} holds one of your secrets. Take it out, then publish again.`;
+  const holds = (b: Buffer): boolean => {
+    if (values.some((v) => b.includes(v))) return true;
+    const text = textOf(b);
+    return text !== null && (holdsSecretValue(text, values) || (text.includes('&') && holdsSecretValue(decodeEntities(text), values)));
+  };
+  if (holds(bytes)) return held;
+  const inner = unpacked(path, bytes);
+  if (inner === null && /\.(gz|br)$/i.test(path)) return `${path} could not be unpacked to be searched for your secrets. Remove it, then publish again.`;
+  return inner && holds(inner) ? held : null;
 }
 
 export interface DeployBuiltOptions {
@@ -116,7 +149,8 @@ export interface DeployBuiltOptions {
 
 /**
  * List, search and upload the website built in `opts.root`, and wait until the provider confirms the deployment.
- * Never throws: whatever stops it is a failure the author is told, with no secret in it.
+ * Never throws: whatever stops it is a failure the author is told, with no secret in it. The `finalize` stage is the
+ * caller's to say, as it records what the provider confirmed.
  */
 export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | HostingFailure> {
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
@@ -153,13 +187,11 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
       if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
       return { ok: false, code: e.code, message: redact(e.message) };
     }
-    // Called off, the provider may have taken the deployment already: nothing says it did not.
-    if (opts.signal.aborted) return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
-    return { ok: false, code: 'failed', message: redact(`The host did not take the website: ${e instanceof Error ? e.message : String(e)}`) };
+    // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
+    return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
   }
   // What is kept and shown of the deployment is a public address and the provider's name for it, and never a secret.
   if (!outcome || !publicHttpsUrl(outcome.url) || !opaqueOk(outcome.deployId) || holdsSecretValue(`${outcome.url}\n${outcome.deployId}`, values))
     return { ok: false, code: 'failed', message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
-  opts.stage('finalize');
   return { ok: true, outcome: { url: outcome.url, deployId: outcome.deployId }, files: files.length };
 }

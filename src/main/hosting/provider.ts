@@ -5,6 +5,8 @@
  *
  * A token is handed to an adapter call by call, from the user's credential file, and never kept by it. An adapter
  * says what went wrong by throwing a HostingError; its message is shown to the author, so it never carries the token.
+ * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
+ * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
 import type { HostingAccount, HostingErrorCode, HostingProviderId, HostingSite } from '@shared/hosting';
 
@@ -27,7 +29,8 @@ export interface DeployRequest {
   /**
    * Called off by the author or the project closing. An adapter stops as soon as it can and throws HostingError
    * `cancelled` when nothing it sent can go live, or `outcome-unknown` when the provider may already have accepted the
-   * deployment. A deployment the provider confirmed is returned whatever the signal says.
+   * deployment. A deployment the provider confirmed is returned whatever the signal says. Either way it settles only
+   * once none of its requests or file reads is still under way: the files are removed as soon as it settles.
    */
   signal: AbortSignal;
   /** How many of the files the provider now has. */

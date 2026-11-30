@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult,
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingProgress, HostingProviderId, HostingPublishResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget } from './hosting';
+import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget } from './hosting';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -2252,11 +2252,11 @@ export interface BuilderApi {
     /** Choose the site the open project publishes to, or none (null). */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
     /**
-     * Publish the open project's static website straight to its target: built and checked as exportStatic builds it,
-     * uploaded, and recorded once the provider confirms it. With `id`, its stages are sent as `hosting:progress` events
-     * carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
+     * Publish the open project's static website straight to the target the author confirmed (`bindingId`): built and
+     * checked as exportStatic builds it, uploaded, and recorded once the provider confirms it. With `id`, its stages are
+     * sent as `hosting:progress` events carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
      */
-    hostingPublish(id?: string, published?: string[]): Promise<HostingPublishResult>;
+    hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
     /** The project's review editions (#1133), newest first. */

@@ -3,7 +3,7 @@
  * a connection, a project's deployment target, and a publish run's stages and results. A provider's API token is the
  * main process's alone (main/hosting/credentials.ts): the editor sends one only to connect, and is never sent one back.
  */
-import type { ExportNote } from './api';
+import type { ExportBrowserCheck, ExportNote } from './api';
 
 /** The hosting providers a static website can be published to directly. */
 export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare';
@@ -133,8 +133,20 @@ export type HostingPublishResult =
       receiptSaved: boolean;
       warnings: string[];
       notes: ExportNote[];
+      /** Pages the browser check could not open before the website went live (ExportResult.browserCheck). */
+      browserCheck?: ExportBrowserCheck;
+      /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
+      laterEdits?: true;
     }
   | (HostingFailure & { warnings: string[]; details?: string });
+
+/** What a publish asks for: the target the author confirmed (its binding's ID), and as exportStatic's, `id` and `published`. */
+export interface HostingPublishRequest {
+  bindingId: string;
+  /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
+  id?: string;
+  published?: string[];
+}
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */
 export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';
