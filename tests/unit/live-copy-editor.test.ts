@@ -17,7 +17,7 @@ import { copyBatchProblem, copyEditablePropsOf, copyEditableText } from '../../s
 import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
-import { shippedHashes } from '@engine/shipped-copy';
+import { SHIPPED_COPY, shippedHashes } from '@engine/shipped-copy';
 import { definitionHash } from '@shared/migrations';
 import { normalizePropSchema } from '@engine/schema';
 import { FOUNDATION_AUTHOR, ROOT, restorePacks } from './fixtures/packs';
@@ -288,8 +288,8 @@ describe('what a copy editor may change', () => {
 
   /** Each bundled theme's two heroes, with their copy (src/engine/shipped-copy.ts), and the lookup the copy editor reads for it. */
   const HEROES = [
-    ['hero.split', ['eyebrow', 'heading', 'lead', 'image']],
-    ['hero.centered', ['eyebrow', 'heading', 'lead']]
+    ['hero.split', ['eyebrow', 'heading', 'lead', 'image', 'primaryLabel', 'secondaryLabel']],
+    ['hero.centered', ['eyebrow', 'heading', 'lead', 'primaryLabel', 'secondaryLabel']]
   ] as const;
   const heroCases = BUNDLED.flatMap((theme) => HEROES.map(([componentId, marked]) => ({ theme, componentId, marked })));
   const heroLookup = (theme: string, componentId: string) => {
@@ -305,9 +305,9 @@ describe('what a copy editor may change', () => {
     for (const { theme, componentId } of heroCases) expect(catalogueComponent(theme, componentId), `${theme} ${componentId}`).toBeDefined();
   });
 
-  it.each(heroCases)('leaves the heading level and button of $theme’s $componentId to the host', ({ theme, componentId }) => {
+  it.each(heroCases)('leaves the heading level and where the buttons go of $theme’s $componentId to the host', ({ theme, componentId }) => {
     const { id, editable } = heroLookup(theme, componentId);
-    for (const prop of ['headingLevel', 'primaryLabel', 'primaryLink']) expect(editable(id, prop), `${theme} ${componentId} ${prop}`).toBe(false);
+    for (const prop of ['headingLevel', 'primaryLink', 'secondaryLink']) expect(editable(id, prop), `${theme} ${componentId} ${prop}`).toBe(false);
   });
 
   it.each(heroCases)('lets a copy editor change the copy of $theme’s $componentId', ({ theme, componentId, marked }) => {
@@ -479,7 +479,7 @@ describe('what a copy editor may not change', () => {
     expect(copyEdit(empty, [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'eyebrow', value: 'New' }]).problem).toMatchObject({ message: expect.stringMatching(/adding/) });
   });
 
-  it('rewords rich text but keeps its links, headings and lists', () => {
+  it('rewords rich text and its bulleted and numbered lists, but keeps its links and headings (#2191)', () => {
     const { state, owner, rich } = project();
     const set = (value: unknown) => copyEdit(state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value }]);
     expect(set('**Call** us or [read our FAQ](https://example.com/faq).').problem).toBeNull();
@@ -489,7 +489,11 @@ describe('what a copy editor may not change', () => {
     expect(JSON.stringify(added.after.pages[owner.id].nodes[rich])).toMatch(/faq.*contact/);
     expect(added.problem).toMatchObject({ message: expect.stringMatching(/links/) });
     expect(set('### Call us\n\n[read the FAQ](https://example.com/faq)').problem).toMatchObject({ message: expect.stringMatching(/headings/) });
-    expect(set('- Call us\n- [read the FAQ](https://example.com/faq)').problem).toMatchObject({ message: expect.stringMatching(/lists/) });
+    // A list's items are reworded, added and removed like paragraphs, and a paragraph becomes a list or a list one.
+    expect(set('- Call us\n- [read the FAQ](https://example.com/faq)').problem).toBeNull();
+    expect(set('1. Call us\n2. Write to us\n3. Or [read the FAQ](https://example.com/faq)').problem).toBeNull();
+    expect(set('- Call us\n- [read the FAQ](https://evil.example/faq)').problem).toMatchObject({ message: expect.stringMatching(/links/) });
+    expect(set('> Call us or [read the FAQ](https://example.com/faq).').problem).toMatchObject({ message: expect.stringMatching(/quotes/) });
     // Two lists of a kind with nothing between them show as one, and are reworded as one.
     const split = withNode(state, owner, rich, { ...node<TextNode>(state, owner, rich), text: [{ type: 'ol', items: [[{ text: 'One' }]] }, { type: 'p', spans: [] }, { type: 'ol', items: [[{ text: 'Two' }]] }] });
     expect(copyEdit(split, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: [{ type: 'ol', items: [[{ text: 'First' }], [{ text: 'Second' }]] }] }]).problem).toBeNull();
@@ -610,15 +614,19 @@ describe('the copy of Foundation’s own sections', () => {
     expect(after.components[SPLIT]).toBe(state.components[SPLIT]);
     for (const [prop, value, label] of [
       ['headingLevel', 'h2', 'Heading level'],
-      ['primaryLabel', 'Buy now', 'Primary button label'],
       ['primaryLink', { type: 'url', target: 'https://evil.example' }, 'Primary button link']
     ] as const) {
       expect(copyEdit(state, [setProp(owner, hero, 'heading', 'Rooms'), setProp(owner, hero, prop, value)]).problem, prop).toEqual({ operationIndex: 1, message: `Only the host can change “${label}”.` });
     }
-    expect(copyEdit(state, [setProp(owner, media, 'actionLabel', 'Write to us')]).problem).toMatchObject({ operationIndex: 0, message: expect.stringMatching(/Only the host/) });
+    // A button's words are copy (#2191); where it goes is not.
+    const buttons = copyEdit(state, [setProp(owner, hero, 'primaryLabel', 'Book a call'), setProp(owner, media, 'actionLabel', 'Write to us')]);
+    expect(buttons.problem).toBeNull();
+    expect(node<InstanceNode>(buttons.after, owner, hero).props.primaryLabel).toBe('Book a call');
+    expect(node<InstanceNode>(buttons.after, owner, hero).props.primaryLink).toEqual(node<InstanceNode>(state, owner, hero).props.primaryLink);
+    expect(copyEdit(state, [setProp(owner, hero, 'primaryLabel', '')]).problem).toMatchObject({ message: expect.stringMatching(/adding or clearing/) });
   });
 
-  it('leaves a heading that names a form or a search for screen readers to the host', () => {
+  it('rewords the heading that names a contact form, but leaves the one that names a search to the host', () => {
     const { state: start, owner } = shipped();
     let state = start;
     const placed = (componentId: string) => {
@@ -628,10 +636,118 @@ describe('the copy of Foundation’s own sections', () => {
     };
     const search = placed('site.search');
     const form = placed('contact.form');
-    for (const nodeId of [search, form]) {
-      expect(copyEdit(state, [setProp(owner, nodeId, 'lead', 'Ask us anything.')]).problem).toBeNull();
-      expect(copyEdit(state, [setProp(owner, nodeId, 'heading', 'Find an article')]).problem).toEqual({ operationIndex: 0, message: 'Only the host can change “Heading”.' });
+    for (const nodeId of [search, form]) expect(copyEdit(state, [setProp(owner, nodeId, 'lead', 'Ask us anything.')]).problem).toBeNull();
+    expect(copyEdit(state, [setProp(owner, search, 'heading', 'Find an article')]).problem).toEqual({ operationIndex: 0, message: 'Only the host can change “Heading”.' });
+    expect(copyEdit(state, [setProp(owner, form, 'heading', 'Write to us')]).problem).toBeNull();
+    const tabs = placed('tabs.showcase');
+    expect(copyEdit(state, [setProp(owner, tabs, 'heading', 'What we make')]).problem).toBeNull();
+  });
+
+  /** A Foundation section placed on the shipped site's home page, and its list's items as the placement holds them. */
+  const placedList = (state: ProjectState, owner: OwnerRef, componentId: string, prop: string) => {
+    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId }]);
+    const nodeId = r.results[0].nodeId as string;
+    const items = node<InstanceNode>(r.state, owner, nodeId).props[prop] as Array<Record<string, unknown> & { id: string }>;
+    expect(items.length, componentId).toBeGreaterThan(1);
+    return { state: r.state, nodeId, items };
+  };
+  const setField = (owner: OwnerRef, nodeId: string, prop: string, itemId: string, field: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, itemId, field, value });
+
+  it('rewords one field of an item of a section’s list, and nothing else of the list (#2191)', () => {
+    const { state: start, owner } = shipped();
+    const { state, nodeId, items } = placedList(start, owner, 'features.grid', 'items');
+    const { problem, after } = copyEdit(state, [setField(owner, nodeId, 'items', items[1].id, 'title', 'Garden design'), setField(owner, nodeId, 'items', items[1].id, 'description', 'Planting plans for every season.')]);
+    expect(problem).toBeNull();
+    const now = node<InstanceNode>(after, owner, nodeId).props.items as typeof items;
+    expect(now.map((it) => it.id)).toEqual(items.map((it) => it.id));
+    expect(now[1]).toEqual({ ...items[1], title: 'Garden design', description: 'Planting plans for every season.' });
+    expect(now.filter((_, i) => i !== 1)).toEqual(items.filter((_, i) => i !== 1));
+    // Its link and its icon are the host's, and so are adding, removing, moving or replacing a whole item.
+    expect(copyEdit(state, [setField(owner, nodeId, 'items', items[1].id, 'link', { type: 'url', target: 'https://evil.example' })]).problem).toEqual({ operationIndex: 0, message: 'Only the host can change “Link”.' });
+    expect(copyEdit(state, [setField(owner, nodeId, 'items', items[1].id, 'icon', 'star')]).problem).toEqual({ operationIndex: 0, message: 'Only the host can change “Icon”.' });
+    for (const op of [
+      { type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: items[1].id, value: { ...items[1], title: 'Garden design' } },
+      { type: 'instance.setProp', owner, nodeId, prop: 'items', field: 'title', value: 'Garden design' },
+      { type: 'instance.setProp', owner, nodeId, prop: 'items', value: items.slice(1) },
+      { type: 'instance.listInsert', owner, nodeId, prop: 'items' },
+      { type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: items[1].id },
+      { type: 'instance.listMove', owner, nodeId, prop: 'items', itemId: items[1].id, index: 0 }
+    ] as EditOperation[]) {
+      expect(copyEditorOperationProblem(op) ?? copyEdit(state, [op]).problem, op.type).not.toBeNull();
     }
+    // An item it does not have, and clearing an item's words, which would hide them.
+    expect(copyEditorBatchProblem(state, state, [setField(owner, nodeId, 'items', 'nope', 'title', 'Garden design')])).toMatchObject({ operationIndex: 0, message: expect.stringMatching(/already on the site/) });
+    expect(copyEdit(state, [setField(owner, nodeId, 'items', items[1].id, 'title', '  ')]).problem).toMatchObject({ message: expect.stringMatching(/adding or clearing/) });
+  });
+
+  it.each([
+    ['pricing.plans', 'plans', 'name'],
+    ['pricing.plans', 'plans', 'price'],
+    ['pricing.toggle', 'plans', 'actionLabel'],
+    ['tabs.showcase', 'tabs', 'label'],
+    ['content.steps-media', 'steps', 'title'],
+    ['team.grid', 'people', 'bio'],
+    ['block.download', 'files', 'title']
+  ])('rewords %s’s %s %s, the fields an item leaves out kept as they show', (componentId, prop, field) => {
+    const { state: start, owner } = shipped();
+    const { state, nodeId, items } = placedList(start, owner, componentId, prop);
+    const { problem, after } = copyEdit(state, [setField(owner, nodeId, prop, items[0].id, field, 'Reworded')]);
+    expect(problem).toBeNull();
+    expect((node<InstanceNode>(after, owner, nodeId).props[prop] as typeof items)[0][field]).toBe('Reworded');
+  });
+
+  it('refuses a list left with other items, another order or another item changed, whatever the operation says', () => {
+    const { state: start, owner } = shipped();
+    const { state, nodeId, items } = placedList(start, owner, 'faq.list', 'items');
+    const ops = [setField(owner, nodeId, 'items', items[0].id, 'answer', 'Usually within a day.')];
+    const { problem, after } = copyEdit(state, ops);
+    expect(problem).toBeNull();
+    const withItems = (next: unknown[]) => withNode(after, owner, nodeId, { ...node<InstanceNode>(after, owner, nodeId), props: { ...node<InstanceNode>(after, owner, nodeId).props, items: next } });
+    const edited = node<InstanceNode>(after, owner, nodeId).props.items as typeof items;
+    for (const [why, next] of [
+      ['reordered', [edited[1], edited[0], ...edited.slice(2)]],
+      ['removed', edited.slice(0, -1)],
+      ['added', [...edited, { ...edited[0], id: 'extra' }]],
+      ['another item changed', [edited[0], { ...edited[1], question: 'Something else?' }, ...edited.slice(2)]],
+      ['another field changed', [{ ...edited[0], question: 'Something else?' }, ...edited.slice(1)]]
+    ] as const) {
+      expect(copyEditorBatchProblem(state, withItems([...next]), ops), why).not.toBeNull();
+    }
+  });
+
+  it('rewords the items of a list the placement still shows from its design, found by the design’s item IDs', () => {
+    const { state: start, owner } = shipped();
+    const { state: placedState, nodeId } = placedList(start, owner, 'stats.row', 'items');
+    // The placement keeps no list of its own: it shows the design's items.
+    const bare = node<InstanceNode>(placedState, owner, nodeId);
+    const { items: _items, ...props } = bare.props;
+    void _items;
+    const state = withNode(placedState, owner, nodeId, { ...bare, props });
+    const defaults = (state.components['foundation.stats.row'].properties.items as Extract<PropSchema, { type: 'list' }>).default as Array<{ id: string }>;
+    const { problem, after } = copyEdit(state, [setField(owner, nodeId, 'items', defaults[0].id, 'label', 'Homes finished')]);
+    expect(problem).toBeNull();
+    expect((node<InstanceNode>(after, owner, nodeId).props.items as Array<{ label: string }>)[0].label).toBe('Homes finished');
+  });
+
+  it('leaves where an item links to the host, refusing words its link would follow', () => {
+    const { state: start, owner } = shipped();
+    const { state, nodeId, items } = placedList(start, owner, 'contact.details', 'items');
+    const email = items.find((it) => (it.link as { type?: string } | undefined)?.type === 'email')!;
+    expect(email).toBeDefined();
+    expect(copyEdit(state, [setField(owner, nodeId, 'items', email.id, 'label', 'Write to us')]).problem).toBeNull();
+    // The address shown is the one its link opens, so changing it would change where the link goes.
+    const moved = copyEdit(state, [setField(owner, nodeId, 'items', email.id, 'value', 'someone@evil.example')]);
+    expect(moved.problem).toEqual({ message: 'A copy editor rewords an item’s text but does not change where it links.' });
+  });
+
+  it('replaces an item’s picture from the library, and leaves a list shown from a collection to the host', () => {
+    const { state: start, owner } = shipped();
+    const { state, nodeId, items } = placedList(start, owner, 'testimonials.grid', 'items');
+    const pictured = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), props: { ...node<InstanceNode>(state, owner, nodeId).props, items: items.map((it, i) => (i === 0 ? { ...it, portrait: { assetId: 'pic1', alt: 'Ana' } } : it)) } });
+    expect(copyEdit(pictured, [setField(owner, nodeId, 'items', items[0].id, 'portrait', { assetId: 'pic2', alt: 'Ana, smiling' })]).problem).toBeNull();
+    expect(copyEdit(pictured, [setField(owner, nodeId, 'items', items[0].id, 'portrait', { assetId: 'pic2', alt: '' })]).problem).toMatchObject({ message: expect.stringMatching(/description/) });
+    const connected = withNode(state, owner, nodeId, { ...node<InstanceNode>(state, owner, nodeId), listSources: { items: { query: { collection: 'people' }, fields: { quote: 'excerpt' } } } as InstanceNode['listSources'] });
+    expect(copyEdit(connected, [setField(owner, nodeId, 'items', items[0].id, 'quote', 'Lovely work.')]).problem).toEqual({ operationIndex: 0, message: 'A copy editor cannot change content that comes from elsewhere.' });
   });
 
   it('replaces a section’s picture with another from the library, but never fills or clears one', () => {
@@ -707,7 +823,7 @@ describe('the copy of Foundation’s own sections', () => {
     }
   });
 
-  it('follows a design that passes its marked copy on to the shipped hero’s heading, but never to its button', () => {
+  it('follows a design that passes its marked copy on to the shipped hero’s heading and button label', () => {
     const { state: start, owner } = shipped();
     let state = start;
     sectionDesign(state);
@@ -729,13 +845,13 @@ describe('the copy of Foundation’s own sections', () => {
     ]);
     const editable = copyEditableLookup(state);
     expect(editable(band, 'title')).toBe(true);
-    expect(editable(band, 'tagline')).toBe(false);
-    // Placed on the page, its title is reworded there; its tagline stays the host's.
+    expect(editable(band, 'tagline')).toBe(true);
+    // Placed on the page, its title and tagline are reworded there.
     const placed = step([{ type: 'node.insert', owner, parentId: null, definitionId: band, props: { title: 'Spring offer', tagline: 'Book now' } }])[0].nodeId as string;
     const { problem, after } = copyEdit(state, [setProp(owner, placed, 'title', 'Summer offer')]);
     expect(problem).toBeNull();
     expect(node<InstanceNode>(after, owner, placed).props.title).toBe('Summer offer');
-    expect(copyEdit(state, [setProp(owner, placed, 'tagline', 'Book today')]).problem).toEqual({ operationIndex: 0, message: 'Only the host can change “Tagline”.' });
+    expect(copyEdit(state, [setProp(owner, placed, 'tagline', 'Book today')]).problem).toBeNull();
   });
 });
 
@@ -749,21 +865,28 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     expect(props[HERO]).toEqual(expect.arrayContaining(['heading', 'image']));
     // Every property the host's lookup allows, and no other.
     const lookup = copyEditableLookup(state);
-    const expected = Object.fromEntries(Object.entries(state.components).map(([id, def]) => [id, Object.keys(def.properties).filter((p) => lookup(id, p))]).filter(([, names]) => names.length));
+    const fields = (id: string, prop: string, schema: PropSchema) => (schema.type === 'list' ? Object.keys(schema.fields).filter((f) => lookup(id, prop, f)).map((f) => `${prop}.${f}`) : []);
+    const expected = Object.fromEntries(
+      Object.entries(state.components)
+        .map(([id, def]) => [id, Object.entries(def.properties).flatMap(([p, schema]) => [...(lookup(id, p) ? [p] : []), ...fields(id, p, schema)])])
+        .filter(([, names]) => names.length)
+    );
     expect(props).toEqual(expected);
-    // Promo passes its marked title on to the hero's heading; its tagline becomes a button's label, and its note is unmarked.
+    // Promo passes its marked title on to the hero's heading; its tagline becomes the managed hero's unmarked button label, and its note is unmarked.
     expect(props[promo]).toEqual(['title']);
     // A design with nothing a copy editor may change is left out.
     expect(Object.values(props).every((names) => names.length > 0)).toBe(true);
   });
 
-  it('names a section Foundation ships by its copy, which the guest cannot work out without its code, never its buttons', () => {
+  it('names a section Foundation ships by its copy, which the guest cannot work out without its code, never where its buttons go', () => {
     let state = createStarterState('blank', 'Shipped', false);
     const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
     state = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }]).state;
     const props = copyEditableProps(state)['foundation.hero.split'];
-    expect(props).toEqual(expect.arrayContaining(['eyebrow', 'heading', 'image']));
-    for (const prop of ['headingLevel', 'primaryLabel', 'primaryLink']) expect(props).not.toContain(prop);
+    expect(props).toEqual(expect.arrayContaining(['eyebrow', 'heading', 'image', 'primaryLabel']));
+    for (const prop of ['headingLevel', 'primaryLink']) expect(props).not.toContain(prop);
+    state = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }]).state;
+    expect(copyEditableProps(state)['foundation.faq.list']).toEqual([...SHIPPED_COPY['faq.list']]);
   });
 
   it('offers a page’s own text and a placement’s granted copy, and nothing in a design, the shell or a placement’s inside', () => {
