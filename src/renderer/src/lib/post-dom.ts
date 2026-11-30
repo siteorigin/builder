@@ -298,8 +298,15 @@ function partsCodeLines(text: Text): boolean {
   return sides.some(Boolean) && sides.every((n) => !n || isCodeLine(n));
 }
 
-/** Whether `el`, a line of a block of code with nothing in it, is an empty line: its markup is parted from its neighbours' (see partsCodeLines). */
-const isEmptyCodeLine = (el: Element) => isCodeLine(el) && !el.firstChild && besides(el).some((n) => n?.nodeType === Node.TEXT_NODE && partsCodeLines(n as Text));
+/**
+ * Whether `el`, a line of a block of code showing nothing (a highlighter's empty spans at most), is an empty line: its
+ * markup is parted from its neighbours' (see partsCodeLines).
+ */
+const isEmptyCodeLine = (el: Element) =>
+  isCodeLine(el) &&
+  besides(el).some((n) => n?.nodeType === Node.TEXT_NODE && partsCodeLines(n as Text)) &&
+  !el.textContent &&
+  [...el.querySelectorAll('*')].every((c) => !PASTE_DROP.has(c.localName) && pasteTag(c.localName) === 'span');
 
 /** Pasted elements that are a picture, a video or something embedded: a figure's caption is about them. */
 const PASTE_MEDIA = ['img', 'picture', 'video', 'audio', 'canvas', 'svg', 'iframe', 'object', 'embed'];
@@ -515,6 +522,31 @@ export function pastedClipboard(html: string, plain: string, state: ProjectState
   if (html) return pastedArticle(html, state, preview, leftOut);
   // A list of tasks is a check list, as the writer draws one (the words the copy holds are escaped, never a list).
   return pastedArticle(pastedMarkdownHtml(plain).replaceAll('<ul class="so-task-list">', `<ul class="${CHECK_CLASS}">`), state, preview);
+}
+
+/** What the writer says when a paste left pictures or embeds out with their captions. */
+export const LEFT_OUT_CAPTIONS = 'Pictures and embeds weren’t pasted, so their captions were left out too. Add pictures from your library.';
+
+/**
+ * A paste into the writer of a copy's HTML and plain text, at the selection: as blocks (see pasteArticle), and else the
+ * plain text as written. `command` makes the change one step of the writer's history, or refuses it. `say` tells the
+ * author of captions left out, once the blocks are in, or when captioned pictures were all the copy held: nothing is
+ * changed then, as their plain text is only those captions. A selection inside a block of code takes that text still.
+ */
+export function pasteClipboard(root: HTMLElement, html: string, plain: string, state: ProjectState, devUrl: string | null, command: (edit: () => void) => void, say: (message: string) => void): void {
+  const leftOut = { captions: 0, nothingElse: false };
+  const pasted = pastedClipboard(html, plain, state, devUrl, leftOut);
+  const tell = () => {
+    if (leftOut.captions && root.isContentEditable) say(LEFT_OUT_CAPTIONS);
+  };
+  const sel = root.ownerDocument.getSelection();
+  const inCode = !!sel?.rangeCount && !!caretPre(root)?.contains(sel.getRangeAt(0).commonAncestorContainer);
+  if (leftOut.nothingElse && !inCode) return tell();
+  if (!pasted.length && !plain) return;
+  command(() => {
+    if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();
+    if (plain) root.ownerDocument.execCommand('insertText', false, plain);
+  });
 }
 
 /**
@@ -1304,7 +1336,7 @@ export function tableTab(root: HTMLElement, back: boolean): boolean {
 }
 
 /** The block of code the caret is in, as a block of `root`. */
-export const caretPre = (root: HTMLElement) => {
+const caretPre = (root: HTMLElement) => {
   const block = blockAtCaret(root);
   return block?.tagName === 'PRE' ? block : null;
 };

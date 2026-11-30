@@ -162,10 +162,19 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     const line = (text: string) => `<div class="code-line">${text}</div>`;
     const clip = `<pre><code class="language-js">\n  ${line('const a = 1;')}\n  ${line('<br>')}\r\n  ${line('<span>go</span>(a);')}\n</code></pre>`;
     expect((await paste('<p><br></p>', clip, 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'const a = 1;\n\ngo(a);' }], lang: 'js' }]);
+    // A line at the start or the end of what wraps it, a block of any kind, with text on either side of the wrapper.
+    expect((await paste('<p><br></p>', '<pre>a<br><code>&#13;\n<section>b</section>&#13;\n</code>c</pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'a\nb\nc' }] }]);
   });
 
   it('keeps an empty line of a block of code as a line, only where the markup parts it from the others (#2221)', async () => {
     expect((await paste('<p><br></p>', '<pre><div>one</div>\n<!--a--><div></div><!--b-->\n<div>three</div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\n\nthree' }] }]);
+    for (const empty of ['<div><span class="token"></span></div>\n', '<div><!--blank--></div>\n', '\n<div></div>']) {
+      expect((await paste('<p><br></p>', `<pre><div>one</div>${empty}<div>three</div></pre>`, 0)).body, empty).toEqual([{ type: 'pre', spans: [{ text: 'one\n\nthree' }] }]);
+    }
+    // A wrapper of something dropped (a copy button) is no line, and neither is an empty block after words.
+    expect((await paste('<p><br></p>', '<pre><div>one</div>\n<div><button>Copy</button></div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one' }] }]);
+    expect((await paste('<p><br></p>', '<pre>tail\n<div></div>three</pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'tail\nthree' }] }]);
+    expect((await paste('<p><br></p>', '<pre><div>one</div>\n\n<div>two</div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\n\n\ntwo' }] }]);
     expect((await paste('<p><br></p>', '<pre><div>one</div><div></div><div>three</div></pre>', 0)).body).toEqual([{ type: 'pre', spans: [{ text: 'one\nthree' }] }]);
   });
 
@@ -176,12 +185,13 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
 
   it('leaves out the caption of a picture or embed it leaves out, and keeps the caption of what comes in (#2221)', async () => {
     const substack = '<figure><a class="image-link" href="https://example.com/a.png"><div><picture><source srcset="a.webp"><img src="a.png"></picture><div><button><svg><title>Expand</title></svg></button></div></div></a><figcaption>Figure 4</figcaption></figure>';
+    const enlarge = '<div><figure><button>Enlarge<img src="d.png"></button><figcaption>Figure 5</figcaption></figure></div>';
     const embed = '<figure>\n  <iframe src="https://example.com"></iframe>\n  <figcaption><p>The talk</p></figcaption>\n</figure>';
     const gallery = `<figure><figure><img src="b.png"><figcaption>Left</figcaption></figure><figure><img src="c.png"></figure><figcaption>Both</figcaption></figure>`;
     const kept = '<figure><blockquote>Said.</blockquote><img src="face.png"><figcaption>Ada</figcaption></figure><figure><pre>x</pre><figcaption>Listing 1</figcaption></figure><figure><figcaption>Alone <img src="icon.png"></figcaption></figure>';
-    const { body, leftOut } = await paste('<p><br></p>', `<p>Before</p>${substack}${embed}${gallery}${kept}<p>After</p>`, 0);
+    const { body, leftOut } = await paste('<p><br></p>', `<p>Before</p>${substack}${enlarge}${embed}${gallery}${kept}<p>After</p>`, 0);
     expect(body).toEqual([p('Before'), { type: 'blockquote', spans: [{ text: 'Said.' }] }, p('Ada'), { type: 'pre', spans: [{ text: 'x' }] }, p('Listing 1'), p('Alone'), p('After')]);
-    expect(leftOut).toEqual({ captions: 3, nothingElse: false });
+    expect(leftOut).toEqual({ captions: 4, nothingElse: false });
   });
 
   it('says when a copy held only captioned pictures, so their captions are not pasted as plain text (#2221)', async () => {
@@ -189,8 +199,41 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     expect(only.leftOut).toEqual({ captions: 1, nothingElse: true });
     expect(only.html).toBe('<p>keep</p>');
     // A picture with no caption has no words to leave out, and a copy too large for blocks is still pasted as its text.
-    expect((await paste('<p>keep</p>', '<figure><img src="a.png"></figure>', 4)).leftOut).toEqual({ captions: 0, nothingElse: false });
-    expect((await paste('<p>keep</p>', `<figure><img src="a.png"><figcaption>c</figcaption></figure>${'<p>x</p>'.repeat(2001)}`, 4)).leftOut).toEqual({ captions: 1, nothingElse: false });
+    expect((await paste('<p>keep</p>', '<figure><img src="a.png"><figcaption> </figcaption></figure>', 4)).leftOut).toEqual({ captions: 0, nothingElse: false });
+    const large = await paste('<p>keep</p>', `<figure><img src="a.png"><figcaption>c</figcaption></figure>${'<p>x</p>'.repeat(2001)}`, 4);
+    expect(large).toMatchObject({ ok: false, html: '<p>keep</p>', leftOut: { captions: 1, nothingElse: false } });
+  });
+
+  it('says what a paste left out, and brings captions back as plain text only into a block of code (#2221)', async () => {
+    const only = '<figure><img src="a.png"><figcaption>Figure 4</figcaption></figure>';
+    // The writer's paste, with the selection from one text offset to another of the elements `a` and `b` of `html`.
+    const run = async (html: string, clip: string, a: [string, number], b: [string, number] = a, editable = true) => {
+      await page.setContent(`<!doctype html><div id="body" contenteditable="${editable}">${html}</div><script>${script}</script>`);
+      return page.evaluate<{ html: string; said: string[]; commands: number }>(`(() => {
+        const { clip, a, b, state } = ${JSON.stringify({ clip, a, b, state })};
+        const el = document.getElementById('body');
+        el.focus();
+        const at = ([selector, n]) => [el.querySelector(selector).firstChild, n];
+        getSelection().setBaseAndExtent(...at(a), ...at(b));
+        const said = [];
+        let commands = 0;
+        postDom.pasteClipboard(el, clip, 'Figure 4', state, null, (edit) => { commands++; if (el.isContentEditable) edit(); }, (m) => said.push(m));
+        return { html: el.innerHTML, said, commands };
+      })()`);
+    };
+    const note = [expect.stringContaining('captions were left out')];
+    // Captioned pictures alone change nothing, a selection included.
+    expect(await run('<p>keep</p>', only, ['p', 0], ['p', 4])).toEqual({ html: '<p>keep</p>', said: note, commands: 0 });
+    const mixed = await run('<p>keep</p>', `${only}<p> more</p>`, ['p', 4]);
+    expect(mixed.said).toEqual(note);
+    expect(mixed.html).not.toContain('Figure 4');
+    expect(mixed.html).toContain('more');
+    expect(await run('<pre>ab</pre>', only, ['pre', 1])).toEqual({ html: '<pre>aFigure 4b</pre>', said: [], commands: 1 });
+    // A selection that runs out of the block of code, from either end, is not inside it.
+    const across = '<p>text</p><pre>code</pre>';
+    for (const [from, to] of [['p', 'pre'], ['pre', 'p']]) expect(await run(across, only, [from, 2], [to, 2])).toEqual({ html: across, said: note, commands: 0 });
+    expect((await run('<p>keep</p>', only, ['p', 4], ['p', 4], false)).said).toEqual([]);
+    expect(await run('<p>keep</p>', '<p>x</p>', ['p', 4])).toMatchObject({ said: [], commands: 1 });
   });
 
   it('keeps code, blocks of code, tables, rules and lists inside lists as Notion and Google Docs copy them (#1880)', async () => {
