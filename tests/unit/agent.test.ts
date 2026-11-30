@@ -5970,10 +5970,10 @@ describe('from an SEO finding to its fix in one undoable turn (#599)', () => {
         expect(report.findings).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ code: 'SEO_HOME_NOINDEX', aiFixable: true, fix: { kind: 'pageSeo', pageId: home, field: 'noindex' } }),
-            expect.objectContaining({ code: 'SEO_LLMS_TXT_OFF', aiFixable: true, fix: { kind: 'site', field: 'llmsTxt' } })
+            expect.objectContaining({ code: 'SEO_SEARCH_CRAWLERS_BLOCKED', aiFixable: true, fix: { kind: 'site', field: 'crawlerPolicy' } })
           ])
         );
-        return [calls(['s2', 'update_page_seo', { pageId: home, noindex: false }], ['s3', 'update_site_seo', { llmsTxt: true }])];
+        return [calls(['s2', 'update_page_seo', { pageId: home, noindex: false }], ['s3', 'update_site_seo', { crawlerPolicy: null }])];
       },
       (req) => {
         const results = req.items.filter((i) => (i as { kind?: string }).kind === 'tool_result').slice(-2).map((i) => JSON.parse((i as { content: string }).content));
@@ -5982,26 +5982,26 @@ describe('from an SEO finding to its fix in one undoable turn (#599)', () => {
       },
       (req) => {
         expect(codesOf(lastResult(req))).not.toContain('SEO_HOME_NOINDEX');
-        expect(codesOf(lastResult(req))).not.toContain('SEO_LLMS_TXT_OFF');
-        return finish('Home can be listed again, and llms.txt is on.');
+        expect(codesOf(lastResult(req))).not.toContain('SEO_SEARCH_CRAWLERS_BLOCKED');
+        return finish('Home can be listed again, and search engines are let in.');
       }
     ]);
     home = env.session.state.site.homePageId;
-    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: home, noindex: true }, { type: 'site.update', llmsTxt: false }] }, { label: 'Hide', source: 'user' })).ok).toBe(true);
-    expect(runSeoAudit(env.session.state).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_HOME_NOINDEX', 'SEO_LLMS_TXT_OFF']));
+    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: home, noindex: true }, { type: 'site.update', crawlerPolicy: { preset: 'custom', disallowPaths: ['/'] } }] }, { label: 'Hide', source: 'user' })).ok).toBe(true);
+    expect(runSeoAudit(env.session.state).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_HOME_NOINDEX', 'SEO_SEARCH_CRAWLERS_BLOCKED']));
     const before = { page: structuredClone(env.session.state.pages[home]), site: structuredClone(env.session.state.site), steps: env.session.historyInfo().entries.length };
     const { runId, result } = await env.run('Audit the site’s SEO and AI readiness and fix what you can', { scope: 'site' });
     expect(result?.status).toBe('completed');
     expect(env.session.state.pages[home].seo.noindex).toBeFalsy();
-    expect(env.session.state.site.llmsTxt).not.toBe(false);
+    expect(env.session.state.site.crawlerPolicy).toBeUndefined();
     expect(runSeoAudit(env.session.state).map((f) => f.code)).not.toContain('SEO_HOME_NOINDEX');
-    expect(runSeoAudit(env.session.state).map((f) => f.code)).not.toContain('SEO_LLMS_TXT_OFF');
+    expect(runSeoAudit(env.session.state).map((f) => f.code)).not.toContain('SEO_SEARCH_CRAWLERS_BLOCKED');
     // Both changes are one step, and one undo takes both back, with what the audit found.
     expect(env.session.historyInfo().entries.length).toBe(before.steps + 1);
     expect((await env.session.undoGroup(runId)).ok).toBe(true);
     expect(env.session.state.pages[home]).toEqual(before.page);
     expect(env.session.state.site).toEqual(before.site);
-    expect(runSeoAudit(env.session.state).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_HOME_NOINDEX', 'SEO_LLMS_TXT_OFF']));
+    expect(runSeoAudit(env.session.state).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_HOME_NOINDEX', 'SEO_SEARCH_CRAWLERS_BLOCKED']));
   });
 });
 

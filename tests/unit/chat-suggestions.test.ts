@@ -733,13 +733,12 @@ describe('a starter about search and AI readiness, from the SEO audit (#599)', (
     expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', 'pg_gone', 'description')] })).toEqual(starters(state, about));
   });
 
-  it('sets up structured data and llms.txt for AI agents, asking for what only the author knows', () => {
+  it('sets up structured data for AI agents, asking for what only the author knows', () => {
     const state = biz();
     const home = state.site.homePageId;
     const at = (findings: SeoFinding[]) => starters(state, home, { seoFindings: findings })[1];
-    expect(at([siteFinding('SEO_ENTITY_IDENTITY_MISSING', false), siteFinding('SEO_LLMS_TXT_OFF')])).toEqual({ kind: 'site', text: 'Set up the site’s structured data and llms.txt for search engines and AI agents, and ask me for any details you need' });
+    expect(at([siteFinding('SEO_ENTITY_IDENTITY_MISSING', false)])).toEqual({ kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' });
     expect(at([siteFinding('SEO_ENTITY_SAME_AS_MISSING', false)])).toEqual({ kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' });
-    expect(at([siteFinding('SEO_LLMS_TXT_OFF')])).toEqual({ kind: 'site', text: 'Turn on llms.txt so AI agents get an index of the site’s pages' });
     // Anything else the AI can fix is for an audit to find.
     expect(at([siteFinding('SEO_SEARCH_CRAWLERS_BLOCKED')])).toEqual({ kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' });
   });
@@ -750,7 +749,7 @@ describe('a starter about search and AI readiness, from the SEO audit (#599)', (
     // The Blank site's Home has no description, and no publisher is named; neither is offered while nothing is written.
     expect(audited.map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_DESCRIPTION_MISSING', 'SEO_ENTITY_IDENTITY_MISSING']));
     for (const pageId of [home, second]) expect(starters(state, pageId, { seoFindings: audited })).toEqual(starters(state, pageId));
-    expect(starters(state, second, { seoFindings: [siteFinding('SEO_LLMS_TXT_OFF'), meta('SEO_TITLE_MISSING', home, 'title')] })).toEqual(starters(state, second));
+    expect(starters(state, second, { seoFindings: [meta('SEO_TITLE_MISSING', home, 'title')] })).toEqual(starters(state, second));
     // A new Blank site, its Home with nothing on it, as the chat first shows it.
     const blank = createStarterState('blank', 'Kloof', false);
     expect(blank.pages[blank.site.homePageId].rootIds).toEqual([]);

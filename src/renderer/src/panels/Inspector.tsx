@@ -103,7 +103,7 @@ import { ConditionControls } from './ConditionControls';
 import { ClickActionSection, OverlaySection, UiStateSection, overlayOffered } from './InteractionControls';
 import { EntranceField, StaggerSwitch, appearSummary } from './EntranceControls';
 import { FormToolFields } from './FormToolFields';
-import { isWebMcpForm } from '@shared/webmcp';
+import { isWebMcpForm, webMcpOn } from '@shared/webmcp';
 import { useGroupStyleItems, useStyleCopyItems } from './StylePaste';
 import { layerRef } from '../lib/layer-set';
 import { platformKeys, useCopyPasteItems, type CopyPasteActions } from './CopyPaste';
@@ -1695,7 +1695,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Field>
         )}
         {entrance && <EntranceField owner={owner} node={node} design={designAppear(state, def)} />}
-        {isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
+        {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
             {node.id} · {def.id}
@@ -3196,7 +3196,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
       )}
       {node.kind === 'link' && <ClickActionSection def={def} node={node} level={LEVEL} />}
       {overlayOffered(def, node) && <OverlaySection def={def} node={node} level={LEVEL} />}
-      {node.kind === 'instance' && isWebMcpForm(placedDef) && (
+      {node.kind === 'instance' && webMcpOn(state.site) && isWebMcpForm(placedDef) && (
         <Section title="Agent tool" id="def-webmcp" defaultOpen={false} level={LEVEL}>
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>

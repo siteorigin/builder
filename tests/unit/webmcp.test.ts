@@ -723,59 +723,10 @@ describe('why a form offers agents no tool yet', () => {
   });
 });
 
-describe('the WebMCP readiness suggestion', () => {
-  const finding = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code === 'SEO_WEBMCP_OFF');
-
-  it('suggests WebMCP once for a site showing a contact form or site search, and points at the switch', () => {
-    expect(finding(fresh())).toEqual([]);
-    const both = finding(withSearch(withForms(fresh(), 2)));
-    expect(both).toEqual([
-      expect.objectContaining({ pillar: 'agentic', severity: 'info', site: 'webmcp', aiFixable: true, destination: { kind: 'site', field: 'webmcp' }, message: expect.stringContaining('a form and site search') })
-    ]);
-    expect(finding(withForms(fresh(), 1, header))[0].message).toContain('has a form but');
-    expect(finding(withSearch(fresh()))[0].message).toContain('has site search but');
-  });
-
-  it('counts what collection pages show: the shell they always show, and each entry’s page as its layout shows it', () => {
-    // The header is hidden on every page, but entries show it.
-    let s = withForms(fresh(), 1, header);
-    for (const id of s.site.pageOrder) s = run(s, { type: 'page.update', pageId: id, showHeader: false } as EditOperation);
-    expect(finding(s)).toEqual([]);
-    s = run(s, { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' } as EditOperation, { type: 'entry.create', collectionId: 'projects', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: false, body: ['First.'] } as EditOperation);
-    expect(finding(s)[0]?.message).toContain('a form');
-  });
-
-  it('counts a form in a collection’s layout only while an entry shows it', () => {
-    const posts = run(fresh(), { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' } as EditOperation, { type: 'entry.create', collectionId: 'projects', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: true, body: ['First.'] } as EditOperation);
-    const layout: OwnerRef = { kind: 'template', id: 'projects' };
-    const placed = withForms(posts, 1, layout);
-    expect(finding(placed)).toEqual([]);
-    const published = run(placed, { type: 'entry.update', collectionId: 'projects', entryId: 'en_first', draft: false } as EditOperation);
-    expect(finding(published)[0]?.message).toContain('a form');
-  });
-
-  it('says nothing for a form whose code declares no tool', () => {
-    const s = withForms(fresh(), 1);
-    const def = formDef(s);
-    def.source = def.source!.replace('class="so-form__form"', 'class="my-form"');
-    expect(finding(s)).toEqual([]);
-  });
-
-  it('says nothing once WebMCP is on, or for a form only on a draft', () => {
-    expect(finding(on(withSearch(withForms(fresh(), 1))))).toEqual([]);
-    let s = run(fresh(), { type: 'page.create', pageId: 'pg_draft', title: 'Later', route: '/later/' }, { type: 'page.update', pageId: 'pg_draft', draft: true });
-    s = withForms(s, 1, { kind: 'page', id: 'pg_draft' });
-    expect(finding(s)).toEqual([]);
-  });
-
-  it('says nothing while Crawlers keeps AI search and AI assistants out (#2249)', () => {
-    const s = withSearch(withForms(fresh(), 1));
-    expect(finding(run(s, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' } }))).toEqual([]);
-    expect(finding(run(s, { type: 'site.update', crawlerPolicy: { preset: 'block-ai-training' } }))).toHaveLength(1);
-    const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
-    const custom = run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) } });
-    expect(finding(custom)).toEqual([]);
-    expect(finding(run(custom, { type: 'site.update', crawlerPolicy: { overrides: { 'Claude-User': null } } }))).toHaveLength(1);
+describe('WebMCP off is the author’s choice (#2338)', () => {
+  it('reports nothing for a site with a form or site search and WebMCP off', () => {
+    const s = withSearch(withForms(fresh(), 2));
+    expect(runSeoAudit(s).filter((f) => f.site === 'webmcp')).toEqual([]);
   });
 });
 

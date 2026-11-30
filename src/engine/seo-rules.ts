@@ -22,8 +22,6 @@ import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { ownSiteAddress, showsEntryText, type SiteLink } from '@generator/checks';
-import { showsFormTool, showsSiteSearch } from '@generator/webmcp';
-import { webMcpOn } from '@shared/webmcp';
 import { isLibraryImage } from '@generator/seo-graph';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
@@ -491,26 +489,13 @@ const entryHeadings: SeoAuditRule = {
 
 /**
  * What the website offers AI agents beside its pages (shared/llms.ts): its llms.txt index, which the author may have
- * turned off, and the pages and posts that index lists, which may be none. An index left off while Crawlers keeps AI
- * search and AI assistants out is the author's choice, and is never reported.
+ * turned off (never reported: that is the author's choice), and the pages and posts that index lists, which may be none.
  */
 const agenticDiscovery: SeoAuditRule = {
   id: 'agentic-discovery',
   check({ state, documents }) {
-    if (!agentDiscovery(state.site).llmsTxt) {
-      if (blocksAiReaders(crawlerRules(state.site))) return [];
-      return [
-        finding('agentic', {
-          severity: 'info',
-          code: 'SEO_LLMS_TXT_OFF',
-          message: 'The website has no llms.txt: AI agents get no index of its pages and posts.',
-          site: 'llmsTxt',
-          explanation: 'AI assistants and answer engines read llms.txt to learn what a site covers and which pages to read, without picking through its menus and layout.',
-          aiFixable: true,
-          destination: { kind: 'site', field: 'llmsTxt' }
-        })
-      ];
-    }
+    // An index the author turned off is their choice, and is never reported.
+    if (!agentDiscovery(state.site).llmsTxt) return [];
     // A collection's index the website publishes is listed too (generator/llms.ts).
     if (documents.some((d) => d.visibility.llms) || listedDocuments(state).length) return [];
     return [
@@ -521,35 +506,6 @@ const agenticDiscovery: SeoAuditRule = {
         site: 'llmsTxt',
         explanation: 'llms.txt lists only what search engines may list and crawlers may fetch, so AI agents are told of nothing on the site. Let search engines list the pages you want found, and open their paths to crawlers.',
         aiFixable: false
-      })
-    ];
-  }
-};
-
-/**
- * WebMCP readiness: a website with a contact or signup form or its own search, which agents in a visitor's browser could use
- * through declared tools (shared/webmcp.ts), while the author has not turned WebMCP on. A suggestion only: it is off by
- * choice until the author decides agents may fill in the site's forms, and never made while Crawlers keeps AI search and
- * AI assistants out: the author has opted the website out of AI tools.
- */
-const webMcpReadiness: SeoAuditRule = {
-  id: 'webmcp-readiness',
-  check({ state }) {
-    if (webMcpOn(state.site) || blocksAiReaders(crawlerRules(state.site))) return [];
-    // Only forms whose code can declare a tool: an edited copy would declare none, whatever the switch says.
-    const forms = showsFormTool(state);
-    const search = showsSiteSearch(state);
-    if (!forms && !search) return [];
-    const what = forms && search ? 'a form and site search' : forms ? 'a form' : 'site search';
-    return [
-      finding('agentic', {
-        severity: 'info',
-        code: 'SEO_WEBMCP_OFF',
-        message: `The website has ${what} but declares no WebMCP tools: AI agents in visitors’ browsers have to work ${forms && search ? 'them' : 'it'} out from the page.`,
-        site: 'webmcp',
-        explanation: 'With WebMCP on, each contact or signup form tells AI assistants in the browser what it is for and what each field asks, and the site’s search can be used as a tool. The visitor still checks and sends every message.',
-        aiFixable: true,
-        destination: { kind: 'site', field: 'webmcp' }
       })
     ];
   }
@@ -1064,6 +1020,5 @@ export const BASELINE_SEO_RULES: readonly SeoAuditRule[] = [
   pageStructuredData,
   entryStructuredData,
   agenticDiscovery,
-  webMcpReadiness,
   crawlerPolicy
 ];
