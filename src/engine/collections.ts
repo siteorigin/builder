@@ -1009,27 +1009,31 @@ function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, 
 }
 
 /**
- * Whether `after` is `before` settled on the fields and groupings `settings` gives them (see settleEntries): the same
- * entries, each holding what it held but for the values of fields gone and its filings under groupings or terms gone.
+ * Whether `less` is `full` with only what fields and groupings `fullSettings` has and `lessSettings` does not held
+ * taken from its entries (see settleEntries): the same entries, each holding what it held but for the values of those
+ * fields and its filings under those groupings or terms. Anything else, a stale filing included, still counts.
  */
-function settledEntries(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, settings: CollectionDoc): boolean {
-  const ids = Object.keys(after);
-  if (ids.length !== Object.keys(before).length) return false;
-  const fields = settings.fields ?? {};
-  const taxonomies = settings.taxonomies ?? {};
+function lessRetired(full: Collection, less: Collection): boolean {
+  const ids = Object.keys(less.entries);
+  if (ids.length !== Object.keys(full.entries).length) return false;
+  const fields = full.settings.fields ?? {};
+  const kept = less.settings.fields ?? {};
+  const taxonomies = full.settings.taxonomies ?? {};
+  const keptTaxonomies = less.settings.taxonomies ?? {};
+  const retiredTerm = (tax: string, term: string) => Object.hasOwn(taxonomies, tax) && Object.hasOwn(taxonomies[tax].terms, term) && !(Object.hasOwn(keptTaxonomies, tax) && Object.hasOwn(keptTaxonomies[tax].terms, term));
   return ids.every((id) => {
-    const b = own(before, id);
-    if (!b) return false;
-    const values = Object.fromEntries(Object.entries(b.values ?? {}).filter(([name]) => Object.hasOwn(fields, name)));
+    const f = own(full.entries, id);
+    if (!f) return false;
+    const values = Object.fromEntries(Object.entries(f.values ?? {}).filter(([name]) => !(Object.hasOwn(fields, name) && !Object.hasOwn(kept, name))));
     const terms = Object.fromEntries(
-      Object.entries(b.terms ?? {}).flatMap(([tax, termIds]) => {
-        const kept = Object.hasOwn(taxonomies, tax) ? termIds.filter((t) => Object.hasOwn(taxonomies[tax].terms, t)) : [];
-        return kept.length ? [[tax, kept]] : [];
+      Object.entries(f.terms ?? {}).flatMap(([tax, termIds]) => {
+        const left = termIds.filter((t) => !retiredTerm(tax, t));
+        return left.length ? [[tax, left]] : [];
       })
     );
-    const { values: _v, terms: _t, ...rest } = b;
-    const { values: av, terms: at, ...arest } = after[id];
-    return sameValue(rest, arest) && sameValue(values, av ?? {}) && sameValue(terms, at ?? {});
+    const { values: _v, terms: _t, ...rest } = f;
+    const { values: lv, terms: lt, ...lrest } = less.entries[id];
+    return sameValue(rest, lrest) && sameValue(values, lv ?? {}) && sameValue(terms, lt ?? {});
   });
 }
 
@@ -1039,9 +1043,10 @@ export function syncedEntryChange(before: ProjectState, after: ProjectState, exc
     if (!isSyncedCollection(c?.settings) || excepted(c.settings.id)) continue;
     const was = own(before.collections ?? {}, c.settings.id);
     if (!was || sameValue(was.entries, c.entries)) continue;
-    // Still synced, with only what a field or grouping taken from it held taken from its entries (#2246): a sync writes
-    // what its source says into the fields and groupings the collection has, so the next one puts none of it back.
-    if (isSyncedCollection(was.settings) && settledEntries(was.entries, c.entries, c.settings)) continue;
+    // Synced from the same source throughout, with only what a field or grouping taken from it held taken from its
+    // entries (#2246), or given back with the field or grouping by an undo of that: the fields and groupings are the
+    // author's, and a sync writes what its source says only into those the collection has.
+    if (was.settings.sourceId === c.settings.sourceId && (lessRetired(was, c) || lessRetired(c, was))) continue;
     // Attached again as it was detached (an undo of Detach): the very same entries, each given back only where it came
     // from, by the source it is attached to.
     if (!isSyncedCollection(was.settings) && sameEntriesBut(was.entries, c.entries, c.settings.sourceId!)) continue;

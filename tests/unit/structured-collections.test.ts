@@ -545,6 +545,15 @@ describe('a synced collection', () => {
     edited.collections.team.entries.en_okafor.title = 'Ben O.';
     expect(syncedEntryChange(team, edited)).toMatch(/would change the entries of the Team collection/);
     expect(syncedEntryChange(team, noRole)).toBeNull();
+    // An undo of it gives back what the entries held there, with the field, and nothing more.
+    expect(syncedEntryChange(noRole, team)).toBeNull();
+    expect(syncedEntryChange(edited, team)).toMatch(/would change the entries of the Team collection/);
+    // A term given another ID moves every filing under it: the source's to say.
+    expect(() => apply(team, [{ type: 'collection.renameTerm', collectionId: 'team', taxonomyId: 'office', termId: 'cpt', label: 'Cape Town CBD', newTermId: 'cbd' }])).toThrow(/would change the entries of the Team collection/);
+    // A filing under a term the collection no longer had is no part of what the change takes away.
+    const stale = structuredClone(team);
+    stale.collections.team.entries.en_okafor.terms = { office: ['gone'] };
+    expect(() => apply(stale, [{ type: 'collection.update', collectionId: 'team', fields: {} }])).toThrow(/would change the entries of the Team collection/);
   });
 
   it('refuses any other change to its entries while it stays synced: its removal', () => {
