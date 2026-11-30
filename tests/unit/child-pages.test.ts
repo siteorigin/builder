@@ -309,6 +309,10 @@ describe('where a moved page is listed (#2294)', () => {
     s.site.pageOrder = s.site.pageOrder.filter((id) => s.pages[id].title !== 'Contact');
     s.site.pageOrder.splice(3, 0, byTitle(s, 'Contact').id);
     expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Spring', 'Contact', 'Kitchens', 'Winter', 'Baths', 'Gardens', 'Work']);
+    // After the pages already listed in Lookbook's section.
+    s.site.pageOrder = s.site.pageOrder.filter((id) => id !== 'pg_baths');
+    s.site.pageOrder.splice(3, 0, 'pg_baths');
+    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Spring', 'Contact', 'Kitchens', 'Winter', 'Gardens', 'Work']);
   });
 
   it('brings the pages already in the folder it moves to along with it', () => {
@@ -319,6 +323,9 @@ describe('where a moved page is listed (#2294)', () => {
     // Into another section: Guide, under Work until now, is inside Kitchens.
     expect(titles(moveTo(s, 'pg_kitchens', '/work/kitchens/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Contact', 'Work', 'Kitchens', 'Spring', 'Winter', 'Guide', 'Tiles']);
     // Renamed in its own section: Tiles, listed apart at the end, joins Baths where Baths is listed.
+    expect(titles(moveTo(s, 'pg_baths', '/lookbook/rooms/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Tiles', 'Gardens', 'Contact', 'Work', 'Guide']);
+    // Tiles listed before it: Baths keeps its place among the rest, and Tiles follows it.
+    s.site.pageOrder = ['pg_tiles001', ...s.site.pageOrder.filter((id) => id !== 'pg_tiles001')];
     expect(titles(moveTo(s, 'pg_baths', '/lookbook/rooms/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Tiles', 'Gardens', 'Contact', 'Work', 'Guide']);
   });
 
