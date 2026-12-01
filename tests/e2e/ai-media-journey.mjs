@@ -219,10 +219,14 @@ try {
   const heroImg = heroSection.match(/<img\b[^>]*>/)?.[0];
   assert.ok(heroImg, 'the exported hero has a photo');
   assert.ok(heroImg.includes(`alt="${ALT}"`), `with its description (${heroImg})`);
+  /** An address on the website itself: no scheme and no other host. */
+  const onSite = /^(?![a-z][\w+.-]*:|\/\/)./i;
+  assert.match(/\ssrc="([^"]*)"/.exec(heroImg)?.[1] ?? '', onSite, `its own address is on the website (${heroImg})`);
   const urls = [...heroSection.matchAll(/\s(?:src|srcset)="([^"]+)"/g)].flatMap((m) => m[1].split(',').map((c) => c.trim().split(/\s+/)[0])).filter(Boolean);
   assert.ok(urls.length > 0, 'the hero names its picture files');
   for (const url of urls) {
-    const path = decodeURIComponent(new URL(url, 'http://site.invalid/').pathname);
+    assert.match(url, onSite, `the photo is served by the website itself (${url})`);
+    const path = decodeURIComponent(new URL(url, 'http://site.invalid/index.html').pathname);
     assert.ok(basename(path).startsWith(stem(library[warm])), `the hero shows only the warm photo (${url})`);
     assert.ok(existsSync(join(exported.path, path.replace(/^\//, ''))), `the exported photo is a file of the website (${url})`);
   }
@@ -323,6 +327,28 @@ try {
   assert.deepEqual((await hero()).props.image, { assetId: warm, alt: ALT }, 'the change is still applied');
   await previewHeroIs(after.nodeId, library[warm], ALT);
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-media-journey-reopened.png') });
+
+  step('a Kloof photo question still waiting when Lighthouse opens ends with Kloof, and Lighthouse’s AI is free');
+  server.script(toolCallReply('request_clarification', { question: 'Which photo should the About page use?', assetIds: [blue, warm] }, { id: 'ask-about' }));
+  await message().fill('Pick a photo for the About page');
+  await message().press('Enter');
+  await card().waitFor({ timeout: 30000 });
+  const switchedAt = posts().length;
+  const switched = await win.evaluate((d) => window.builder.projects.open(d), lighthouseDir);
+  assert.equal(switched.ok, true, `Lighthouse opens: ${switched.message ?? ''}`);
+  await win.waitForSelector('.editor');
+  await frame().locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 90000 });
+  await openAiTab();
+  assert.equal(await card().count(), 0, 'Kloof’s question is not shown in Lighthouse');
+  assert.equal(await composerImages().count(), 0, 'and none of its photos');
+  server.script(textReply('Lighthouse is ready for its next request.'));
+  await message().fill('Is the AI free for Lighthouse?');
+  await message().press('Enter');
+  await log().getByText('Lighthouse is ready for its next request.').waitFor({ timeout: 60000 });
+  const after2 = posts().slice(switchedAt);
+  assert.equal(after2.length, 1, 'Kloof’s question went no further, and Lighthouse’s request was answered');
+  const heardAfter = JSON.stringify(after2[0].body);
+  for (const word of [warm, blue, firstThread, 'Kloof', 'Which photo should the About page use?']) assert.ok(!heardAfter.includes(word), `the Lighthouse model never hears "${word}"`);
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;
