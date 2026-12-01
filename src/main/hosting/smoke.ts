@@ -8,6 +8,7 @@
  * is tried again within one time budget. What is kept of it (shared/hosting.ts, HostingSmoke) is the site's own
  * address and a fixed description of the answer: never the host's address, a header, or anything the host sent back.
  */
+import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
 import type { EndpointFile } from '@shared/endpoints';
 import type { HostingSmoke, HostingSmokeCheck } from '@shared/hosting';
@@ -116,8 +117,15 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   // The home page (or the first the site has), as a visitor opens it.
   const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id].route);
   const home = pages.includes('/') ? '/' : pages[0];
+  // A held site (Coming soon or Maintenance, #2616) answers there with its holding page, not the whole site's Home.
+  const held = isHoldingWebsite(live);
   if (home !== undefined)
-    await probe('page', mount + routeUrl(home), async (res) => (res.status !== 200 ? { ok: false, answer: status(res) } : /\btext\/html\b/i.test(res.headers.get('content-type') ?? '') ? { ok: true } : { ok: false, answer: 'HTTP 200 without a page' }));
+    await probe('page', mount + routeUrl(home), async (res) => {
+      if (res.status !== 200) return { ok: false, answer: status(res) };
+      if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return { ok: false, answer: 'HTTP 200 without a page' };
+      if (held && !new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(await res.text())) return { ok: false, answer: NOT_HOLDING };
+      return { ok: true };
+    });
   else checks.push({ kind: 'page', result: 'skipped' });
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
@@ -157,6 +165,9 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
 }
 
+/** What a held site's Home answered when it was a page, but not the holding page (#2616). */
+const NOT_HOLDING = 'another page';
+
 /** What a check that did not pass says: the deployment is live, and what did not answer as it should. */
 export function smokeMessage(smoke: HostingSmoke): string {
   if (smoke.status === 'interrupted') return 'The new version is live at the host, but the project was closed before it could be checked there. Check the site at the host.';
@@ -164,7 +175,7 @@ export function smokeMessage(smoke: HostingSmoke): string {
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':
-        return `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
+        return c.answer === NOT_HOLDING ? `${c.path ?? 'the home page'} answered with another page instead of the holding page` : `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
       case 'not-found':
         return `an address the site does not have answered ${c.answer} instead of its not-found page (HTTP 404)`;
       case 'redirect':

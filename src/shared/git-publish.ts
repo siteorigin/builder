@@ -68,9 +68,67 @@ export interface GitRemoteConnectRequest {
   username: string;
   /** An access token: kept in the user's own credential file once connected, and never sent back. */
   token: string;
-  /** The branch there to publish to, by its short name (publishBranchProblem). */
-  branch: string;
+  /**
+   * The branch there to publish to, by its short name (publishBranchProblem). Left out, it is chosen on connecting
+   * (#2662): the branch the host names as its default for an empty repository (`main` when it names none), and
+   * `siteorigin-publish` for one with history.
+   */
+  branch?: string;
 }
+
+/** The branch an empty repository's publication goes to when its host names no default (#2662). */
+export const EMPTY_REPOSITORY_BRANCH = 'main';
+
+// ---------------------------------------------------------------------------
+// Who a publication is by (#2662): the person publishing, asked once, kept for every project
+// ---------------------------------------------------------------------------
+
+/** The author a publication's commit names: the person publishing, as their Git host knows them. Its committer stays the app's marker. */
+export interface GitPublicationAuthor {
+  name: string;
+  email: string;
+}
+
+/** The longest name and email address taken. */
+export const MAX_AUTHOR_NAME = 256;
+export const MAX_AUTHOR_EMAIL = 254;
+
+/** Characters no Git identity can carry: what ends a commit's header line, and the brackets around its address. */
+// eslint-disable-next-line no-control-regex
+const IDENTITY_BREAKERS = /[\u0000-\u001f\u007f<>\u2028\u2029]/;
+
+/** Why `name` cannot be a publication's author's name, in the app's words, or null. What was typed is never said back. */
+export function authorNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string' || !name.trim()) return 'Give the name to publish as.';
+  if (name.length > MAX_AUTHOR_NAME) return `A name is at most ${MAX_AUTHOR_NAME} characters.`;
+  if (IDENTITY_BREAKERS.test(name)) return 'A name has no line breaks and none of < or >.';
+  return null;
+}
+
+/** Why `email` cannot be a publication's author's address, in the app's words, or null: one address, as name@host. */
+export function authorEmailProblem(email: unknown): string | null {
+  if (typeof email !== 'string' || !email.trim()) return 'Give the email address to publish as.';
+  if (email.length > MAX_AUTHOR_EMAIL) return `An email address is at most ${MAX_AUTHOR_EMAIL} characters.`;
+  // One address: no list separators, quotes or brackets, and a host that neither starts nor ends with a dot.
+  if (IDENTITY_BREAKERS.test(email) || !/^[^\s@,;"()[\]\\]+@(?!\.)[^\s@,;"()[\]\\]+(?<!\.)$/u.test(email.trim())) return 'Give one email address, such as name@example.com.';
+  return null;
+}
+
+/** `author` as a publication may name it (trimmed), or null when either part is not one (authorNameProblem, authorEmailProblem). */
+export function checkedAuthor(author: unknown): GitPublicationAuthor | null {
+  const a = author as GitPublicationAuthor;
+  if (!a || typeof a !== 'object' || authorNameProblem(a.name) || authorEmailProblem(a.email)) return null;
+  return { name: a.name.trim(), email: a.email.trim() };
+}
+
+/**
+ * Who the open project's publications are by: the author saved (null: not asked yet), and what to suggest in their
+ * place, from the user's own Git settings (`user.name` and `user.email`), each left out when there is none.
+ */
+export type GitPublicationAuthorResult = { ok: true; saved: GitPublicationAuthor | null; suggested: Partial<GitPublicationAuthor> } | GitRemoteFailure;
+
+/** The author saved, or why it was not. */
+export type GitSetPublicationAuthorResult = { ok: true; author: GitPublicationAuthor } | GitRemoteFailure;
 
 /**
  * What the host's branch holds, against this project's publications: `absent` (no such branch yet: publishing makes it),
@@ -91,5 +149,6 @@ export interface GitRemotePublishRequest {
 /**
  * What publishing did: the publication prepared from the website as it is and pushed to the branch. `uploaded` is false
  * when the host already held it; `reconciled` when the reply was lost and the host's branch showed it had landed.
+ * `warnings`: what the project could not keep of it, such as its version in Saved versions (#2649).
  */
-export type GitRemotePublishResult = { ok: true; commit: string; uploaded: boolean; reconciled: boolean } | GitRemoteFailure;
+export type GitRemotePublishResult = { ok: true; commit: string; uploaded: boolean; reconciled: boolean; warnings?: string[] } | GitRemoteFailure;

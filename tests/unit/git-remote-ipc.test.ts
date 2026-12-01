@@ -11,7 +11,7 @@ import { GUEST_ROLES } from '@shared/live/limits';
 
 const preload = readFileSync('src/preload/index.ts', 'utf8');
 const main = readFileSync('src/main/index.ts', 'utf8');
-const METHODS = ['gitRemoteStatus', 'gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemoteCheck', 'gitRemotePublish', 'gitRemoteCancel'];
+const METHODS = ['gitRemoteStatus', 'gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemoteCheck', 'gitRemotePublish', 'gitRemoteCancel', 'gitPublicationAuthor', 'gitSetPublicationAuthor'];
 const body = (method: string) => {
   const at = main.indexOf(`handle('project:${method}'`);
   return main.slice(at, main.indexOf('handle(', at + 1));

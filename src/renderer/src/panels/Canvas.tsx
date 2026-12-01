@@ -43,7 +43,7 @@ import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definiti
 import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
-import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -4479,7 +4479,8 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
   // With layers selected together in Layers, the chip's commands (like their shortcuts) move and duplicate them all.
   const group = layerSet ? liveGroup() : null;
   // Locked (#2404), inside a locked layer or holding one: not moved (a Duplicate is the author's own copy).
-  const fixed = !!t && !!snapState && !!structuralLockWhy(snapState, t);
+  // With layers selected together, one such layer among them holds them all where they are.
+  const fixed = !!snapState && heldByLock(snapState, t, group);
   const canReorder = structural && !fixed && !!sib && sib.count > 1;
   // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
   const canGrip = canReorder || (structural && !fixed && canMove);

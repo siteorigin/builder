@@ -94,7 +94,7 @@ function certificate(dir: string): { key: string; cert: string } {
  * Start a host whose repository takes pushes from `username` with `password`. `certs` reuses another host's
  * certificate, so one `ca` reaches both.
  */
-export async function startGitHost(opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean }): Promise<GitHost> {
+export async function startGitHost(opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean; protocolV0?: boolean }): Promise<GitHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-git-host-'));
   try {
     return await serve(dir, opts);
@@ -104,7 +104,7 @@ export async function startGitHost(opts: { username: string; password: string; c
   }
 }
 
-async function serve(dir: string, opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean }): Promise<GitHost> {
+async function serve(dir: string, opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean; protocolV0?: boolean }): Promise<GitHost> {
   const home = join(dir, 'home');
   const root = join(dir, 'repos');
   stockGit(['init', '--quiet', '--bare', join(root, 'site.git')], { cwd: dir, home: dir });
@@ -191,7 +191,9 @@ async function serve(dir: string, opts: { username: string; password: string; ce
         REQUEST_METHOD: req.method ?? 'GET',
         CONTENT_TYPE: req.headers['content-type'] ?? '',
         ...(req.headers['content-length'] ? { CONTENT_LENGTH: req.headers['content-length'] } : {}),
-        ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: String(req.headers['content-encoding']) } : {})
+        ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: String(req.headers['content-encoding']) } : {}),
+        // The protocol version a client asks for, as a web server hands it to http-backend; a host that speaks only version 0 does not.
+        ...(req.headers['git-protocol'] && !opts.protocolV0 ? { GIT_PROTOCOL: String(req.headers['git-protocol']) } : {})
       }
     });
     children.add(cgi);

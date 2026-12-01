@@ -47,6 +47,8 @@ const DRAFT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="launch-teas
 const PUBLIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="shelf"/></svg>';
 const APP = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const USER = 'publisher';
+/** Who publishes (#2662): saved once, for every project. */
+const AUTHOR = { name: 'Jane Citizen', email: 'jane@example.com' };
 const TOKEN = 'tok_5c7e1a9f3b2d4e6081a7c9e2';
 
 const dirs: string[] = [];
@@ -131,6 +133,8 @@ async function open(dir: string, ca: string) {
   const git = inProcessGit(ca);
   c.repository = (root) => git.repository(root);
   c.remoteTransport = httpsGitTransport(git);
+  let saved: { name: string; email: string } | null = AUTHOR;
+  c.publicationAuthors = { saved: async () => saved, save: async (a) => (saved = a as typeof AUTHOR), suggested: async () => ({}) };
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
   return { c, repo: git.repository(dir), sent };
@@ -412,6 +416,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
         return { commit: request.commit, uploaded: true, reconciled: false, receipt: null };
       },
       tip: async () => null,
+      head: async () => Promise.reject(new Error('not asked')),
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const pushing = c.pushPublication();
@@ -500,6 +505,82 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(JSON.stringify([connected, published, next, await c.gitRemoteStatus(), sent])).not.toContain(TOKEN);
   });
 
+  it('connected with no branch named, publishes to an empty repository’s default branch as the person publishing (#2662)', async () => {
+    const h = await host();
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/release/docs']);
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN });
+    expect(connected).toMatchObject({ ok: true, remote: { url: h.url, branch: 'release/docs' } });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    expect(h.requests.filter((r) => r.path.includes('receive-pack') && r.method === 'POST'), 'connecting pushes nothing').toEqual([]);
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/release/docs ${published.commit}`);
+    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', 'refs/heads/release/docs']).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
+    // History made at the host meanwhile, on that branch: it is left as it is, and nothing is sent.
+    const ours = published.commit;
+    const blob = h.git(['hash-object', '-w', '--stdin'], 'theirs').trim();
+    const tree = h.git(['mktree'], `100644 blob ${blob}\tREADME.md\n`).trim();
+    const theirs = h.git(['commit-tree', tree, '-p', ours, '-m', 'Theirs']).trim();
+    h.git(['update-ref', 'refs/heads/release/docs', theirs, ours]);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] })).ok).toBe(true);
+    const posts = h.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/git-receive-pack')).length;
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({ ok: false, code: 'diverged', actual: theirs });
+    expect(h.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/git-receive-pack'))).toHaveLength(posts);
+    expect(h.git(['rev-parse', 'refs/heads/release/docs']).trim()).toBe(theirs);
+  });
+
+  it('connected with no branch named to a repository with history, keeps to a branch of its own (#2662)', async () => {
+    const h = await host();
+    readmeAt(h, 'refs/heads/main');
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    // A wrong token connects nothing.
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: `${TOKEN}-wrong` })).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(existsSync(join(dir, REMOTE_STATE_FILE))).toBe(false);
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN })).toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    const auto = await c.gitRemoteConnect({ url: h.url, username: USER, token: ` ${TOKEN} ` });
+    expect(auto, 'the token is asked with as it is kept, trimmed').toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    if (!auto.ok || !auto.remote) throw new Error('not connected');
+    const main = h.git(['rev-parse', 'refs/heads/main']).trim();
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: auto.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['rev-parse', 'refs/heads/siteorigin-publish']).trim()).toBe(published.commit);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim(), 'the repository’s own branch is left as it is').toBe(main);
+    // A branch named is taken as it is, without asking the host.
+    const asked = h.requests.length;
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'manual/deploy' })).toMatchObject({ ok: true, remote: { branch: 'manual/deploy' } });
+    expect(h.requests).toHaveLength(asked);
+  });
+
+  it('connected with no branch named to an empty repository whose host names no default, publishes to main (#2662)', async () => {
+    const h = await startGitHost({ username: USER, password: TOKEN, protocolV0: true, ...(hosts[0] ? { certs: hosts[0].certs } : {}) });
+    hosts.push(h);
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN });
+    expect(connected).toMatchObject({ ok: true, remote: { branch: 'main' } });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
+  });
+
+  it('publishes nothing until the person publishing has said who they are (#2662)', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    c.publicationAuthors = { ...c.publicationAuthors, saved: async () => null };
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({ ok: false, code: 'no-author' });
+    expect(h.requests).toEqual([]);
+    expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
+    expect(await c.gitSetPublicationAuthor({ name: 'Bad <name>', email: 'jane@example.com' })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
   it('leaves a branch that holds history of its own as it is, saying so before and when publishing', async () => {
     const h = await host();
     const readme = readmeAt(h, 'refs/heads/main');
@@ -549,6 +630,80 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
 });
 
 describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git repository sends (#2289)', { timeout: 60_000 }, () => {
+  it('says whether what was last pushed is still the site, and lists a version only for a push the host took (#2649)', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const status = () => c.snapshot()!.publishStatus;
+    const rows = () => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+    expect(status()).toBeUndefined();
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    expect(status()).toMatchObject({ state: 'never', by: 'git', host: 'Git', address: h.url, branch: 'main' });
+
+    const first = await publish();
+    expect(first).toMatchObject({ ok: true, uploaded: true });
+    expect(first).not.toHaveProperty('warnings');
+    const live = status()!;
+    expect(live).toMatchObject({ state: 'live', by: 'git', publishedAt: expect.any(String) });
+    expect(rows()).toEqual([`Published to Git, ${live.site}`]);
+
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: live.publishedAt });
+    expect(await publish()).toMatchObject({ ok: true, uploaded: true });
+    expect(status()).toMatchObject({ state: 'live' });
+    expect(rows()).toHaveLength(2);
+
+    // Nothing to send: the host already holds it, so it is no new delivery.
+    const pushedAt = status()!.publishedAt;
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(status()).toMatchObject({ state: 'live', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+
+    // A push the host refuses records nothing.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop' }] })).ok).toBe(true);
+    c.remoteTransport = { ...c.remoteTransport, push: async () => Promise.reject(new GitError('auth-rejected', 'Refused.')) };
+    expect(await publish()).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+    // Refused, with the edit undone: the host is known to hold what it held.
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(await publish()).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(status()).toMatchObject({ state: 'live' });
+    // A push whose outcome is unknown leaves it unsaid, until a push settles it.
+    const transport = c.remoteTransport;
+    c.remoteTransport = {
+      ...transport,
+      push: async () => {
+        // Said before anything is sent.
+        expect(JSON.parse(readFileSync(join(dir, '.siteorigin/publish-history.json'), 'utf8')).git.unconfirmed).toBe(true);
+        throw new GitError('outcome-unknown', 'Lost.');
+      }
+    };
+    expect(await publish()).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+    c.remoteTransport = httpsGitTransport(inProcessGit(h.ca));
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(status()).toMatchObject({ state: 'live', publishedAt: pushedAt });
+
+    // A version that could not be listed is listed by sending the same publication again, and only once.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Corner Bookshop' }] })).ok).toBe(true);
+    const listing = vi.spyOn(ProjectSession.prototype, 'listPublished').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect(await publish()).toMatchObject({ ok: true, uploaded: true, warnings: [expect.stringContaining('The disk is full.')] });
+    expect(rows()).toHaveLength(2);
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(rows()).toHaveLength(3);
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(rows()).toHaveLength(3);
+    listing.mockRestore();
+
+    expect(await c.gitRemoteDisconnect()).toMatchObject({ ok: true });
+    expect(status()).toBeUndefined();
+  });
+
   it('never sends a publication prepared here that the host never took, with whatever it held', async () => {
     const h = await host();
     const dir = await project();
@@ -640,6 +795,7 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
           request.signal?.addEventListener('abort', () => reject(new GitError(after, 'stopped')));
         }),
       tip: async () => null,
+      head: async () => Promise.reject(new Error('not asked')),
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });

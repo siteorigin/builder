@@ -10,7 +10,8 @@ import type { ExportBrowserCheck, ExportNote } from './api';
 
 /** The hosting providers a static website can be published to directly. */
 export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare';
-export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['vercel', 'netlify', 'cloudflare'];
+/** In the order the editor lists them, the recommended one first: it is shown when the project has no host yet. */
+export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
 export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
 
 /** Each provider as the editor names it. */
@@ -18,6 +19,31 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   vercel: 'Vercel',
   netlify: 'Netlify',
   cloudflare: 'Cloudflare'
+};
+
+/** The host the editor recommends, for a static site. */
+export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
+
+/**
+ * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
+ * change, so the line is never the last word) and where a free account is made.
+ */
+export const HOSTING_FREE_PLANS: Record<HostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
+  cloudflare: {
+    line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
+    plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
+    signUpUrl: 'https://dash.cloudflare.com/sign-up'
+  },
+  netlify: {
+    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
+    plansUrl: 'https://www.netlify.com/pricing/',
+    signUpUrl: 'https://app.netlify.com/signup'
+  },
+  vercel: {
+    line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.',
+    plansUrl: 'https://vercel.com/pricing',
+    signUpUrl: 'https://vercel.com/signup'
+  }
 };
 
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
@@ -329,6 +355,28 @@ export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
+
+/**
+ * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
+ * is a copy of it. Neither target is used until the author confirms it for this folder (adoptPublishing).
+ */
+export interface FormerPublishing {
+  /** The folder a target was chosen in is still there: this project is a copy, and the original still publishes there. */
+  copy: boolean;
+  /** The site it published to straight to a host. */
+  host: { bindingId: string; provider: HostingProviderId; siteName: string } | null;
+  /** The Git repository it published to. */
+  git: { bindingId: string; url: string; branch: string } | null;
+}
+export type FormerPublishingResult = { ok: true; former: FormerPublishing | null } | HostingFailure;
+/** The author's yes to the targets they were shown, for the opening they were shown in. */
+export interface AdoptPublishingRequest {
+  opening: string;
+  copy: boolean;
+  host: string | null;
+  git: string | null;
+}
+export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | HostingFailure;
 
 export type HostingPublishResult =
   | {

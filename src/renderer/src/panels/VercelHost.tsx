@@ -10,6 +10,7 @@ import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
+import { HostSignUp } from '../components/HostPlan';
 import type { HostPanelProps } from './PublishPanel';
 import './VercelHost.css';
 
@@ -24,7 +25,7 @@ interface Listed {
   sites: HostingSite[];
 }
 
-export function VercelHost({ connection, binding, disabled, refresh, setTarget, hold }: HostPanelProps) {
+export function VercelHost({ connection, binding, mode, disabled, refresh, setTarget, hold }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
@@ -137,14 +138,14 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const bind = async (site: HostingSite): Promise<string | null> => {
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
-    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static' });
+    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode });
     return r.ok ? null : r.message;
   };
 
   const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts[0]) : undefined;
   const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId);
-  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === 'static';
+  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode;
   const missing = !!listed && !!binding && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
   const typed = name ?? vercelProjectName(siteName);
   const off = disabled || !!work;
@@ -205,9 +206,12 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
               Make one in your Vercel account settings, with a scope that includes the team you publish for. It is kept on this computer, outside the project, and is never shown again.
             </span>
           </div>
-          <button type="button" className="link-btn vercel-tokens" onClick={() => void api.app.openExternal(VERCEL_TOKENS_URL)}>
-            <ExternalLink size={12} aria-hidden /> Open Vercel’s token settings
-          </button>
+          <div className="host-connect-links">
+            <button type="button" className="link-btn vercel-tokens" onClick={() => void api.app.openExternal(VERCEL_TOKENS_URL)}>
+              <ExternalLink size={12} aria-hidden /> Open Vercel’s token settings
+            </button>
+            <HostSignUp provider="vercel" />
+          </div>
           {said('connect', 'disconnect')}
         </form>
       ) : (

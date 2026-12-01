@@ -14,7 +14,7 @@ import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile } from './provider';
+import { HostingError, HostingUnreachable, type DeployFile } from './provider';
 import type { HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
@@ -126,6 +126,9 @@ export const TOKEN_REFUSED = `Cloudflare refused the API token. It may be mistyp
 /** That the token lacks `permission` for `doing` (worded to follow "permission to"). */
 export const needsPermission = (permission: string) => (doing: string) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`;
 export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION);
+/** The permissions a token needs, beside Pages › Edit, for the app to find a custom domain's zone and add its DNS record there (#2646). */
+export const ZONE_READ_PERMISSION = 'Zone › Zone › Read';
+export const DNS_EDIT_PERMISSION = 'Zone › DNS › Edit';
 export const NEEDS_WORKERS = needsPermission(WORKERS_PERMISSION);
 const RATE_LIMITED = 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.';
 
@@ -158,6 +161,23 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
   return new HostingError('failed', `Cloudflare refused to ${doing}.${said || ` It answered ${e.status}.`}`);
 }
 
+/**
+ * A target check's failure (#2652, provider.ts checkTarget): a connection that failed outright, a refused token, a
+ * refusal of the permission `needs` names (only Cloudflare's own, with its codes: a bare 403 may be something between),
+ * or a target that is not there (`missing`, a 404 or Cloudflare's own code for it). Anything else decides nothing.
+ */
+export function targetCheckError(e: unknown, needs: string, notFound: string, missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404): HostingError {
+  if (e instanceof HostingError) return e;
+  if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
+  if (e instanceof CloudflareUnreachable && !e.timedOut) return new HostingUnreachable(CHECK_CONNECTION);
+  if (e instanceof CloudflareRefused) {
+    if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
+    if (e.status === 403 && e.codes.length) return new HostingError('auth-rejected', needs);
+    if (missing(e)) return new HostingError('not-found', notFound);
+  }
+  return new HostingError('failed', 'Cloudflare could not say whether the token reaches the site.');
+}
+
 export interface CloudflareOptions {
   fetch?: typeof fetch;
   /** Whether a Worker's custom domain answers over HTTPS yet (production-address.ts). */
@@ -165,6 +185,11 @@ export interface CloudflareOptions {
   /** Waits `ms`, or rejects at once when `signal` is aborted. */
   sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   now?(): number;
+  /**
+   * Whether `name` is the apex of a zone in public DNS (its own SOA, and no CNAME), false when it is a name below one,
+   * or null when DNS did not say: asked only of a custom domain whose zone is not on the account (cloudflare-domains.ts).
+   */
+  dnsApex?(name: string, signal?: AbortSignal): Promise<boolean | null>;
 }
 
 const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -240,8 +265,12 @@ export interface CloudflareClient {
    * A Retry-After longer than MAX_RETRY_AFTER_MS ends it with Cloudflare's refusal.
    */
   retried<T>(path: string, o: CallOptions): Promise<Envelope<T>>;
-  /** Every item of a list, read a page at a time: one that does not end within MAX_PAGES pages is refused, never cut. */
-  listAll(path: string, o: CallOptions, what: string): Promise<unknown[]>;
+  /**
+   * Every item of a list, read a page at a time: one that does not end within MAX_PAGES pages is refused, never cut.
+   * `path` may carry a query of its own (`/zones?name=…`), which each page keeps; `size`, the items asked for in a page, for a list that takes
+   * fewer to a page than most (a Pages project's domains, 25).
+   */
+  listAll(path: string, o: CallOptions, what: string, size?: number): Promise<unknown[]>;
   /** An account's path, or `not-found` for an ID that is no account's. */
   accountPath(accountId: string): string;
   /** The accounts `token` reaches. */
@@ -306,11 +335,11 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
     }
   }
 
-  async function listAll(path: string, o: CallOptions, what: string): Promise<unknown[]> {
+  async function listAll(path: string, o: CallOptions, what: string, size = PAGE_SIZE): Promise<unknown[]> {
     const items: unknown[] = [];
     let previous = '';
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const { result, info } = await retried<unknown>(`${path}?page=${page}&per_page=${PAGE_SIZE}`, o);
+      const { result, info } = await retried<unknown>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&per_page=${size}`, o);
       if (!Array.isArray(result)) throw new HostingError('failed', `Cloudflare’s list of ${what} could not be read. Try again.`);
       if (!result.length) return items;
       const seen = JSON.stringify(result);
@@ -324,7 +353,7 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
       if (count !== null && items.length >= count) return items;
       if (pages !== null ? page >= pages : perPage !== null && result.length < perPage) return items;
     }
-    throw new HostingError('failed', `There are more ${what} than can be listed here (over ${MAX_PAGES * PAGE_SIZE}).`);
+    throw new HostingError('failed', `There are more ${what} than can be listed here (over ${MAX_PAGES * size}).`);
   }
 
   const accountPath = (accountId: string) => {

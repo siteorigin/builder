@@ -1146,6 +1146,9 @@ function registerIpc() {
   handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
+  // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.
+  handle('project:publishingFormer', () => controller.publishingFormer());
+  handle('project:publishingAdopt', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)));
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
@@ -1157,6 +1160,9 @@ function registerIpc() {
   handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
   handle('project:gitRemotePublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)));
   handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
+  // Who the user publishes as (#2662): kept in the app's settings for every project, so a project open read-only can show it too.
+  handle('project:gitPublicationAuthor', () => controller.gitPublicationAuthor());
+  handle('project:gitSetPublicationAuthor', (author: unknown) => controller.gitSetPublicationAuthor(author));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;

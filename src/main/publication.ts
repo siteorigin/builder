@@ -18,6 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -77,7 +78,10 @@ export { PUBLISH_BRANCH };
 /** Whether a publication carries the project file at `rel`: what a snapshot holds, but the developer's own setup files and tests. */
 const carried = (rel: string) => snapshotPlace(rel).kind === 'tree' && !developerOnly(rel);
 
-/** Who a publication's commit is by: the app, at the time it was made, in UTC, so it carries nothing of the computer. */
+/**
+ * Who commits a publication: the app, at the time it was made, in UTC, so it carries nothing of the computer. Its
+ * author is the person publishing when they said who they are (#2662), at the same time, and the app otherwise.
+ */
 export const publicationIdentity = (now = Date.now()): Identity => ({ name: 'SiteOrigin Builder', email: PUBLISH_EMAIL, timestamp: Math.floor(now / 1000), timezoneOffset: 0 });
 
 // ---------------------------------------------------------------------------
@@ -482,6 +486,10 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
  */
 export async function projectPublication(dir: string, state: ProjectState): Promise<Projection> {
   const stop = (message: string, warnings: string[] = []): Projection => ({ ok: false, message, warnings });
+  // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
+  // of (#2616): it waits until the site is Public again.
+  const held = holdingMode(state.site);
+  if (held) return stop(`${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);
@@ -692,8 +700,11 @@ export type PublicationStatus = { ok: true; prepared: Oid | null; changed: boole
  * none), so publications prepared here and never sent (a publish stopped or refused) are left out of its history, and
  * never reach the host with whatever they held. The branch still moves only from `last`; a tree the same as `after`'s
  * moves it back to `after`, which the host already holds.
+ *
+ * `author`, when given, is who the new commit names as its author (#2662): the person publishing. Its committer is the
+ * app's publication marker all the same, which a push checks. An author changed alone makes no new commit.
  */
-export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid } | null } = {}): Promise<CommittedPublication> {
+export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid } | null; author?: { name: string; email: string } } = {}): Promise<CommittedPublication> {
   const call = opts.signal ? { signal: opts.signal } : {};
   const base = opts.after === undefined ? last : opts.after;
   const unchanged = async (tree: Oid): Promise<CommittedPublication> => {
@@ -721,7 +732,8 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
   // costs a status that says the site changed.
   if (tree === base?.tree) return unchanged(tree);
   const who = publicationIdentity(opts.now);
-  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author: who, committer: who, message: opts.message ?? 'Publish the website' }, call);
+  const author = opts.author ? { ...who, name: opts.author.name, email: opts.author.email } : who;
+  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author, committer: who, message: opts.message ?? 'Publish the website' }, call);
   try {
     await repo.advanceRef(PUBLISH_BRANCH, commit, last?.commit ?? null, call);
   } catch (e) {
