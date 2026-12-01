@@ -14,6 +14,7 @@ import { normalizeRoute, validateRoute } from '@shared/routes';
 import { collectionIndexRoutes } from '@shared/archives';
 import { newId } from '@shared/ids';
 import { isLanguageCode, pageLanguage, translationPeers } from '@shared/languages';
+import { showsPart } from '@shared/page-shell';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
@@ -905,14 +906,14 @@ function prunePageUpdate(
   if (op.description !== undefined && afterSeo?.description !== beforeSeo?.description) kept.description = op.description;
   if (op.seoTitle !== undefined && afterSeo?.title !== beforeSeo?.title) kept.seoTitle = op.seoTitle;
   if (op.socialImage !== undefined && afterSeo?.socialImage !== beforeSeo?.socialImage) kept.socialImage = op.socialImage;
-  if (op.noindex !== undefined && Boolean(afterSeo?.noindex) !== Boolean(beforeSeo?.noindex)) kept.noindex = op.noindex;
-  if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden)) kept.searchHidden = op.searchHidden;
-  if (op.showHeader !== undefined && afterPage.showHeader !== beforePage.showHeader) kept.showHeader = op.showHeader;
-  if (op.showFooter !== undefined && afterPage.showFooter !== beforePage.showFooter) kept.showFooter = op.showFooter;
-  if (op.preferStaticHtml !== undefined && Boolean(afterPage.preferStaticHtml) !== Boolean(beforePage.preferStaticHtml)) kept.preferStaticHtml = op.preferStaticHtml;
+  if (op.noindex !== undefined && (afterSeo?.noindex === true) !== (beforeSeo?.noindex === true)) kept.noindex = op.noindex;
+  if (op.searchHidden !== undefined && (afterSeo?.searchHidden === true) !== (beforeSeo?.searchHidden === true)) kept.searchHidden = op.searchHidden;
+  if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;
+  if (op.showFooter !== undefined && showsPart(afterPage, 'footer') !== showsPart(beforePage, 'footer')) kept.showFooter = op.showFooter;
+  if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true)) kept.preferStaticHtml = op.preferStaticHtml;
   if (op.canonical !== undefined && afterSeo?.canonical !== beforeSeo?.canonical) kept.canonical = op.canonical;
   if (op.structuredData !== undefined && (malformedSeo || !sameValue(beforeSeo?.structuredData, afterSeo?.structuredData))) kept.structuredData = op.structuredData;
-  if (op.draft !== undefined && Boolean(afterPage.draft) !== Boolean(beforePage.draft)) kept.draft = op.draft;
+  if (op.draft !== undefined && (afterPage.draft === true) !== (beforePage.draft === true)) kept.draft = op.draft;
   if (op.language !== undefined && afterPage.language !== beforePage.language) kept.language = op.language;
   if (
     op.linkTranslationTo !== undefined &&
@@ -1301,20 +1302,26 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
 
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
+  // Validate the full candidate page.update on a separate probe so pruning cannot leave side effects (such as header
+  // menu reordering) in `scratch` that the host will not execute once unchanged fields or the op itself are dropped.
   let prunedUpdate: Extract<EditOperation, { type: 'page.update' }> | null | undefined;
   for (const [i, op] of ops.entries()) {
     if (op === createOp) continue;
-    const beforePage = op === pageUpdateOp ? structuredClone(scratch.pages[pageId]) : undefined;
-    const beforePeers = op === pageUpdateOp ? translationPeerIds(scratch, pageId) : undefined;
     try {
-      applyOperation(scratch, op);
+      if (op === pageUpdateOp) {
+        const probe = structuredClone(scratch);
+        const beforePage = scratch.pages[pageId];
+        const beforePeers = translationPeerIds(scratch, pageId);
+        applyOperation(probe, op);
+        prunedUpdate = prunePageUpdate(op, beforePage, probe.pages[pageId], beforePeers, translationPeerIds(probe, pageId));
+        if (prunedUpdate) applyOperation(scratch, prunedUpdate);
+      } else {
+        applyOperation(scratch, op);
+      }
     } catch (e) {
       const at = opField[i];
       keepDraft();
       return fieldError([{ field: at ? at.field : 'page', message: (e as Error).message }], at ? repairNote : 'Nothing was applied.');
-    }
-    if (op === pageUpdateOp && beforePage) {
-      prunedUpdate = prunePageUpdate(op, beforePage, scratch.pages[pageId], beforePeers!, translationPeerIds(scratch, pageId));
     }
   }
   if (pageUpdateOp) {

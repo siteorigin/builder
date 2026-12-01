@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { pageArticle } from '@shared/articles';
+import { pageArticle, todayArticleDate } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
@@ -17,6 +17,8 @@ import { altStillToCheck } from '@engine/alt-review';
 import type { HomeChange } from '@engine/apply';
 import { sameValue } from '@engine/restore';
 import { translationPeers } from '@shared/languages';
+import { showsPart } from '@shared/page-shell';
+import { patchPageStructuredData } from '@shared/page-structured-data';
 import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
@@ -85,17 +87,17 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
     case 'description':
       return seo?.description || undefined;
     case 'noindex':
-      return Boolean(seo?.noindex);
+      return seo?.noindex === true;
     case 'searchHidden':
-      return Boolean(seo?.searchHidden);
+      return seo?.searchHidden === true;
     case 'draft':
-      return Boolean(page.draft);
+      return page.draft === true;
     case 'showHeader':
-      return page.showHeader;
+      return showsPart(page, 'header');
     case 'showFooter':
-      return page.showFooter;
+      return showsPart(page, 'footer');
     case 'preferStaticHtml':
-      return Boolean(page.preferStaticHtml);
+      return page.preferStaticHtml === true;
     case 'socialImage':
       return seo?.socialImage || undefined;
     case 'canonical':
@@ -113,11 +115,66 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
     case 'excerpt':
       return pageArticle(page)?.excerpt;
     case 'newsHidden':
-      return Boolean(pageArticle(page)?.hidden);
+      return pageArticle(page)?.hidden === true;
     case 'article':
       return Boolean(pageArticle(page));
     case 'structuredData':
       return seo?.structuredData;
+  }
+}
+
+/** Apply `page.update` metadata changes to a tracked page snapshot so a later `page.duplicate` inherits them. */
+function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { type: 'page.update' }>) {
+  if (op.title !== undefined) page.title = op.title.trim();
+  if (op.draft !== undefined) {
+    if (op.draft) page.draft = true;
+    else delete page.draft;
+  }
+  if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
+  if (!page.seo || typeof page.seo !== 'object' || Array.isArray(page.seo)) page.seo = {};
+  if (op.description !== undefined) page.seo.description = op.description || undefined;
+  if (op.noindex !== undefined) page.seo.noindex = op.noindex || undefined;
+  if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
+  if (op.showHeader !== undefined) page.showHeader = op.showHeader;
+  if (op.showFooter !== undefined) page.showFooter = op.showFooter;
+  if (op.preferStaticHtml !== undefined) {
+    if (op.preferStaticHtml) page.preferStaticHtml = true;
+    else delete page.preferStaticHtml;
+  }
+  if (op.language !== undefined) {
+    const language = op.language.trim();
+    if (language) page.language = language;
+    else delete page.language;
+  }
+  if (op.socialImage !== undefined) {
+    if (op.socialImage) page.seo.socialImage = op.socialImage;
+    else delete page.seo.socialImage;
+  }
+  if (op.updatedAt === null) delete page.updatedAt;
+  else if (op.updatedAt !== undefined) page.updatedAt = op.updatedAt;
+  if (op.structuredData !== undefined) {
+    const next = patchPageStructuredData(page.seo.structuredData, op.structuredData);
+    if (next.ok) {
+      if (next.value) page.seo.structuredData = next.value;
+      else delete page.seo.structuredData;
+    }
+  }
+  if (op.article === false) delete page.article;
+  else if (op.articleDate !== undefined) page.article = { ...(page.article && typeof page.article === 'object' ? page.article : {}), date: op.articleDate };
+  const article = pageArticle(page);
+  if (article) {
+    if (op.byline !== undefined) {
+      if (op.byline.trim()) article.byline = op.byline.trim();
+      else delete article.byline;
+    }
+    if (op.excerpt !== undefined) {
+      if (op.excerpt.trim()) article.excerpt = op.excerpt.trim();
+      else delete article.excerpt;
+    }
+    if (op.newsHidden !== undefined) {
+      if (op.newsHidden) article.hidden = true;
+      else delete article.hidden;
+    }
   }
 }
 
@@ -298,8 +355,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
   /** Initial settings of pages created or duplicated in this run, so later `page.update` ops compare against them. */
   const createdPages = new Map<string, PageDoc>();
+  const trackLive = ops.some((o) => o.type === 'page.duplicate');
+  const livePages = new Map<string, PageDoc>();
   const pageIn = (state: ProjectState, id: string): PageDoc | undefined => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined);
   const baselinePage = (id: string): PageDoc | undefined => pageIn(before, id) ?? createdPages.get(id);
+  const livePage = (id: string): PageDoc | undefined => livePages.get(id) ?? baselinePage(id);
 
   /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
   const sources = new Map<string, unknown>();
@@ -312,7 +372,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         if (createdId && !pageIn(before, createdId)) {
           const finalPage = pageIn(after, createdId);
           const language = op.language?.trim();
-          const articleDate = op.articleDate ?? (op.starter === 'article' ? finalPage?.article?.date : undefined);
+          const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
           const article = articleDate
             ? {
                 date: articleDate,
@@ -339,6 +399,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
       }
       case 'page.update': {
+        if (trackLive) {
+          const cur = livePage(op.pageId);
+          if (cur) {
+            const updated = structuredClone(cur);
+            applyPageUpdateSnapshot(updated, op);
+            livePages.set(op.pageId, updated);
+          }
+        }
         const o: OwnerRef = { kind: 'page', id: op.pageId };
         const render = (d: string[]) => `Changed the ${joinWords(d)} of page ${where(o)}`;
         const next = pageIn(after, op.pageId);
@@ -366,7 +434,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'page.duplicate': {
         const copyId = res.pageId;
-        const src = baselinePage(op.pageId);
+        const src = livePage(op.pageId);
         if (copyId && src && !pageIn(before, copyId)) {
           const title = op.title?.trim() || `${src.title} copy`;
           const seo = src.seo && typeof src.seo === 'object' && !Array.isArray(src.seo) ? { ...src.seo } : {};
@@ -395,6 +463,19 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'page.reorder':
         return plain(op, 'Reordered the pages');
       case 'page.remove': {
+        if (res.newHomePageId && !pageIn(before, res.newHomePageId)) {
+          createdPages.set(res.newHomePageId, {
+            schemaVersion: 1,
+            id: res.newHomePageId,
+            title: 'Home',
+            route: '/',
+            seo: {},
+            showHeader: true,
+            showFooter: true,
+            rootIds: [],
+            nodes: {}
+          });
+        }
         // Its cards in page lists went with it: name the pages those lists are on, from the removal's own result.
         const cards = ((results[i] ?? {}) as { removedCards?: unknown }).removedCards;
         const where = Array.isArray(cards) ? cards.filter((w): w is string => typeof w === 'string') : [];
