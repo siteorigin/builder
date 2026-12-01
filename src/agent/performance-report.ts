@@ -28,7 +28,7 @@ export const PERFORMANCE_PART_CHARS = 6000;
 const TEXT_CHARS = 300;
 
 const NOT_MEASURED =
-  'No website export has measured the site since the project was opened. Each page is measured as a website export opens it (what a first visit downloads at a 1280px window, and the pictures it shows), so ask the user to export the website (Export, then Website files) and audit again. You cannot export it yourself.';
+  'No website export has measured the site since the project was opened. Each page is measured as a website export opens it (what a first visit downloads at a 1280px window, and the pictures it shows), so ask the user to export the website (in the Publish dialog, Export files, then Website files, or Node.js server for a site that runs as a server) and audit again. You cannot export it yourself.';
 const STALE = 'The project has changed since the version this export was built from, so those changes are not in these numbers: after changing the site, ask the user to export it again to measure the result.';
 const CONTINUE = 'Call again with offset set to nextOffset for the next part.';
 /** What a finding's fix usually is, so the assistant acts on it rather than guessing. */
