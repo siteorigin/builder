@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { MOD, answerChoosers, setDeveloperMode, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish');
 const { app, win, errors } = await launch(WORK);
@@ -235,7 +235,11 @@ try {
   assert.equal(await mode.getByRole('radio').count(), 0, 'no choice outside Developer mode');
 
   step('Publish to web chooses Static site or Site with server in Developer mode; a host that takes static sites only offers no Site with server, and says why');
-  await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
+  await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await setDeveloperMode(win, true);
+  await win.keyboard.press(`${MOD}+e`);
+  await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'a static site'));
   const hosts = dialog.getByTestId('publish-hosts');
   await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
@@ -251,7 +255,7 @@ try {
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-checked'), 'true'));
   // The static site's target is kept, and named as its own: the full site has none yet, so there is nothing to publish.
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site for the site with a server below to publish it\./));
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site below to publish it with a server\./));
   assert.equal(await target.count(), 0, 'the static site’s target takes no full site');
   const goButton = target.getByRole('button', { name: 'Publish' });
   assert.equal((await fake()).deploys, 1, 'nothing more went to the host');

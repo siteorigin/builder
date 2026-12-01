@@ -9,7 +9,7 @@
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, withTimeout } from '../harness.mjs';
+import { MOD, createProject, setDeveloperMode, eventually, launch, scratch, withTimeout } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('publish dialog capture: set DESIGN_CAPTURE=1 to run');
@@ -145,7 +145,11 @@ await shot('host-vercel', '.modal [data-host="vercel"]', LIGHT, { reveal: true }
 
 // Site with server, the other way of publishing, chosen in Developer mode with Cloudflare shown (#2798): a host that
 // takes one is shown instead.
-await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
+await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+await dialog.waitFor({ state: 'hidden' });
+await setDeveloperMode(win, true);
+await win.keyboard.press(`${MOD}+e`);
+await dialog.waitFor();
 await host('Cloudflare').click();
 await pause(300);
 const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Site with server' });

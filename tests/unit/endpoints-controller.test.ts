@@ -121,6 +121,10 @@ describe('the Endpoints panel', () => {
     expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: [], complete: true });
     writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
     expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: [], complete: true, hook: 'src/hooks.server.ts' });
+    // Beside an endpoint that needs a server, both are named.
+    mkdirSync(join(dir, 'src/routes/api/search'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'export function GET() { return new Response("x"); }');
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true, hook: 'src/hooks.server.ts' });
   });
 
   it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {

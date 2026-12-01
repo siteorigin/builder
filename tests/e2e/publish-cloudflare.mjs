@@ -7,7 +7,7 @@
 // (src/main/hosting/test-hook.ts), so the token kept, the build, its checks and the receipt are the app's own.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { MOD, createProject, setDeveloperMode, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish-cloudflare');
 const { app, win, errors } = await launch(WORK);
@@ -175,7 +175,12 @@ try {
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark1)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE]));
 
   step('Site with server, chosen in Developer mode (#2798): the card turns to Workers, and an account whose token may not use them says which permission to add');
-  await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
+  await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await setDeveloperMode(win, true);
+  // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
+  await win.keyboard.press(`${MOD}+e`);
+  await dialog.waitFor();
   const mode = dialog.getByTestId('publish-mode');
   const radio = (name) => mode.getByRole('radio', { name });
   const siteSettings = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.deployTarget ?? 'static';
@@ -184,7 +189,7 @@ try {
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
   // The static site's Pages project is kept, and named: never the full site's target.
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Cloudflare, kept for when you publish it that way\. Choose a worker for the site with a server below/));
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Cloudflare, kept for when you publish it that way\. Choose a worker below to publish it with a server/));
   assert.equal(await target.count(), 0, 'the full site has no target yet');
   await panel.getByLabel('Account').selectOption({ label: 'Harbour Lane' });
   const permission = panel.getByTestId('cloudflare-permission');

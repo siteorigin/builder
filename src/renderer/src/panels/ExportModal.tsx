@@ -1,5 +1,5 @@
 import { projectTasks } from '@shared/tasks';
-import { publishDeployTarget, runsOnNode, type ServerCode } from '@shared/deploy-target';
+import { runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
@@ -869,7 +869,7 @@ export function ExportModal() {
   // needs a server. The dialog brings Site settings › Deployment into line with it (below), so that what is built,
   // and every target read for it, follows the one setting.
   const storedTarget = useStore((s) => s.snapshot?.state.site.deployTarget);
-  const wantedTarget = serverCode?.complete ? publishDeployTarget({ deployTarget: storedTarget }, serverCode, developerMode) : null;
+  const wantedTarget = serverCode ? settledDeployTarget({ deployTarget: storedTarget }, serverCode, developerMode) : null;
   const wantedMode: HostingPublishMode | null = wantedTarget && (wantedTarget === 'node' ? 'full' : 'static');
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
@@ -1226,26 +1226,33 @@ export function ExportModal() {
   const modeOff = readOnly || aiBusy || contentOn;
   // `picked`: brought into line with the way SiteOrigin Builder picked (#2798), rather than chosen by a developer: a
   // static site goes back to being picked each time (no deployTarget), and the change is said in the tab.
-  const changeMode = async (next: HostingPublishMode, picked = false) => {
+  // Whether the edit was asked for: false when a check on the way (a later scan, the project moved on) stopped it first.
+  const changeMode = async (next: HostingPublishMode, picked = false): Promise<boolean> => {
     const snap = getState().snapshot;
-    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return;
+    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return false;
     // Static site stays unavailable while an endpoint of the site's own needs a server: asked afresh before it is
     // chosen, so a scan still on its way (or one that failed) never lets it through.
-    if (next === 'static' && staticRoutes.length) return;
+    if (next === 'static' && staticRoutes.length) return false;
     // The dialog it was chosen in: one closed (or closed and opened again) while its scan ran changes nothing.
     const dialog = getState().modal;
     setModeSaving(true);
     try {
       if (next === 'static') {
-        const now = await checkServerEndpoints({ strict: true });
-        if (now === null || now.length) return;
+        const now = await scanServerCode({ strict: true });
+        if (now === null || now.routes.length) return false;
+        // Picked: the site's server code as it is now, a server hook come back meanwhile among it, still picks it.
+        const state = getState();
+        if (picked && settledDeployTarget(state.snapshot?.state.site ?? {}, now, !!state.settings?.developerMode) !== 'static') return false;
       }
       const at = getState().snapshot;
-      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
+      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return false;
       // Applied only to the project as the author saw it when choosing: an undo, or another window's change, since refuses it.
       const from = publishModeOf(at);
+      // A developer's own choice since is no change of the pick's: the notice of one goes.
+      if (!picked) setFlipped(null);
       const done = await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : picked ? null : 'static' }], next === 'full' ? 'Publish with a server' : 'Publish as a static site', undefined, snap.revision);
       if (picked && done && from) setFlipped({ opening: snap.workspaceKey, from, to: next });
+      return true;
     } finally {
       setModeSaving(false);
     }
@@ -1258,9 +1265,12 @@ export function ExportModal() {
   const followed = useRef(new Set<string>());
   const pickKey = wantedMode && serverCode ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}` : '';
   useEffect(() => {
-    if (tab !== 'publish' || !wantedMode || wantedMode === mode || locked || modeOff || modeSaving || followed.current.has(pickKey)) return;
-    followed.current.add(pickKey);
-    void changeMode(wantedMode, true);
+    // Not while a host's controls are at work (a site being made and chosen for the way it goes out now).
+    if (tab !== 'publish' || !wantedMode || wantedMode === mode || locked || modeOff || modeSaving || hosting.held || followed.current.has(pickKey)) return;
+    const key = pickKey;
+    followed.current.add(key);
+    // Stopped before it was asked for (a later scan, the project moved on): followed again once the dialog settles.
+    void changeMode(wantedMode, true).then((asked) => void (asked || followed.current.delete(key)));
   });
   const pickPending = !!wantedMode && wantedMode !== mode;
   // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
@@ -1326,14 +1336,10 @@ export function ExportModal() {
         // The site's server code again (#2798): one added or taken away since the tab last looked changes the way it
         // publishes, so nothing goes to the target shown until the tab has followed it and said where Publish goes now.
         const code = await scanServerCode();
-        if (code && (code.complete || code.routes.length)) {
-          const now = getState();
-          const wanted = publishDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode) === 'node' ? 'full' : 'static';
-          if (wanted !== asked) {
-            if (asked === 'static' && code.routes.length) showServerEndpoints(code.routes);
-            return null;
-          }
-        }
+        const now = getState();
+        const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
+        // The scan is kept as found, so the tab follows it at once.
+        if (settled && (settled === 'node' ? 'full' : 'static') !== asked) return null;
         if (asked === 'full' && !(await env.confirmMissing(bindingId))) return null;
         const publicUrl = await publicAddress.prepare(urlAsked, stopped);
         return publicUrl === null ? null : { publicUrl };
@@ -1343,6 +1349,9 @@ export function ExportModal() {
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
+    // The site's server code again: a publish the main process refused for a server hook that came meanwhile (#2798)
+    // is followed at once, and the tab says where Publish goes now.
+    void checkServerEndpoints();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does.
     (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();

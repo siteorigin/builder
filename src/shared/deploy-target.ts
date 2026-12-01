@@ -63,6 +63,16 @@ export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: S
   return pickedDeployTarget(code);
 }
 
+/**
+ * The way Publish to web publishes the site as far as a scan of its server code settles it (#2798): a scan that could
+ * look everywhere settles it either way; one that couldn't only when what it did find already needs a server, since
+ * anything more it missed could only add server code. Null while it isn't settled.
+ */
+export function settledDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: ServerCode & { complete: boolean }, developer: boolean): DeployTarget | null {
+  const target = publishDeployTarget(site, code, developer);
+  return code.complete || target === 'node' ? target : null;
+}
+
 /** What each target delivers, as Site settings explains it. */
 export const DEPLOY_TARGET_HINTS: Record<DeployTarget, string> = {
   static: 'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Site with server to publish them.',

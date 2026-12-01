@@ -802,7 +802,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const wrongMode = (p: HostingProviderId) => `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
   // The other way's target, kept for when the website goes out that way again, and how this way gets one of its own.
   const otherText = other
-    ? `Your ${modeSite(otherMode)} publishes to ${other.siteName} on ${HOSTING_PROVIDER_LABELS[other.provider]}, kept for when you publish it that way. ${pickable(other.provider) ? `Choose a ${kindFor(other.provider, mode)} for the ${modeSite(mode)} below to publish it.` : wrongMode(other.provider)}`
+    ? `Your ${modeSite(otherMode)} publishes to ${other.siteName} on ${HOSTING_PROVIDER_LABELS[other.provider]}, kept for when you publish it that way. ${pickable(other.provider) ? (mode === 'full' ? `Choose a ${kindFor(other.provider, mode)} below to publish it with a server.` : `Choose a ${kindFor(other.provider, mode)} for the static site below to publish it.`) : wrongMode(other.provider)}`
     : '';
   // Where the website goes once a target is chosen that can be published to: said with Publish at the top, and the
   // destinations folded behind Change, so the one to inspect is never mistaken for the one Publish goes to. Open while
@@ -1258,7 +1258,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               Its Deployment setting in Site settings still says {PUBLISH_MODE_LABELS[mode]}, so it isn’t published until that changes.{' '}
               {choice.onFollow && (
                 <button type="button" className="link-btn" disabled={choice.saving || locked} onClick={() => choice.onFollow?.()}>
-                  {choice.pending === 'full' ? 'Publish with a server' : 'Publish as a static site'}
+                  Set Deployment to {PUBLISH_MODE_LABELS[choice.pending]}
                 </button>
               )}
             </span>

@@ -2708,7 +2708,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('forgets publishing without an address when that publish stops for something else (#2641)', async () => {
-    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    // Deployment can't follow the pick here (the edit is refused), so the site stays a static one (#2798).
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null }; window.__refuseApply = true;' });
     await publishWhenReady();
     const asked = page.getByTestId('publish-ask-url');
     await asked.waitFor();
@@ -3253,7 +3254,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('chooses a Netlify site for the full site, holding the way it goes out until the target is chosen', async () => {
       await open({ state: full(), setup: ENV.replace("mode: 'full' }", "mode: 'static' }") });
       // The static site's target is kept, and named, never shown as the full site's (#2530).
-      await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Choose a site for the site with a server below to publish it.');
+      await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Choose a site below to publish it with a server.');
       const netlify = page.getByTestId('publish-netlify');
       // The static site's site is not in use for the full site: it is chosen again, here the same one.
       const sites = netlify.getByTestId('netlify-sites');
@@ -3307,7 +3308,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
     // The site chosen for the static site is never the full site's target: it is named as the static site's, kept, and
     // another is asked for, which Netlify's own controls choose for the full site (#2526).
-    await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Your static site publishes to test-studio on Netlify, kept for when you publish it that way. Choose a site for the site with a server below to publish it.');
+    await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Your static site publishes to test-studio on Netlify, kept for when you publish it that way. Choose a site below to publish it with a server.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     // A Netlify site chosen from Full site is the full site's target: the static site's is kept as it was.
@@ -3514,21 +3515,44 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The tab follows it, says so, and nothing went to the static site's target.
       await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish as a static site. Publish now goes to test-api on Studio’s Netlify.');
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
+      // Followed with no other look at the site: Publish goes to the server's target.
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await lastPublish()).toMatchObject({ mode: 'full', bindingId: 'hb_fedcba9876543210fedcba98' });
+    });
+
+    it('follows server code a scan found though it couldn’t look everywhere, and waits for a whole one to pick a static site', async () => {
+      await open({ developer: false, setup: "window.__complete = false; window.__hook = 'src/hooks.server.ts';" });
+      await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish with a server' }]);
+      await page.context().close();
+      // Nothing found, and not everywhere looked: a site with a server stays as it is set.
+      await open({ state: full(), developer: false, setup: "window.__complete = false; window.__binding = { ...window.__binding, mode: 'full' };" });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await page.evaluate('window.__applied.length')).toBe(0);
+      expect(await page.getByTestId('publish-mode-picked').count()).toBe(0);
     });
 
     it('holds Publish, saying why, while Deployment can’t follow the pick', async () => {
-      await open({ developer: false, setup: "window.__routes = ['/api/contact']; window.__refuseApply = true;" });
+      // A server hook alone: nothing else holds a static site's Publish, only the pick Deployment doesn't say yet.
+      await open({ developer: false, setup: "window.__hook = 'src/hooks.server.ts'; window.__refuseApply = true; window.__other = { ...window.__binding, id: 'hb_fedcba9876543210fedcba98', siteId: 'site-2', siteName: 'test-api', mode: 'full' };" });
       await expect.poll(() => page.getByTestId('publish-mode-pending').innerText()).toContain('Its Deployment setting in Site settings still says Static site, so it isn’t published until that changes.');
       expect(await page.getByTestId('publish-mode-shown').innerText()).toContain('Site with server');
-      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
       await publishButton().click({ force: true });
+      await page.evaluate('new Promise((r) => setTimeout(r, 150))');
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
-      // Tried once on its own; once the edit goes through, Publish to web follows it.
+      // Tried once on its own for that pick, and once more for another the site's server code gives it.
       expect(await page.evaluate('window.__applied.length')).toBe(1);
+      await page.evaluate("window.__routes = ['/api/contact']; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
+      await page.evaluate('new Promise((r) => setTimeout(r, 150))');
+      expect(await page.evaluate('window.__applied.length')).toBe(2);
+      // Once the edit goes through, Publish to web follows it.
       await page.evaluate('window.__refuseApply = false');
-      await page.getByTestId('publish-mode-pending').getByRole('button', { name: 'Publish with a server' }).click();
+      await page.getByTestId('publish-mode-pending').getByRole('button', { name: 'Set Deployment to Site with server' }).click();
       await expect.poll(() => page.getByTestId('publish-mode-pending').count()).toBe(0);
-      expect(await page.evaluate('window.__applied[1].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
+      expect(await page.evaluate('window.__applied[2].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
     });
 
     it('shows the choice in Developer mode, with the picked option marked and a developer’s own choice kept', async () => {
@@ -3918,7 +3942,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await open({ state: full(), setup: `${WORKERS} ${PAGES_BOUND} window.__cf.accounts = [window.__cf.accounts[0]];` });
         // Cloudflare is shown, as the host of the static site's target, which is named and kept.
         await host().waitFor();
-        await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Your static site publishes to studio-site on Cloudflare, kept for when you publish it that way. Choose a worker for the site with a server below to publish it.');
+        await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Your static site publishes to studio-site on Cloudflare, kept for when you publish it that way. Choose a worker below to publish it with a server.');
         expect(await page.getByTestId('publish-target').count()).toBe(0);
         expect(await host().innerText()).toContain('Cloudflare Workers');
         // Its Workers, not its Pages projects.

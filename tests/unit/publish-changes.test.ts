@@ -303,7 +303,7 @@ describe('Publish changes', () => {
     const settings = store.getState().settings;
     try {
       // A server hook of the author's own, on a site set to publish as a static site: it now publishes with a server.
-      store.setState({ settings: { ...settings, developerMode: false } as never });
+      store.setState({ settings: { ...(settings ?? {}), developerMode: false } as never });
       host.hook = 'src/hooks.server.ts';
       open();
       changes.publishChanges();
@@ -319,11 +319,20 @@ describe('Publish changes', () => {
       expect(store.getState().modal).toEqual({ kind: 'export', focus: 'endpoints' });
       expect(host.publishes).toHaveLength(0);
       // In Developer mode the developer's own choice holds: a site with a server, though it has no server code.
-      store.setState({ settings: { ...settings, developerMode: true } as never });
+      store.setState({ settings: { ...(settings ?? {}), developerMode: true } as never });
       open({ ...clean, site: { ...clean.site, deployTarget: 'node' } });
       changes.publishChanges();
       await until(() => host.publishes.length === 1);
       expect(host.publishes[0]).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+      host.settle!({ ok: false, code: 'cancelled', message: 'Publishing was canceled.', warnings: [] });
+      await until(() => !run.hostingRunBusy());
+      // And a static site a developer chose for a site with a server hook of its own.
+      host.hook = 'src/hooks.server.ts';
+      host.binding = BINDING;
+      open({ ...clean, site: { ...clean.site, deployTarget: 'static' } });
+      changes.publishChanges();
+      await until(() => host.publishes.length === 2);
+      expect(host.publishes[1]).toMatchObject({ mode: 'static', bindingId: BINDING.id });
     } finally {
       store.setState({ settings });
     }

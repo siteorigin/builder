@@ -7,7 +7,7 @@
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
-import { publishDeployTarget } from '@shared/deploy-target';
+import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
@@ -119,10 +119,10 @@ export function publishChanges(): void {
       // goes out, which the dialog follows and says, with where Publish goes now. A static site's endpoints that need a
       // server, which its build would stop at, among it.
       const r = await api.project.staticExportEndpoints(opening).catch(() => null);
-      if (r?.ok && (r.complete || r.routes.length)) {
+      if (r?.ok) {
         const now = getState();
-        const wanted = publishDeployTarget(now.snapshot?.state.site ?? {}, { routes: r.routes, ...(r.hook ? { hook: r.hook } : {}) }, !!now.settings?.developerMode) === 'node' ? 'full' : 'static';
-        if (wanted !== mode) return { stop: 'endpoints' };
+        const settled = settledDeployTarget(now.snapshot?.state.site ?? {}, { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) }, !!now.settings?.developerMode);
+        if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
       }
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       // None set needs no read: the dialog sets or asks for it.

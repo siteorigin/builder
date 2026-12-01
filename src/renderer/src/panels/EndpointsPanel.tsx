@@ -171,11 +171,11 @@ export function EndpointsPanel() {
       </p>
       {!node && shown.length > 0 && (
         <p className="ep-note" role="note">
-          This site is set to Static site, which can’t run endpoints.{' '}
+          This site is set to Static site, which can’t run endpoints. Publish to web publishes it with a server for them by itself; to export it as a Node.js server,{' '}
           <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
-            Choose Site with server
+            choose Site with server
           </button>{' '}
-          under Deployment in Site settings to publish them to a host or export them as a Node.js server, or add <code>export const prerender = true</code> to one that answers the same every time.
+          under Deployment in Site settings. Or add <code>export const prerender = true</code> to one that answers the same every time.
         </p>
       )}
       {listError ? (
