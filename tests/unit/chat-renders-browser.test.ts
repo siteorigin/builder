@@ -227,6 +227,51 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     }
   });
 
+  it('renders <br> tags in Markdown tables as line breaks without enabling raw HTML (#2849)', async () => {
+    // Match Chat.css where replies preserve newlines with pre-wrap.
+    await page.addStyleTag({ content: '.msg-ai .text, .reply-text { white-space: pre-wrap; }' });
+    const reply = [
+      '| Page<br>Name | Details |',
+      '| --- | --- |',
+      '| Visits | Le samedi, uniquement sur rendez-vous.<br>Les visites scolaires nécessitent un rendez-vous. |',
+      '| Banner | en-hero.png<br/>“Studio banner.”<br />Ready |',
+      '| Literal | `<br>` and \\<br> and <b>plain</b> |',
+      '',
+      'First line<br>',
+      'Second line'
+    ].join('\n');
+    await page.evaluate(([summary]) => (globalThis as unknown as { so: { result(r: Record<string, unknown>): void } }).so.result({ summary }), [reply]);
+    const turn = page.locator('[data-message-id="m_live"]');
+    await turn.locator('table').waitFor();
+    expect(await turn.locator('thead th').first().locator('br').count()).toBe(1);
+    expect(await turn.locator('thead th').first().innerText()).toBe('Page\nName');
+    const cells = turn.locator('tbody td');
+    expect(await cells.nth(1).locator('br').count()).toBe(1);
+    expect(await cells.nth(1).innerText()).toBe('Le samedi, uniquement sur rendez-vous.\nLes visites scolaires nécessitent un rendez-vous.');
+    expect(await cells.nth(3).locator('br').count()).toBe(2);
+    expect(await cells.nth(3).innerText()).toBe('en-hero.png\n“Studio banner.”\nReady');
+    expect(await cells.nth(5).locator('br').count()).toBe(0);
+    expect(await cells.nth(5).locator('code').innerText()).toBe('<br>');
+    expect(await cells.nth(5).locator('b').count()).toBe(0);
+    expect(await cells.nth(5).innerText()).toBe('<br> and <br> and <b>plain</b>');
+    // Under white-space: pre-wrap, <br>\n breaks once, not twice.
+    expect(await turn.locator('.reply-text p').locator('br').count()).toBe(1);
+    expect(await turn.locator('.reply-text p').innerText()).toBe('First line\nSecond line');
+  });
+
+  it('keeps streamed backtick-wrapped <br> as literal code once its closing backtick arrives (#2849)', async () => {
+    const chunks = ['| Tag |\n| --- |\n| `<br', '>', '` |'];
+    let at = 0;
+    for (const piece of chunks) {
+      await page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
+      at += piece.length;
+    }
+    const cell = page.locator('[data-message-id="m_live"] tbody td').first();
+    await cell.waitFor();
+    expect(await cell.locator('code').innerText()).toBe('<br>');
+    expect(await cell.locator('br').count()).toBe(0);
+  });
+
   it('says Stop stops only the capture while one is captured, and offers the captured edition’s review sheet on the card (#1984)', async () => {
     await page.evaluate('so.capturing()');
     // The run's changes are kept by now: Stop stops the capture, and undoes nothing.

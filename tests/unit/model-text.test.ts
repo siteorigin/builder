@@ -13,6 +13,7 @@ const em = (...spans: TextSpan[]): TextSpan => ({ kind: 'em', spans });
 const del = (...spans: TextSpan[]): TextSpan => ({ kind: 'del', spans });
 const mono = (text: string): TextSpan => ({ kind: 'code', text });
 const link = (href: string, ...spans: TextSpan[]): TextSpan => ({ kind: 'link', href, spans });
+const br: TextSpan = { kind: 'br' };
 
 describe('model text blocks', () => {
   it('keeps a plain reply as one paragraph, single line breaks and all', () => {
@@ -270,14 +271,54 @@ describe('model text spans', () => {
     expect(textSpans('\\_x\\_ and \\[y]')).toEqual(['_x_ and [y]']);
   });
 
+  it('reads <br> line-break tags as break spans, without enabling raw HTML (#2849)', () => {
+    for (const tag of ['<br>', '<br/>', '<br />', '<BR>', '<Br   />', '<br\t/>', '<br >']) {
+      expect(textSpans(`First${tag}Second`)).toEqual(['First', br, 'Second']);
+    }
+    // One source newline right after a break (even with horizontal space before it) folds into that break.
+    expect(textSpans('First<br>\nSecond')).toEqual(['First', br, 'Second']);
+    expect(textSpans('First<br>  \t\nSecond')).toEqual(['First', br, 'Second']);
+    expect(textSpans('First<br/>\r\nSecond')).toEqual(['First', br, 'Second']);
+    // Two break tags stay two breaks, and a trailing newline after the second still folds cleanly.
+    expect(textSpans('First<br><br>Second')).toEqual(['First', br, br, 'Second']);
+    expect(textSpans('First<br><br>\nSecond')).toEqual(['First', br, br, 'Second']);
+    // Breaks inside emphasis, between formatted runs, and inside or beside links.
+    expect(textSpans('**Line 1<br>Line 2**')).toEqual([strong('Line 1', br, 'Line 2')]);
+    expect(textSpans('**Line 1**<br>**Line 2**')).toEqual([strong('Line 1'), br, strong('Line 2')]);
+    expect(textSpans('_One_<br>_Two_')).toEqual([em('One'), br, em('Two')]);
+    expect(textSpans('~~Old<br>copy~~')).toEqual([del('Old', br, 'copy')]);
+    expect(textSpans('[Line 1<br>Line 2](https://example.com)')).toEqual([link('https://example.com/', 'Line 1', br, 'Line 2')]);
+    expect(textSpans('https://example.com/a<br>next')).toEqual([link('https://example.com/a', 'https://example.com/a'), br, 'next']);
+    expect(textSpans('before<br>https://example.com/b')).toEqual(['before', br, link('https://example.com/b', 'https://example.com/b')]);
+  });
+
+  it('keeps <br> literal in code, when escaped, when malformed, or for any other HTML tag (#2849)', () => {
+    expect(textSpans('Use `<br>` or `<br />` inside a cell')).toEqual(['Use ', mono('<br>'), ' or ', mono('<br />'), ' inside a cell']);
+    expect(textSpans('`` `<br>` ``')).toEqual([mono('`<br>`')]);
+    expect(textBlocks('```html\n<br>\n<br />\n```')).toEqual([code('<br>', '<br />')]);
+    // Escaping \<br> keeps the tag literal without consuming the following newline; \\<br> is a literal slash then a break.
+    expect(textSpans('\\<br> and \\<br /> and \\<BR>')).toEqual(['<br> and <br /> and <BR>']);
+    expect(textSpans('\\<br>\nNext')).toEqual(['<br>\nNext']);
+    expect(textSpans('\\\\<br>Next')).toEqual(['\\', br, 'Next']);
+    expect(textSpans('\\\\\\<br>Next')).toEqual(['\\<br>Next']);
+    expect(textSpans('\\<other>')).toEqual(['\\<other>']);
+    // Attributed, closing, longer, newline-split, or partial tags and other HTML stay plain text.
+    for (const literal of ['<br class="x">', '<br id="1" />', '</br>', '<break>', '<br2>', '<br/ >', '<br\n/>', '<br', '<b>bold</b>', '<script>alert(1)</script>']) {
+      expect(textSpans(`A ${literal} B`)).toEqual([`A ${literal} B`]);
+    }
+    // Streaming a backtick-wrapped <br>: partial prefix stays literal, and once closed it is inline code with no break.
+    expect(textSpans('`<br')).toEqual(['`<br']);
+    expect(textSpans('`<br>`')).toEqual([mono('<br>')]);
+  });
+
   it('bounds how deeply emphasis nests', () => {
-    const depth = (spans: TextSpan[]): number => Math.max(0, ...spans.map((s) => (typeof s === 'string' || s.kind === 'code' ? 0 : 1 + depth(s.spans))));
+    const depth = (spans: TextSpan[]): number => Math.max(0, ...spans.map((s) => (typeof s === 'string' || s.kind === 'code' || s.kind === 'br' ? 0 : 1 + depth(s.spans))));
     expect(depth(textSpans(`${'_a '.repeat(5_000)}${'a_ '.repeat(5_000)}`))).toBeLessThanOrEqual(8);
   });
 
   it('reads a long run of unpartnered marks quickly', () => {
     const started = performance.now();
-    for (const text of ['*a '.repeat(20_000), ' a_'.repeat(20_000), '['.repeat(20_000), '`a``b'.repeat(10_000), '[a]('.repeat(5_000), `https://example.com/${')'.repeat(2_000)} `.repeat(30), `https://a.example/${'.)'.repeat(2_000)}`, `\` ${'a '.repeat(50_000)}b\``, `a${'__b'.repeat(30_000)}`]) textSpans(text);
+    for (const text of ['*a '.repeat(20_000), ' a_'.repeat(20_000), '['.repeat(20_000), '`a``b'.repeat(10_000), '[a]('.repeat(5_000), `https://example.com/${')'.repeat(2_000)} `.repeat(30), `https://a.example/${'.)'.repeat(2_000)}`, `\` ${'a '.repeat(50_000)}b\``, `a${'__b'.repeat(30_000)}`, `<br${' '.repeat(50_000)}x`, '<br>'.repeat(20_000)]) textSpans(text);
     textBlocks(`| ${' '.repeat(50_000)}x\n|${' '.repeat(50_000)}x`);
     expect(performance.now() - started).toBeLessThan(15_000);
   }, 30_000);
