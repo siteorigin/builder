@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, type HostingPublishMode, type HostingSite } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, accountLabels, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, type HostingPublishMode, type HostingSite } from '@shared/hosting';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
@@ -373,10 +373,12 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     let reread: Promise<void> | null = null;
     try {
       const gone = connectionNow.current;
+      const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
       const r = await api.project.hostingDisconnect('cloudflare', gone);
       if (r.ok) reread = refresh();
-      // Said whatever became of this panel meanwhile: the author must still revoke the app's access at Cloudflare.
-      if (r.ok && r.warning) setWarning(r.warning);
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
+      // still revoke the app's access to it at Cloudflare.
+      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
       // Only that account: another still connected is shown next.
       if (r.ok && gone) who.forget(gone);
       if (r.ok) who.choose('');
@@ -479,7 +481,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         )}
       </div>
 
-      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} />}
+      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} />}
       {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} />}
       {!connected || who.adding ? (
         <form className="host-panel-form" onSubmit={(e) => void connect(e)} noValidate aria-labelledby={`${id}-connect`}>

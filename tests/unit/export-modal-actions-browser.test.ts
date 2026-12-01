@@ -3618,10 +3618,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
       await cf.getByRole('button', { name: 'Sign out' }).click();
       await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(warning);
+      // Named with the account signed out of: another may be shown next.
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
       // Said once the dialog has read the connection again, too.
       await settled();
-      expect(await cf.getByRole('alert').innerText()).toBe(warning);
+      expect(await cf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
       expect((await calls('disconnect')).at(-1)).toEqual(['disconnect', 'cloudflare']);
       expect(await cf.getByTestId('cloudflare-method').count()).toBe(0);
       await signInButton('host-panel-cloudflare').waitFor();
@@ -3629,10 +3630,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showHost('Netlify');
       await card('publish-netlify').waitFor();
       await showHost('Cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(warning);
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
       await page.evaluate('window.__reopen()');
       await showHost('Cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(warning);
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
       await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await cf.getByRole('button', { name: 'Connect' }).click();
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
@@ -3723,9 +3724,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await waitingForBrowser();
       await expect.poll(publishHeld).toBe(true);
       expect(await nf.getByLabel('Personal access token').getAttribute('readonly')).not.toBeNull();
-      await nf.getByRole('button', { name: 'Cancel', exact: true }).first().click();
+      // The add form's own Cancel waits too: the sign-in is called off with its Cancel, whose answer the card still takes.
+      expect(await nf.getByTestId('host-accounts').getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await nf.getByTestId('host-accounts').innerText()).toContain('Sign in or paste a token for the other account below.');
+      expect(await nf.getByTestId('host-account-signin').count()).toBe(1);
+      await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => calls('signInCancel')).toEqual([['signInCancel']]);
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The add form's own Cancel works again once the browser is no longer awaited.
+      await nf.getByTestId('host-accounts').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => nf.getByLabel('Personal access token').count()).toBe(0);
 
       // A refused token is replaced by another token for that account: a sign-in would be another connection.
       await page.evaluate("window.__settleSignIn = undefined");
@@ -3809,10 +3817,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showHost('Netlify');
       const nf = card('publish-netlify');
       await nf.getByRole('button', { name: 'Sign out' }).click();
-      await expect.poll(() => nf.getByRole('alert').innerText()).toBe(warning);
+      await expect.poll(() => nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
       await settled();
-      expect(await nf.getByRole('alert').innerText()).toBe(warning);
+      expect(await nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
       expect(await nf.locator('.publish-netlify-status').innerText()).toBe('');
+    });
+
+    it('offers no Replace token for a sign-in Netlify refused', async () => {
+      await open({ setup: "window.__signIn = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the sign-in: it may have been revoked.' };" });
+      const nf = card('publish-netlify');
+      await expect.poll(() => nf.getByRole('alert').innerText()).toContain('it may have been revoked');
+      expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
+      expect(await nf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
+      expect(await nf.getByRole('button', { name: 'Try again' }).count()).toBe(1);
     });
 
     it('still says a token’s disconnect changed nothing at Netlify', async () => {

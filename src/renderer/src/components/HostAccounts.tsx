@@ -42,15 +42,18 @@ interface Props {
   disabled: boolean;
   /** Another account was chosen: the host's controls read its sites. */
   onChoose?(id: string): void;
+  /** The host's card offers to sign in through the browser for another account (#2636), beside pasting a token. */
+  signIn?: boolean;
 }
 
-export function HostAccounts({ provider, host, boundId, disabled, onChoose }: Props) {
+export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false }: Props) {
   const id = useId();
   const { accounts, account, adding } = host;
   if (!account) return null;
   const labels = accountLabels(accounts);
-  // A browser sign-in to a host the browser is already signed in to gets that same account again (#2636).
-  const signedIn = accounts.some((a) => a.method === 'oauth');
+  // A browser sign-in to a host the browser is already signed in to gets that same account again (#2636): said wherever
+  // the card offers one, or one of the accounts was signed in that way.
+  const signedIn = signIn || accounts.some((a) => a.method === 'oauth');
   return (
     <div className="host-accounts" data-testid="host-accounts">
       {accounts.length > 1 && (
@@ -83,14 +86,15 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose }: Pr
       ) : (
         <div className="host-accounts-adding">
           <span className="field-hint" id={`${id}-adding`}>
-            Paste a token for the other account below. {accounts.length === 1 ? `${labels.get(account.id)} stays connected.` : 'The accounts connected now stay connected.'}
+            {signIn ? 'Sign in or paste a token for the other account below.' : 'Paste a token for the other account below.'} {accounts.length === 1 ? `${labels.get(account.id)} stays connected.` : 'The accounts connected now stay connected.'}
           </span>
           {signedIn && (
             <p className="field-hint host-accounts-signin" data-testid="host-account-signin">
               <Info size={12} aria-hidden /> {anotherAccountSignInNote(provider)}
             </p>
           )}
-          <button type="button" className="link-btn" onClick={() => host.setAdding(false)}>
+          {/* Held while a change is under way: a sign-in waiting for the browser is called off with its own Cancel, whose answer the card still takes. */}
+          <button type="button" className="link-btn" aria-disabled={disabled || undefined} onClick={() => !disabled && host.setAdding(false)}>
             Cancel
           </button>
         </div>

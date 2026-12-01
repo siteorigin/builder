@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { accountLabels, HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
@@ -123,7 +123,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     from.current = document.activeElement;
     setWorking(what);
     setNote('');
-    setWarning('');
+    // A sign-out's warning stays through choosing or making a site with another account: only connecting or
+    // disconnecting says something newer.
+    if (what === 'connect' || what === 'disconnect') setWarning('');
     return true;
   };
   const done = () => {
@@ -280,9 +282,11 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     const release = hold();
     let reread: Promise<void> | null = null;
     try {
+      const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
       const r = await api.project.hostingDisconnect('netlify', connectionId);
-      // Said whatever became of this panel meanwhile: the author must still revoke the app's access at Netlify.
-      if (r.ok && r.warning) setWarning(r.warning);
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
+      // still revoke the app's access to it at Netlify.
+      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
       if (!mounted.current) return;
       if (!r.ok) {
         setListProblem({ code: r.code, message: r.message });
@@ -391,7 +395,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       </div>
       {warning && <Alert>{warning}</Alert>}
 
-      {connected && !replacing && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {connected && !replacing && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
       {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), tokenField.current?.focus())} />}
       {(!connected || replacing || who.adding) && (
@@ -422,9 +426,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         <>
           {(listProblem || refused) && (
             <div className="publish-netlify-failure">
-              <Alert>{listProblem?.message ?? 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.'}</Alert>
+              <Alert>{listProblem?.message ?? (method === 'oauth' ? 'Netlify refused the sign-in kept for a publish. Sign out and sign in again, or try again if you have since allowed it at Netlify.' : 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.')}</Alert>
               <div className="publish-netlify-row">
-                {(refused || listProblem?.code === 'auth-rejected') && !replacing && (
+                {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
+                {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
                   <button
                     type="button"
                     className="btn btn-sm"
