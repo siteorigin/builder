@@ -327,7 +327,7 @@ const HOSTING_BRIDGE = `
       const held = await window.__cf.wait('list');
       // A token a test maps to accounts of its own lists only those (window.__cf.tokens[token]).
       const only = window.__cf.tokens?.[window.__cf.token];
-      return held ?? window.__cf.listAnswer ?? { ok: true, accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
+      return held ?? window.__cf.listAnswer ?? { ok: true, connectionId: 'hc_0f0123456789abcdef012345', accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
     },
     hostingCreateSite: async (provider, accountId, name, kind) => {
       window.__calls.push(['create', provider, accountId, name, kind]);
@@ -2160,7 +2160,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static' }]]);
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', connectionId: 'hc_0f0123456789abcdef012345' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
       await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();

@@ -269,7 +269,7 @@ describe('connections and sign-ins (#2629)', () => {
     const { c, host, sent } = await site();
     await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
     const status = await c.hostingStatus();
-    expect(status.ok && status.connections.find((x) => x.provider === 'netlify')).toEqual({ provider: 'netlify', available: true, connected: true, method: 'oauth', capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } });
+    expect(status.ok && status.connections.find((x) => x.provider === 'netlify')).toEqual({ provider: 'netlify', available: true, connected: true, method: 'oauth', capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } });
     const revoked: unknown[] = [];
     // A host that refuses to revoke: forgotten here all the same, and said.
     host.adapter.revoke = async (auth) => {

@@ -67,7 +67,7 @@ const BRIDGE = `
     hostingBinding: async () => ({ ok: true, binding: window.__binding }),
     hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), { ok: true, connection: connections()[0], accounts: window.__accounts })),
     hostingDisconnect: (...a) => answer('disconnect', a, () => (window.__connected = window.__connected.filter((p) => p !== a[0]), { ok: true, connection: connections()[0], accounts: [] })),
-    hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? { ok: true, accounts: window.__accounts, sites: window.__sites }),
+    hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', accounts: window.__accounts, sites: window.__sites }),
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
     hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
@@ -196,7 +196,8 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await calls('bind')).toEqual([]);
     await button('Use this project').click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel');
-    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static' }]]);
+    // With the connection the projects were listed with.
+    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', connectionId: 'hc_0e0123456789abcdef012345' }]]);
     await expect.poll(() => button('In use').getAttribute('aria-disabled')).toBe('true');
   });
 
