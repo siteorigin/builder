@@ -8780,7 +8780,9 @@ export class Controller {
    * value it was sent, so none is passed on. Anything but the host's definite answer, while setting one, leaves it open
    * whether the host took the value.
    */
-  private hostingEnvFailed(e: unknown, name: string | null): HostingFailure {
+  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = []): HostingFailure {
+    // An adapter's own remedy, which names no value: said as it is (#2526), less anything it was sent all the same.
+    if (e instanceof HostingError && e.remedy && e.code !== 'outcome-unknown' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
     switch (code) {
       case 'auth-rejected':
@@ -8823,7 +8825,7 @@ export class Controller {
       try {
         listed = names.length ? await at.adapter.listEnv!(at.token, at.target, names) : [];
       } catch (e) {
-        return this.hostingEnvFailed(e, null);
+        return this.hostingEnvFailed(e, null, [at.token]);
       }
       // Only names it was asked about, whatever else the host says it has.
       const set = new Set(Array.isArray(listed) ? listed.filter((n): n is string => typeof n === 'string' && names.includes(n)) : []);
@@ -8890,7 +8892,7 @@ export class Controller {
         try {
           await at.adapter.setEnv!(at.token, at.target, name, value);
         } catch (e) {
-          return this.hostingEnvFailed(e, name);
+          return this.hostingEnvFailed(e, name, [value, at.token]);
         }
       } finally {
         this.hostingEnvWrites.delete(writing);

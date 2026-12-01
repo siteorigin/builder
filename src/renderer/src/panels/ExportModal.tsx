@@ -31,6 +31,7 @@ import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
+import { useHostingEnv } from './PublishEnv';
 import type { HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
@@ -731,6 +732,8 @@ export function ExportModal() {
   // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
   const mode: HostingPublishMode = node ? 'full' : 'static';
   const hosting = useHostingPublish(workspaceKey, mode);
+  // A full site's variables on its host (#2526), reviewed and set before it is published.
+  const env = useHostingEnv(workspaceKey, hosting, mode);
   const { routes: staticRoutes, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
@@ -766,7 +769,8 @@ export function ExportModal() {
   const shortWindow = useShortWindow();
   const longLinks = draftLinks.length > LONG_LINK_LIST || shortWindow;
   // Anything that would close or replace the dialog, or change what an export makes, waits for either kind of work.
-  const locked = !!busy || sideBusy || hosting.busy;
+  // A variable being set on the host holds the rest too: no publish starts, and the dialog stays, until the host answers.
+  const locked = !!busy || sideBusy || hosting.busy || !!env.saving;
   const close = () => !locked && setState({ modal: null });
   const blocked = readOnly || aiBusy || heldBack;
   // A change of the way it publishes being saved from Publish to web, and Content mode, which keeps it as it is (#2525).
@@ -1060,12 +1064,14 @@ export function ExportModal() {
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
     const asked = mode;
+    const bindingId = hosting.binding.id;
     void hosting.publish({
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
       // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.
       ready: async () => {
-        if (asked === 'full') return true;
+        // A full site's variables are read again once its edits are saved: one the host lacks asks first (#2526).
+        if (asked === 'full') return env.confirmMissing(bindingId);
         const now = await checkServerEndpoints();
         if (!now?.length) return true;
         showServerEndpoints(now);
@@ -1576,7 +1582,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )
