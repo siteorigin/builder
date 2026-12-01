@@ -5,7 +5,7 @@
  * expected answer for a move), or choose a new target (the expected one for a copy, whose original still publishes
  * there). Nothing is rebound without a yes; a question left unanswered asks again the next time the project opens.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HOSTING_PROVIDER_LABELS, type FormerPublishing } from '@shared/hosting';
 import { api, confirmDialog, getState, setState, toast, useStore, withdrawConfirm, type ConfirmRequest } from '../store';
 import { isRemoteOpening } from './remote-snapshot';
@@ -30,14 +30,14 @@ export function formerPublishingQuestion(f: FormerPublishing): Omit<ConfirmReque
   if (f.copy)
     return {
       title: 'This project is a copy',
-      body: `This is a copy of a project that published to ${targets}. The original is still there and publishes there too. Publish this copy there as well?`,
-      confirmLabel: both ? 'Publish to them too' : 'Publish there too',
+      body: `This is a copy of a project that published to ${targets}, and the original is still there. Publish this copy there as well?`,
+      confirmLabel: both ? 'Use the same targets' : 'Use the same target',
       cancelLabel: 'Choose a new target',
       tone: 'caution',
       icon: 'web',
       details: [
-        { kind: 'risk', text: 'Publishing from the copy and the original replaces what the other put there.' },
-        { kind: 'keep', text: 'The original keeps publishing where it did.' }
+        { kind: 'risk', text: 'Publishing from the copy and from the original each replaces what the other put there.' },
+        { kind: 'keep', text: 'The original keeps its targets. Nothing is published until you publish.' }
       ],
       key: KEY
     };
@@ -58,7 +58,8 @@ async function ask(opening: string, f: FormerPublishing, again = false): Promise
   const answer = await confirmDialog(formerPublishingQuestion(f));
   if (!still()) return;
   if (answer === false) {
-    setState({ modal: { kind: 'export', tab: 'publish' } });
+    // Never in place of a dialog opened meanwhile.
+    if (!getState().modal) setState({ modal: { kind: 'export', tab: 'publish' } });
     return;
   }
   if (answer !== true) return;
@@ -77,10 +78,17 @@ async function ask(opening: string, f: FormerPublishing, again = false): Promise
   toast(r?.message ?? 'Where this project publishes to could not be kept.', 'error');
 }
 
-/** Ask about the targets `opening` published to from another folder, if it has any, and act on the answer. */
-export async function offerFormerPublishing(opening: string): Promise<void> {
+/** Free of every dialog the store keeps: the editor's, Join live session, and why a project was not opened. */
+const isFree = (s: ReturnType<typeof getState>) => !s.modal && !s.joinOpen && !s.damagedProject;
+
+/**
+ * Ask about the targets `opening` published to from another folder, if it has any, and act on the answer. 'busy' when
+ * a dialog opened while they were read (the handover welcome card, say): nothing was asked, so ask again once it closes.
+ */
+export async function offerFormerPublishing(opening: string): Promise<'busy' | void> {
   const r = await api.project.publishingFormer().catch(() => null);
   if (getState().snapshot?.workspaceKey !== opening || !r?.ok || !r.former) return;
+  if (!isFree(getState())) return 'busy';
   await ask(opening, r.former);
 }
 
@@ -91,13 +99,19 @@ export async function offerFormerPublishing(opening: string): Promise<void> {
 export function usePublishingRecovery(): void {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const writable = useStore((s) => !!s.snapshot && !s.snapshot.readOnly);
-  const free = useStore((s) => !s.modal && !s.joinOpen && !s.damagedProject);
+  const free = useStore(isFree);
   const asked = useRef<string | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!opening || !writable || !free || asked.current === opening || isRemoteOpening(opening)) return;
     asked.current = opening;
-    void offerFormerPublishing(opening);
-  }, [opening, writable, free]);
+    void offerFormerPublishing(opening).then((busy) => {
+      // Asked again once the dialog that came first has closed (the next run of this effect), or now if it already has.
+      if (!busy || asked.current !== opening) return;
+      asked.current = null;
+      if (isFree(getState()) && getState().snapshot?.workspaceKey === opening) setRetry((n) => n + 1);
+    });
+  }, [opening, writable, free, retry]);
   // A question for a project no longer open is taken back.
   useEffect(() => () => withdrawConfirm(KEY), [opening]);
 }

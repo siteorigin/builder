@@ -233,7 +233,13 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
           <button ref={req.stayLabel || req.confirmFirst ? undefined : safe} className={req.stayLabel ? 'btn btn-danger' : 'btn'} data-autofocus={req.stayLabel || req.confirmFirst ? undefined : true} onClick={() => req.resolve(false)}>
             {req.cancelLabel ?? 'Cancel'}
           </button>
-          <button ref={req.confirmFirst && !req.stayLabel ? safe : undefined} className={confirmClass} data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined} onClick={() => req.resolve(true)}>
+          <button ref={req.confirmFirst && !req.stayLabel ? safe : undefined} className={confirmClass} data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined}
+            // An Enter still held from the question before never answers this one: only a fresh press does.
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+            }}
+            onClick={() => req.resolve(true)}
+          >
             {req.confirmLabel}
           </button>
         </>

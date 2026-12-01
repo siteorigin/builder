@@ -39,7 +39,7 @@ const recovery = (await load('../../src/renderer/src/lib/publishing-recovery')) 
 };
 
 const OPENING = 'local:/Users/me/Sites/bookshop';
-const moved: FormerPublishing = { copy: false, host: { bindingId: 'hb_0123456789abcdef01234567', provider: 'netlify', siteName: 'bookshop' }, git: null };
+const moved: FormerPublishing = { copy: false, host: { bindingId: 'hb_0123456789abcdef01234567', provider: 'netlify', siteName: 'bookshop' }, git: { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/site.git', branch: 'siteorigin-publish' } };
 
 /** Open the project, offer its former targets, and wait for the question. */
 async function offered(f: FormerPublishing) {
@@ -59,11 +59,11 @@ afterEach(() => {
 describe('the publishing targets of a project that moved (#2654)', () => {
   it('names the site and host, expects a yes for a move, and keeps the targets shown once confirmed', async () => {
     const { q, done } = await offered(moved);
-    expect(q.body).toBe('This project published to bookshop on Netlify. It was in another folder then. Keep publishing there?');
+    expect(q.body).toBe('This project published to bookshop on Netlify, and to the branch “siteorigin-publish” of git.example/site.git. It was in another folder then. Keep publishing there?');
     expect(q).toMatchObject({ confirmLabel: 'Keep publishing there', cancelLabel: 'Choose a new target', confirmFirst: true });
     q.resolve(true);
     await done;
-    expect(adopted).toEqual([{ opening: OPENING, copy: false, host: moved.host!.bindingId, git: null }]);
+    expect(adopted).toEqual([{ opening: OPENING, copy: false, host: moved.host!.bindingId, git: moved.git!.bindingId }]);
     expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'success' });
   });
 
@@ -71,8 +71,8 @@ describe('the publishing targets of a project that moved (#2654)', () => {
     const q = recovery.formerPublishingQuestion({ copy: true, host: moved.host, git: { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/site.git', branch: 'gh-pages' } });
     expect(q.title).toBe('This project is a copy');
     expect(q.body).toContain('a copy of a project that published to bookshop on Netlify, and to the branch “gh-pages” of git.example/site.git');
+    expect(q).toMatchObject({ confirmLabel: 'Use the same targets', cancelLabel: 'Choose a new target', tone: 'caution' });
     expect(q.confirmFirst).toBeFalsy();
-    expect(q.tone).toBe('caution');
   });
 
   it('keeps nothing when declined: Choose a new target opens Publish to web, and dismissing changes nothing', async () => {
@@ -87,6 +87,26 @@ describe('the publishing targets of a project that moved (#2654)', () => {
     expect(adopted).toEqual([]);
   });
 
+  it('asks nothing while another dialog opened as the targets were read, and never puts Publish in place of one', async () => {
+    former = moved;
+    store.setState({ snapshot: { workspaceKey: OPENING }, modal: { kind: 'handover', opening: OPENING }, toasts: [] });
+    expect(await recovery.offerFormerPublishing(OPENING)).toBe('busy');
+    expect(store.getConfirm()).toBeNull();
+    const { q, done } = await offered({ ...moved, copy: true });
+    store.setState({ modal: { kind: 'settings' } });
+    q.resolve(false);
+    await done;
+    expect(store.getState().modal).toEqual({ kind: 'settings' });
+  });
+
+  it('acts on no answer given once another project opened', async () => {
+    const { q, done } = await offered(moved);
+    store.setState({ snapshot: { workspaceKey: 'local:/elsewhere' } });
+    q.resolve(true);
+    await done;
+    expect(adopted).toEqual([]);
+  });
+
   it('asks once more about what there is now when what was shown changed, and says why when it fails', async () => {
     const { q, done } = await offered(moved);
     adoptAnswer = { ok: false, code: 'not-bound', message: 'changed' };
@@ -96,8 +116,8 @@ describe('the publishing targets of a project that moved (#2654)', () => {
     store.getConfirm()!.resolve(true);
     await done;
     expect(adopted).toEqual([
-      { opening: OPENING, copy: false, host: moved.host!.bindingId, git: null },
-      { opening: OPENING, copy: true, host: moved.host!.bindingId, git: null }
+      { opening: OPENING, copy: false, host: moved.host!.bindingId, git: moved.git!.bindingId },
+      { opening: OPENING, copy: true, host: moved.host!.bindingId, git: moved.git!.bindingId }
     ]);
     expect(store.getState().toasts.at(-1)).toEqual(expect.objectContaining({ kind: 'error', text: 'changed' }));
   });

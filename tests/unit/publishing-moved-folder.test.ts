@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
+const { DEPLOY_STATE_FILE, writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { REMOTE_STATE_FILE } = await import('../../src/main/remote/binding');
 const { REMOTE_CREDENTIALS_FILE } = await import('../../src/main/remote/credentials');
 type RemotePushTransport = import('../../src/main/remote/transport').RemotePushTransport;
@@ -94,8 +94,12 @@ async function published(parent = temp('parent'), name = 'bookshop') {
   if (!set.ok || !set.binding) throw new Error('not bound');
   const remote = await c.bindRemote({ url: URL, username: USER, token: TOKEN });
   if (!remote.ok || !remote.state) throw new Error('not connected');
+  const projectId = c.snapshot()!.state.manifest.projectId;
   await close(c);
-  return { dir, parent, host: set.binding, git: remote.state.binding };
+  // Published there once: what the host said of it is kept with the target.
+  const host = { ...set.binding, receipt: { url: 'https://bookshop.netlify.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_3', kind: 'site' as const, mode: 'static' as const } };
+  await writeDeployBinding(dir, { projectId, dir }, host);
+  return { dir, parent, projectId, host, git: remote.state.binding };
 }
 
 const credentials = () => JSON.parse(readFileSync(join(env.userData, REMOTE_CREDENTIALS_FILE), 'utf8')) as Record<string, { dir: string; token: string }>;
@@ -113,6 +117,8 @@ describe('a project folder that moved (#2654)', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding: null });
     expect(await c.gitRemoteCheck(p.git.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(signedIn).toEqual([]);
+    // The repository it was connected to from the old folder is not connected here, so another can be chosen.
+    expect(await c.gitRemoteStatus()).toEqual({ ok: true, remote: null });
     expect(await c.publishingFormer()).toEqual({ ok: true, former: { copy: false, host: { bindingId: p.host.id, provider: 'netlify', siteName: 'bookshop' }, git: { bindingId: p.git.id, url: URL, branch: p.git.branch } } });
 
     expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toEqual({ ok: true, host: true, git: true });
@@ -120,6 +126,7 @@ describe('a project folder that moved (#2654)', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding: p.host });
     expect(await c.gitRemoteCheck(p.git.id)).toMatchObject({ ok: true, relation: 'absent' });
     expect(signedIn).toEqual([{ username: USER, token: TOKEN }]);
+    expect(await c.gitRemoteStatus()).toMatchObject({ ok: true, remote: { bindingId: p.git.id, url: URL } });
     expect(Object.keys(credentials())).toEqual([p.git.id]);
     expect(credentials()[p.git.id].dir).toBe(moved);
     // Nothing is left to offer.
@@ -186,6 +193,8 @@ describe('a project folder that moved (#2654)', () => {
     expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { copy: false } });
     // Another target than the one shown, or another opening, is never confirmed.
     expect(await c.publishingAdopt({ opening, copy: false, host: `hb_${'f'.repeat(24)}`, git: p.git.id })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: `rb_${'f'.repeat(24)}` })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: null })).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.publishingAdopt({ opening: 'another', copy: false, host: p.host.id, git: p.git.id })).toMatchObject({ ok: false, code: 'closed' });
     // The original folder is there again (a volume back online, say): what the author was shown as a move is a copy.
     mkdirSync(p.dir);
@@ -193,6 +202,37 @@ describe('a project folder that moved (#2654)', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding: null });
     expect(credentials()[p.git.id].dir).toBe(p.dir);
     expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { copy: true } });
+  });
+
+  it('keeps nothing that changed since it was shown, under the same bindings, or that was never shown', async () => {
+    const p = await published();
+    const moved = join(temp('elsewhere'), 'bookshop');
+    renameSync(p.dir, moved);
+    const { c, opening } = await open(moved);
+    // Not shown yet: nothing is kept.
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { copy: false } });
+    // The target edited on disk under the same binding (another site), kept for the same old folder.
+    await writeDeployBinding(moved, { projectId: p.projectId, dir: p.dir }, { ...p.host, siteId: 'site-other' });
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: null });
+    expect(credentials()[p.git.id].dir).toBe(p.dir);
+    // Shown again, as it is now: kept.
+    expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { copy: false } });
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toEqual({ ok: true, host: true, git: true });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { id: p.host.id, siteId: 'site-other' } });
+  });
+
+  it('offers nothing chosen for another project', async () => {
+    const p = await published();
+    const moved = join(temp('elsewhere'), 'bookshop');
+    renameSync(p.dir, moved);
+    await writeDeployBinding(moved, { projectId: 'prj_another', dir: p.dir }, p.host);
+    const creds = credentials();
+    const { c } = await open(moved);
+    // The Git credential is this project's still; the target names another project.
+    expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { host: null, git: { bindingId: p.git.id } } });
+    expect(creds[p.git.id].dir).toBe(p.dir);
   });
 
   it('offers nothing for a project that never moved', async () => {

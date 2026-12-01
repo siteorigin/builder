@@ -8130,8 +8130,17 @@ export class Controller {
 
   /** The Git repository the open project publishes to, and what the host last acknowledged, or null: never a credential. */
   async gitRemoteStatus(): Promise<GitRemoteResult> {
+    const s = this.session;
     const r = await this.remoteStatus();
-    return r.ok ? { ok: true, remote: shownRemote(r.state) } : shownRemoteFailure(r);
+    if (!r.ok) return shownRemoteFailure(r);
+    // Connected from the folder the project was in before (#2654), and not kept for this one: not connected here, so a
+    // repository can be chosen for it, until its author keeps that one (publishingAdopt).
+    if (r.state && s && this.session === s) {
+      const owner = this.credentialOwner(s, r.state.binding);
+      const here = await this.remoteCredentials.resolve(r.state.binding.id, owner).catch(() => null);
+      if (!here && (await this.remoteCredentials.former(r.state.binding.id, owner).catch(() => null))) return { ok: true, remote: null };
+    }
+    return { ok: true, remote: shownRemote(r.state) };
   }
 
   /**
@@ -8599,12 +8608,22 @@ export class Controller {
     return { copy, host, git };
   }
 
+  /** What the author was last shown of the targets the open project published to from another folder: exactly what a yes keeps. */
+  private formerOffer: { s: ProjectSession; opening: string; seen: string } | null = null;
+
+  /** Everything an offer of former targets rests on: whether it is a copy, the targets, and the folders they were kept for. */
+  private static formerSeen(f: NonNullable<Awaited<ReturnType<Controller['formerPublishing']>>>): string {
+    return JSON.stringify({ copy: f.copy, host: f.host && { dir: f.host.dir, binding: f.host.binding }, git: f.git && { dir: f.git.dir, binding: f.git.state.binding } });
+  }
+
   /** Where the open project published to from the folder it was in before, for its author to confirm (#2654), or null. */
   async publishingFormer(): Promise<FormerPublishingResult> {
     const s = this.session;
-    if (!s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    const opening = this.workspaceKey;
+    if (!s || !opening || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     const former = await this.formerPublishing(s);
-    if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (this.session !== s || this.workspaceKey !== opening) return { ok: false, code: 'closed', message: 'No project open.' };
+    this.formerOffer = former ? { s, opening, seen: Controller.formerSeen(former) } : null;
     if (!former) return { ok: true, former: null };
     const { host, git } = former;
     return {
@@ -8619,10 +8638,12 @@ export class Controller {
 
   /**
    * Keep publishing where the open project published to from the folder it was in before (#2654), at its author's
-   * word: only the targets they were shown (by binding), in the opening they were shown in, and only as the move or
-   * copy they were told of. Moved or renamed, the targets are kept for this folder as they were, receipts and all.
-   * A copy gets targets of its own, the same site and repository under new bindings with nothing known of them yet,
-   * and the original's are left as they are, so it still publishes there too.
+   * word: only the targets they were last shown (publishingFormer), as they were shown, in the opening they were shown
+   * in, and only as the move or copy they were told of; anything changed since asks again. Moved or renamed, the
+   * targets are kept for this folder as they were, receipts and all. A copy gets targets of its own, the same site and
+   * repository under new bindings with nothing known of them yet, and the original's are left as they are, so it
+   * still publishes there too. All of it is checked and written while this app holds the project, with no publish or
+   * variable being set under way.
    */
   publishingAdopt(request: unknown): Promise<AdoptPublishingResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Partial<AdoptPublishingRequest>;
@@ -8631,66 +8652,67 @@ export class Controller {
     const s = this.session;
     if (!s || r.opening !== this.workspaceKey) return Promise.resolve({ ok: false, code: 'closed', message: 'No project open.' });
     const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'Where this project published to changed before it was kept, so nothing was changed. Check it again.' };
+    const busyNow: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
     return this.onePublication(async (): Promise<AdoptPublishingResult> => {
       const blocked = await this.remoteBlocked(s);
       if (blocked) return blocked as HostingFailure;
-      if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
-      const former = await this.formerPublishing(s);
-      // Only what the author was shown: another target, or a move that is now a copy (the old folder is back), asks again.
-      if (!former || (former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return changed;
-      const { copy } = former;
-      const owner = this.deployOwner(s);
-      let host = false;
-      if (former.host) {
-        const was = former.host;
-        const next: HostingBinding = copy ? { ...was.binding, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was.binding;
-        let same = true;
-        let busy = false;
-        const wrote = await this.writeFence(s)(async () => {
-          if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
-          const now = await readFormerDeployBinding(s.dir, owner);
-          if (!now || now.dir !== was.dir || now.binding.id !== was.binding.id) return void (same = false);
-          await writeDeployBinding(s.dir, owner, next);
-        }).catch(() => null);
-        if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
-        if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
-        if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
-        if (!same) return changed;
-        host = true;
-      }
-      let git = false;
-      if (former.git) {
-        const { state, dir } = former.git;
-        const credOwner = this.credentialOwner(s, state.binding);
-        const done = (message: string): AdoptPublishingResult => (host ? { ok: false, code: 'failed', message: `This project now publishes to its site here, but ${message}` } : { ok: false, code: 'failed', message: `${message.charAt(0).toUpperCase()}${message.slice(1)}` });
-        if (!copy) {
-          // Moved: the credential is kept for this folder, under the same binding, so what is known of it still holds.
-          const kept = await this.remoteCredentials.adopt(state.binding.id, dir, state.binding.id, credOwner, false).catch(() => null);
-          if (kept === null) return done('its Git repository’s credential could not be saved. Try again.');
-          if (!kept) return host ? done('its Git repository changed meanwhile. Check it again.') : changed;
-          git = true;
-        } else {
-          // A copy: a binding of its own, signed in with the original's credential, which stays the original's.
-          const id = `rb_${randomBytes(12).toString('hex')}`;
-          const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner, true).catch(() => null);
-          if (kept === null) return done('its Git repository’s credential could not be saved. Try again.');
-          if (!kept) return host ? done('its Git repository changed meanwhile. Check it again.') : changed;
-          let same = true;
-          const wrote = await this.writeFence(s)(async () => {
-            const now = await readRemoteState(s.dir);
-            if (!now || !sameBinding(now.binding, state.binding)) return void (same = false);
-            await writeRemoteState(s.dir, { binding: { ...now.binding, id }, content: null, acknowledged: null, receipt: null });
-          }).catch(() => null);
-          if (wrote !== true || !same) {
-            await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
-            if (wrote === null) return done('where its Git repository is could not be saved. Try again.');
-            if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
-            return host ? done('its Git repository changed meanwhile. Check it again.') : changed;
+      if (this.hostingRun || this.settingEnv(s)) return busyNow;
+      let out: AdoptPublishingResult = changed;
+      const wrote = await this.writeFence(s)(async () => {
+        if (this.hostingRun || this.settingEnv(s)) return void (out = busyNow);
+        // Read again here, the old folders looked for again: a move whose old folder is back (a copy now), or targets
+        // or folders other than those shown, keep nothing.
+        const former = await this.formerPublishing(s);
+        const offer = this.formerOffer;
+        if (!former || !offer || offer.s !== s || offer.opening !== r.opening || offer.seen !== Controller.formerSeen(former)) return;
+        if ((former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return;
+        const { copy } = former;
+        let git = false;
+        if (former.git) {
+          const { state, dir } = former.git;
+          const credOwner = this.credentialOwner(s, state.binding);
+          const failed: HostingFailure = { ok: false, code: 'failed', message: 'The Git repository’s credential could not be kept for this folder, so nothing was changed. Try again.' };
+          if (!copy) {
+            // Moved: the credential is kept for this folder, under the same binding, so what is known of it still holds.
+            const kept = await this.remoteCredentials.adopt(state.binding.id, dir, state.binding.id, credOwner, false).catch(() => null);
+            if (kept === null) return void (out = failed);
+            if (!kept) return;
+          } else {
+            // A copy: a binding of its own, signed in with the original's credential, which stays the original's.
+            const id = `rb_${randomBytes(12).toString('hex')}`;
+            const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner, true).catch(() => null);
+            if (kept === null) return void (out = failed);
+            if (!kept) return;
+            try {
+              await writeRemoteState(s.dir, { binding: { ...state.binding, id }, content: null, acknowledged: null, receipt: null });
+            } catch {
+              // Written, though not confirmed on disk: the project names the new binding, so its credential stays.
+              if ((await readRemoteState(s.dir).catch(() => null))?.binding.id !== id) {
+                await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+                return void (out = failed);
+              }
+            }
           }
           git = true;
         }
-      }
-      return { ok: true, host, git };
+        let host = false;
+        if (former.host) {
+          const was = former.host.binding;
+          const next: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
+          try {
+            await writeDeployBinding(s.dir, this.deployOwner(s), next);
+            host = true;
+          } catch {
+            out = { ok: false, code: 'failed', message: git ? 'This project now publishes to its Git repository here, but the site it publishes to could not be saved. Choose its site again.' : 'Where the project publishes to could not be saved.' };
+            return;
+          }
+        }
+        this.formerOffer = null;
+        out = { ok: true, host, git };
+      }).catch(() => null);
+      if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
+      if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
+      return out;
     });
   }
 
