@@ -12,7 +12,7 @@ import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -1837,6 +1837,29 @@ describe('read-only questions (#203)', () => {
     const clarify = adapter.requests[0].tools.find((t) => t.name === 'request_clarification')!;
     expect(Object.keys((clarify.parameters as { properties: object }).properties)).not.toContain('widenScope');
     expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('is told what importing posts again does with what an earlier import brought, and only when asked about importing (#2796)', async () => {
+    const questions = [
+      'Explain whether importing another WordPress export updates existing content or creates new items in this build. Do not import or edit anything.',
+      'Will a second Markdown import overwrite my edits?',
+      'If I re-import my blog, do I get duplicates?'
+    ];
+    for (const text of questions) {
+      const { run, adapter } = await setup([() => finish('Answered.')]);
+      await run(text, { mode: 'ask' });
+      const system = adapter.requests[0].system;
+      expect(system, text).toMatch(/read-only question/);
+      expect(system, text).toMatch(/Already here/);
+      expect(system, text).toMatch(/Skip them \(the default\)/);
+      expect(system, text).toMatch(/Update them from the export \(from the folder, for Markdown\)/);
+      expect(system, text).toMatch(/Nothing is imported until the author confirms the review, and one Undo takes the whole import back/);
+      expect(system, text).toMatch(/never item by item/);
+    }
+    const { run, adapter } = await setup([() => finish('Monday to Friday.')]);
+    await run('What are the studio hours?', { mode: 'ask' });
+    expect(adapter.requests[0].system).not.toMatch(/Importing posts again/);
+    for (const text of ['Import a font for the headings', 'Import this component package', 'Write a blog post about our new hours']) expect(asksAboutImportingPosts(text), text).toBe(false);
   });
 
   it('lets the author edit while it reads, and answers from the site as it was asked about', async () => {

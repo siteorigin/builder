@@ -865,6 +865,8 @@ export interface RunTools {
   task?: 'component';
   /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */
   stopAsked?: boolean;
+  /** The request is about importing posts (asksAboutImportingPosts): the run is told what importing again does (#2796). */
+  importAsked?: boolean;
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
