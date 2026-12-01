@@ -352,10 +352,21 @@ try {
           };
         });
         assert.deepEqual(laid, { slides: 5, rows: width >= 1024 ? 2 : width >= 768 ? 3 : 5, sideways: false }, `${at}: every slide shows, in rows`);
+        // The one linked slide, reached by the keyboard from either side: Shift+Tab from after it, Tab from before it.
         const link = c.locator('li').nth(1).locator('a');
-        await link.focus();
-        const [l, t] = await Promise.all([link.boundingBox(), ul.boundingBox()]);
-        assert.ok(l.x >= t.x - 1 && l.x + l.width <= t.x + t.width + 1 && l.y >= -1 && l.y + l.height <= 845, `${at}: the focused slide shows whole`);
+        for (const [away, back] of [['Tab', 'Shift+Tab'], ['Shift+Tab', 'Tab']]) {
+          await link.focus();
+          await page.keyboard.press(away);
+          // Out of sight, so the keyboard's own scroll is what brings it back.
+          await page.evaluate((to) => scrollTo({ top: to, behavior: 'instant' }), away === 'Tab' ? 1e6 : 0);
+          await page.keyboard.press(back);
+          assert.equal(await link.evaluate((a) => a === document.activeElement), true, `${at}: ${back} reaches the slide`);
+          // The page may glide to it, so wait for it to arrive.
+          await eventually(async () => {
+            const [l, t] = await Promise.all([link.boundingBox(), ul.boundingBox()]);
+            assert.ok(l.x >= t.x - 1 && l.x + l.width <= t.x + t.width + 1 && l.y >= -1 && l.y + l.height <= 845, `${at}: ${back} shows the whole slide ${JSON.stringify([l, t])}`);
+          });
+        }
       }
     }
     await context.close();
