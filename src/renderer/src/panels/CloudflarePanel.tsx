@@ -35,7 +35,7 @@ const said = (r: unknown, fallback: string): string => {
   return typeof message === 'string' && message ? message : fallback;
 };
 
-export function CloudflarePanel({ connection, binding, disabled, refresh, setTarget }: HostPanelProps) {
+export function CloudflarePanel({ connection, binding, disabled, refresh, setTarget, setRefused }: HostPanelProps) {
   const id = useId();
   const tokenRef = useRef<HTMLInputElement>(null);
   const [accounts, setAccounts] = useState<HostingAccount[] | null>(null);
@@ -130,6 +130,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     let read = false;
     try {
       const r = await api.project.hostingConnect('cloudflare', token);
+      // A token connected again in place of one a publish found refused lets the site be published to again.
+      if (r.ok) setRefused(false);
       // Kept by the main process: the dialog reads the connection again whatever became of this panel meanwhile.
       if (r.ok) refresh();
       if (n !== acts.current) return;

@@ -14,7 +14,7 @@ import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile } from './provider';
+import { HostingError, HostingUnreachable, type DeployFile } from './provider';
 import type { HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
@@ -156,6 +156,23 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
   if (e.status === 429) return new HostingError('failed', RATE_LIMITED);
   if (e.status >= 500) return new HostingError('failed', `Cloudflare could not ${doing} just now (it answered ${e.status}). Try again in a few minutes.${said}`);
   return new HostingError('failed', `Cloudflare refused to ${doing}.${said || ` It answered ${e.status}.`}`);
+}
+
+/**
+ * A target check's failure (#2652, provider.ts checkTarget): a connection that failed outright, a refused token, a
+ * refusal of the permission `needs` names (only Cloudflare's own, with its codes: a bare 403 may be something between),
+ * or a target that is not there (`missing`, a 404 or Cloudflare's own code for it). Anything else decides nothing.
+ */
+export function targetCheckError(e: unknown, needs: string, notFound: string, missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404): HostingError {
+  if (e instanceof HostingError) return e;
+  if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
+  if (e instanceof CloudflareUnreachable && !e.timedOut) return new HostingUnreachable(CHECK_CONNECTION);
+  if (e instanceof CloudflareRefused) {
+    if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
+    if (e.status === 403 && e.codes.length) return new HostingError('auth-rejected', needs);
+    if (missing(e)) return new HostingError('not-found', notFound);
+  }
+  return new HostingError('failed', 'Cloudflare could not say whether the token reaches the site.');
 }
 
 export interface CloudflareOptions {
