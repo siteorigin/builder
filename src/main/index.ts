@@ -1149,6 +1149,8 @@ function registerIpc() {
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
   // A web server folder (#2659): its password or key comes from the editor only here, and never goes back.
   handle('project:hostingSetWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetWebServer(request)));
+  // Its folders, to choose one (#2660): read-only on the server, but signed in with the password the editor gives.
+  handle('project:hostingBrowseWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingBrowseWebServer(request)));
   handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
