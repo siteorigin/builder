@@ -34,7 +34,7 @@ function uniqueCopy(state: ProjectState, home: OwnerRef, selected: string) {
   const def = after.components[id];
   const root = def.tree!.rootIds[0];
   const ids = subtreeIds(def.tree!, root);
-  const leaf = ids.find((n) => def.tree!.nodes[n].kind === 'text' || def.tree!.nodes[n].kind === 'heading') ?? ids[ids.length - 1];
+  const leaf = ids.find((n) => def.tree!.nodes[n].kind === 'text') ?? ids[ids.length - 1];
   return { after, root, leaf, owner: { kind: 'component', id } as OwnerRef };
 }
 
@@ -49,9 +49,11 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     // A bound field's default shows only in the one placement, inside the selection.
     allow({ type: 'node.setContent', owner, nodeId: leaf, field: 'text', value: 'Process frames' });
     // A copy of anything may land in the design.
-    allow({ type: 'node.copy', owner: home, nodeId: selected, toOwner: owner, parentId: root });
+    const elsewhere = Object.values(after.pages).find((p) => p.id !== home.id)!;
+    allow({ type: 'node.copy', owner: { kind: 'page', id: elsewhere.id }, nodeId: elsewhere.rootIds[0], toOwner: owner, parentId: root });
     // The design's root stays first, as in a run on the component itself.
     expect(checkAuthority(after, [{ type: 'node.remove', owner, nodeId: root } as EditOperation], authority)).toMatch(/keep it first/);
+    expect(checkAuthority(after, [{ type: 'node.removeKeepContent', owner, nodeId: root } as EditOperation], authority)).toMatch(/keep it first/);
     // Its contract is still more than the selection: the copy's ID is new, but a run limited to a selection never
     // changes a component's properties, and nothing outside its design is reached either.
     expect(checkAuthority(after, [{ type: 'component.setPropSchema', definitionId: owner.id, prop: 'x', schema: { type: 'string', label: 'X', default: '' } } as EditOperation], authority)).toMatch(/changes more than/);
@@ -79,6 +81,12 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     loaded.components[loaderId] = { ...structuredClone(loaded.components[owner.id]), id: loaderId, name: 'Loader', kind: 'code', tree: undefined, source: "const all = import.meta.glob('./*.svelte');" } as ProjectState['components'][string];
     const placed = applyOperations(loaded, [{ type: 'node.insert', owner: { kind: 'page', id: otherId }, parentId: null, definitionId: loaderId }]);
     expect(placed.results[0]).toBeTruthy();
+    const reason = checkAuthority(placed.state, [op], authority);
+    expect(reason).toMatch(/outside/);
+    // The copy is placed nowhere else, so making it unique again would not help: the refusal does not say to.
+    expect(reason).not.toMatch(/makeUnique/);
+    // A loader by run-time import counts as one by pattern.
+    placed.state.components[loaderId].source = "const view = await import('./' + name + '.svelte');";
     expect(checkAuthority(placed.state, [op], authority)).toMatch(/outside/);
   });
 
@@ -88,6 +96,12 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     const leaf = subtreeIds(def.tree!, def.tree!.rootIds[0]).at(-1)!;
     const reason = checkAuthority(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: shared }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null } as EditOperation], authority);
     expect(reason).toMatch(/placed outside the hero too\. Give the selected placement a component of its own first \(component\.makeUnique\)/);
+    // Selecting a section that holds no placement of it: nothing here to make unique.
+    const page = state.pages[authority.kind === 'selection' ? authority.owner.id : ''];
+    const unrelated = page.rootIds.find((id) => id !== (authority as { nodeId: string }).nodeId)!;
+    const other = checkAuthority(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: shared }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null } as EditOperation], { ...authority, nodeId: unrelated } as Authority);
+    expect(other).toMatch(/outside/);
+    expect(other).not.toMatch(/makeUnique/);
   });
 
   it('still refuses edits to a component placed outside the selection', () => {

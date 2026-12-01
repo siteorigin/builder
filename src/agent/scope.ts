@@ -873,7 +873,9 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
     return checkComponentAuthority(state, [op], { kind: 'component', definitionId: target.id, label: state.components[target.id].name });
   }
   // The design of a component placed inside the selection and elsewhere too: the way to change it here alone.
-  if (target?.kind === 'component' && !sameOwner(target) && !part && authority.owner.kind !== 'component' && Object.hasOwn(state.components, target.id) && state.components[target.id].tree && instancesOf(state, target.id).some((p) => sameOwner(p.owner) && allowed.has(p.node.id))) {
+  const placedHere = (p: { owner: OwnerRef; node: { id: string } }) => sameOwner(p.owner) && allowed.has(p.node.id);
+  const placed = target?.kind === 'component' && !sameOwner(target) && !part && authority.owner.kind !== 'component' && Object.hasOwn(state.components, target.id) && state.components[target.id].tree ? instancesOf(state, target.id) : [];
+  if (target?.kind === 'component' && placed.some(placedHere) && !placed.every(placedHere)) {
     return `${op.type} changes the design of "${state.components[target.id].name}", which is placed outside ${authority.label} too. Give the selected placement a component of its own first (component.makeUnique), then edit that copy.`;
   }
   // Siblings wrapped or ungrouped where they are: every one inside the selection, never the selected element itself (a
