@@ -29,7 +29,7 @@ import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
-import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
+import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { isFileAddress } from '@shared/routes';
@@ -37,7 +37,7 @@ import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
-import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -1999,8 +1999,19 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
  * project, not the website). A file of the author's own already in the website (from static/) is never replaced:
  * the reason the export stops is returned.
  */
-export async function deliverVercelConfig(project: string, out: string, live: ProjectState): Promise<string | null> {
+export async function deliverVercelConfig(project: string, out: string, live: ProjectState, publishing = false): Promise<string | null> {
   if (redirectHost(live.site) !== 'vercel') return null;
+  // A publish straight to Vercel (#2642) uploads only the built website: its rules go there as the site makes them,
+  // whatever lies beside package.json (an author's own vercel.json configures their project, and is never uploaded).
+  if (publishing) {
+    const made = generateVercelConfig(live);
+    if (made === null) return null;
+    const there = join(out, VERCEL_CONFIG_FILE);
+    if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, made)) return null;
+    if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
+    await fs.writeFile(there, made);
+    return null;
+  }
   // leaveOutDrafts lists in the manifest exactly the generated files the staged copy has.
   let manifest: { files?: Record<string, string> } = {};
   try {
@@ -2016,6 +2027,28 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
   await fs.writeFile(there, config);
   return null;
+}
+
+/**
+ * Why the `_redirects` a publish straight to Cloudflare Pages or Netlify needs (#2642) is not in the staged project at
+ * `project`, or null when it is: `live` is the site with that host's rules (onHost). A file of the author's own there
+ * is never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or
+ * not at all: the publish stops instead of going out without them. Vercel's go with the website (deliverVercelConfig).
+ */
+export async function hostRulesStop(project: string, live: ProjectState): Promise<string | null> {
+  const host = redirectHost(live.site);
+  if (host === 'vercel' || generateHostRedirects(live) === null) return null;
+  let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
+  try {
+    manifest = JSON.parse((await readExportText(join(project, MANIFEST_PATH))) ?? '{}');
+  } catch {
+    // Read as listing nothing: the rules are then the author's.
+  }
+  const staged = isPlainFile(join(project, HOST_REDIRECTS_FILE)) ? await readExportText(join(project, HOST_REDIRECTS_FILE)) : null;
+  // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
+  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, HOST_REDIRECTS_FILE) || (Object.hasOwn(manifest.pending ?? {}, HOST_REDIRECTS_FILE) && manifest.pending![HOST_REDIRECTS_FILE] === sha(staged)));
+  if (ours) return null;
+  return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'}, so nothing was published. Delete or rename it, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */
@@ -2102,14 +2135,17 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
   return false;
 }
 
-/** Make an exported source project ready to hand over: the current README and notices, and the sync script its sources need. */
-export async function finishExportedSource(dest: string, state: ProjectState, noticePath: string, syncCli: string | null = null) {
+/**
+ * Make an exported source project ready to hand over: the current README and notices, and the sync script its sources
+ * need. `bound` is the host the project publishes to, which the README's handover section names (#2642).
+ */
+export async function finishExportedSource(dest: string, state: ProjectState, noticePath: string, syncCli: string | null = null, bound: HandoverHost | null = null) {
   const syncs = await writeSyncScript(dest, state, syncCli);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))])));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound)));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.

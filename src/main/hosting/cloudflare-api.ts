@@ -15,6 +15,7 @@ import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile } from './provider';
+import type { HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
 export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
@@ -159,6 +160,8 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
 
 export interface CloudflareOptions {
   fetch?: typeof fetch;
+  /** Whether a Worker's custom domain answers over HTTPS yet (production-address.ts). */
+  probe?: HttpsProbe;
   /** Waits `ms`, or rejects at once when `signal` is aborted. */
   sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   now?(): number;

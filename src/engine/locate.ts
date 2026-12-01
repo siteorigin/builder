@@ -221,6 +221,9 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
       return { path: ['AI agents', 'Forms and search for browser assistants'], value: webMcpOn(site) };
     case 'crawlerPolicy':
       return { path: ['Crawlers', 'Crawler policy'], value: CRAWLER_PRESET_LABELS[crawlerRules(site).preset] };
+    case 'notFound':
+      // Its wording, links and search box are each their own setting, so none stands for the page.
+      return { path: ['Not-found page'], value: null };
     case 'redirects':
       // The list holds the redirects the site keeps for addresses its pages had too, so no count is given here.
       return { path: ['Redirects'], value: null };

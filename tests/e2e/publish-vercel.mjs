@@ -24,7 +24,7 @@ try {
     const accounts = [{ id: 'user-1', name: 'ada' }, { id: 'team_harbour', name: 'Harbour Team' }];
     const sites = [{ id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }];
     hook.use('vercel', {
-      capabilities: { targets: { site: { modes: ['static'], env: false } } },
+      capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
       verifyToken: async (token) => {
         host.token = token;
         return { accounts };

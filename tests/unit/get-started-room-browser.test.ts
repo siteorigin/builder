@@ -361,4 +361,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.context().close();
     }
   });
+
+  it('leads its last step to Publish to web (#2664)', async () => {
+    const page = await open(business, 320, 800);
+    await page.getByRole('button', { name: 'Put your site online' }).click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'export', tab: 'publish' });
+    await page.context().close();
+  });
 });

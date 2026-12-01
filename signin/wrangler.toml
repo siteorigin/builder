@@ -1,0 +1,100 @@
+# The SiteOrigin Builder sign-in Worker: completes OAuth sign-in for hosts whose token exchange needs a client secret
+# (Netlify first). See README.md. Separate from the live session relay (relay/), with its own domain, secrets and
+# deploy. `npm run signin:dev` from the repository root runs it locally on http://127.0.0.1:8788.
+name = "siteorigin-signin"
+main = "src/index.ts"
+compatibility_date = "2026-11-23"
+
+# One object per sign-in attempt, named by its state, deleted on first use or after five minutes; one per authorization
+# code the callback has seen, named by its SHA-256, so a code is pinned to one attempt only; and one object holding the
+# outcome counts, the only record the Worker keeps.
+[[durable_objects.bindings]]
+name = "ATTEMPTS"
+class_name = "SignInAttempt"
+
+[[durable_objects.bindings]]
+name = "CODES"
+class_name = "CodeClaim"
+
+[[durable_objects.bindings]]
+name = "OUTCOMES"
+class_name = "OutcomeCounts"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignInAttempt", "CodeClaim", "OutcomeCounts"]
+
+# Attempts started and exchanges tried per client IP address. Counted per Cloudflare location and approximate: an
+# abuse guardrail, not a quota.
+[[ratelimits]]
+name = "START_LIMITER"
+namespace_id = "7620"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "EXCHANGE_LIMITER"
+namespace_id = "7621"
+simple = { limit = 10, period = 60 }
+
+# Callbacks per client IP address: a browser makes one per sign-in. Each callback for a live attempt can claim a code
+# (CodeClaim), so this bounds the claims one address can make.
+[[ratelimits]]
+name = "CALLBACK_LIMITER"
+namespace_id = "7622"
+simple = { limit = 20, period = 60 }
+
+# Off on purpose: stored request logs would hold callback addresses, and those hold codes and states.
+[observability]
+enabled = false
+
+# NETLIFY_CLIENT_ID, NETLIFY_CLIENT_SECRET and STATS_TOKEN are secrets: signin/.dev.vars locally (see
+# .dev.vars.example), `wrangler secret put … --env production` for the deployed Worker (README.md).
+# SIGNIN_ORIGIN (the Worker's public origin, e.g. "https://signin.example.com") belongs in production only.
+# `npm run signin:dev` (scripts/signin-dev.mjs) also turns off Wrangler's local request traces and debug log files,
+# which would otherwise hold callback addresses on disk.
+
+[dev]
+ip = "127.0.0.1"
+port = 8788
+local_protocol = "http"
+
+# The deployed Worker (README.md, Deploying), `npm run signin:deploy`. Bindings and vars are not inherited from the top
+# level, so they are repeated here; migrations are.
+[env.production]
+name = "siteorigin-builder-signin"
+workers_dev = true
+preview_urls = false
+# routes = [{ pattern = "signin.example.com", custom_domain = true }]
+
+[env.production.observability]
+enabled = false
+
+# [env.production.vars]
+# SIGNIN_ORIGIN = "https://signin.example.com"
+
+[[env.production.durable_objects.bindings]]
+name = "ATTEMPTS"
+class_name = "SignInAttempt"
+
+[[env.production.durable_objects.bindings]]
+name = "CODES"
+class_name = "CodeClaim"
+
+[[env.production.durable_objects.bindings]]
+name = "OUTCOMES"
+class_name = "OutcomeCounts"
+
+[[env.production.ratelimits]]
+name = "START_LIMITER"
+namespace_id = "7620"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "EXCHANGE_LIMITER"
+namespace_id = "7621"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "CALLBACK_LIMITER"
+namespace_id = "7622"
+simple = { limit = 20, period = 60 }

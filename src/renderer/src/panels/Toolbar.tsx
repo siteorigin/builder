@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, Upload, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, Upload, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -13,7 +13,8 @@ import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
-import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier } from '../lib/layout';
+import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
+import { PUBLISH_STATE_LABELS, publishedWhen, publishStateDetail } from '../lib/publish-state';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -63,6 +64,11 @@ export function Toolbar() {
   const saveFailure = useStore((s) => s.snapshot?.saveFailure ?? null);
   // The website has changes its last export from this computer left out (#2137): Saved is not published.
   const unexported = useStore((s) => !!s.snapshot?.unexported);
+  // Whether the live site is up to date (#2649), once something was published to a bound target: the Publish dot
+  // follows it, and the last export while nothing was.
+  const publish = useStore((s) => s.snapshot?.publishStatus ?? null);
+  const unpublished = publish?.publishedAt ? publish.state === 'changes' : unexported;
+  const unpublishedNote = publish?.publishedAt ? 'Website changes not published yet' : 'Website changes not exported yet';
   // An edit made while the AI worked: being applied (after stopping the AI), or waiting for the author.
   const handoff = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying'));
   const stoppingForEdit = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying' && !!h.stopping));
@@ -109,7 +115,11 @@ export function Toolbar() {
   // ending too, so the toolbar keeps one tier through a session rather than changing as its pill does.
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
   // The window's own chrome (the traffic lights, or the menu button and caption buttons) takes its room first (#1355).
-  const tier = toolbarTier(useWindowWidth(), useToolbarChrome(), remoteShell ? 'guest' : hosting ? 'hosting' : 'local');
+  const windowWidth = useWindowWidth();
+  const chrome = useToolbarChrome();
+  const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
+  const tier = toolbarTier(windowWidth, chrome, session);
+  const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
   // A tier change swaps Zoom and Settings for More (or back). A menu open from one of them closes, and a
   // keyboard user on the control that left (or in its menu) lands on the one that took its place: at once,
   // or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
@@ -544,15 +554,35 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
             <ShareControl compact={tier !== 'full'} />
+            {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
+            {publish && (
+              <button
+                className="publish-state"
+                data-testid="publish-state"
+                data-state={publish.state}
+                data-compact={!roomForState || undefined}
+                title={publishStateDetail(publish)}
+                aria-label={publishStateDetail(publish)}
+                onClick={() => setState({ modal: { kind: 'export' } })}
+              >
+                {publish.state === 'live' ? <CircleCheck aria-hidden /> : publish.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
+                {roomForState && (
+                  <span className="publish-state-words">
+                    <strong>{PUBLISH_STATE_LABELS[publish.state]}</strong>
+                    <small>{publish.publishedAt ? `${publishedWhen(publish.publishedAt)} · ${publish.host}` : publish.host}</small>
+                  </span>
+                )}
+              </button>
+            )}
             <button
               className="btn btn-primary btn-sm export-btn"
-              title={unexported ? `Website changes not exported yet. Publish your website (${keys('⌘E')})` : `Publish your website (${keys('⌘E')})`}
-              aria-description={unexported ? 'Website changes not exported yet' : undefined}
-              data-unexported={unexported || undefined}
+              title={unpublished ? `${unpublishedNote}. Publish your website (${keys('⌘E')})` : `Publish your website (${keys('⌘E')})`}
+              aria-description={unpublished ? unpublishedNote : undefined}
+              data-unexported={unpublished || undefined}
               onClick={() => setState({ modal: { kind: 'export' } })}
             >
               <Upload /> Publish
-              {unexported && <span className="export-unexported-dot" aria-hidden />}
+              {unpublished && <span className="export-unexported-dot" aria-hidden />}
             </button>
           </>
         )}
