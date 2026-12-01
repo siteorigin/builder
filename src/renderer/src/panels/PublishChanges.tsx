@@ -207,9 +207,13 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
     forgetHostingOutcome();
     openPublishDialog('outcome');
   };
-  /** The dialog, at `focus` when given, with what the last publish came to there too (an outcome still to be checked). */
+  /**
+   * The dialog, at `focus` when given, with what the last publish came to there too while it is still to be settled (a
+   * failure, an outcome unknown, a question the host asked). A receipt stays behind View details: edits saved since
+   * would make it read as what is live now.
+   */
   const dialog = (focus?: Parameters<typeof openPublishDialog>[0]) => {
-    if (outcome) keepOutcome(opening, outcome, run?.provider ?? null);
+    if (outcome && outcome.kind !== 'live' && outcome.kind !== 'cancelled') keepOutcome(opening, outcome, run?.provider ?? null);
     forgetHostingOutcome();
     openPublishDialog(focus);
   };

@@ -24,12 +24,15 @@ const ENTRY = [
   `import { Toolbar } from ${renderer('panels/Toolbar')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { publishStopsNow, worthChecking } from ${renderer('lib/publish-readiness')};`,
+  `import { keepOutcome, keptOutcome } from ${renderer('lib/hosting-run')};`,
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], history: { canUndo: false, canRedo: false }, publishStatus: window.__status }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Toolbar), h('input', { 'aria-label': 'Elsewhere' }))));",
   'window.__store = useStore;',
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   // What the dialog would list as worth checking on the bound host, in its order.
+  "window.__kept = () => keptOutcome('w1')?.kind ?? null;",
+  "window.__unkeep = () => keepOutcome('w1', null);",
   'window.__worth = () => worthChecking(publishStopsNow(useStore.getState(), useStore.getState().snapshot.publishStatus?.hostTarget?.provider)).map((s) => s.at);'
 ].join('\n');
 
@@ -159,7 +162,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
     expect(await popover().innerText()).toContain('Your changes are live.');
-    expect(await popover().innerText()).toMatch(/Published (today|on Dec 1) at .+ · Studio’s Netlify/);
+    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Studio’s Netlify/);
     expect((await button().innerText()).trim()).toBe('Publish changes');
     await popover().getByRole('button', { name: 'View website' }).click();
     expect(await page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
@@ -333,7 +336,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await state.getAttribute('aria-expanded')).toBe('true');
     expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
     expect(await page.getByTestId('publish-popover-site').innerText()).toContain('Changes not published yet.');
-    expect(await page.getByTestId('publish-popover-site').innerText()).toMatch(/Published (today|on Nov 30) at .+ · Netlify/);
+    expect(await page.getByTestId('publish-popover-site').innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Netlify/);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     // The blank starter has nothing worth checking: no line at all.
     expect(await page.getByTestId('publish-worth-checking').count()).toBe(0);
@@ -408,6 +411,19 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await page.getByTestId('publish-settings').click();
     expect(await modal()).toEqual({ kind: 'export' });
     expect(await page.evaluate('window.__store.getState().hostingRun')).toBeNull();
+    expect(await page.evaluate('window.__kept()')).toBe('failed');
+    // A receipt stays behind View details: Publish settings leaves it out, so edits saved since never read as live.
+    await page.evaluate("window.set({ modal: null, publishOpen: false })");
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
+    // As the dialog would have taken it once opened.
+    await page.evaluate('window.__unkeep()');
+    await page.getByTestId('publish-settings').click();
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await page.evaluate('window.__store.getState().hostingRun')).toBeNull();
+    expect(await page.evaluate('window.__kept()')).toBeNull();
   });
 
   it('puts the site as it stands away for good when a dialog opens over it, and a result closed from its button stays closed (#2898)', async () => {
