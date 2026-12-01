@@ -42,6 +42,7 @@ const ENTRY = [
   '      h("button", { id: "plain" }, "Plain"),',
   '      h(Combo),',
   '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
+  '      h(Tooltip, { label: "Quiet", silent: true }, button("quiet", "Quiet")),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
@@ -433,6 +434,18 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       await page.setViewportSize({ width: 1000, height: 600 });
     }
   });
+  it('shows nothing while it is silent, on hover or on keyboard focus', async () => {
+    await hover('quiet');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await page.locator('#ai').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('quiet');
+    await wait(times.delay);
+    expect(await tip().count()).toBe(0);
+  });
+
   it('shows nothing when focus comes another way than the keyboard', async () => {
     await page.locator('#plain').click();
     await page.evaluate(() => (globalThis as never as { document: { getElementById: (id: string) => { focus: () => void } } }).document.getElementById('beta').focus());
