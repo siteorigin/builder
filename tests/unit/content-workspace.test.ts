@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { ListFieldCellSchema, ListFieldSchema, ProjectState } from '@shared/types';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -34,6 +34,17 @@ import {
   freeCollectionId,
   newFieldSchema,
   retypeField,
+  FIELD_TYPE_LABELS,
+  addCell,
+  cellProblems,
+  newCellSchema,
+  newFieldRow,
+  retypeCell,
+  retypeRow,
+  rowCells,
+  rowWithCells,
+  type FieldRow,
+  type ListCellType,
   schemaDraftOf,
   type SchemaDraft,
   draftCardChoice,
@@ -736,5 +747,209 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(nothingOpenStep(synced)).toBe('Advisors is changed at its source');
     expect(isArticleCollection(journal.collections.posts)).toBe(true);
     expect(isArticleCollection(advisors.collections.advisors)).toBe(false);
+  });
+});
+
+describe('a list field in the schema dialog (#2939)', () => {
+  const base = () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    return run(s, [
+      ...starterCollectionOps(s, 'team')!.ops,
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ana1', title: 'Ana', values: { role: 'Potter' } }
+    ]);
+  };
+  const saved = (s: ProjectState, draft: ReturnType<typeof schemaDraftOf>) => {
+    const settled = settleDraft(s.collections.team, draft);
+    if (typeof settled === 'string') throw new Error(settled);
+    return schemaUpdateOp(s.collections.team, settled);
+  };
+  const relabelCell = (row: FieldRow, key: string | undefined, label: string) => rowWithCells(row, rowCells(row).map((c) => (c.key === key || c.name === key ? { ...c, schema: { ...c.schema, label } as ListFieldCellSchema } : c)));
+  /** A new list field of the dialog with its cells labelled and made the kinds given. */
+  const newList = (label: string, cells: Array<[string, ListCellType]>, key = 'new-1'): FieldRow => {
+    let row = newFieldRow('list', label, 'team', key);
+    row = rowWithCells(row, [{ ...rowCells(row)[0], schema: newCellSchema(cells[0][1], cells[0][0]) }]);
+    for (const [cellLabel, type] of cells.slice(1)) {
+      row = addCell(row, type);
+      row = relabelCell(row, rowCells(row).at(-1)!.key, cellLabel);
+    }
+    return row;
+  };
+  const withList = (s: ProjectState, row: FieldRow) => {
+    const draft = schemaDraftOf(s.collections.team);
+    return run(s, [saved(s, { ...draft, fields: [...draft.fields, row] })!]);
+  };
+
+  it('offers a list among the fields to add, starting with one text field for its rows', () => {
+    const row = newFieldRow('list', 'Steps', 'team', 'new-1');
+    expect(row).toMatchObject({ name: '', added: true, schema: { type: 'list', itemLabel: 'Item' } });
+    expect(rowCells(row).map((c) => [c.name, c.added, c.schema.label, c.schema.type])).toEqual([['', true, 'Text', 'string']]);
+    expect(FIELD_TYPE_LABELS.list).toBe('List');
+  });
+
+  it('saves a list with an item label, a title and typed fields as one collection.update, and reads them back exactly', () => {
+    const s = base();
+    let row = newList('Questions', [
+      ['Question', 'string'],
+      ['Answer', 'richtext'],
+      ['Popular', 'boolean'],
+      ['Level', 'enum']
+    ]);
+    const [question, , , level] = rowCells(row);
+    row = { ...row, schema: { ...row.schema, itemLabel: ' Question ', titleField: question.key } as FieldRow['schema'] };
+    row = rowWithCells(
+      row,
+      rowCells(row).map((c) =>
+        c.key === level.key
+          ? { ...c, schema: { ...c.schema, options: [{ value: 'first', label: 'Easy' }, { value: 'second', label: 'Hard to say' }], default: 'second' } as ListFieldCellSchema }
+          : c.key === question.key
+            ? { ...c, schema: { ...c.schema, multiline: true } as ListFieldCellSchema }
+            : c
+      )
+    );
+    const draft = schemaDraftOf(s.collections.team);
+    const op = saved(s, { ...draft, fields: [...draft.fields, row] })!;
+    expect(Object.keys(op).sort()).toEqual(['collectionId', 'fields', 'type']);
+    const after = run(s, [op]);
+    const field = after.collections.team.settings.fields.questions as ListFieldSchema;
+    expect(field).toMatchObject({ type: 'list', label: 'Questions', itemLabel: 'Question', titleField: 'question', default: [] });
+    expect(Object.keys(field.fields)).toEqual(['question', 'answer', 'popular', 'level']);
+    expect(field.fields.question).toMatchObject({ type: 'string', multiline: true });
+    expect(field.fields.level).toMatchObject({ type: 'enum', default: 'hard-to-say', options: [{ value: 'easy', label: 'Easy' }, { value: 'hard-to-say', label: 'Hard to say' }] });
+    // Reopened, the dialog shows what was saved, in its order, and changing nothing saves nothing.
+    const again = schemaDraftOf(after.collections.team);
+    expect(rowCells(again.fields.find((f) => f.name === 'questions')!).map((c) => [c.name, c.added, c.schema.label])).toEqual([
+      ['question', undefined, 'Question'],
+      ['answer', undefined, 'Answer'],
+      ['popular', undefined, 'Popular'],
+      ['level', undefined, 'Level']
+    ]);
+    expect(saved(after, again)).toBeNull();
+    expect(errors(after)).toEqual([]);
+  });
+
+  it('names fields after their labels, free of each other, and refuses an empty or repeated label before saving', () => {
+    const s = base();
+    const draft = schemaDraftOf(s.collections.team);
+    const row = newList('Facts', [
+      ['Label', 'string'],
+      ['Value', 'string']
+    ]);
+    const [, b] = rowCells(row);
+    expect(cellProblems(row).size).toBe(0);
+    expect(cellProblems(relabelCell(row, b.key, '  label '))).toEqual(new Map([[b.key!, 'Another field is already called “label”.']]));
+    expect(cellProblems(relabelCell(row, b.key, '  '))).toEqual(new Map([[b.key!, 'Give it a label.']]));
+    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, relabelCell(row, b.key, 'LABEL')] })).toBe('Facts: Another field is already called “LABEL”.');
+    const empty = rowWithCells(row, []);
+    expect(cellProblems(empty)).toEqual(new Map([['', 'A list needs at least one field for its rows to fill in.']]));
+    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, empty] })).toMatch(/needs at least one field/);
+    // Labels that make the same name are told apart, and one that is no name at all still gets one.
+    let odd = relabelCell(relabelCell(row, rowCells(row)[0].key, 'Year 2'), b.key, 'Year-2!');
+    odd = addCell(odd);
+    odd = relabelCell(odd, rowCells(odd).at(-1)!.key, '???');
+    const op = saved(s, { ...draft, fields: [...draft.fields, odd] })!;
+    const fields = (run(s, [op]).collections.team.settings.fields.facts as ListFieldSchema).fields;
+    expect(Object.keys(fields)).toEqual(['year2', 'year22', 'field']);
+  });
+
+  it('keeps a saved field’s name and kind when it is relabelled, moved, or has a field added', () => {
+    const s = withList(
+      base(),
+      newList('Steps', [
+        ['Heading', 'string'],
+        ['Detail', 'string']
+      ])
+    );
+    const draft = schemaDraftOf(s.collections.team);
+    const i = draft.fields.findIndex((f) => f.name === 'steps');
+    const row = draft.fields[i];
+    const [heading, detail] = rowCells(row);
+    // Relabelled and swapped: the names stay, so entries' rows keep their values.
+    const moved = rowWithCells(relabelCell(row, 'detail', 'Body'), [{ ...detail, schema: { ...detail.schema, label: 'Body' } as ListFieldCellSchema }, heading]);
+    const op = saved(s, { ...draft, fields: draft.fields.map((f, j) => (j === i ? moved : f)) })!;
+    const fields = (op.fields as unknown as Record<string, ListFieldSchema>).steps.fields;
+    expect(Object.keys(fields)).toEqual(['detail', 'heading']);
+    expect(fields.detail.label).toBe('Body');
+    // One more, named after its label, at the end.
+    let added = addCell(row, 'number');
+    added = relabelCell(added, rowCells(added).at(-1)!.key, 'Minutes');
+    const after = run(s, [saved(s, { ...draft, fields: draft.fields.map((f, j) => (j === i ? added : f)) })!]);
+    const steps = after.collections.team.settings.fields.steps as ListFieldSchema;
+    expect(Object.keys(steps.fields)).toEqual(['heading', 'detail', 'minutes']);
+    expect(steps.fields.minutes.type).toBe('number');
+  });
+
+  it('retypes a field that is not saved freely, and a title follows its field to the name it is saved under', () => {
+    const row = newList('Steps', [
+      ['Heading', 'string'],
+      ['Detail', 'string']
+    ]);
+    const [heading, detail] = rowCells(row);
+    expect(retypeCell(detail.schema, 'enum')).toMatchObject({ type: 'enum', label: 'Detail', options: expect.any(Array) });
+    expect(retypeCell(detail.schema, 'string')).toBe(detail.schema);
+    const titled = { ...row, schema: { ...row.schema, titleField: detail.key } as FieldRow['schema'] };
+    const s = base();
+    const draft = schemaDraftOf(s.collections.team);
+    const op = saved(s, { ...draft, fields: [...draft.fields, titled] })!;
+    expect((op.fields as unknown as Record<string, ListFieldSchema>).steps.titleField).toBe('detail');
+    // Removing the field that titles a row leaves it with no title, and a new field never takes it over.
+    const without = rowWithCells(titled, [heading]);
+    expect((without.schema as ListFieldSchema).titleField).toBeUndefined();
+    expect((addCell(without).schema as ListFieldSchema).titleField).toBeUndefined();
+    // A new row of the dialog changed to a list starts a list; changed away from one, loses its cells.
+    const text = newFieldRow('string', 'Notes', 'team', 'new-2');
+    expect(rowCells(text)).toEqual([]);
+    const list = retypeRow(text, 'list', 'team');
+    expect(rowCells(list)).toHaveLength(1);
+    expect(list).toMatchObject({ added: true, key: 'new-2', schema: { type: 'list', label: 'Notes' } });
+    expect(retypeRow(list, 'number', 'team').cells).toBeUndefined();
+  });
+
+  it('says what removing a saved field takes from the entries’ rows, and nothing for one that was never saved', () => {
+    let s = withList(
+      base(),
+      newList('Steps', [
+        ['Heading', 'string'],
+        ['Detail', 'string']
+      ])
+    );
+    s = run(s, [
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_bo001', title: 'Bo', values: { steps: [{ id: 'i_row1aaaa', heading: 'One', detail: 'First' }, { id: 'i_row2aaaa', heading: 'Two', detail: 'Second' }] } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_cy001', title: 'Cy', values: { steps: [{ id: 'i_row3aaaa', heading: 'Three' }] } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_di001', title: 'Di', values: {} }
+    ] as EditOperation[]);
+    const draft = schemaDraftOf(s.collections.team);
+    const i = draft.fields.findIndex((f) => f.name === 'steps');
+    const edit = (cells: ReturnType<typeof rowCells>) => ({ ...draft, fields: draft.fields.map((f, j) => (j === i ? rowWithCells(f, cells) : f)) });
+    const [heading, detail] = rowCells(draft.fields[i]);
+    const fresh = rowCells(addCell(draft.fields[i])).at(-1)!;
+    expect(schemaLosses(s.collections.team, draft)).toEqual([]);
+    expect(schemaLosses(s.collections.team, edit([heading]))).toEqual(['Steps › Detail: the value its rows hold in 2 entries']);
+    expect(schemaLosses(s.collections.team, edit([detail]))).toEqual(['Steps › Heading: the value its rows hold in 2 entries']);
+    // A field moved, one added, and one added then removed again lose nothing.
+    expect(schemaLosses(s.collections.team, edit([detail, heading]))).toEqual([]);
+    expect(schemaLosses(s.collections.team, edit([heading, detail, fresh]))).toEqual([]);
+    expect(schemaLosses(s.collections.team, edit([heading, detail]))).toEqual([]);
+    // Removing the whole list says what it always said of a field.
+    expect(schemaLosses(s.collections.team, { ...draft, fields: draft.fields.filter((f) => f.name !== 'steps') })).toEqual(['Steps: the value 2 entries have']);
+    // Saved, the rows lose only that field.
+    const after = run(s, [saved(s, edit([heading]))!]);
+    expect(after.collections.team.entries.en_bo001.values.steps).toEqual([{ id: 'i_row1aaaa', heading: 'One' }, { id: 'i_row2aaaa', heading: 'Two' }]);
+    expect(errors(after)).toEqual([]);
+  });
+
+  it('keeps a list out of the facts an index card shows, and out of the facts a page tells search engines', () => {
+    const s = withList(base(), newList('Steps', [['Heading', 'string']]));
+    const draft = schemaDraftOf(s.collections.team);
+    expect(draftCardFields({ ...draft, cardFields: ['role', 'steps'] })).toEqual(['role']);
+    expect(draftCardFields({ ...draft, ...draftChooseCards(draft, true) })).not.toContain('steps');
+    expect(draftFactFields(draft, 'jobTitle').map((f) => f.key)).not.toContain('steps');
+  });
+
+  it('adds a list in one collection.update', () => {
+    const s = base();
+    const draft = schemaDraftOf(s.collections.team);
+    const op = saved(s, { ...draft, fields: [...draft.fields, newList('Steps', [['Heading', 'string']])] })!;
+    expect(Object.keys(op).sort()).toEqual(['collectionId', 'fields', 'type']);
+    expect(errors(run(s, [op]))).toEqual([]);
   });
 });

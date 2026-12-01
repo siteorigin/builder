@@ -40,6 +40,15 @@
   .cs-option-default { display: flex; justify-content: center; }
   .cs-add-inline { align-self: flex-start; margin-left: -9px; }
 
+  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, nested in the field's card. */
+  .cs-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .cs-cells-head { font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .cs-cells { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .cs-cell { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); min-width: 0; }
+  .cs-cell-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+  .cs-cell-head > .cs-field-key { align-self: center; padding-top: 18px; }
+  .cs-cell-tools { display: inline-flex; gap: 2px; margin-bottom: 3px; }
+
   .cs-group { display: flex; align-items: flex-end; gap: 8px; max-width: 460px; }
   .cs-group > .field { flex: 1; min-width: 0; }
   .cs-group > .icon-btn { margin-bottom: 3px; }

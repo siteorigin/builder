@@ -3,9 +3,9 @@
  * record) made from a starter or from scratch, what each one's entries are called, and the schema settings its dialog
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
-import type { Collection, CollectionFieldSchema, CollectionKind, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent } from '@shared/types';
 import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
-import { COLLECTION_FIELD_TYPES } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, MAX_LIST_FIELD_CELLS } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
@@ -33,11 +33,13 @@ export const FIELD_TYPE_LABELS: Record<CollectionFieldType, string> = {
   list: 'List'
 };
 
-/**
- * The kinds of custom field Collection settings offers to add: every kind but a list of rows, whose cells it cannot
- * build yet (#2939). A list a collection already has is kept as it is.
- */
-export const ADDABLE_FIELD_TYPES: readonly CollectionFieldType[] = COLLECTION_FIELD_TYPES.filter((t) => t !== 'list');
+/** The kinds of value one cell of a list field holds (never a list inside a list). */
+export type ListCellType = (typeof LIST_FIELD_CELL_TYPES)[number];
+
+/** The kinds of cell the schema dialog offers a list field's rows, in the order it offers them. */
+export const ADDABLE_CELL_TYPES: readonly ListCellType[] = LIST_FIELD_CELL_TYPES;
+
+export { MAX_LIST_FIELD_CELLS };
 
 /** A collection the Content tab's empty state makes in one click. */
 export interface StarterCollection {
@@ -345,6 +347,21 @@ export interface FieldRow {
   added?: boolean;
   /** Which row it is in the dialog while its name may still change. */
   key?: string;
+  /**
+   * A list field's cells as the dialog edits them: what `schema.fields` holds, each with its own state while it is new.
+   * Absent, they are read from `schema.fields`. `settleDraft` writes them back to `schema.fields`, and its `titleField`
+   * names a cell by its row key (its name, or its key while it is new) until then.
+   */
+  cells?: CellRow[];
+}
+
+/** One cell of a list field as the schema dialog edits it: named after its label once saved, like a field. */
+export interface CellRow {
+  name: string;
+  schema: ListFieldCellSchema;
+  /** Added in the dialog, not saved yet: its name is taken from its label when it is saved (see settleDraft). */
+  added?: boolean;
+  key?: string;
 }
 
 /** One grouping as the schema dialog edits it. Its terms are kept as they are: the terms manager edits those. */
@@ -473,7 +490,8 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     rssContent: s.rssContent === 'full' ? 'full' : 'summary',
     fields: Object.entries(s.fields ?? {}).map(([name, schema]) => ({
       name,
-      schema: structuredClone(schema)
+      schema: structuredClone(schema),
+      ...(schema.type === 'list' ? { cells: cellRowsOf(schema) } : {})
     })),
     taxonomies: Object.entries(s.taxonomies ?? {}).map(([id, t]) => ({
       id,
@@ -556,6 +574,85 @@ export function taxonomyIdFor(label: string, taken: Iterable<string>): string {
   for (let n = 2; ; n++) if (!used.has(`${id}-${n}`)) return `${id}-${n}`;
 }
 
+/** A list field's cells as dialog rows, in their order, each saved under its name. */
+export const cellRowsOf = (schema: Pick<ListFieldSchema, 'fields'>): CellRow[] => Object.entries(schema.fields ?? {}).map(([name, cell]) => ({ name, schema: structuredClone(cell) }));
+
+const cellKeyOf = (c: CellRow) => c.key ?? c.name;
+
+/** The cells a field row holds as the dialog edits them: none unless it is a list. */
+export const rowCells = (row: FieldRow): CellRow[] => (row.schema.type === 'list' ? (row.cells ?? cellRowsOf(row.schema)) : []);
+
+/** The row key the cells' title is chosen by: the cell's name, or its key while it is new. */
+export const rowTitleKey = (row: FieldRow): string => {
+  const t = row.schema.type === 'list' ? row.schema.titleField : undefined;
+  return t && rowCells(row).some((c) => cellKeyOf(c) === t) ? t : '';
+};
+
+/** The row with its cells as edited. A title whose cell has gone is dropped, so a new cell never inherits it. */
+export function rowWithCells(row: FieldRow, cells: CellRow[]): FieldRow {
+  if (row.schema.type !== 'list') return row;
+  const keys = new Set(cells.map(cellKeyOf));
+  const { titleField, ...rest } = row.schema;
+  return { ...row, cells, schema: { ...rest, ...(titleField && keys.has(titleField) ? { titleField } : {}) } };
+}
+
+/** A new cell of a kind, as the dialog first shows it. */
+export const newCellSchema = (type: ListCellType, label: string): ListFieldCellSchema => newFieldSchema(type, label, '') as ListFieldCellSchema;
+
+/** A cell changed to another kind: its label and description stay, the rest starts as a new cell of that kind. */
+export function retypeCell(schema: ListFieldCellSchema, type: ListCellType): ListFieldCellSchema {
+  if (schema.type === type) return schema;
+  const next = newCellSchema(type, schema.label);
+  return schema.description ? { ...next, description: schema.description } : next;
+}
+
+/** The cells of a list field with one more, of a kind, under a key free among the row's own. */
+export function addCell(row: FieldRow, type: ListCellType = 'string'): FieldRow {
+  const cells = rowCells(row);
+  const used = new Set(cells.map(cellKeyOf));
+  let n = cells.length + 1;
+  while (used.has(`cell-${n}`)) n++;
+  return rowWithCells(row, [...cells, { name: '', schema: newCellSchema(type, FIELD_TYPE_LABELS[type]), added: true, key: `cell-${n}` }]);
+}
+
+/** What is wrong with a list field's cells as the dialog has them, by the cell's row key (and as a whole, under ''): said inline, before saving. */
+export function cellProblems(row: FieldRow): Map<string, string> {
+  const out = new Map<string, string>();
+  const cells = rowCells(row);
+  if (!cells.length) out.set('', 'A list needs at least one field for its rows to fill in.');
+  else if (cells.length > MAX_LIST_FIELD_CELLS) out.set('', `A row can have at most ${MAX_LIST_FIELD_CELLS} fields.`);
+  const seen = new Map<string, string>();
+  for (const c of cells) {
+    const label = c.schema.label.trim();
+    if (!label) {
+      out.set(cellKeyOf(c), 'Give it a label.');
+      continue;
+    }
+    const lower = label.toLowerCase();
+    if (seen.has(lower)) out.set(cellKeyOf(c), `Another field is already called “${label}”.`);
+    else seen.set(lower, cellKeyOf(c));
+  }
+  return out;
+}
+
+/** A list's starting cells as new rows of the dialog, each named after its label once saved. */
+const freshCells = (schema: ListFieldSchema): CellRow[] => Object.values(schema.fields).map((c, i) => ({ name: '', schema: structuredClone(c), added: true, key: `cell-${i + 1}` }));
+
+/** A field of a kind as a new row in the dialog: named after its label once saved. */
+export function newFieldRow(type: CollectionFieldType, label: string, collectionId: string, key: string): FieldRow {
+  const schema = newFieldSchema(type, label, collectionId);
+  return { name: '', schema, added: true, key, ...(schema.type === 'list' ? { cells: freshCells(schema) } : {}) };
+}
+
+/** A new row changed to another kind: its cells go or start over with it. */
+export function retypeRow(row: FieldRow, type: CollectionFieldType, collectionId: string): FieldRow {
+  if (row.schema.type === type) return row;
+  const schema = retypeField(row.schema, type, collectionId);
+  const { cells: _cells, ...rest } = row;
+  void _cells;
+  return { ...rest, schema, ...(schema.type === 'list' ? { cells: freshCells(schema) } : {}) };
+}
+
 /**
  * A new field of a kind, as the dialog first shows it. A choice starts with two options to rename; a reference names
  * entries of the collection itself until another is chosen.
@@ -605,42 +702,75 @@ export function retypeField(schema: CollectionFieldSchema, type: CollectionField
 }
 
 /**
+ * A field's schema as it is saved: a new option of a choice stores a value of its name ("small" for Small), so a
+ * layout's own choice can match it, while an option the field already had keeps its value, which entries may have
+ * chosen; a number's default stays within the range it is given.
+ */
+function settleSchema<T extends CollectionFieldSchema | ListFieldCellSchema>(schema: T, before: CollectionFieldSchema | ListFieldCellSchema | undefined): T {
+  const out = { ...schema } as CollectionFieldSchema;
+  if (out.type === 'enum') {
+    const kept = new Set(before?.type === 'enum' ? before.options.map((o) => o.value) : []);
+    // Every value the field had, kept or removed, is taken: entries that chose a removed option never move to a new one.
+    const values = [...kept];
+    const options = out.options.map((o) => {
+      if (kept.has(o.value)) return { value: o.value, label: o.label.trim() || o.value };
+      const value = optionValueFor(o.label, values);
+      values.push(value);
+      return { value, label: o.label.trim() || value };
+    });
+    const at = out.options.findIndex((o) => o.value === out.default);
+    Object.assign(out, { options, default: options[Math.max(0, at)].value });
+  }
+  if (out.type === 'number') out.default = Math.min(out.max ?? Infinity, Math.max(out.min ?? -Infinity, out.default));
+  return out as T;
+}
+
+/**
+ * A list field as it is saved: each added cell named after its label, free of every other cell's name (a name removed
+ * in the dialog is free again only once saved), and its title read from the cell it names.
+ */
+function settleCells(row: FieldRow, schema: ListFieldSchema, before: ListFieldSchema | undefined): { schema: ListFieldSchema; cells: CellRow[] } {
+  const cells = rowCells(row);
+  const names = new Set([...cells.filter((c) => !c.added).map((c) => c.name), ...Object.keys(before?.fields ?? {})]);
+  const settled = cells.map((c): CellRow => {
+    const was = !c.added ? before?.fields?.[c.name] : undefined;
+    const cell = settleSchema({ ...c.schema, label: c.schema.label.trim() } as ListFieldCellSchema, was);
+    if (!c.added) return { name: c.name, schema: cell };
+    const name = fieldNameFor(cell.label, names);
+    names.add(name);
+    return { name, schema: cell };
+  });
+  const named = new Map(cells.map((c, i) => [cellKeyOf(c), settled[i].name]));
+  const title = schema.titleField === undefined ? undefined : named.get(schema.titleField);
+  const next: ListFieldSchema = { ...schema, itemLabel: schema.itemLabel.trim() || 'Item', fields: Object.fromEntries(settled.map((c) => [c.name, c.schema])) };
+  if (title) next.titleField = title;
+  else delete next.titleField;
+  return { schema: next, cells: settled };
+}
+
+/**
  * The draft as it is saved: labels trimmed, and each field and grouping added in the dialog named after its label,
  * free of every other name. Its problem instead, when a label is empty.
  */
 export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaDraft | string {
   if (draft.fields.some((f) => !f.schema.label.trim())) return 'Every field needs a label.';
   if (draft.taxonomies.some((t) => !t.label.trim())) return 'Every grouping needs a name.';
+  for (const f of draft.fields) {
+    const problem = f.schema.type === 'list' ? [...cellProblems(f).values()][0] : undefined;
+    if (problem) return `${f.schema.label.trim()}: ${problem}`;
+  }
   const names = new Set(draft.fields.filter((f) => !f.added).map((f) => f.name));
   // A name removed in the dialog is free again only once saved: its values go with it.
   for (const n of Object.keys(collection.settings.fields ?? {})) names.add(n);
   const fields = draft.fields.map((f) => {
-    const schema = {
-      ...f.schema,
-      label: f.schema.label.trim()
-    } as CollectionFieldSchema;
-    // A new option stores a value of its name ("small" for Small), so a layout's own choice can match it; an option the
-    // field already had keeps its value, which entries may have chosen.
-    if (schema.type === 'enum') {
-      const before = !f.added ? collection.settings.fields?.[f.name] : undefined;
-      const kept = new Set(before?.type === 'enum' ? before.options.map((o) => o.value) : []);
-      // Every value the field had, kept or removed, is taken: entries that chose a removed option never move to a new one.
-      const values = [...kept];
-      const options = schema.options.map((o) => {
-        if (kept.has(o.value)) return { value: o.value, label: o.label.trim() || o.value };
-        const value = optionValueFor(o.label, values);
-        values.push(value);
-        return { value, label: o.label.trim() || value };
-      });
-      const at = schema.options.findIndex((o) => o.value === schema.default);
-      Object.assign(schema, { options, default: options[Math.max(0, at)].value });
-    }
-    // A number's default stays within the range it is given.
-    if (schema.type === 'number') schema.default = Math.min(schema.max ?? Infinity, Math.max(schema.min ?? -Infinity, schema.default));
-    if (!f.added) return { name: f.name, schema };
+    const before = !f.added ? collection.settings.fields?.[f.name] : undefined;
+    const schema = settleSchema({ ...f.schema, label: f.schema.label.trim() } as CollectionFieldSchema, before);
+    const list = schema.type === 'list' ? settleCells(f, schema, before?.type === 'list' ? before : undefined) : undefined;
+    const row: FieldRow = list ? { name: f.name, schema: list.schema, cells: list.cells } : { name: f.name, schema };
+    if (!f.added) return row;
     const name = fieldNameFor(schema.label, names);
     names.add(name);
-    return { name, schema };
+    return { ...row, name };
   });
   const ids = new Set([...draft.taxonomies.filter((t) => !t.added).map((t) => t.id), ...Object.keys(collection.settings.taxonomies ?? {})]);
   const taxonomies = draft.taxonomies.map((t) => {
@@ -726,7 +856,18 @@ export function schemaLosses(collection: Collection, draft: SchemaDraft): string
   const entries = Object.values(collection.entries);
   const kept = new Set(draft.fields.map((f) => f.name));
   for (const [name, schema] of Object.entries(collection.settings.fields ?? {})) {
-    if (kept.has(name)) continue;
+    if (kept.has(name)) {
+      // A saved field of a list that is kept, and loses a cell: the value each of its rows holds goes from each.
+      const now = draft.fields.find((f) => f.name === name && !f.added);
+      if (schema.type !== 'list' || !now || now.schema.type !== 'list') continue;
+      const stays = new Set(rowCells(now).filter((c) => !c.added).map((c) => c.name));
+      for (const [cell, cellSchema] of Object.entries(schema.fields ?? {})) {
+        if (stays.has(cell)) continue;
+        const n = entries.filter((e) => Array.isArray(e.values?.[name]) && (e.values[name] as unknown[]).some((r) => !!r && typeof r === 'object' && Object.hasOwn(r, cell))).length;
+        if (n) out.push(`${schema.label} › ${cellSchema.label}: the value its rows hold in ${n === 1 ? 'one entry' : `${n} entries`}`);
+      }
+      continue;
+    }
     const n = entries.filter((e) => e.values && Object.hasOwn(e.values, name)).length;
     if (n) out.push(`${schema.label}: the value ${n === 1 ? 'one entry has' : `${n} entries have`}`);
   }
