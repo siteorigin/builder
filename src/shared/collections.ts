@@ -170,11 +170,37 @@ export function findEntry(state: ProjectState, entryId: string): { collection: C
   return undefined;
 }
 
-/** Sort valid entry objects newest first by publication date (normalised to string), then ascending by ID. */
+let titleCollator: Intl.Collator | undefined;
+/**
+ * An entry's title as same-day entries are ordered by: its first 240 characters (the editor allows 200), or none for
+ * one without text.
+ */
+export const entryTitleKey = (entry: EntryDoc): string => (typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 240) : '');
+
+/**
+ * How two entries of the same publication day (or of none) order: by title, naturally and ignoring case (Study 2,
+ * Study 10), so entries made in sequence read in sequence; titles the collator counts as equal by their characters, and
+ * the same title by ID, so they never trade places on their own. An untitled entry comes after every titled one.
+ */
+export function compareSameDayEntries(at: string, aId: string, bt: string, bId: string): number {
+  if (at !== bt) {
+    if (!at || !bt) return at ? -1 : 1;
+    const o = (titleCollator ??= new Intl.Collator('en', { numeric: true, sensitivity: 'base' })).compare(at, bt);
+    if (o) return o;
+    return at < bt ? -1 : 1;
+  }
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
+/**
+ * Valid entry objects newest first by publication date (normalised to text: an entry without one goes after every
+ * dated one), entries of the same day by title (`compareSameDayEntries`). Each entry's date, title and ID are read
+ * once: a sort compares each entry many times over.
+ */
 function sortEntriesByDate(entries: EntryDoc[]): EntryDoc[] {
   return entries
-    .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', id: typeof entry.id === 'string' ? entry.id : '' }))
-    .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', title: entryTitleKey(entry), id: typeof entry.id === 'string' ? entry.id : '' }))
+    .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : compareSameDayEntries(a.title, a.id, b.title, b.id)))
     .map((k) => k.entry);
 }
 
@@ -196,12 +222,11 @@ function applyEntryOrder(collection: Collection, byDate: EntryDoc[], onlyObjects
 
 /**
  * A collection's entries in order: the editorial order when one is chosen (anything it misses after it), otherwise
- * newest first by publication date, entries of the same day by ID so they never trade places on their own.
+ * newest first by publication date, entries of the same day by title (`compareSameDayEntries`).
  */
 export function orderedEntries(collection: Collection): EntryDoc[] {
   const all = Object.values(collection.entries);
-  // Each entry's date and ID read once and normalised so missing or non-string dates sort deterministically. A
-  // damaged non-object entry (written by hand) is compared as it always was.
+  // A damaged non-object entry (written by hand) is compared as it always was.
   const byDate = all.every((e) => e && typeof e === 'object')
     ? sortEntriesByDate(all)
     : all.sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

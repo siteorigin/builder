@@ -957,14 +957,14 @@ describe('manual entry order (#2835)', () => {
     expect(placedFeedRows(reorderedPlaced, gridDef.properties.items as ListProp, page(placed.home), gridDef.properties, gridNode.props).map((r) => r.id)).toEqual(['en_50quiet', 'en_10oak', 'en_30blue']);
     expect(thumbKey(reorderedPlaced, gridDef.id)).not.toBe(beforeThumb);
 
-    // Clearing entryOrder restores newest-first by publishedAt (Oak line first) with ascending ID tie-breaking across index, lead card, and term pages.
+    // Clearing entryOrder restores newest-first by publishedAt (Oak line first), same-day entries by natural title (#2857), across index, lead card, and term pages.
     const reset = run(s, { type: 'entry.reorder', collectionId: 'objects', entryIds: null } as EditOperation);
-    expect(publishedEntries(reset, reset.collections.objects).map((e) => e.id)).toEqual(['en_10oak', 'en_20elan', 'en_30blue', 'en_40tall', 'en_50quiet', 'en_60paper']);
+    expect(publishedEntries(reset, reset.collections.objects).map((e) => e.id)).toEqual(['en_10oak', 'en_30blue', 'en_20elan', 'en_60paper', 'en_50quiet', 'en_40tall']);
     const resetFiles = generateProject(publishedState(reset));
-    expect(cardTitles(resetFiles.get(route('/objects/'))!)).toEqual(['Oak line', 'Élan study', 'Blue bowl']);
+    expect(cardTitles(resetFiles.get(route('/objects/'))!)).toEqual(['Oak line', 'Blue bowl', 'Élan study']);
     expect(leadTitles(resetFiles.get(route('/objects/'))!)).toEqual(['Oak line']);
-    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/'))!)).toEqual(['Oak line', 'Blue bowl', 'Tall vessel']);
-    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/page/2/'))!)).toEqual(['Quiet frame']);
+    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/'))!)).toEqual(['Oak line', 'Blue bowl', 'Quiet frame']);
+    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/page/2/'))!)).toEqual(['Tall vessel']);
   });
 
   it('updates cached archive pages, browse index, and feeds when entry.reorder moves entries across pages', () => {
@@ -1022,7 +1022,7 @@ describe('manual entry order (#2835)', () => {
     delete (damaged.collections.objects.entries.en_none1 as unknown as Record<string, unknown>).publishedAt;
     (damaged.collections.objects.entries.en_none2 as unknown as Record<string, unknown>).publishedAt = 20260301;
     damaged.collections.objects.entries.en_taken = { ...structuredClone(damaged.collections.objects.entries.en_pin01), id: 'en_taken', slug: 'taken', title: 'Colliding' };
-    // Insert tied undated entries in reverse ID order (en_none2 before en_none1) to verify deterministic ID tie-breaking.
+    // Insert tied undated entries in reverse order (en_none2 before en_none1) to verify deterministic tie-breaking (title, then ID).
     const e = damaged.collections.objects.entries;
     damaged.collections.objects.entries = { en_none2: e.en_none2, en_none1: e.en_none1, en_pin01: e.en_pin01, en_new01: e.en_new01, en_draft: e.en_draft, en_taken: e.en_taken };
 
@@ -1041,7 +1041,7 @@ describe('manual entry order (#2835)', () => {
     expect(validateState(damaged).some((d) => d.code === 'ENTRY_ORDER_INVALID')).toBe(true);
     expect(publishedState(damaged).collections.objects.settings.entryOrder).toEqual(['en_pin01', 'en_taken', 'en_pin01']);
 
-    // Empty entryOrder and absent entryOrder both fall back deterministically to date desc, ID asc.
+    // Empty entryOrder and absent entryOrder both fall back deterministically to date desc, then title.
     damaged.collections.objects.settings.entryOrder = [];
     expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none1', 'en_none2']);
     delete damaged.collections.objects.settings.entryOrder;

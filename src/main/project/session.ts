@@ -4455,6 +4455,8 @@ export class ProjectSession extends EventEmitter {
         const errors = (
           await checkSvelteSource(def.source, {
             strict: strictCode || installed,
+            // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
+            siteApi: opts.source === 'ai' && !installed && !(files && built),
             filename: def.sourcePath,
             tokens: projectTokenVars(next),
             packages: await declared(),
@@ -7273,6 +7275,11 @@ export class ProjectSession extends EventEmitter {
       const { notesPending: _gone, ...rest } = this.history;
       await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
     });
+  }
+
+  /** The project the active run's checkpoint holds (#2838): where it started, with what the author saved during it. */
+  runStartState(): ProjectState | null {
+    return this.activeRun?.beforeState ?? null;
   }
 
   /** Did the active run change anything? */

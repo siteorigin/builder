@@ -61,6 +61,9 @@ import { CLOUDFLARE_OAUTH, createCloudflareOAuth } from './cloudflare-oauth';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 import { isWorkerGate, PAGES_GATE_FILE } from '../password-gate-worker';
 
+/** Cloudflare lists at most this many Pages projects to a page, and refuses to be asked for more. */
+const PROJECTS_PER_PAGE = 10;
+
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
 
 /**
@@ -185,7 +188,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         const i = next++;
         const path = `${accountPath(list[i].id)}/pages/projects`;
         try {
-          const raw = probe ? (await retried<unknown>(`${path}?page=1&per_page=1`, { auth: token, signal })).result : await listAll(path, { auth: token, signal }, 'Cloudflare Pages projects');
+          const raw = probe ? (await retried<unknown>(`${path}?page=1&per_page=1`, { auth: token, signal })).result : await listAll(path, { auth: token, signal }, 'Cloudflare Pages projects', PROJECTS_PER_PAGE);
           const projects = (Array.isArray(raw) ? raw : []).map(projectOf).filter((p): p is PagesProject => !!p);
           // The upload token it gives is not kept: asking is the check, once and briefly. Only Cloudflare's own refusal
           // of the permission (a 403 with its codes) or of the token counts: a project gone meanwhile, a busy or slow

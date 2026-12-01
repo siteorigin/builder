@@ -29,7 +29,7 @@
  */
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
-import { inSiteFeed, siteEntries } from '@shared/collections';
+import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
 import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
@@ -155,8 +155,11 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   const live = publishedState(state);
   const days: string[] = [];
   const listed = feedEntries(live).filter(({ collection }) => only === undefined || collection.settings.id === only);
+  // Each item's entry title, which orders posts of the same day.
+  const titles = new Map<FeedItem, string>();
   const items = listed.map(({ collection, entry, route }) => {
     const item: FeedItem = { title: oneLine(entry.title) || entry.slug, link: base + routeUrl(route), guid: project ? `${project}:${entry.id}` : entry.id, categories: entryCategories(collection, entry), collectionId: collection.settings.id };
+    titles.set(item, entryTitleKey(entry));
     if (isArticleDate(entry.publishedAt)) item.published = entry.publishedAt;
     for (const day of [entry.publishedAt, entry.updatedAt]) if (isArticleDate(day)) days.push(day);
     const author = oneLine(entry.author);
@@ -175,10 +178,11 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
     return item;
   });
   if (!items.length) return null;
-  // Newest first across every collection; posts of the same day by ID, and any without a valid day last.
+  // Newest first across every collection; posts of the same day by title, as the editor lists them, and any without a
+  // valid day last.
   items.sort((a, b) => {
     if (a.published !== b.published) return !a.published ? 1 : !b.published ? -1 : a.published < b.published ? 1 : -1;
-    return a.guid < b.guid ? -1 : a.guid > b.guid ? 1 : 0;
+    return compareSameDayEntries(titles.get(a)!, a.guid, titles.get(b)!, b.guid);
   });
   // A collection's own feed is in its language; the site's, in the site's.
   const language = only === undefined ? siteLanguage(state.site) : collectionLanguage(live, live.collections[only]?.settings);

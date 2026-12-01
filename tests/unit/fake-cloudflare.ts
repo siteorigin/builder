@@ -199,8 +199,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   };
 
   /** A page of `items`, said as accounts say it (by count) or as projects do (with the number of pages). */
-  const page = <T>(items: T[], query: URLSearchParams, withPages: boolean) => {
-    const per = Math.min(Number(query.get('per_page') ?? 20), cf.pageCap);
+  const page = <T>(items: T[], query: URLSearchParams, withPages: boolean, most = 50) => {
+    // Cloudflare refuses a page size above the endpoint's limit rather than clamping it.
+    if (Number(query.get('per_page') ?? 1) > most) return refusal(400, 8000024, 'Invalid list options provided. Review the `page` or `per_page` parameter.');
+    const per = Math.min(Number(query.get('per_page') ?? Math.min(20, most)), cf.pageCap);
     const p = Number(query.get('page') ?? 1);
     const got = items.slice((p - 1) * per, p * per);
     return envelope(got, { page: p, per_page: per, count: got.length, total_count: items.length, ...(withPages ? { total_pages: Math.max(1, Math.ceil(items.length / per)) } : {}) });
@@ -471,7 +473,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!account) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
       if (cf.denied.has(account.id)) return denied();
       const list = cf.projects.get(account.id) ?? [];
-      if (req.method === 'GET') return page(list.map(project), query, true);
+      if (req.method === 'GET') return page(list.map(project), query, true, 10);
       if (cf.readOnly.has(account.id)) return denied();
       const name = (req.json as { name: string }).name;
       if (list.some((p) => p.name === name)) return refusal(409, 8000002, 'A project with this name already exists. Choose a different project name.');

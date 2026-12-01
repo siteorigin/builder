@@ -329,6 +329,35 @@ describe('A question about reviewing with others is grounded in what Builder off
   });
 });
 
+describe('A question about leaving Builder hears that a published website keeps working (#2788)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  const systemFor = async (mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
+    const session = await sessionFor();
+    const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run(mode === 'ask' ? 'What happens to my website if I stop using Builder?' : 'Add a heading', { mode });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s so', async (_name, capabilities) => {
+    const system = await systemFor('ask', capabilities);
+    expect(system).toContain('published website keeps working if they stop using or uninstall SiteOrigin Builder');
+    expect(system).toContain('visual editing needs SiteOrigin Builder');
+  });
+
+  it.each([
+    ['an edit', native],
+    ['a constrained local model\'s edit', constrained]
+  ] as const)('keeps %s free of it', async (_name, capabilities) => {
+    expect(await systemFor('edit', capabilities)).not.toContain('stop using or uninstall SiteOrigin Builder');
+  });
+});
+
 describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };

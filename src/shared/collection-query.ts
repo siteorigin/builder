@@ -29,7 +29,7 @@
  * ever throws. Nothing here runs in the exported site.
  */
 import type { Collection, EntryDoc, ProjectState, RichText } from './types';
-import { hasDetailPages, isDraftEntry, siteEntries } from './collections';
+import { compareSameDayEntries, entryTitleKey, hasDetailPages, isDraftEntry, siteEntries } from './collections';
 import { entryFieldSchema, entryFieldValue, isEntryDateField, type EntryReadContext } from './entry-fields';
 import { termNamed } from './entry-feed';
 import { todayArticleDate } from './articles';
@@ -354,13 +354,15 @@ function passes(read: Read, op: QueryOperator, want: QueryScalar[], exists: bool
 
 /**
  * A collection's entries in its own order, each once: the editorial order when one is chosen (anything it misses after
- * it), otherwise newest first by publication date, then by ID. As `orderedEntries` orders them, but an entry a hand
+ * it), otherwise newest first by publication date, then by title. As `orderedEntries` orders them, but an entry a hand
  * edit left without a date of text, or listed twice, still has one place, whatever order the files were read in.
  */
 function editorialOrder(collection: Collection): EntryDoc[] {
   const all = Object.values(collection.entries).filter((e): e is EntryDoc => isObj(e) && typeof e.id === 'string');
-  const date = (e: EntryDoc) => (typeof e.publishedAt === 'string' ? e.publishedAt : '');
-  const byDate = all.sort((a, b) => (date(a) !== date(b) ? (date(a) < date(b) ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const byDate = all
+    .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', title: entryTitleKey(entry) }))
+    .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : compareSameDayEntries(a.title, a.entry.id, b.title, b.entry.id)))
+    .map((k) => k.entry);
   const order: unknown = collection.settings.entryOrder;
   if (!Array.isArray(order)) return byDate;
   const listed: EntryDoc[] = [];
@@ -472,7 +474,7 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   const except = query.excludeCurrent ? place.entry?.entryId : undefined;
   let found = candidates(state, collection, ordered).filter((e) => !isDraftEntry(e) && e.id !== except && filters.every((f) => f(e)));
   if (keys.length) {
-    const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)) }));
+    const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)), title: entryTitleKey(e) }));
     rows.sort((a, b) => {
       for (let i = 0; i < keys.length; i++) {
         const x = a.k[i];
@@ -485,7 +487,8 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
         const o = rank(x!, y!);
         if (o) return keys[i].desc ? -o : o;
       }
-      return a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0;
+      // Entries every key ties on go as the editor lists entries of one day: by title, then ID.
+      return compareSameDayEntries(a.title, a.e.id, b.title, b.e.id);
     });
     found = rows.map((r) => r.e);
   } else {
