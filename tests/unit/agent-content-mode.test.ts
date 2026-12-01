@@ -122,7 +122,8 @@ function resultOf(req: CanonicalModelRequest, callId: string): { text: string; i
   return { text: typeof item.content === 'string' ? item.content : JSON.stringify(item.content), isError: item.isError };
 }
 
-const CONTENT_OPERATIONS = ['asset.update', 'instance.setProp', 'node.setContent', 'page.update'];
+// A placement's property going back to its design's default is checked as setting that default (#2831).
+const CONTENT_OPERATIONS = ['asset.update', 'instance.resetProp', 'instance.setProp', 'node.setContent', 'page.update'];
 const DESIGN_TOOLS = ['update_site_brand', 'update_theme_component', 'upsert_page_with_sections', 'upsert_managed_component', 'update_site_seo', 'define_collection', 'connect_collection_list', 'apply_source_patch', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
 
 describe('a whole-site AI request in Content mode', () => {
