@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CLOUDFLARE_API } from '../../src/main/hosting/cloudflare-api';
 import { NETLIFY_API } from '../../src/main/hosting/netlify';
 import { VERCEL_API } from '../../src/main/hosting/vercel';
-import { HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, hostingKindTakes } from '../../src/shared/hosting';
+import { HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, PAGES_NAME_RE, hostingKindTakes } from '../../src/shared/hosting';
 // @ts-expect-error: a plain module of the end-to-end scripts, with no types.
 import { API, LIVE_HOSTS, checkLive, deleteTarget, deleteUrl, liveHosts, redactor, targetName, vercelScope } from '../e2e/live-hosts.mjs';
 
@@ -45,6 +45,7 @@ describe('live publish check: hosts and names', () => {
     const a = targetName('cloudflare', 'static');
     expect(a).toMatch(/^so-live-cloudflare-static-[0-9a-f]{10}$/);
     expect(a.length).toBeLessThanOrEqual(58);
+    expect(a).toMatch(PAGES_NAME_RE);
     expect(targetName('cloudflare', 'static')).not.toBe(a);
     expect(targetName('vercel', 'full', 'abc')).toBe('so-live-vercel-full-abc');
     expect(() => targetName('vercel', 'full', 'x'.repeat(60))).toThrow(/Not a name/);
