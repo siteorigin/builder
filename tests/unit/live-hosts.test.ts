@@ -293,6 +293,11 @@ describe('live publish check: the live website', () => {
       const said = (await headerChecks(loose.f, { noindex: true }))[0];
       expect(said).toMatchObject({ result: 'failed', answer: 'without X-Frame-Options' });
       expect(JSON.stringify(said)).not.toContain('evil');
+      // Nor is an empty value, or two run together.
+      for (const value of [' ', 'SAMEORIGINSAMEORIGIN', 'SAMEORIGIN,', 'DENY, SAMEORIGIN']) {
+        const odd = securedHost((path) => (path === '/' ? secured(page('<title>Home · Live Check 1a2b</title>'), { 'X-Robots-Tag': 'noindex', 'X-Frame-Options': value }) : undefined));
+        expect((await headerChecks(odd.f, { noindex: true }))[0], value).toMatchObject({ result: 'failed', answer: 'without X-Frame-Options' });
+      }
     });
 
     it('ask only the endpoint where the host’s own files are not checked, and nothing without `headers`', async () => {

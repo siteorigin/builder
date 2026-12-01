@@ -303,7 +303,10 @@ export const SERVED_FILE = '/manifest.webmanifest';
 /** Commas spaced one way, as hosts and browsers read a header whatever its spacing. */
 const commas = (v) => v.trim().replace(/\s*,\s*/g, ', ');
 /** Whether `got` is `value`, or `value` repeated (a host joins the same header from two of its rules with commas). */
-const says = (got, value) => got !== null && commas(got).split(commas(value)).every((part) => part === '' || part === ', ');
+const says = (got, value) => {
+  const one = commas(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return got !== null && new RegExp(`^${one}(?:, ${one})*$`).test(commas(got));
+};
 
 /**
  * An answer of HTTP 200 with the baseline headers, and noindex among X-Robots-Tag's values with `noindex`; with
