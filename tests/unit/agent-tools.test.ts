@@ -2804,6 +2804,20 @@ describe('completeness check', () => {
       after.pages.pg_jan.nodes[hero] = { ...node, props };
       expect(stand(before, 'Create a January issue page'), JSON.stringify(props)).toEqual([false]);
     }
+    // List rows and rich text count by their text: new rows say something, sample rows with fresh ids or sample rich
+    // text with a mark added do not.
+    const rich = (text: string, marks?: string[]) => [{ type: 'p', spans: [{ text, ...(marks ? { marks } : {}) }] }];
+    definition.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'r1', label: 'Sample row' }] } as PropSchema;
+    definition.properties.body = { type: 'richtext', label: 'Body', default: rich('Sample body') } as PropSchema;
+    for (const [props, wanted] of [
+      [{ rows: [{ id: 'r9', label: 'Sample row' }] }, false],
+      [{ body: rich('Sample body', ['bold']) }, false],
+      [{ rows: [{ id: 'r9', label: 'Open Monday to Friday, 9 to 5' }] }, true],
+      [{ body: rich('More articles are in preparation.') }, true]
+    ] as const) {
+      after.pages.pg_jan.nodes[hero] = { ...node, props: { ...sample.props, ...props } };
+      expect(stand(before, 'Create a January issue page'), JSON.stringify(props)).toEqual([wanted]);
+    }
   });
 
   it('does not nudge when a stub is what was asked for, or for a page the request only mentions', () => {
