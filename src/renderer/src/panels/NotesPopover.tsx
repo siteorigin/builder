@@ -18,13 +18,15 @@ import { isImeComposing } from '../lib/ime';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { ProjectTasks, type TaskDraft } from './ProjectTasks';
 
+const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /**
- * Notes & tasks in the toolbar (#770, #2890): the shown project's pinned notes and (for the project's host) its
- * private to-do list in one popover, with a combined count of open notes and open tasks. Always shown for a local
- * project so a first task can be added from it; in a remote shell a guest sees only the host's Notes as before, never
- * the host's private tasks.
+ * Notes & tasks at the right end of the status bar (#770, #2890, #2962): the shown project's pinned notes and (for the
+ * project's host) its private to-do list in one popover that opens upward, with the open notes and open tasks counted
+ * the way Project health counts its own. Always shown for a local project so a first task can be added from it; in a
+ * remote shell a guest sees only the host's Notes as before, never the host's private tasks.
  */
-export function NotesControl({ compact }: { compact?: boolean }) {
+export function NotesControl() {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const notes = useStore((s) => s.notes);
@@ -86,7 +88,9 @@ export function NotesControl({ compact }: { compact?: boolean }) {
   const openNoteCount = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes).length : 0;
   const count = remote ? openNoteCount : openNoteCount + openTaskCount;
   const heading = remote ? 'Notes' : 'Notes & tasks';
-  const label = count === 0 ? `${heading}: none open` : `${heading}: ${count} open`;
+  // Quiet with nothing open (no zero); otherwise only what is open, e.g. "2 notes · 4 tasks".
+  const counts = [openNoteCount > 0 && countOf(openNoteCount, 'note'), !remote && openTaskCount > 0 && countOf(openTaskCount, 'task')].filter(Boolean).join(' · ');
+  const label = count === 0 ? `${heading}: none open` : `${heading}: ${counts} open`;
   return (
     <>
       <button
@@ -97,7 +101,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={label}
-        title={`${heading}, ${count === 0 ? 'none open' : `${count} open`}`}
+        title={`${heading}, ${count === 0 ? 'none open' : `${counts} open`}`}
         onClick={() => {
           if (open) return dismiss('none');
           refreshNotes();
@@ -105,12 +109,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
         }}
       >
         <StickyNote aria-hidden="true" />
-        {!compact && <span className="notes-text">{heading}</span>}
-        {count > 0 && (
-          <span className="notes-badge" data-wide={count >= 100 || undefined} aria-hidden="true">
-            {count}
-          </span>
-        )}
+        <span className="notes-text">{count === 0 ? heading : counts}</span>
       </button>
       {open && (
         <NotesPopover
@@ -281,8 +280,8 @@ function NotesPopover({
     };
   }, [trigger, dismiss, closeWithFlush, ownedMenu]);
 
-  // Below the toolbar button, its right edge with the button's, kept 8px inside the window. Follows resize, toolbar
-  // wrapping, and changing widths of neighbouring controls (Share, Publish).
+  // Above the status bar's button, its right edge with the button's, kept 8px inside the window. Follows resize and
+  // the button's own width as the counts change.
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
@@ -290,7 +289,7 @@ function NotesPopover({
       if (!el || !a) return;
       const w = el.offsetWidth;
       const left = Math.max(8, Math.min(a.right - w, window.innerWidth - w - 8));
-      const top = a.bottom + 6;
+      const top = Math.max(8, a.top - el.offsetHeight - 6);
       setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
     };
     place();
@@ -301,8 +300,6 @@ function NotesPopover({
       ro = new ResizeObserver(place);
       if (box.current) ro.observe(box.current);
       if (trigger.current) ro.observe(trigger.current);
-      const end = trigger.current?.closest('.toolbar-end');
-      if (end) ro.observe(end);
     }
     return () => {
       window.removeEventListener('resize', place);
@@ -346,7 +343,7 @@ function NotesPopover({
       role="dialog"
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
-      style={pos ?? { right: 8, top: 52, opacity: 0 }}
+      style={pos ?? { right: 8, bottom: 32, opacity: 0 }}
       onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;

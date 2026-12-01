@@ -238,7 +238,7 @@ try {
   await poll(async () => (await tab.inputValue('#note-text')) === '', 'the note sent');
   await poll(async () => (await tab.locator('#note-list .note-text', { hasText: noteText }).count()) === 1, 'the note listed in the viewer');
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
-  const notesButton = win.locator('.toolbar .notes-btn');
+  const notesButton = win.locator('.status-bar .notes-btn');
   await eventually(async () => assert.equal(await notesButton.getAttribute('aria-label'), 'Notes & tasks: 1 open', 'the host’s toolbar counts the guest’s note'), 10000);
   await notesButton.click();
   const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });

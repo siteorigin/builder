@@ -23,7 +23,6 @@ import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
-import { NotesControl } from './NotesPopover';
 import { aiChatOffered, confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
 import { useAskAiKeys } from '../lib/ask-ai-key';
@@ -226,7 +225,7 @@ export function Toolbar() {
     };
   }, []);
   // The start column takes what the identity needs but never more than the centre and end groups leave (Toolbar.css),
-  // so their widths are measured as they change: a tier's labels, a live session's pill, the Notes count.
+  // so their widths are measured as they change: a tier's labels, a live session's pill.
   const hasSnapshot = !!snap;
   useLayoutEffect(() => {
     const el = header.current;
@@ -694,8 +693,6 @@ export function Toolbar() {
             {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
           </button>
         )}
-        {/* The shown project's pinned notes (#770), the host's own or, in the remote shell, the host's. */}
-        <NotesControl compact={tier !== 'full'} />
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.
           <RemoteSessionControl compact={tier !== 'full'} />

@@ -44,7 +44,7 @@ const ENTRY = [
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
   '};',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', history: { canUndo: true, canRedo: true, entries: [] }, conflicts: [], recentExports: [], diagnostics: [], ...(window.__readOnly ? { readOnly: { reason: 'Another window has this project open.' } } : {}) }, notes: { notes: [], guestNotes: true, opening: 'w1' }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'toolbar-page' }, 'Home'), h('div', { className: 'toolbar-end' }, h(NotesControl)))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'toolbar-page' }, 'Home')), h('footer', { className: 'status-bar', style: { position: 'fixed', left: 0, right: 0, bottom: 0, height: 26, display: 'flex', justifyContent: 'flex-end' } }, h(NotesControl), h('button', { type: 'button', className: 'problems' }, 'No problems')))));",
   'window.store = useStore;'
 ].join('\n');
 

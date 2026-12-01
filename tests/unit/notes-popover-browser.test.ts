@@ -31,7 +31,7 @@ const ENTRY = [
   'window.__openChangeView = openChangeView;',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', rightTab: 'inspect', dockOpen: true, pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: window.__notes ? { ...window.__notes, opening: 'w1' } : null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h(NotesControl))));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }), h('footer', { className: 'status-bar', style: { position: 'fixed', left: 0, right: 0, bottom: 0, height: 26, display: 'flex', justifyContent: 'flex-end' } }, h(NotesControl), h('button', { type: 'button', className: 'problems' }, 'No problems')))));"
 ].join('\n');
 
 /** The preload bridge: the notes calls are recorded and answered by the page's `__answer`; everything else answers nothing. */
@@ -131,9 +131,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('shows how many notes are open, lists them, and pins a new one where the editor is', async () => {
     await open();
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 open');
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
-    expect(await page.textContent('.notes-badge')).toBe('1');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 note open');
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
+    // It sits at the right end of the status bar, just before Project health, and the toolbar has none (#2962).
+    expect(await page.locator('.toolbar .notes-btn').count()).toBe(0);
+    expect(await page.evaluate(`document.querySelector('.status-bar > .notes-btn')?.nextElementSibling?.classList.contains('problems')`)).toBe(true);
     await page.click('.notes-btn');
     await page.locator('.notes-popover').waitFor();
     expect(await page.getByRole('heading', { name: 'Pinned notes', level: 3 }).count()).toBe(1);
@@ -151,7 +153,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // Written at the canvas's width (#2188).
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null, viewportWidth: 1280 }]]);
     expect(await page.inputValue('.notes-form textarea')).toBe('');
-    expect(await page.textContent('.notes-badge')).toBe('2');
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('2 notes');
   });
 
   it('resolves a note, and takes the editor to a note’s page with its element selected', async () => {
@@ -272,13 +274,14 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     ]).state;
     // 1 open note (2 resolved ignored) + 2 open tasks (1 completed ignored) = 3 open.
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`);
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 3 open');
-    expect(await page.textContent('.notes-badge')).toBe('3');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 note · 2 tasks open');
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note · 2 tasks');
     // Host button stays available even when notes have not loaded yet and no tasks exist.
     await page.evaluate(`window.__store.setState((s) => ({ notes: null, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')} } }))`);
     expect(await page.locator('.notes-btn').count()).toBe(1);
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: none open');
-    expect(await page.locator('.notes-badge').count()).toBe(0);
+    // Quiet with nothing open: the label, no zero count.
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
     // Opening for a new task focuses the composer even while notes are still loading, without switching the right tab.
     await page.evaluate('window.__showProjectTasks(true)');
     await page.locator('.notes-popover').waitFor();
@@ -286,11 +289,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
     // Late notes from a mismatched opening are ignored by both the badge and the list.
     await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w-stale' } })`);
-    expect(await page.locator('.notes-badge').count()).toBe(0);
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
     expect(await page.locator('.notes-popover .notes-empty').innerText()).toContain('Reading the notes');
     // Late notes for the active opening update the count and notes list without stealing focus from the task composer.
     await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })`);
-    expect(await page.textContent('.notes-badge')).toBe('1');
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
     expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
     // Escape closes the popover and restores openMenus.count to 0.
     await page.keyboard.press('Escape');
@@ -322,9 +325,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(polluted).replace(/</g, '\\u003c')}, workspaceKey: 'remote:j1' },
         notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
       })`);
-      expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes');
-      expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes: 1 open');
-      expect(await page.textContent('.notes-badge')).toBe('1');
+      expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes: 1 note open');
+      expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
       // showProjectTasks is a no-op for guests.
       await page.evaluate('window.__showProjectTasks(true)');
       expect(await page.locator('.notes-popover').count()).toBe(0);
@@ -340,30 +342,18 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     }
   });
 
-  it('keeps a three-digit combined badge clear of the button icon and label (#2890)', async () => {
+  it('opens the popover upward from the status bar button, inside the window (#2962)', async () => {
     await open();
-    const manyNotes = Array.from({ length: 105 }, (_, i) => ({
-      id: `n_${i}`,
-      text: `Note ${i}`,
-      authorName: 'Ann',
-      authorRole: 'viewer',
-      createdAt: Date.now() - 60_000,
-      pageId: home,
-      target: null,
-      resolved: false
-    }));
-    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(manyNotes)}, guestNotes: true, opening: 'w1' } })`);
-    expect(await page.textContent('.notes-badge')).toBe('105');
-    const boxes = await page.evaluate<{ iconRight: number; textRight: number; badgeLeft: number; badgeRight: number; btnRight: number }>(`(() => {
-      const btn = document.querySelector('.notes-btn');
-      const icon = btn.querySelector('svg').getBoundingClientRect();
-      const text = btn.querySelector('.notes-text').getBoundingClientRect();
-      const badge = btn.querySelector('.notes-badge').getBoundingClientRect();
-      const r = btn.getBoundingClientRect();
-      return { iconRight: icon.right, textRight: text.right, badgeLeft: badge.left, badgeRight: badge.right, btnRight: r.right };
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    const r = await page.evaluate<{ popBottom: number; btnTop: number; popTop: number; popRight: number; btnRight: number }>(`(() => {
+      const p = document.querySelector('.notes-popover').getBoundingClientRect();
+      const b = document.querySelector('.notes-btn').getBoundingClientRect();
+      return { popBottom: p.bottom, btnTop: b.top, popTop: p.top, popRight: p.right, btnRight: b.right };
     })()`);
-    expect(boxes.badgeLeft).toBeGreaterThanOrEqual(boxes.textRight);
-    expect(boxes.badgeLeft).toBeGreaterThanOrEqual(boxes.iconRight);
-    expect(boxes.badgeRight).toBeLessThanOrEqual(boxes.btnRight + 6);
+    expect(r.popBottom).toBeLessThanOrEqual(r.btnTop);
+    expect(r.popTop).toBeGreaterThanOrEqual(0);
+    expect(r.popRight).toBeLessThanOrEqual(r.btnRight + 1);
   });
+
 });

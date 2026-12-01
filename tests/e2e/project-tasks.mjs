@@ -11,7 +11,7 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Task Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
 
 const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
-const notesBtn = win.locator('.toolbar .notes-btn');
+const notesBtn = win.locator('.status-bar .notes-btn');
 const popover = win.locator('.notes-popover');
 const modal = win.locator('.modal');
 const composer = popover.locator('[data-task-composer]');
