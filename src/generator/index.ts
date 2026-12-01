@@ -92,7 +92,7 @@ import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
-import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
+import { generateHostHeaders, generateHostRedirects, generateHtaccess, redirectHost, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
@@ -7166,8 +7166,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // How long browsers and the host's CDN keep the built files named by their contents (see ./host-redirects).
   // A Node.js server reads no host's rules, and caches its hashed files itself (shared/deploy-target.ts).
   // And GitHub Pages publishes those files and _app/ only with Jekyll turned off (see ./host-redirects).
+  // Apache reads no _headers, and would serve it as a public file (see ./host-redirects).
   if (!runsOnNode(state.site)) {
-    files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
+    if (redirectHost(state.site) !== 'apache') files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
     files.set(NOJEKYLL_FILE, '');
   }
   const vercelConfig = file('vercel.json', (s) => generateVercelConfig(s) ?? '');

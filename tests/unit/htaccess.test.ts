@@ -52,10 +52,11 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     );
     const files = generateProject(s);
     expect(files.get(HTACCESS_FILE)).toBe(generateHtaccess(s));
-    // Apache reads no _redirects: none is written beside it.
+    // Apache reads no _redirects or _headers, and would serve them as public files: neither is written beside it.
     expect(files.has(HOST_REDIRECTS_FILE)).toBe(false);
+    expect(files.has(HOST_HEADERS_FILE)).toBe(false);
     expect(files.has(VERCEL_CONFIG_FILE)).toBe(false);
-    expect(files.has(HOST_HEADERS_FILE)).toBe(true);
+    expect(generateProject(run(s, { type: 'site.update', redirectHost: 'cloudflare' })).has(HOST_HEADERS_FILE)).toBe(true);
   });
 
   it('puts the not-found page and every rule under the site’s sub-path, with its dot matched as a dot', () => {
@@ -86,24 +87,26 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(rules).toEqual([
       // A file's address is matched exactly, without a trailing slash, each dot in a class of its own.
       '  RedirectMatch 301 "^/files/Brochure 2025[.]v2[.]pdf$" "/contact/"',
-      // & stands for the whole match in a destination, so it is escaped; the query is otherwise kept as it is.
+      // & is escaped, as some servers read it as the whole match (Apache 2.4 drops the backslash); the query is otherwise kept as it is.
       '  RedirectMatch 301 "^/catalogue/?$" "https://shop.example.com/catalogue/?a=1\\&b=2#print"',
       '  RedirectMatch 301 "^/enquire/?$" "/contact/?ref=old\\&x=1"',
       // An empty query keeps the visitor's own from landing after the section.
       '  RedirectMatch 301 "^/meet-us/?$" "/about/?#team"',
-      // Apache escapes the path again, so it is written decoded.
-      '  RedirectMatch 301 "^/leaving/?$" "https://other.example.org/a b/"'
+      // Apache escapes the path again, so it is written decoded; another site gets neither the visitor's query nor the old link's section.
+      '  RedirectMatch 301 "^/leaving/?$" "https://other.example.org/a b/?#"'
     ]);
     expect(unwrittenApacheRules(s)).toEqual([]);
   });
 
   it('leaves out a rule Apache would send elsewhere, and names it in the export notes and Project health', () => {
-    const s = apache(withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }]));
+    const s = apache(withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }]));
     expect(generateHtaccess(s)).not.toContain('/archive');
+    expect(generateHtaccess(s)).not.toContain('/shop');
     expect(generateHtaccess(s)).toContain('"^/team/?$" "/about/"');
-    expect(unwrittenApacheRules(s)).toEqual(['/archive/']);
-    expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule')]);
-    expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/']);
+    // Decoded, an escaped slash or question mark would name another address.
+    expect(unwrittenApacheRules(s)).toEqual(['/archive/', '/shop/']);
+    expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'), expect.stringContaining('/shop/')]);
+    expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/', 'redirect:/shop/']);
     // Another host has the rule, and says nothing.
     const cloudflare = run(s, { type: 'site.update', redirectHost: 'cloudflare' });
     expect(unwrittenApacheRules(cloudflare)).toEqual([]);
@@ -133,13 +136,16 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(root).toContain('Keep the .well-known and cgi-bin folders');
     const sub = notFoundHostNote('/studio', 'apache', [], ['_headers', 'robots.txt']);
     expect(sub).toContain('ErrorDocument 404 /studio/404.html');
-    expect(sub).toContain('public_html/studio/');
+    expect(sub).toContain('the studio folder of the domain’s document root (public_html/studio/ for the account’s main domain)');
     // .htaccess works from the site's own folder: only robots.txt needs moving to the domain's root.
     expect(sub).not.toContain('_headers');
     expect(sub).toContain('robots.txt');
     // No other host's note names cPanel.
     for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(notFoundHostNote('', host)).not.toContain('cPanel');
-    expect(projectReadme('Riverside Studio', false, undefined, false, 'apache')).toContain('The rules are in `static/.htaccess`, written for Apache and LiteSpeed');
+    const readme = projectReadme('Riverside Studio', false, undefined, false, 'apache');
+    expect(readme).toContain('The rules are in `static/.htaccess`, written for Apache and LiteSpeed');
+    expect(readme).not.toContain('static/_headers');
+    expect(readme).toContain('SiteOrigin Builder writes no caching rule for Apache and LiteSpeed');
   });
 
   it('reports no caching rule for Apache, which reads no _headers', async () => {

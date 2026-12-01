@@ -30,7 +30,7 @@
  * a build puts it at the root of the website) gives them the same rules (#2643), each a `RedirectMatch` anchored to the
  * old address so it never catches the addresses under it, and the site's not-found page as its `ErrorDocument 404`.
  * It is written for no other host, since Cloudflare Pages, Netlify and Vercel would serve it as a public file, and no
- * `_redirects` beside it. Apache matches an address decoded and writes where it leads escaped again, so both are
+ * `_redirects` or `_headers` beside it, which Apache would serve as public files and never read. Apache matches an address decoded and writes where it leads escaped again, so both are
  * written decoded; a rule that cannot be written that way (an escaped slash, a quote) is left out, and the export and
  * Project health name it (unwrittenApacheRules).
  *
@@ -167,11 +167,12 @@ const APACHE_URL_SAFE = /^[A-Za-z0-9$\-_.+!*'(),:;@&=/~]*$/;
 const APACHE_UNQUOTABLE = /["\\\u0000-\u001f\u007f]/;
 
 /**
- * An escaped path as Apache has it, decoded, or null when decoding would change what it names (an escaped slash), it
- * is not valid UTF-8, or it holds what a quoted argument cannot.
+ * An escaped path as Apache has it, decoded, or null when decoding would change what it names (an escaped slash, or an
+ * escaped ? or # Apache would read as the start of a query or section), it is not valid UTF-8, or it holds what a
+ * quoted argument cannot.
  */
 function apachePath(path: string): string | null {
-  if (/%2f/i.test(path)) return null;
+  if (/%(2f|3f|23)/i.test(path)) return null;
   try {
     const decoded = decodeURIComponent(path);
     return APACHE_UNQUOTABLE.test(decoded) ? null : decoded;
@@ -197,8 +198,11 @@ function apacheSource(mount: string, r: Rule): string | null {
 /**
  * Where a rule leads as `RedirectMatch` writes it: its path decoded, since Apache escapes it again, and its query and
  * section as they are. Apache adds the visitor's query to a destination without one of its own, after any section, so
- * one that names a section gets an empty query ahead of it. `$` and `&` stand for parts of the match there, so they are
- * escaped. Null when Apache would send visitors somewhere else (see apachePath), or the address holds a password.
+ * one that names a section gets an empty query ahead of it. Another site's address is sent as the Node.js server sends
+ * it (nodeRedirectLocation): without the visitor's query, and with a section, an empty one when it names none, so the
+ * old link's never carries across. `$` stands for part of the match there, and `&` for all of it on some servers, so
+ * both are escaped. Null when Apache would send visitors somewhere else (see apachePath), the address holds a password,
+ * or it holds `${`, which Apache reads as a variable of its own configuration before anything else.
  */
 function apacheDestination(mount: string, r: Rule): string | null {
   const url = new URL(destinationOf(mount, r), 'https://site.invalid');
@@ -206,8 +210,9 @@ function apacheDestination(mount: string, r: Rule): string | null {
   const path = apachePath(url.pathname);
   const site = isExternalRedirect(r.to) ? `${url.protocol}//${url.host}` : '';
   if (path === null || !APACHE_URL_SAFE.test(site)) return null;
-  const text = site + path + (url.search || (url.hash ? '?' : '')) + url.hash;
-  return APACHE_UNQUOTABLE.test(text) ? null : text.replace(/[$&]/g, '\\$&');
+  const external = site !== '';
+  const text = site + path + (url.search || (external || url.hash ? '?' : '')) + (url.hash || (external ? '#' : ''));
+  return APACHE_UNQUOTABLE.test(text) || text.includes('${') ? null : text.replace(/[$&]/g, '\\$&');
 }
 
 /** A rule as Apache reads it, or null when Apache can't have it. */
@@ -228,7 +233,7 @@ export function unwrittenApacheRules(state: ProjectState): string[] {
 }
 
 /** What Project health and the export say about one of them. */
-export const apacheRuleMessage = (from: string) => `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash or a quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
+export const apacheRuleMessage = (from: string) => `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash, question mark or quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
 
 /** What the export says of the rules the site's host leaves out: too long for Cloudflare Pages, or ones Apache can't have. */
 export const hostRuleMessages = (state: ProjectState): string[] => [...overlongHostRules(state).map(overlongRuleMessage), ...unwrittenApacheRules(state).map(apacheRuleMessage)];

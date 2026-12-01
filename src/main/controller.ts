@@ -208,7 +208,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
-import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
+import { pagePerformance, unmeasuredPage, cacheFinding, HOST_NAMES, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 import { exportCachePolicies, immutableFiles } from './cache-policy';
 import { KeptPages } from './kept-pages';
 import type { KeptPageStore } from './kept-page-store';
@@ -9667,6 +9667,17 @@ export class Controller {
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
+    // Only Apache and LiteSpeed read .htaccess: any other host would serve one the build carries (the project's own, in
+    // static/) as a public file, so it is left out of the website, never out of the project (#2643). A Node.js server
+    // serves no file whose name starts with a dot.
+    const served = host ?? redirectHost(live.site);
+    if (!node && served !== 'apache') {
+      const stray = join(hostBuild ? pagesRoot : out, '.htaccess');
+      if (existsSync(stray)) {
+        await fs.rm(stray, { recursive: true, force: true });
+        warn(`The project’s own static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and ${HOST_NAMES[served]} would serve it as a public file. To publish it, choose Apache or LiteSpeed in Site settings, under Redirects.`);
+      }
+    }
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
