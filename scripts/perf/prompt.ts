@@ -56,7 +56,9 @@ const { values } = parseArgs({
     scenario: { type: 'string', default: 'site,page,selection,ask,state,grant' },
     iterations: { type: 'string', default: '3' },
     out: { type: 'string' },
-    app: { type: 'string' }
+    app: { type: 'string' },
+    /** A folder to write every request's body into, as `<fixture>-<scenario>-<provider>-NN.json`: what changed, when. */
+    dump: { type: 'string' }
   }
 });
 
@@ -389,7 +391,7 @@ function toolResults(provider: Provider, body: Record<string, unknown>): Array<{
   return ((body.input as Array<{ type?: string; output?: unknown }>) ?? []).filter((i) => i.type === 'function_call_output').map((i) => parse(i.output));
 }
 
-async function runOnce(scenario: Scenario, provider: Provider, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }): Promise<Record<string, Measured>> {
+async function runOnce(name: string, scenario: Scenario, provider: Provider, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }): Promise<Record<string, Measured>> {
   const { ProjectSession } = await import('../../src/main/project/session');
   const { Orchestrator } = await import('../../src/agent/orchestrator');
   const dir = mkdtempSync(join(tmpdir(), `so-perf-prompt-${fixture}-`));
@@ -473,6 +475,10 @@ async function runOnce(scenario: Scenario, provider: Provider, fixture: FixtureN
     });
     scenario.check(before, session.state, session.revision);
     await session.close();
+    if (values.dump) {
+      mkdirSync(values.dump, { recursive: true });
+      sent.forEach((s, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${provider}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(s.body, null, 1)));
+    }
 
     const m: Record<string, Measured> = {};
     const count = (name: string, value: number) => (m[name] = { unit: 'count', value });
@@ -550,11 +556,11 @@ async function main() {
       for (const provider of Object.keys(MODELS) as Provider[]) {
         const id = `prompt.${name}.${provider}`;
         // One untimed run first, as the app has run its code before a person's second request.
-        await runOnce(SCENARIOS[name], provider, fixture, base).catch(() => undefined);
+        await runOnce(name, SCENARIOS[name], provider, fixture, base).catch(() => undefined);
         const its: Iteration[] = [];
         for (let i = 1; i <= iterations; i++) {
           try {
-            its.push({ index: i, ok: true, trace: '', metrics: await runOnce(SCENARIOS[name], provider, fixture, base) });
+            its.push({ index: i, ok: true, trace: '', metrics: await runOnce(name, SCENARIOS[name], provider, fixture, base) });
             console.log(`perf: ${id} ${fixture} #${i}: ok`);
           } catch (e) {
             const message = e instanceof Error ? e.message : String(e);

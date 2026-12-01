@@ -35,10 +35,21 @@ describe('prompt bench: requests as a provider reads them', () => {
     expect(r.units.slice(r.messagesAt)).toEqual([3, 4, 4, 5, 5]);
   });
 
-  it('reads a Responses request as tools, instructions and input items', () => {
-    const r = renderResponses({ model: 'gpt-6.2-sol', instructions: 'Edit.', tools: [{ type: 'function', name: 'a' }], input: [{ role: 'user', content: 'Hi' }, { type: 'function_call', call_id: 'c', name: 'a', arguments: '{}' }] });
+  it('reads a Responses request as tools, its leading developer messages as instructions, then input items', () => {
+    const r = renderResponses({ model: 'gpt-6.2-sol', tools: [{ type: 'function', name: 'a' }], input: [{ role: 'developer', content: 'Edit.' }, { role: 'user', content: 'Hi' }, { type: 'function_call', call_id: 'c', name: 'a', arguments: '{}' }] });
     expect(r.blocks.length).toBe(4);
     expect([r.systemAt, r.messagesAt]).toEqual([1, 2]);
+  });
+
+  it('reads top-level instructions after the input, as GPT-6.2 takes them, so no common prefix holds them', () => {
+    const turn = (input: unknown[]) => renderResponses({ model: 'gpt-6.2-sol', instructions: 'Edit.', tools: [{ type: 'function', name: 'a' }], input });
+    const a = turn([{ role: 'user', content: 'Hi' }]);
+    const b = turn([{ role: 'user', content: 'Hi' }, { type: 'function_call_output', call_id: 'c', output: '{}' }]);
+    expect(a.blocks.at(-1)).toContain('instructions');
+    expect([a.systemAt, a.messagesAt, a.trailingAt]).toEqual([1, 1, 2]);
+    expect(commonPrefix(a, b)).toBe(a.bytes[0] + a.bytes[1]);
+    expect(changedParts(a, b)).toEqual({ tools: false, system: false, history: false });
+    expect(changedParts(a, renderResponses({ model: 'gpt-6.2-sol', instructions: 'Other.', tools: [{ type: 'function', name: 'a' }], input: [{ role: 'user', content: 'Hi' }] }))).toEqual({ tools: false, system: true, history: false });
   });
 });
 
