@@ -9668,15 +9668,16 @@ export class Controller {
     if (snap.unsaved) warn(snap.unsaved);
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: any other host would serve one the build carries (the project's own, in
-    // static/) as a public file, so it is left out of the website, never out of the project (#2643). A Node.js server
-    // serves no file whose name starts with a dot.
-    const served = host ?? redirectHost(live.site);
-    if (!node && served !== 'apache') {
-      const stray = join(hostBuild ? pagesRoot : out, '.htaccess');
-      if (existsSync(stray)) {
-        await fs.rm(stray, { recursive: true, force: true });
-        warn(`The project’s own static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and ${HOST_NAMES[served]} would serve it as a public file. To publish it, choose Apache or LiteSpeed in Site settings, under Redirects.`);
-      }
+    // static/) as a public file (#2643). A static website leaves it out, never the project; a host's build has already
+    // listed its files, so its publish stops instead. A Node.js server of its own serves no file whose name starts with a dot.
+    // A host's adapter may put the static files at the root of its served folder or under the site's sub-path.
+    const strays = await Promise.all([...new Set([out, pagesRoot])].map((root) => fs.lstat(join(root, '.htaccess')).catch(() => null)));
+    if (host && strays.some(Boolean)) return { ok: false, message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`, warnings: [] };
+    const served = redirectHost(live.site);
+    const stray = strays[0];
+    if (stray && !node && served !== 'apache' && !stray.isDirectory()) {
+      await fs.unlink(join(pagesRoot, '.htaccess'));
+      warn(`The project’s own static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and ${HOST_NAMES[served]} would serve it as a public file. To publish it, choose Apache or LiteSpeed in Site settings, under Redirects.`);
     }
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as

@@ -980,6 +980,14 @@ describe('publishing a full site (#2522, #2524)', () => {
     }
   } as const;
 
+  it('stops a full publish whose build carries an .htaccess of the author’s own, which the host would serve as a public file, uploading nothing (#2643)', async () => {
+    const { c, dir, host } = await boundAt('netlify');
+    writeFileSync(join(dir, 'static/.htaccess'), 'Options -Indexes\n');
+    expect(await publish(c, 'full-htaccess')).toMatchObject({ ok: false, message: 'The website has its own static/.htaccess, which only Apache and LiteSpeed read and Netlify would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.' });
+    expect(host.servers).toEqual([]);
+    expect(host.deploys).toEqual([]);
+  });
+
   for (const provider of ['netlify', 'vercel', 'cloudflare'] as const) {
     it(`builds the server site with ${provider}’s adapter, checks it, hands over its assets, server code and configuration with their digests, checks it live, and keeps its receipt`, async () => {
       const { c, dir, host, builder, live, progress, sent, binding } = await boundAt(provider);

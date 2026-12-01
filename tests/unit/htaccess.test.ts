@@ -99,14 +99,15 @@ describe('.htaccess for Apache and LiteSpeed', () => {
   });
 
   it('leaves out a rule Apache would send elsewhere, and names it in the export notes and Project health', () => {
-    const s = apache(withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }]));
+    const s = apache(withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }, { from: '/section/', to: 'https://example.org/a%23b/' }]));
     expect(generateHtaccess(s)).not.toContain('/archive');
     expect(generateHtaccess(s)).not.toContain('/shop');
+    expect(generateHtaccess(s)).not.toContain('/section');
     expect(generateHtaccess(s)).toContain('"^/team/?$" "/about/"');
-    // Decoded, an escaped slash or question mark would name another address.
-    expect(unwrittenApacheRules(s)).toEqual(['/archive/', '/shop/']);
-    expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'), expect.stringContaining('/shop/')]);
-    expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/', 'redirect:/shop/']);
+    // Decoded, an escaped slash, question mark or # would name another address.
+    expect(unwrittenApacheRules(s)).toEqual(['/archive/', '/shop/', '/section/']);
+    expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'), expect.stringContaining('/shop/'), expect.stringContaining('/section/')]);
+    expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/', 'redirect:/shop/', 'redirect:/section/']);
     // Another host has the rule, and says nothing.
     const cloudflare = run(s, { type: 'site.update', redirectHost: 'cloudflare' });
     expect(unwrittenApacheRules(cloudflare)).toEqual([]);
@@ -134,6 +135,8 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(root).toContain('Show Hidden Files');
     expect(root).toContain('Remove an old index.php there');
     expect(root).toContain('Keep the .well-known and cgi-bin folders');
+    // An .htaccess cPanel already wrote there keeps its own lines (Directory Privacy, say).
+    expect(root).toContain('keep the lines cPanel added to it (Directory Privacy, the PHP version)');
     const sub = notFoundHostNote('/studio', 'apache', [], ['_headers', 'robots.txt']);
     expect(sub).toContain('ErrorDocument 404 /studio/404.html');
     expect(sub).toContain('the studio folder of the domain’s document root (public_html/studio/ for the account’s main domain)');
