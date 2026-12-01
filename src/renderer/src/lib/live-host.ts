@@ -182,7 +182,7 @@ export const PRESENCE_DELAY_MS = 150;
  * wherever its visitor went on to); under the post writer, or with a component edited everywhere, the canvas shows no
  * place of the site, so none is sent.
  */
-export function presenceOf(s: Pick<State, 'snapshot' | 'pageId' | 'templateMode' | 'definitionMode' | 'viewport' | 'leftTab' | 'postView' | 'mode' | 'post' | 'postPreviewAt'>) {
+export function presenceOf(s: Pick<State, 'snapshot' | 'pageId' | 'templateMode' | 'definitionMode' | 'viewport' | 'workspace' | 'postView' | 'mode' | 'post' | 'postPreviewAt'>) {
   const state = s.snapshot?.state;
   const none = hostPresence({ pageId: null, route: null }, s.viewport);
   if (!state || s.definitionMode) return none;
@@ -248,7 +248,7 @@ export function syncPresence(): () => void {
       s.definitionMode !== prev.definitionMode ||
       s.viewport !== prev.viewport ||
       s.selection !== prev.selection ||
-      s.leftTab !== prev.leftTab ||
+      s.workspace !== prev.workspace ||
       s.postView !== prev.postView ||
       s.mode !== prev.mode ||
       s.post !== prev.post ||

@@ -455,7 +455,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         ) : (
           <>
             <form id={formId} className="git-publish-form host-panel-form" onSubmit={(e) => void connect(e)} noValidate>
-              <p className="host-panel-text">Send the website, as a SvelteKit project, to a branch of a Git repository for a host that builds from it: Cloudflare, Netlify, Vercel, GitLab Pages or your own server. A branch with history of its own is never overwritten.</p>
+              <p className="host-panel-text">Send your website’s SvelteKit source to a branch of a Git repository for a host that builds from it: Cloudflare, Netlify, Vercel, GitLab Pages or your own server. A branch with history of its own is never overwritten.</p>
               <fieldset disabled={anyBusy || readOnly}>
                 <div className="field">
                   <label htmlFor={`${formId}-url`}>Repository address</label>
@@ -474,7 +474,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
                   {connectProblem && <HostProblem id={`${formId}-connect-problem`}>{connectProblem}</HostProblem>}
                 {shownProblem && !branchProblem && <HostProblem id={`${formId}-problem`}>{shownProblem}</HostProblem>}
                 <span className="field-hint" id={`${formId}-token-hint`}>
-                  The access token is kept on this computer, outside the project, and never shown again.
+                  The access token is kept on this computer, outside your website’s files, and never shown again.
                 </span>
                 <Disclosure className="host-panel-more" summary="Branch and author" open={moreOpen || !!branchProblem || !!shownAuthorProblem || undefined} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
                   <div className="field">

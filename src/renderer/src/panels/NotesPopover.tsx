@@ -1,12 +1,12 @@
 import './NotesPopover.css';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { StickyNote, Trash2, X } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
-import { getState, setState, useStore } from '../store';
-import { openMenus } from '../components/ui';
-import { shownLive } from '../lib/live-host';
-import { hasRoom } from '../lib/live-session';
+import { projectTasks } from '@shared/tasks';
+import { getState, projectHistory, setState, useStore } from '../store';
+import { openDialogs, openMenus, TOOLBAR_MOVED, useDialogOpen } from '../components/ui';
+import { focusedSurface } from '../lib/history';
 import { isRemoteShell } from '../lib/remote-session';
 import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
@@ -14,24 +14,79 @@ import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, noteWidthLabel, openNotes, resolveNote } from '../lib/notes';
 import { noteHandoff } from '../lib/noteHandoff';
+import { isImeComposing } from '../lib/ime';
 import { AiHandoffButton } from '../components/AiHandoff';
+import { ProjectTasks, type TaskDraft } from './ProjectTasks';
 
 /**
- * Notes in the toolbar (#770): the shown project's pinned notes as a compact checklist, with how many are open. Each
- * note goes to its page and element; the host and collaborators resolve or delete them. Shown while the project has
- * notes, while it hosts a live session, and in the remote shell.
+ * Notes & tasks in the toolbar (#770, #2890): the shown project's pinned notes and (for the project's host) its
+ * private to-do list in one popover, with a combined count of open notes and open tasks. Always shown for a local
+ * project so a first task can be added from it; in a remote shell a guest sees only the host's Notes as before, never
+ * the host's private tasks.
  */
 export function NotesControl({ compact }: { compact?: boolean }) {
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const notes = useStore((s) => s.notes);
   const open = useStore((s) => s.notesOpen);
   const remote = useStore(isRemoteShell);
-  const hosting = useStore((s) => hasRoom(shownLive(s)));
+  const openTaskCount = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length));
   const trigger = useRef<HTMLButtonElement>(null);
+  const returnFocusFrame = useRef<number | null>(null);
   const id = useId();
-  const count = notes ? openNotes(notes.notes).length : 0;
-  // In the remote shell it is always there, read or not yet: opening it asks for the host's notes again.
-  if (!remote && (!notes || (!hosting && notes.notes.length === 0))) return null;
-  const label = count === 0 ? 'Notes: none open' : `Notes: ${count} open`;
+
+  // Keep an unsubmitted new-task draft across popover close/reopen within the same opening; switching projects resets it.
+  const [draftByOpening, setDraftByOpening] = useState<{ opening: string | null; draft: TaskDraft }>({ opening: null, draft: { text: '' } });
+  const taskDraft = draftByOpening.opening === opening ? draftByOpening.draft : { text: '' };
+  const setTaskDraft = useCallback(
+    (next: TaskDraft | ((cur: TaskDraft) => TaskDraft)) =>
+      setDraftByOpening((prev) => {
+        const cur = prev.opening === opening ? prev.draft : { text: '' };
+        return { opening, draft: typeof next === 'function' ? next(cur) : next };
+      }),
+    [opening]
+  );
+  const pendingAddByOpening = useRef<{ opening: string | null; ref: MutableRefObject<boolean> }>({ opening: null, ref: { current: false } });
+  if (pendingAddByOpening.current.opening !== opening) pendingAddByOpening.current = { opening, ref: { current: false } };
+  const writableByOpening = useRef<{ opening: string | null; writable: boolean }>({ opening: null, writable: false });
+  if (writableByOpening.current.opening !== opening) writableByOpening.current = { opening, writable: open && !readOnly };
+  else if (open && !readOnly) writableByOpening.current.writable = true;
+
+  useEffect(
+    () => () => {
+      if (returnFocusFrame.current !== null) cancelAnimationFrame(returnFocusFrame.current);
+    },
+    []
+  );
+
+  const dismiss = useCallback((mode: 'none' | 'trigger' | 'destination') => {
+    const fromOpening = getState().snapshot?.workspaceKey ?? null;
+    setState({ notesOpen: false, notesFocusRequest: null });
+    if (mode === 'none') return;
+    if (returnFocusFrame.current !== null) cancelAnimationFrame(returnFocusFrame.current);
+    returnFocusFrame.current = requestAnimationFrame(() => {
+      returnFocusFrame.current = null;
+      const s = getState();
+      if (s.notesOpen || openDialogs.length || (s.snapshot?.workspaceKey ?? null) !== fromOpening) return;
+      if (mode === 'trigger') {
+        trigger.current?.focus();
+      } else if (!document.activeElement || document.activeElement === document.body) {
+        for (const q of ['.post-writer :is(input, textarea, [contenteditable="true"]):not(:disabled)', '.canvas[tabindex], .canvas [tabindex]', '.toolbar button.toolbar-page', '.toolbar button.toolbar-project', '.toolbar .toolbar-mark']) {
+          const el = [...document.querySelectorAll<HTMLElement>(q)].find((n) => !n.closest('[inert]'));
+          if (el) { el.focus(); if (document.activeElement === el) return; }
+        }
+        trigger.current?.focus();
+      }
+    });
+  }, []);
+
+  // A local project always shows the button (even before notes load or with nothing open) so a first task can be added.
+  // In the remote shell it is always there too: opening it asks for the host's notes again.
+  if (!remote && !opening) return null;
+  const openNoteCount = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes).length : 0;
+  const count = remote ? openNoteCount : openNoteCount + openTaskCount;
+  const heading = remote ? 'Notes' : 'Notes & tasks';
+  const label = count === 0 ? `${heading}: none open` : `${heading}: ${count} open`;
   return (
     <>
       <button
@@ -42,65 +97,192 @@ export function NotesControl({ compact }: { compact?: boolean }) {
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={label}
-        title={label.replace(/^Notes: /, 'Notes, ')}
+        title={`${heading}, ${count === 0 ? 'none open' : `${count} open`}`}
         onClick={() => {
-          if (!open) refreshNotes();
-          setState({ notesOpen: !open });
+          if (open) return dismiss('none');
+          refreshNotes();
+          setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: 'notes' } : null });
         }}
       >
         <StickyNote aria-hidden="true" />
-        {!compact && <span className="notes-text">Notes</span>}
+        {!compact && <span className="notes-text">{heading}</span>}
         {count > 0 && (
-          <span className="notes-badge" aria-hidden="true">
+          <span className="notes-badge" data-wide={count >= 100 || undefined} aria-hidden="true">
             {count}
           </span>
         )}
       </button>
-      {open && <NotesPopover id={id} trigger={trigger} />}
+      {open && (
+        <NotesPopover
+          id={id}
+          trigger={trigger}
+          dismiss={dismiss}
+          taskDraft={taskDraft}
+          onTaskDraftChange={setTaskDraft}
+          pendingAdd={pendingAddByOpening.current.ref}
+          openedWritable={writableByOpening.current.writable}
+        />
+      )}
     </>
   );
 }
 
-function NotesPopover({ id, trigger }: { id: string; trigger: React.RefObject<HTMLButtonElement | null> }) {
+function NotesPopover({
+  id,
+  trigger,
+  dismiss,
+  taskDraft,
+  onTaskDraftChange,
+  pendingAdd,
+  openedWritable
+}: {
+  id: string;
+  trigger: React.RefObject<HTMLButtonElement | null>;
+  dismiss: (mode: 'none' | 'trigger' | 'destination') => void;
+  taskDraft: TaskDraft;
+  onTaskDraftChange: (next: TaskDraft | ((cur: TaskDraft) => TaskDraft)) => void;
+  pendingAdd: MutableRefObject<boolean>;
+  openedWritable: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const leaving = useStore((s) => s.leaving);
+  const remote = useStore(isRemoteShell);
   const notes = useStore((s) => s.notes);
+  const focusRequest = useStore((s) => s.notesFocusRequest);
   // Each read as a value of its own: a selector that made a new object every time would never settle.
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
-  const close = (back: boolean) => {
-    setState({ notesOpen: false });
-    if (back) requestAnimationFrame(() => trigger.current?.focus());
-  };
-  // The editor's own shortcuts stay out of the way while it is open, as for a menu; focus starts in the note field, or
-  // on the first thing there is to do (Close at the least), so Escape always reaches it.
+  const asking = useDialogOpen();
+  const wasAsking = useRef(asking);
+  const hadFocus = useRef(false);
+  const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
+  const didInitialFocus = useRef(false);
+  const blurFrame = useRef<number | null>(null);
+
+  // Flush any active DraftInput inside the popover before unmounting it on outside press, Escape, or Close.
+  const closeWithFlush = useCallback(
+    (mode: 'none' | 'trigger' | 'destination') => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && box.current?.contains(active)) active.blur();
+      dismiss(mode);
+    },
+    [dismiss]
+  );
+
+  // While a modal dialog covers the popover, wait behind the scrim and suspend the editor shortcut hold (as SharePopover
+  // does). When the modal closes, pull focus back inside the popover if the modal left it on body or behind the popover.
+  useEffect(() => {
+    if (asking) {
+      wasAsking.current = true;
+      openMenus.count--;
+      return () => void openMenus.count++;
+    }
+    if (!wasAsking.current) return;
+    wasAsking.current = false;
+    const frame = requestAnimationFrame(() => {
+      const el = box.current;
+      if (!el?.isConnected || openDialogs.length || el.contains(document.activeElement)) return;
+      const first = el.querySelector<HTMLElement>('textarea:not(:disabled), input:not(:disabled), button:not(:disabled)') ?? el;
+      first.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [asking]);
+
+  // If a DOM update (e.g. Undo moving a task row between To do and Completed) unmounts the focused control without
+  // firing blur, keep focus on the popover so Redo and Escape still reach it.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!hadFocus.current || !el?.isConnected || openDialogs.length || document.querySelector(ownedMenu)) return;
+    if (!document.activeElement || document.activeElement === document.body) el.focus({ preventScroll: true });
+  });
+
+  // The editor's own shortcuts stay out of the way while the popover is open, as for a menu.
   useEffect(() => {
     openMenus.count++;
-    const el = box.current;
-    // A note's button in the open list only: one folded away under Resolved cannot take focus.
-    const first = ['textarea:not(:disabled)', '.notes-scroll > .notes-list .notes-jump', 'button:not(:disabled)'].map((q) => el?.querySelector<HTMLElement>(q)).find(Boolean) ?? el;
-    first?.focus({ preventScroll: true });
     return () => {
       openMenus.count--;
+      if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
     };
   }, []);
-  // A press anywhere else, or focus going into the preview frame, puts it away; the Notes button toggles it itself.
+
+  // Place focus on the requested part (notes, tasks heading, or new-task composer) once any closing modal has detached.
   useEffect(() => {
+    if (asking) return;
+    if (focusRequest && opening && focusRequest.opening !== opening) {
+      if (getState().notesFocusRequest === focusRequest) setState({ notesFocusRequest: null });
+      return;
+    }
+    const target = remote ? (focusRequest || !didInitialFocus.current ? 'notes' : null) : focusRequest?.target ?? (didInitialFocus.current ? null : 'notes');
+    if (!target) return;
+    didInitialFocus.current = true;
+    const req = focusRequest;
+    const reqOpening = opening;
+    const applyFocus = (): boolean => {
+      const el = box.current;
+      if (!el?.isConnected || openDialogs.length) return false;
+      if ((getState().snapshot?.workspaceKey ?? null) !== reqOpening) return false;
+      if (req && getState().notesFocusRequest !== req) return false;
+      let next: HTMLElement | null = null;
+      if (target === 'new-task') {
+        next = el.querySelector<HTMLElement>('[data-task-composer]') ?? el.querySelector<HTMLElement>('[data-tasks-heading]');
+      } else if (target === 'tasks') {
+        next = el.querySelector<HTMLElement>('[data-tasks-heading]');
+      } else {
+        const scope = el.querySelector<HTMLElement>('[data-notes-part]') ?? el;
+        // A note's button in the open list only: one folded away under Resolved cannot take focus.
+        next =
+          ['textarea:not(:disabled)', '.notes-list[aria-label="Open notes"] .notes-jump', 'button:not(:disabled)'].map((q) => scope.querySelector<HTMLElement>(q)).find(Boolean) ??
+          el.querySelector<HTMLElement>('.share-head button:not(:disabled)') ??
+          el;
+      }
+      const dest = next ?? el;
+      if (next && (target === 'tasks' || target === 'new-task')) next.scrollIntoView?.({ block: 'nearest' });
+      dest.focus({ preventScroll: true });
+      if (document.activeElement !== dest) return false;
+      if (req && getState().notesFocusRequest === req) setState({ notesFocusRequest: null });
+      return true;
+    };
+    if (applyFocus()) return;
+    const frame = requestAnimationFrame(() => {
+      applyFocus();
+      if (req && getState().notesFocusRequest === req) setState({ notesFocusRequest: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest, asking, remote, opening]);
+
+  // A press anywhere else, or focus going into the preview frame, puts it away; the trigger button toggles it itself,
+  // and portalled menus owned by this popover count as part of it.
+  useEffect(() => {
+    let frameTimer: ReturnType<typeof setTimeout> | null = null;
     const away = (e: PointerEvent) => {
+      if (openDialogs.length) return;
       const t = e.target instanceof Node ? e.target : null;
       if (!t || box.current?.contains(t) || trigger.current?.contains(t)) return;
-      if (t instanceof Element && t.closest('.overlay-backdrop')) return;
-      setState({ notesOpen: false });
+      if (t instanceof Element && (t.closest('.overlay-backdrop') || t.closest(ownedMenu))) return;
+      // While a modal child menu of this popover is open, let the first outside press close only the menu.
+      if (document.querySelector(ownedMenu)) return;
+      closeWithFlush('none');
     };
-    const intoFrame = () => setTimeout(() => document.activeElement instanceof HTMLIFrameElement && setState({ notesOpen: false }));
+    const intoFrame = () => {
+      if (frameTimer !== null) clearTimeout(frameTimer);
+      frameTimer = setTimeout(() => {
+        frameTimer = null;
+        if (document.activeElement instanceof HTMLIFrameElement) dismiss('none');
+      });
+    };
     document.addEventListener('pointerdown', away, true);
     window.addEventListener('blur', intoFrame);
     return () => {
       document.removeEventListener('pointerdown', away, true);
       window.removeEventListener('blur', intoFrame);
+      if (frameTimer !== null) clearTimeout(frameTimer);
     };
-  }, [trigger]);
-  // Below the Notes button, its right edge with the button's, kept 8px inside the window.
+  }, [trigger, dismiss, closeWithFlush, ownedMenu]);
+
+  // Below the toolbar button, its right edge with the button's, kept 8px inside the window. Follows resize, toolbar
+  // wrapping, and changing widths of neighbouring controls (Share, Publish).
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
@@ -113,68 +295,138 @@ function NotesPopover({ id, trigger }: { id: string; trigger: React.RefObject<HT
     };
     place();
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  });
-  const list = notes?.notes ?? [];
+    window.addEventListener(TOOLBAR_MOVED, place);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(place);
+      if (box.current) ro.observe(box.current);
+      if (trigger.current) ro.observe(trigger.current);
+      const end = trigger.current?.closest('.toolbar-end');
+      if (end) ro.observe(end);
+    }
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener(TOOLBAR_MOVED, place);
+      ro?.disconnect();
+    };
+  }, [trigger]);
+
+  const currentNotes = notes && (!opening || notes.opening === opening) ? notes : null;
+  const list = currentNotes?.notes ?? [];
   const open = list.filter((n) => !n.resolved);
   const done = list.filter((n) => n.resolved);
+  const notesList = !currentNotes ? (
+    <p className="share-quiet notes-empty">Reading the notes…</p>
+  ) : open.length === 0 && done.length === 0 ? (
+    <p className="share-quiet notes-empty">No notes yet. Pin one to what is selected, or to the page, for whoever works on it next.</p>
+  ) : (
+    <>
+      <ul className="notes-list" aria-label="Open notes">
+        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />)}
+      </ul>
+      {done.length > 0 && (
+        <details className="notes-done">
+          <summary>Resolved ({done.length})</summary>
+          <ul className="notes-list" aria-label="Resolved notes">
+            {done.map((n) => (
+              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+
   return createPortal(
     <div
       ref={box}
       id={id}
-      className="share-popover notes-popover"
+      className={`share-popover notes-popover${asking ? ' behind' : ''}`}
+      inert={asking || leaving || undefined}
       role="dialog"
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
       style={pos ?? { right: 8, top: 52, opacity: 0 }}
+      onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
-        // Focus that went nowhere (a row resolved or deleted under it) is put back on the popover itself.
-        if (!to) return void requestAnimationFrame(() => box.current && !box.current.contains(document.activeElement) && document.activeElement === document.body && box.current.focus({ preventScroll: true }));
-        // Tabbing or clicking away into the editor puts it away, so the editor's shortcuts work again.
-        if (!e.currentTarget.contains(to) && !trigger.current?.contains(to) && !(to instanceof Element && to.closest('.overlay-backdrop'))) setState({ notesOpen: false });
+        // Focus that went nowhere (a row resolved, moved or deleted under it) is put back on the popover only if no
+        // task or menu focus recovery claimed it by the next frame.
+        if (!to) {
+          if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
+          blurFrame.current = requestAnimationFrame(() => {
+            blurFrame.current = null;
+            if (!box.current?.isConnected || openDialogs.length || document.querySelector(ownedMenu)) return;
+            if (!box.current.contains(document.activeElement) && document.activeElement === document.body) box.current.focus({ preventScroll: true });
+          });
+          return;
+        }
+        // Tabbing or clicking away into the editor puts it away, so the editor's shortcuts work again; the trigger and
+        // any menu owned by this popover stay part of it.
+        if (!e.currentTarget.contains(to)) {
+          hadFocus.current = false;
+          if (!trigger.current?.contains(to) && !(to instanceof Element && (to.closest('.overlay-backdrop') || to.closest(ownedMenu)))) dismiss('none');
+        }
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
+        if (leaving || e.defaultPrevented || isImeComposing(e)) return;
+        if (e.key === 'Escape') {
+          if (e.repeat) return;
+          e.preventDefault();
+          e.stopPropagation();
+          closeWithFlush('trigger');
+          return;
+        }
+        // Route project Undo/Redo from non-text controls inside the host popover (where openMenus suppresses Editor's
+        // global listener), including when Undo unmounts a row and focus settles on the popover itself.
+        if (!remote && !openDialogs.length && !document.querySelector(ownedMenu)) {
+          const mod = e.metaKey || e.ctrlKey;
+          const key = e.key.toLowerCase();
+          if (mod && !e.altKey && (key === 'z' || key === 'y') && focusedSurface(e.target as HTMLElement) !== 'text') {
+            e.preventDefault();
+            e.stopPropagation();
+            projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+          }
+        }
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>Notes</h2>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
+        <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => closeWithFlush('trigger')}>
           <X />
         </button>
       </div>
-      <div className="share-body">
-        {!canAdd && <p className="share-quiet">{notes?.guestNotes === false ? 'The host has turned off notes from guests.' : 'You can read the notes, but not leave one.'}</p>}
-        {/* Stays mounted while notes are off, so a draft is kept (and still offered back when the session ends). */}
-        <NoteForm locked={!canAdd} />
-        <div className="share-scroll notes-scroll">
-          {!notes ? (
-            <p className="share-quiet notes-empty">Reading the notes…</p>
-          ) : open.length === 0 && done.length === 0 ? (
-            <p className="share-quiet notes-empty">No notes yet. Pin one to what is selected, or to the page, for whoever works on it next.</p>
-          ) : (
-            <>
-              <ul className="notes-list" aria-label="Open notes">
-                {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => close(false)} />)}
-              </ul>
-              {done.length > 0 && (
-                <details className="notes-done">
-                  <summary>Resolved ({done.length})</summary>
-                  <ul className="notes-list" aria-label="Resolved notes">
-                    {done.map((n) => (
-                      <NoteRow key={n.id} note={n} manage={canManage} onJump={() => close(false)} />
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
+      {remote ? (
+        <div className="share-body">
+          {!canAdd && <p className="share-quiet">{currentNotes?.guestNotes === false ? 'The host has turned off notes from guests.' : 'You can read the notes, but not leave one.'}</p>}
+          {/* Stays mounted while notes are off, so a draft is kept (and still offered back when the session ends). */}
+          <NoteForm locked={!canAdd} />
+          <div className="share-scroll notes-scroll">{notesList}</div>
         </div>
-      </div>
+      ) : (
+        <div className="share-body notes-combined-body">
+          <div className="share-scroll notes-combined-scroll">
+            <section className="notes-part" aria-labelledby={`${id}-notes-heading`} data-notes-part>
+              <div className="notes-part-head">
+                <StickyNote aria-hidden="true" />
+                <h3 id={`${id}-notes-heading`}>Pinned notes</h3>
+                {currentNotes && <span className="notes-part-count">{open.length > 0 ? `${open.length} open` : list.length > 0 ? 'All resolved' : 'None yet'}</span>}
+              </div>
+              <NoteForm locked={!canAdd} />
+              <div className="notes-part-list">{notesList}</div>
+            </section>
+            <ProjectTasks
+              heading="Project tasks"
+              portalOwner={id}
+              onNavigate={() => dismiss('destination')}
+              draft={taskDraft}
+              onDraftChange={onTaskDraftChange}
+              pendingAdd={pendingAdd}
+              openedWritable={openedWritable}
+            />
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

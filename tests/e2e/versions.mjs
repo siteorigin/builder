@@ -36,7 +36,7 @@ async function run(mode) {
     const versionNames = async () => (await snapshot()).versions.list.map((v) => [v.name, v.auto]);
     const history = win.getByRole('dialog', { name: 'History' });
     const projectMenu = async (item) => {
-      await win.locator('.project-title').click();
+      await win.locator('.toolbar-project').click();
       await win.locator('[role="menu"]').waitFor();
       await win.locator('[role="menu"] [role^="menuitem"]', { hasText: item }).click();
     };
@@ -115,7 +115,7 @@ async function run(mode) {
     await eventually(async () => assert.deepEqual((await snapshot()).versions, before, 'the same versions, saved at the same times, holding as much'));
 
     step(`[${mode}] delete a version once the author confirms`);
-    await projectMenu('History…');
+    await projectMenu('Version history…');
     await history.getByRole('tab', { name: 'Saved versions' }).click();
     if (inGit) await history.locator('.versions-list li', { hasText: 'Restored “Approved by client”' }).locator('[aria-label="Saved automatically after a restore"]').waitFor();
     await history.getByRole('button', { name: 'Delete “Approved by client”' }).click();

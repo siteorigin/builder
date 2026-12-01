@@ -2,6 +2,9 @@ import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { MenuCommand } from './menu-commands';
 import { REPORT_URL } from '@shared/links';
+import type { GuestRole } from '@shared/live/limits';
+import { DEFAULT_SHORTCUTS, shortcutAccelerator } from '@shared/shortcuts';
+import type { EditorViewMenuState, ViewMenuAction } from '@shared/view-menu';
 
 /** What the application menu's own items do: hand a command to the editor, route Undo and Redo through it, open a
  *  link outside the app, show the app's name and build (Windows and Linux, which have no About panel), copy the build
@@ -9,6 +12,8 @@ import { REPORT_URL } from '@shared/links';
 export interface AppMenuActions {
   command: (cmd: MenuCommand) => void;
   history: (action: 'undo' | 'redo') => NonNullable<MenuItemConstructorOptions['click']>;
+  /** View menu panel and mode toggles, handled by the mounted editor (#2889). */
+  view: (action: ViewMenuAction) => NonNullable<MenuItemConstructorOptions['click']>;
   /** Edit → Paste and Match Style: the Posts writer's own when it has the focus, the browser's anywhere else. */
   pastePlain: NonNullable<MenuItemConstructorOptions['click']>;
   openLink: (url: string) => void;
@@ -36,6 +41,21 @@ export interface AppMenuOptions {
   remoteActive?: boolean;
   /** Reload and the developer tools are offered: a development build, or Developer mode on. */
   developer: boolean;
+  /** Edit with AI's shortcut binding (`Mod+J`, `Mod+Shift+L`, ...); defaults to `DEFAULT_SHORTCUTS.askAi`. */
+  askAiShortcut?: string;
+  /** Live-session guest role when showing the host's project, or null/omitted on a local project. Viewers and copy editors have no AI view. */
+  guestRole?: GuestRole | null;
+  /**
+   * The mounted editor's panel and mode state, or `null` when no editor is showing a project (Welcome, waiting to join
+   * a live session, admitted before the host's snapshot arrives, or macOS with no window). When omitted, defaults to
+   * active while `projectOpen` is true.
+   */
+  view?: EditorViewMenuState | null;
+}
+
+/** Whether View > AI Assistant is offered for `guestRole`: local projects and live-session collaborators have AI; viewers and copy editors do not. */
+export function viewMenuAiAvailable(guestRole: GuestRole | null | undefined): boolean {
+  return guestRole !== 'viewer' && guestRole !== 'copy-editor';
 }
 
 /** Whether the menu offers Reload and the developer tools: in a development build run by a person (an automated run
@@ -55,10 +75,15 @@ export const WEBSITE_URL = 'https://siteorigin.com';
  * tools only to developers. No Electron import, so the menu can be listed for every platform in a test
  * (tests/coverage/surfaces.ts).
  */
-export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, guestRole = null, view }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const isMac = platform === 'darwin';
   const settings: MenuItemConstructorOptions = { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.command('settings') };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
+  const editorView = view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
+  const viewActive = editorView !== null;
+  const modeAvailable = viewActive && editorView.mode !== 'other';
+  const aiAvailable = viewActive && viewMenuAiAvailable(guestRole);
+  const aiAccelerator = shortcutAccelerator(askAiShortcut ?? DEFAULT_SHORTCUTS.askAi);
   // Electron's own Edit menu, with Undo and Redo routed through the editor.
   const editMenu: MenuItemConstructorOptions = {
     label: 'Edit',
@@ -81,14 +106,21 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         : ([{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }] satisfies MenuItemConstructorOptions[]))
     ]
   };
-  // Electron's own View menu, less Reload and the developer tools for anyone but a developer.
+  // The editor's panels and modes, developer tools for developers, app zoom (named apart from the preview's zoom), and full screen.
   const viewMenu: MenuItemConstructorOptions = {
     label: 'View',
     submenu: [
+      { id: 'view-sidebar', label: 'Sidebar', type: 'checkbox', checked: viewActive && editorView.sidebar, enabled: viewActive, accelerator: 'CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('sidebar') },
+      { id: 'view-right-panel', label: 'Right Panel', type: 'checkbox', checked: viewActive && editorView.rightPanel, enabled: viewActive, accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('right-panel') },
+      { id: 'view-ai', label: 'AI Assistant', type: 'checkbox', checked: aiAvailable && editorView.ai, enabled: aiAvailable, accelerator: aiAccelerator, registerAccelerator: false, click: actions.view('ai') },
+      { type: 'separator' },
+      { id: 'view-edit', label: 'Edit', type: 'checkbox', checked: modeAvailable && editorView.mode === 'edit', enabled: modeAvailable, click: actions.view('edit') },
+      { id: 'view-preview', label: 'Preview', type: 'checkbox', checked: modeAvailable && editorView.mode === 'preview', enabled: modeAvailable, click: actions.view('preview') },
+      { type: 'separator' },
       ...(developer ? ([{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }] satisfies MenuItemConstructorOptions[]) : []),
-      { role: 'resetZoom' },
-      { role: 'zoomIn' },
-      { role: 'zoomOut' },
+      { role: 'resetZoom', label: 'Reset App Zoom' },
+      { role: 'zoomIn', label: 'Increase App Zoom' },
+      { role: 'zoomOut', label: 'Decrease App Zoom' },
       { type: 'separator' },
       { role: 'togglefullscreen' }
     ]

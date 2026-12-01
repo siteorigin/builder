@@ -316,13 +316,13 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Close the project and go back to Welcome',
     start: 'Business site open, an Inspector field focused',
-    routes: ['menu:File > Close Project', 'command:close', 'item:Toolbar:Close project', 'toolbar:All projects'],
+    routes: ['menu:File > Close Project', 'command:close', 'item:Toolbar:Close project', 'toolbar:App menu', 'item:Toolbar:All projects'],
     outcome: 'Welcome shows in the same window; the field being typed in is on disk first; Export and Close Project are withdrawn from the File menu',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Close Project returns to Welcome in the same window' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'File > Close Project saves the focused Inspector field' },
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the toolbar mark, pressed from the keyboard or clicked, saves the focused field and lands on Welcome (#517)' },
+      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the App menu’s All projects, chosen from the keyboard or clicked, saves the focused field and lands on Welcome (#517, #2888)' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Export and Close Project become available and act' },
       { test: 'tests/e2e/project-footprint.mjs', kind: 'e2e', step: 'memory at Welcome stays near a fresh launch’s and does not grow with each close' }
     ],
@@ -429,14 +429,19 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    routes: ['command:tasks', 'command:add-task', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
     outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'unit fixtures · browser harness',
+    scenario: 'Business starter · toolbar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
-    ],
-    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
+      { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'toolbar Notes & tasks opens with both Pinned notes and Project tasks sections' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel' }
+    ]
   },
   // ---- pages ----
   {
@@ -444,7 +449,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Add a page, from a blank page or a ready-made layout, with a link in the header menu',
     start: 'Business or Blank site open, Pages showing',
-    routes: ['tab:pages', 'panel:Pages › Add page', 'command:newpage', 'dialog:Add page › Add to header menu', 'dialog:Add page › Starter'],
+    routes: ['tab:pages', 'panel:Pages › Add page', 'command:newpage', 'item:Toolbar:Add page…', 'dialog:Add page › Add to header menu', 'dialog:Add page › Starter'],
     outcome: 'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason',
     scenario: 'Business starter · none',
     proof: [
@@ -695,7 +700,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Look over every page and post for search in one place',
     start: 'Business site with a blog post and a draft, a section of Home selected',
     routes: ['tab:seo', 'command:panel:*', 'panel:SEO › document list'],
-    outcome: 'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the toolbar brings the canvas back with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
+    outcome: 'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the command menu brings the canvas back; the toolbar names the view in the Page menu’s place with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the rail entry opens the SEO view over the canvas, which stays loaded out of reach' },
@@ -711,13 +716,16 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Move between editing and previewing from the toolbar, with the canvas’s controls only while the canvas shows',
     start: 'Business site with a blog post, a section of Home selected, Layers showing',
-    routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview'],
-    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, and the command menu offers no mode switch; they come back with the canvas, an entry previewed in the site included',
+    routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview', 'menu:View > Edit', 'menu:View > Preview'],
+    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, the command menu offers no mode switch, and View disables Edit and Preview; they come back with the canvas, an entry previewed in the site included',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)' },
-      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' }
-    ]
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'View > Edit and View > Preview are covered by unit tests over the template and renderer dispatch, not yet chosen through the installed application menu in an e2e script', owner: 'pages' }]
   },
   {
     id: 'pages.seo-health',
@@ -1881,7 +1889,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'history',
     intent: 'Go back several changes at once',
     start: 'Business site after edits made with the editor’s own controls',
-    routes: ['command:history', 'item:Toolbar:History…'],
+    routes: ['command:history', 'item:Toolbar:Version history…'],
     outcome: 'History lists each change by what it did, to which element, on which page; the keyboard moves between changes without changing anything, Enter steps back several in one change, a click redoes several, and what was undone can be redone until a new change',
     scenario: 'Business starter · none',
     proof: [
@@ -1991,7 +1999,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom and Settings into a labelled More menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' }
     ]
   },
@@ -2115,7 +2123,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
     start: 'Welcome or a project of my own open, a host’s invite link, the relay in its local simulator',
-    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
+    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'item:Toolbar:Join live session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
     outcome:
       'The host is asked under the name given, and once it admits the guest the editor shows the host’s project and its preview; a collaborator’s selection is outlined on the host’s canvas; its edits land on the host’s disk as the guest’s own History steps, come back to the guest and reach the room’s viewers; it resolves the room’s pinned notes; once the host allows it, its AI requests run on the host’s AI, about the selection, the page or the whole site as chosen from the scope chip’s menu, or as a question that changes nothing, and their changes are the guest’s History steps, and one the host stops says so; the host refuses a code edit from it, and the remote shell blocks Export; a viewer, or a guest made one, cannot edit; it stays in the room while the host’s connection drops and comes back; leaving, being removed, an expiry or the host ending the session puts the editor back on Welcome, saying why, with this computer’s projects as they were',
     scenario: 'blank · none · relay simulator; business · none · relay simulator, two apps',
@@ -2172,16 +2180,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put the website online at its host, straight from the editor',
     start: 'Business site, a host connected and the site it publishes to chosen',
     routes: ['toolbar:Publish', 'menu:File > Publish…', 'dialog:Publish › Publish to web', 'dialog:Publish › Publish', 'dialog:Publish › Cancel publish', 'dialog:Publish › Open live site', 'dialog:Publish › Copy URL'],
-    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web chooses Static site or Full site as Site settings › Deployment does (an edit, undone like any other), offers Full site only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a full site to a target chosen for one, to a receipt',
+    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web picks Static site or Site with server from the site’s own server code, said in one line and with no choice outside Developer mode; in Developer mode it chooses as Site settings › Deployment does (an edit, undone like any other), offers Site with server only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a site with a server to a target chosen for one, to a receipt',
     scenario: 'Business starter · fake Netlify (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Full site is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web picks Static site for a site with no server code, with no choice outside Developer mode (#2798)' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web chooses Static site or Site with server in Developer mode; a host that takes static sites only offers no Site with server, and says why' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'an endpoint that needs a server makes Static site unavailable, naming it' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a site with a server goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
       { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/e2e/publish-live.mjs', kind: 'e2e', step: 'publish a' },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: its sign-in service out of reach, so the card says so and a token connects instead' },
@@ -2414,7 +2423,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'menu:View > AI Assistant', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -2422,9 +2431,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
-      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' }
+      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu, View > AI Assistant in the installed menu, and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
   },
   {
     id: 'assistant.commands',
@@ -2907,8 +2918,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
-    routes: ['toolbar:Settings', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:Settings…', 'item:Chat:Manage providers and keys…', 'dialog:Settings › AI assistant › API key'],
-    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; in a zoomed-in interface Settings… is in the More menu',
+    routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Manage providers and keys…', 'dialog:App settings › AI assistant › API key'],
+    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'API keys are stored in a user-only local file, never the OS keychain' },
@@ -2916,7 +2927,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'once a credential is known, no screenshot comes back, not even one taken before' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom and Settings into a labelled More menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'opens App settings, Version history and Save version from their menus' },
       { test: 'tests/unit/local-key-storage.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Manage providers and keys, which opens the AI assistant settings' }
     ],
@@ -3032,7 +3044,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Show or hide the sidebar and the right panel, and switch their views',
     start: 'A project open',
-    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'panel:rail buttons', 'panel:right panel tabs'],
+    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right panel tabs'],
     outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the AI, its arrow keys move through the views, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
@@ -3043,16 +3055,18 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the AI, the first of its views' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the views in that order' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
-      { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' }
+      { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, and Hide the right panel from the command menu, are never used by a test', owner: 'settings' }]
+    gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, Hide the right panel from the command menu, and View > Sidebar / Right Panel through the installed menu are never used by an e2e script', owner: 'settings' }]
   },
   {
     id: 'settings.keyboard',
     area: 'settings',
     intent: 'Move between the editor’s panes from the keyboard, and look up its keyboard shortcuts',
     start: 'A project open',
-    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'dialog:Settings › General › Keyboard shortcuts'],
+    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'item:Toolbar:Keyboard shortcuts', 'dialog:App settings › General › Keyboard shortcuts'],
     outcome: 'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
     scenario: 'Editor landmarks · none',
     proof: [
@@ -3173,7 +3187,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [{ test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'stays out of a text field: the toolbar’s width field keeps its own paste' }],
     gaps: [
       { missing: 'Cut, Copy, Paste, Delete and Select All in the Edit menu are Electron roles no test chooses', owner: 'desktop' },
-      { missing: 'The View and Window menus are Electron roles; no test chooses their items', owner: 'desktop' }
+      { missing: 'The View app-zoom/full-screen roles (Reset App Zoom, Increase App Zoom, Decrease App Zoom, Toggle Full Screen) and Window menu roles are Electron roles; no test chooses them', owner: 'desktop' }
     ]
   },
   {

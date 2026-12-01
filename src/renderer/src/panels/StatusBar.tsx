@@ -2344,7 +2344,7 @@ function ConflictRow({
                     {pane('disk')}
                     {/* Shown without Developer mode too, held, with why: a choice left out would say nothing. */}
                     {button('convert', 'Convert to code component', !codeEnabled)}
-                    <span id={`${ids}-convert`}>{codeEnabled ? 'Makes the edited file a code component that this component’s placements use.' : 'Custom code needs Developer mode. Turn it on in Settings to make the edited file a code component.'}</span>
+                    <span id={`${ids}-convert`}>{codeEnabled ? 'Makes the edited file a code component that this component’s placements use.' : 'Custom code needs Developer mode. Turn it on in App settings to make the edited file a code component.'}</span>
                     {refused && (
                       <p className="health-hint health-refused" role="alert">
                         {refused}

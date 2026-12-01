@@ -13,7 +13,6 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
-import { ProjectTasks } from './ProjectTasks';
 import { ContentModeSetting } from './ContentModeSetting';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
@@ -112,8 +111,6 @@ function BriefFields() {
       </div>
       {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
       <HandoverField locked={locked} held={held} />
-      {/* The project's to-do list (#1927), as private as the brief. */}
-      <ProjectTasks />
     </div>
   );
 }

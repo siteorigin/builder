@@ -33,12 +33,12 @@ const ENTRY = [
   'countChatStarters(() => window.work.starters++);',
   "const settings = { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false };",
   'function Editor() {',
-  '  const leftTab = useStore((s) => s.leftTab);',
+  '  const workspace = useStore((s) => s.workspace);',
   "  const chatShown = useStore((s) => s.dockOpen && s.rightTab === 'chat');",
   '  return h("div", null,',
   '    h("div", { id: "chat", hidden: !chatShown }, h(Chat)),',
-  '    h("div", { id: "seo", hidden: leftTab !== "seo" }, h(SeoView, { shown: leftTab === "seo" })),',
-  '    h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" })));',
+  '    h("div", { id: "seo", hidden: workspace !== "seo" }, h(SeoView, { shown: workspace === "seo" })),',
+  '    h("div", { id: "writer" }, h(PostWriter, { hidden: workspace !== "posts" })));',
   '}',
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
@@ -151,7 +151,7 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
 
   it('leave the SEO view’s findings and the post’s previews alone while hidden, and show them up to date at once', async () => {
     // The SEO view and the writer put away, each holding the post (the sidebar closed), and the AI panel hidden too.
-    await so('set', { leftTab: null, rightTab: 'project' });
+    await so('set', { leftTab: null, workspace: null, rightTab: 'project' });
     const before = await work();
     // Edits elsewhere, as an Inspector edit sends them: each a whole new project.
     const short = run(start, { type: 'entry.update', collectionId: 'posts', entryId: POST, seoTitle: 'Spring' });
@@ -171,8 +171,8 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
   });
 
   it('leave the AI panel’s starters alone while hidden, and offer up-to-date ones at once when shown', async () => {
-    // On the page (the SEO view left), the AI panel offers the page's starters, one of them about the Services page.
-    await so('set', { leftTab: null });
+    // On the page (the SEO view left, and the sidebar hidden), the AI panel offers the page's starters, one of them about the Services page.
+    await so('set', { leftTab: null, workspace: null });
     expect((await so<string[]>('starters')).some((t) => t.includes('“Services”'))).toBe(true);
     await so('set', { rightTab: 'project' });
     const before = await work();
@@ -223,7 +223,7 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
   it('leave the writer’s bar and toolbar as they were while hidden, and up to date at once when shown', async () => {
     const undo = '#writer [data-tool="undo"]@aria-disabled';
     expect(await so('read', undo)).toBe('true');
-    await so('set', { leftTab: null, rightTab: 'project' });
+    await so('set', { leftTab: null, workspace: null, rightTab: 'project' });
     // An edit elsewhere gives Undo something to take back while the writer is put away.
     await so('history', true);
     expect(await so('read', undo)).toBe('true');

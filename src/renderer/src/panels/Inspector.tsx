@@ -2215,7 +2215,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} onRevert={field.type === 'string' ? reveal.reverted(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );
@@ -4124,7 +4124,13 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
         <Header title={shown.title} kind={collection ? `No ${noun} open` : 'No collections yet'} icon={!collection ? <Library /> : isArticleCollection(collection) ? <Newspaper /> : <FileText />} />
         <div className="insp-empty">
           {!collection ? <Library aria-hidden="true" /> : isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>{collection && Object.keys(collection.entries).length && !isReadOnlyCollection(collection) ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.` : nothingOpenNote(collection)}</p>
+          <p>
+            {!collection
+              ? 'Nothing to inspect.'
+              : Object.keys(collection.entries).length && !isReadOnlyCollection(collection)
+                ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.`
+                : nothingOpenNote(collection)}
+          </p>
         </div>
       </div>
     );

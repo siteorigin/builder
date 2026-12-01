@@ -1,7 +1,8 @@
 // The SEO view (#700): a rail entry opens a workspace in the canvas's place, listing every page in the site's page order
 // and every post by collection, drafts included. Choosing one shows it as the view's document. The canvas stays loaded
 // underneath, out of reach: no key acts on what is selected there, the toolbar and the Inspector name the view, and
-// leaving it (the rail entry again, another panel, the sidebar shortcut) brings the canvas back as it was. The chosen
+// leaving it (the rail entry again, another panel, Close SEO view) brings the canvas back as it was; hiding and showing
+// the sidebar only hides and shows the view's own list (#2886). The chosen
 // document survives switching away and back, falls back cleanly when it is deleted, and no window is ever shown.
 // With nothing chosen the view shows the overview (#707): every page and post with where it stands in search results,
 // the ones with something to fix first, kept up to date as the site changes, filtered to problems, each row opening
@@ -33,7 +34,7 @@ const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
-const placeShown = win.locator('.toolbar .project-title .page');
+const placeShown = win.locator('.toolbar .toolbar-page .page');
 const canvasInert = () => win.locator('.canvas-holder').evaluate((el) => el.hasAttribute('inert'));
 /** No window of the app is shown or focused: the run is headless throughout. */
 const noWindowShown = async (where) => {
@@ -159,13 +160,30 @@ assert.ok(sortedByLevel(rows), 'and the order follows');
 const toFix = rows.filter((r) => r.level !== 'ok' && r.level !== 'excluded').map((r) => r.key);
 assert.ok(toFix.length > 0 && toFix.length < rows.length, `some rows still have something to fix: ${JSON.stringify(rows)}`);
 
-step('Problems only leaves out the rows with nothing to fix; a row opens its document, and Back returns to the list as it was');
+step('one search and filter bar in the centre, with live count, Back focus, and retained filter and row on re-entry');
+assert.equal(await win.locator('input[aria-label="Search by title or address"]').count(), 1, 'one search box across the SEO view');
+assert.equal(await win.locator('select[aria-label="Show"]').count(), 1, 'one Show filter across the SEO view');
+assert.equal(await win.getByRole('checkbox', { name: 'Problems only' }).count(), 1, 'one Problems only checkbox across the SEO view');
+assert.equal(await panel.locator('input[aria-label="Search by title or address"], select[aria-label="Show"], input[type="checkbox"]').count(), 0, 'the sidebar has no duplicate filter bar');
+const searchInput = overview.getByRole('textbox', { name: 'Search by title or address' });
+const scopeSelect = overview.getByRole('combobox', { name: 'Show' });
 const filter = overview.getByRole('checkbox', { name: 'Problems only' });
+const liveCount = overview.locator('[aria-live="polite"]');
+assert.equal(await liveCount.count(), 1, 'one polite live region announces filter counts');
+assert.equal(await liveCount.getAttribute('aria-hidden'), null, 'the live region is exposed to screen readers');
 await filter.check();
 await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), toFix, 'only the rows with something to fix'));
+assert.equal(await liveCount.textContent(), `${toFix.length} of ${rows.length} listed`, 'the live region announces the filtered count');
 assert.equal(await ovRow(`page:${about.id}`).count(), 0, 'About is left out');
-const opening = toFix[0];
-await ovRow(opening).locator('.seo-ov-open').focus();
+// Tab from Problems only reaches table rows sequentially; open a non-first row when several have problems.
+const opening = toFix[1] ?? toFix[0];
+await filter.focus();
+await win.keyboard.press('Tab');
+await eventually(async () => assert.equal(await ovRow(toFix[0]).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab reaches the first table row'));
+if (toFix.length > 1) {
+  await win.keyboard.press('Tab');
+  await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab advances to the next table row'));
+}
 await win.keyboard.press('Enter');
 const back = view.getByRole('button', { name: 'Back to overview' });
 await eventually(async () => assert.equal(await back.isVisible(), true, 'the row opens its document'));
@@ -176,8 +194,30 @@ await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Back returns to the overview'));
 assert.equal(await filter.isChecked(), true, 'still filtered');
 await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'with focus on the row it opened'));
-await win.screenshot({ path: join(SHOTS, 'seo-overview.png') });
+// Search and scope narrow both surfaces and survive leaving and re-entering the view with a non-first focused row.
 await filter.uncheck();
+await eventually(async () => assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count'));
+await scopeSelect.selectOption('collection:posts');
+const postRowKeys = await eventually(async () => {
+  const keys = (await ovRows()).map((r) => r.key);
+  assert.ok(keys.length >= 2, `collection filter lists multiple posts: ${JSON.stringify(keys)}`);
+  return keys;
+});
+assert.equal(await liveCount.textContent(), `${postRowKeys.length} of ${rows.length} listed`);
+const focusedPost = postRowKeys[1];
+await ovRow(focusedPost).locator('.seo-ov-open').focus();
+await rail('layers').click();
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'leaving the SEO view'));
+await rail('seo').click();
+await eventually(async () => assert.equal(await overview.isVisible(), true, 're-entering the SEO view'));
+assert.equal(await scopeSelect.inputValue(), 'collection:posts', 'the scope survives re-entry');
+await eventually(async () => assert.equal(await ovRow(focusedPost).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'the focused non-first row survives re-entry'));
+await searchInput.fill('spring');
+await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), ['entry:posts:en_spring']));
+assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
+await searchInput.fill('');
+await scopeSelect.selectOption('all');
+await win.screenshot({ path: join(SHOTS, 'seo-overview.png') });
 await eventually(async () => assert.equal((await ovRows()).length, rows.length));
 
 step('no key acts on the section selected under the view');
@@ -212,6 +252,7 @@ assert.equal(await leave.isVisible(), true, 'a chosen document offers it too');
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Escape steps back to the overview first'));
+await eventually(async () => assert.equal(await ovRow(`page:${about.id}`).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Escape puts focus back on About’s row'));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'and a second Escape leaves the view'));
 await rail('seo').click();
@@ -821,7 +862,7 @@ await cmdk.waitFor({ state: 'detached' });
 assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'the canvas is in Edit');
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'with Home’s section selected'));
 
-step('the chosen document survives switching away and back, and another panel leaves the view too');
+step('the chosen document survives switching away and back, another panel leaves the view, and hiding the sidebar does not (#2886)');
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'the view opens on the post it had chosen'));
 await rail('layers').click();
@@ -831,20 +872,47 @@ await eventually(async () => assert.equal(await inspected.innerText(), sectionNa
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+const sidebar = win.locator('#editor-sidebar');
+/** The SEO view still in front, on the post it had chosen, with its list hidden or shown. */
+const seoHeld = async (how, listShown) => {
+  await eventually(async () => assert.equal(await sidebar.isVisible(), listShown, `${how}: the sidebar is ${listShown ? 'shown' : 'hidden'}`));
+  if (listShown) assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', `${how}: on the SEO list, not Pages`);
+  assert.equal(await holder.isVisible(), true, `${how}: the view stays`);
+  assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', `${how}: on the same post`);
+  assert.equal(await modeGroup.count(), 0, `${how}: no Mode switch, the canvas is still covered`);
+  assert.equal(await canvasInert(), true, `${how}: the canvas stays out of reach`);
+  assert.equal(await frameKept(), true, `${how}: the preview is still the one it was`);
+};
 await win.keyboard.press(`${MOD}+\\`);
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'the sidebar shortcut leaves the view with the sidebar'));
-assert.equal(await frameKept(), true, 'the preview is still the one it was');
+await seoHeld('the sidebar shortcut', false);
+await win.keyboard.press(`${MOD}+\\`);
+await seoHeld('the sidebar shortcut again', true);
+const sidebarButton = win.locator('.toolbar [aria-label="Sidebar"]');
+await sidebarButton.click();
+await seoHeld('the toolbar’s Sidebar button', false);
+await sidebarButton.click();
+await seoHeld('the Sidebar button again', true);
+const splitter = win.getByRole('separator', { name: 'Resize sidebar' });
+await splitter.focus();
+await win.keyboard.press('Enter');
+await seoHeld('Enter on the sidebar’s splitter', false);
+await splitter.focus();
+await win.keyboard.press('Enter');
+await seoHeld('Enter on the splitter again', true);
 
-step('a page chosen in the toolbar puts the view away and opens that page');
-await rail('seo').click();
+step('the toolbar names the view, with no page list, and a page chosen in the command menu puts it away and opens that page, its list hidden or not');
 await eventually(async () => assert.equal(await holder.isVisible(), true));
-await win.locator('.toolbar .project-title').click();
-const menu = win.getByRole('menu');
-await menu.waitFor();
-assert.equal(await menu.getByRole('menuitemradio', { checked: true }).count(), 0, 'no page is checked while the view is open');
-await menu.getByRole('menuitemradio').filter({ hasText: 'About' }).first().click();
+await win.keyboard.press(`${MOD}+\\`);
+await seoHeld('hidden before choosing a page', false);
+assert.equal(await placeShown.innerText(), 'SEO', 'the toolbar names the SEO view');
+assert.equal(await win.locator('.toolbar button.toolbar-page').count(), 0, 'with no page list while it is open (#2888)');
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type('About');
+await win.locator('.cmdk [role="option"]', { hasText: 'Go to About' }).first().click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'the view goes'));
 await eventually(async () => assert.equal(await placeShown.innerText(), 'About', 'About is open'));
+await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'the sidebar shows again'));
 assert.equal(await rail('pages').getAttribute('aria-pressed'), 'true', 'with the Pages list beside it');
 
 step('Preview in site chosen in the writer, then the SEO view opened before it saves: the preview never begins');
@@ -1095,10 +1163,20 @@ await view.locator('#page-structured-price').fill('129');
 await view.locator('#page-structured-price').press('Tab');
 await eventually(async () => assert.equal((await aboutPage()).seo.structuredData?.price, '129', 'a structured fact saves'));
 assert.equal(await latest(), 'Change price (About)');
-// A focused description left by the sidebar’s shortcut is saved once, as a click away would save it.
+// The sidebar’s shortcut, with the description focused, hides and shows the list: the view and what was typed stay.
 await description.fill('Wheel and hand-building classes by the river.');
 await win.keyboard.press(`${MOD}+\\`);
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'the shortcut leaves the view'));
+await eventually(async () => assert.equal(await sidebar.isVisible(), false, 'the shortcut hides the list'));
+await win.keyboard.press(`${MOD}+\\`);
+await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'and shows it again'));
+assert.equal(await holder.isVisible(), true, 'the view stays');
+assert.equal(await description.inputValue(), 'Wheel and hand-building classes by the river.', 'with what was typed');
+assert.equal(await description.evaluate((el) => el === document.activeElement), true, 'still focused');
+assert.notEqual((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'and not saved by hiding the list');
+// Left for the canvas with the description still focused (another rail entry pressed without taking focus), it is saved
+// once, as a click away would save it.
+await rail('pages').evaluate((el) => el.click());
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'another rail entry leaves the view'));
 await eventually(async () => assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved'));
 assert.equal(await latest(), 'Change page description (About)');
 await allSaved();
@@ -1131,7 +1209,7 @@ await canonical.press('Enter');
 await eventually(async () => assert.equal((await aboutPage()).seo.canonical, original, 'the canonical URL saves'));
 assert.equal(await latest(), 'Change canonical URL (About)');
 await canonical.fill('journal.example/about');
-await win.keyboard.press(`${MOD}+\\`);
+await rail('pages').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false));
 await eventually(async () => assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address'));
 assert.match(await fieldAlert(inspField('canonical')).innerText(), /Not saved/, 'with why it is not saved');

@@ -721,7 +721,6 @@ describe('what a collection’s entries are called in a sentence', () => {
 
   it('says what to do with nothing open: the first entry of an empty collection, else one to choose', () => {
     const bare = createStarterState('business', 'Riverside Studio', false);
-    expect(nothingOpenNote(undefined)).toMatch(/^Add a collection/);
     const journal = applyOperations(bare, [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }]).state;
     expect(nothingOpenNote(journal.collections.posts)).toBe('Nothing in Journal yet. Write the first essay from the sidebar.');
     const advisors = applyOperations(journal, [
@@ -729,10 +728,12 @@ describe('what a collection’s entries are called in a sentence', () => {
       { type: 'entry.create', collectionId: 'advisors', entryId: 'en_rosa', title: 'Rosa Finch' }
     ]).state;
     expect(nothingOpenNote(advisors.collections.advisors)).toBe('Choose an advisor in the list, or start a new one.');
-    // What to do first to ask the AI for a change: the first entry, one to open, or a collection.
+    // What to do first to ask the AI for a change: the first entry, or one to open.
     expect(nothingOpenStep(journal.collections.posts)).toBe('write one in Journal');
     expect(nothingOpenStep(advisors.collections.advisors)).toBe('open one from Advisors');
-    expect(nothingOpenStep(undefined)).toBe('add a collection in the Content list');
+    const synced = { ...advisors.collections.advisors, settings: { ...advisors.collections.advisors.settings, sourceId: 'src_1' } };
+    expect(nothingOpenNote(synced)).toBe('Choose an advisor in the list.');
+    expect(nothingOpenStep(synced)).toBe('Advisors is changed at its source');
     expect(isArticleCollection(journal.collections.posts)).toBe(true);
     expect(isArticleCollection(advisors.collections.advisors)).toBe(false);
   });

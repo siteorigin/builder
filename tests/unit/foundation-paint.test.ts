@@ -12,6 +12,7 @@ import { findTheme } from '@catalogue/index';
 import { parse } from 'svelte/compiler';
 import { FOUNDATION_PAINT, foundationPaint, paintStyles, type PaintNode } from '@engine/foundation-paint';
 import { unmarkedSource } from '@engine/shipped-copy';
+import { itemHeadingNames } from '@shared/item-heading';
 
 const PACKS = ['foundation', 'foundation-alt'];
 type AstNode = { type: string; start: number; end: number; [key: string]: unknown };
@@ -121,6 +122,9 @@ function markupProblems(d: ComponentDefinition, model: PaintNode, seen: Seen, pa
   const at = `${path} > ${model.classes[0]}`;
   if (model.text?.tagProp) {
     if (seen.tagProp !== model.text.tagProp) out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not the property ${model.text.tagProp}.`);
+  } else if (model.text?.itemHeading) {
+    // The item's heading the script derives from headingLevel, exactly as shared/item-heading.ts reads it.
+    if (!seen.tagProp || !itemHeadingNames(parse(d.source ?? '', { modern: true }) as never, d.source ?? '').has(seen.tagProp)) out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not an item's heading.`);
   } else if (seen.tag !== model.tag || seen.tagProp) out.push(`${at}: it is a <${seen.tagProp ?? seen.tag}>, not a <${model.tag}>.`);
   if (seen.classes.join(' ') !== model.classes.join(' ')) out.push(`${at}: its classes are "${seen.classes.join(' ')}".`);
   if (seen.part !== model.part) out.push(`${at}: its part hook is ${seen.part ?? 'none'}.`);

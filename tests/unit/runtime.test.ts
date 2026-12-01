@@ -39,7 +39,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, STOP_LIMITS, DevServer, buildProject, prepareDependencies } = await import('../../src/main/runtime/manager');
+const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
 
 afterEach(() => {
   FakeWorker.pipesOpen = false;
@@ -509,6 +509,108 @@ describe('installing the website tools', () => {
       expect(readdirSync(dir)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('projectEnv', () => {
+  const canonicalNetworkKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'] as const;
+  const lowercaseProxyKeys = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const;
+
+  it('passes proxy and CA variables through while stripping secrets (#2918)', () => {
+    const canonical: Record<string, string> = {
+      HTTP_PROXY: 'http://proxy.example:8080',
+      HTTPS_PROXY: 'http://secure-proxy.example:8443',
+      ALL_PROXY: 'socks5://socks.example:1080',
+      NO_PROXY: 'localhost,127.0.0.1,.internal',
+      NODE_EXTRA_CA_CERTS: '/certs/corp-root.pem',
+      SSL_CERT_FILE: '/certs/bundle.pem',
+      SSL_CERT_DIR: '/certs/dir'
+    };
+    const lowercase: Record<string, string> = {
+      http_proxy: 'http://lower-proxy.example:8080',
+      https_proxy: 'http://lower-secure.example:8443',
+      all_proxy: 'socks5://lower-socks.example:1080',
+      no_proxy: 'localhost'
+    };
+    const secrets = {
+      OPENAI_API_KEY: 'sk-test-openai-secret',
+      ANTHROPIC_API_KEY: 'sk-ant-test-secret',
+      VERCEL_TOKEN: 'vercel-test-token',
+      NETLIFY_AUTH_TOKEN: 'netlify-test-token',
+      CLOUDFLARE_API_TOKEN: 'cf-test-token'
+    };
+    try {
+      let env: Record<string, string>;
+      if (process.platform === 'win32') {
+        // Windows process.env is case-insensitive, so stub one spelling per variable (including mixed case).
+        for (const [k, v] of Object.entries({ ...canonical, ...secrets })) {
+          vi.stubEnv(k === 'HTTPS_PROXY' ? 'Https_Proxy' : k, v);
+        }
+        env = projectEnv();
+        expect(env).toMatchObject(canonical);
+        for (const k of lowercaseProxyKeys) expect(env).not.toHaveProperty(k);
+        expect(env).not.toHaveProperty('Https_Proxy');
+      } else {
+        for (const [k, v] of Object.entries({ ...canonical, ...lowercase, ...secrets })) vi.stubEnv(k, v);
+        env = projectEnv();
+        expect(env).toMatchObject({ ...canonical, ...lowercase });
+      }
+      for (const k of Object.keys(secrets)) expect(env).not.toHaveProperty(k);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('keeps explicitly empty proxy and CA values, omits absent ones, and lets extra override them', () => {
+    const keysToClear = process.platform === 'win32' ? canonicalNetworkKeys : [...canonicalNetworkKeys, ...lowercaseProxyKeys];
+    try {
+      for (const k of keysToClear) vi.stubEnv(k, undefined);
+      const clean = projectEnv();
+      for (const k of [...canonicalNetworkKeys, ...lowercaseProxyKeys]) expect(clean).not.toHaveProperty(k);
+
+      vi.stubEnv('NO_PROXY', '');
+      vi.stubEnv('SSL_CERT_DIR', '');
+      vi.stubEnv('HTTPS_PROXY', 'http://inherited.example:8443');
+      if (process.platform !== 'win32') vi.stubEnv('no_proxy', '');
+
+      const inherited = projectEnv();
+      expect(inherited.NO_PROXY).toBe('');
+      expect(inherited.SSL_CERT_DIR).toBe('');
+      expect(inherited.HTTPS_PROXY).toBe('http://inherited.example:8443');
+      if (process.platform !== 'win32') expect(inherited.no_proxy).toBe('');
+      expect(inherited).not.toHaveProperty('HTTP_PROXY');
+
+      const overridden = projectEnv({ HTTPS_PROXY: '' });
+      expect(overridden.HTTPS_PROXY).toBe('');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('emits only canonical uppercase network keys and Windows system keys on win32', () => {
+    const platform = process.platform;
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+    try {
+      vi.stubEnv('SystemRoot', 'C:\\Windows');
+      vi.stubEnv('ComSpec', 'C:\\Windows\\System32\\cmd.exe');
+      if (platform !== 'win32') {
+        const posix = projectEnv();
+        expect(posix).not.toHaveProperty('SystemRoot');
+        expect(posix).not.toHaveProperty('ComSpec');
+      }
+
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      vi.stubEnv('HTTP_PROXY', 'http://proxy.example:8080');
+      if (platform !== 'win32') vi.stubEnv('http_proxy', 'http://lower.example:8080');
+      const env = projectEnv();
+      expect(env.HTTP_PROXY).toBe('http://proxy.example:8080');
+      expect(env).not.toHaveProperty('http_proxy');
+      expect(env.SystemRoot).toBe('C:\\Windows');
+      expect(env.ComSpec).toBe('C:\\Windows\\System32\\cmd.exe');
+    } finally {
+      if (descriptor) Object.defineProperty(process, 'platform', descriptor);
+      vi.unstubAllEnvs();
     }
   });
 });

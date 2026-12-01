@@ -1,18 +1,17 @@
-import { projectTasks } from '@shared/tasks';
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, type LeftTab, type RightTab } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
-import { activeWorkspace, canvasCovered, stylesShortcutCloses } from './lib/workspace';
+import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -35,7 +34,8 @@ import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
 import { CommandMenu } from './panels/CommandMenu';
-import { LEFT_TABS } from './panels/LeftTabs';
+import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
+import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import { SourceModal, PageSourceModal, NewCodeComponentModal } from './panels/SourceModal';
 import { CodeWorkspace } from './panels/CodeWorkspace';
@@ -63,12 +63,14 @@ import { shortcutLabel } from './lib/shortcut-keys';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
-import { admittedRemote, confirmLeaveLive, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
+import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
 import { cyclePane, notePaneFocus } from './lib/pane-cycle';
+import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
+import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named. */
@@ -78,7 +80,7 @@ function leaveDefinitionMode() {
   // Done in Component Studio's Preview goes back to editing, on the page.
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar .project-title')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus());
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -159,7 +161,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // With Shift held, macOS reports the backslash key as "|".
   if (mod && (key === '\\' || key === '|')) {
     if (shift) setState({ dockOpen: !s.dockOpen });
-    else setState({ leftTab: s.leftTab ? null : 'pages' });
+    // Inside the SEO view or the writer, its own list: the workspace stays either way (#2886).
+    else toggleSidebar();
     return true;
   }
   // Settings (the menu's Cmd/Ctrl+,). A key forwarded from the preview frame never reaches the menu's accelerator (#2240).
@@ -190,7 +193,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (s.modal) setState({ modal: null });
     // The page's selection under the writer or the SEO view is kept for when the page shows again.
     // The SEO view: Escape steps from a document to the overview, then leaves the view. Not over an open menu.
-    else if (s.leftTab === 'seo' && !openMenus.count && !openDialogs.length) {
+    else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
       if (s.seoSubject) setState({ seoSubject: null });
       else leaveSeoView();
     } else if (covered) return true;
@@ -480,6 +483,7 @@ export function Editor() {
   // Where a project moved, renamed or copied outside the app published to, for its author to keep or replace (#2654).
   usePublishingRecovery();
   const leftTab = useStore((s) => s.leftTab);
+  const heldWorkspace = useStore((s) => s.workspace);
   const rightTab = useStore((s) => s.rightTab);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
@@ -492,14 +496,13 @@ export function Editor() {
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  const leftTabs = remoteShell ? LEFT_TABS.filter((t) => remoteLeft.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert') : LEFT_TABS;
-  const stylesRail = (!remoteShell || remoteTabs.has('styles')) && !contentOn;
+  const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);
   const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
     if (!remoteShell) return;
     const s = getState();
-    if (s.leftTab && !remoteLeftTabs(admittedRemote(s)?.role).has(s.leftTab)) setState({ leftTab: 'pages' });
+    if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
@@ -507,7 +510,7 @@ export function Editor() {
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [remoteShell, remoteTabs, remoteLeft, leftTab, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
+  }, [remoteShell, remoteTabs, remoteLeft, leftTab, heldWorkspace, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {
@@ -522,7 +525,7 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; rightTab: RightTab; kept: PanelSide } | null>(null);
+  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; kept: PanelSide } | null>(null);
   // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
   // Widening brings the other panel back if the author still has the same view open.
   useLayoutEffect(() => {
@@ -532,12 +535,13 @@ export function Editor() {
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
       if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen) setState({ dockOpen: true });
-      if (from.kept === 'right' && s.dockOpen && !s.leftTab) setState({ leftTab: from.leftTab });
+      // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
+      if (from.kept === 'right' && s.dockOpen && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       return;
     }
     if (!s.leftTab || !s.dockOpen) return;
     const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .seam.right');
-    beforeZoom.current = { opening, leftTab: s.leftTab, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
+    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
     setState(keepRight ? { leftTab: null } : { dockOpen: false });
   }, [onePanel, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
@@ -639,7 +643,7 @@ export function Editor() {
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && getState().leftTab === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      const typing = isTyping(e) && !(e.key === 'Escape' && getState().workspace === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
@@ -700,7 +704,26 @@ export function Editor() {
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
+    // Keep the native View menu's panel and mode items in sync with this editor (#2889).
+    let lastView: EditorViewMenuSnapshot | null = null;
+    let publishedView = false;
+    const publishView = (next: EditorViewMenuSnapshot | null) => {
+      if (publishedView && sameEditorViewMenuSnapshot(lastView, next)) return;
+      publishedView = true;
+      lastView = next;
+      api.menuViewState(next);
+    };
+    const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
+      if (openDialogs.length || openMenus.count || getState().leaving) return;
+      runViewMenuAction(action, target);
+    });
+    publishView(editorViewMenuSnapshot(getState()));
+    const offViewStore = useStore.subscribe((s) => publishView(editorViewMenuSnapshot(s)));
     return () => {
+      cancelPendingAiFocus();
+      offViewStore();
+      offViewCmd();
+      api.menuViewState(null);
       window.removeEventListener('keydown', onPaneKey, true);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
@@ -754,7 +777,7 @@ export function Editor() {
           showEditedPage();
         } else if (s.postView === 'preview' && prev.mode === 'preview' && s.mode === 'edit') setState({ postView: 'write' });
         // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
-        else if (prev.mode === 'edit' && s.mode === 'preview' && s.leftTab === 'posts' && s.postView === 'write') {
+        else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
           if (!s.post) return setState({ postView: 'preview' });
           // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
           const asked = s.post;
@@ -764,7 +787,7 @@ export function Editor() {
             if (pending !== request) return;
             pending = null;
             const now = getState();
-            if (now.mode !== 'preview' || now.leftTab !== 'posts' || now.postView !== 'write') return;
+            if (now.mode !== 'preview' || now.workspace !== 'posts' || now.postView !== 'write') return;
             // Another post opened while this one saved: the preview was this one's, and the other's text may not be saved.
             if (now.post?.collectionId !== asked.collectionId || now.post?.entryId !== asked.entryId) return setMode('edit');
             if (!saved) {
@@ -800,35 +823,15 @@ export function Editor() {
     []
   );
 
-  // The Site styles shortcut gives back what it borrowed of the dock: the dock it opened is put away again, or the
-  // view it covered comes back. Any other change to the dock (its toggle, another tab) makes the dock the user's
-  // again. A workspace it took off the canvas (#1108) stays off: the page is where the change is seen.
-  const stylesBorrowed = useRef<{ opened: boolean; tab: RightTab } | null>(null);
   // The sidebar view a seam brings back after Enter hid the sidebar.
   const lastLeftTab = useRef<LeftTab>(leftTab ?? 'pages');
   useEffect(
     () =>
-      useStore.subscribe((s, prev) => {
-        if (s.dockOpen !== prev.dockOpen || (s.rightTab !== prev.rightTab && prev.rightTab === 'styles')) stylesBorrowed.current = null;
+      useStore.subscribe((s) => {
         if (s.leftTab) lastLeftTab.current = s.leftTab;
       }),
     []
   );
-
-  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the open view.
-  const [railStop, setRailStop] = useState<string | null>(null);
-  const railIds = [...leftTabs.map((t) => t.id as string), ...(stylesRail ? ['styles'] : [])];
-  // A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the Tab order.
-  const railTab = (railStop && railIds.includes(railStop) ? railStop : null) ?? leftTab ?? 'pages';
-  const onRailKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const i = railIds.indexOf(railTab);
-    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? railIds.length - 1 : null;
-    if (n === null) return;
-    e.preventDefault();
-    const id = railIds[(n + railIds.length) % railIds.length];
-    setRailStop(id);
-    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
-  };
 
   // The band names the component edited on the canvas, so it goes while the SEO view covers the canvas: its buttons
   // would act on what is out of sight. The mode itself is kept for when the canvas shows again.
@@ -857,7 +860,6 @@ export function Editor() {
     if (next) return view === 'studio' ? `${name} in Component Studio. Design changes apply everywhere; the preview choices change only what you see.` : `Editing ${name} everywhere. Design changes apply wherever it is used.`;
     return prev ? `Finished editing ${name} everywhere` : null;
   });
-  const openTaskCount = useStore((s) => (s.snapshot ? projectTasks(s.snapshot.state).filter((t) => !t.done).length : 0));
   const dockViews: Record<RightTab, { label: ReactNode; icon: ReactNode; extra?: ReactNode; panel: () => ReactNode }> = {
     chat: {
       label: aiBusy ? <span title={`AI: ${aiLabel}`}>AI</span> : 'AI',
@@ -897,8 +899,6 @@ export function Editor() {
     project: {
       label: 'Project',
       icon: <NotebookPen />,
-      // The open to-do items stay in view from every other tab (#2315).
-      extra: openTaskCount > 0 ? <span className="dock-tab-count" data-testid="project-tab-count">{openTaskCount}<span className="sr-only"> open {openTaskCount === 1 ? 'task' : 'tasks'}</span></span> : undefined,
       panel: () =>
         timedPanel(
           'project',
@@ -966,47 +966,7 @@ export function Editor() {
       </span>
       {!remoteShell && <GetStartedStatus />}
       <div className="workspace">
-        <div className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onRailKey}>
-          {leftTabs.map((t) => (
-            <button
-              key={t.id}
-              data-rail={t.id}
-              className="icon-btn"
-              tabIndex={railTab === t.id ? 0 : -1}
-              aria-pressed={leftTab === t.id}
-              aria-controls={leftTab === t.id ? 'editor-sidebar' : undefined}
-              title={t.label}
-              aria-label={t.label}
-              onFocus={() => setRailStop(t.id)}
-              onClick={() => setState({ leftTab: leftTab === t.id ? null : t.id })}
-            >
-              {t.icon}
-            </button>
-          ))}
-          {stylesRail && <div className="rail-sep" role="separator" aria-orientation="horizontal" />}
-          {stylesRail && (
-            <button
-              data-rail="styles"
-              className="icon-btn shortcut"
-              tabIndex={railTab === 'styles' ? 0 : -1}
-              aria-pressed={dockOpen && rightTab === 'styles'}
-              aria-controls={dockOpen && rightTab === 'styles' ? 'editor-dock' : undefined}
-              title="Site styles"
-              aria-label="Site styles"
-              onFocus={() => setRailStop('styles')}
-              onClick={() => {
-                const lent = stylesBorrowed.current;
-                if (stylesShortcutCloses(getState())) return setState(lent?.opened ? { dockOpen: false, rightTab: lent.tab } : { rightTab: lent?.tab ?? 'inspect' });
-                // Already showing, beside a workspace: nothing more is borrowed.
-                const before = dockOpen && rightTab === 'styles' ? lent : { opened: !dockOpen, tab: rightTab };
-                openSiteStyles();
-                stylesBorrowed.current = before;
-              }}
-            >
-              <Palette />
-            </button>
-          )}
-        </div>
+        <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
             expanded layers or scroll position survive switching; it is held while hidden, so it does no work for what
             it cannot show (lib/hideable). */}
@@ -1030,7 +990,7 @@ export function Editor() {
             </div>
           ))}
         </aside>
-        <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: lastLeftTab.current })} />
+        <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
         {/* While a post is being written, or the SEO view is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />

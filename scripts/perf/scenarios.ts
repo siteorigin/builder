@@ -1162,8 +1162,9 @@ async function showEveryPanel(ctx: ScenarioContext): Promise<void> {
   const { win } = ctx;
   if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
   for (const p of EVERY_PANEL) {
-    // A rail button pressed again hides its view: one already shown is left as it is.
-    if ((await win.locator(p.trigger).getAttribute('aria-pressed')) !== 'true') await win.locator(p.trigger).click();
+    // A rail button pressed again hides its view: one whose list the sidebar already shows is left as it is (a
+    // workspace's button stays pressed with its list hidden).
+    if ((await win.locator(p.trigger).getAttribute('aria-controls')) !== 'editor-sidebar') await win.locator(p.trigger).click();
     await win.locator(p.shown).first().waitFor({ state: 'visible', timeout: 15_000 });
   }
   await thumbsQuiet(ctx, 'every panel shown once');
@@ -1182,7 +1183,7 @@ export const panels: Scenario = {
     // Not timed: every panel shown once, so each is built; then every sidebar view hidden (the open one's rail button
     // pressed again), the dock open on Project.
     await showEveryPanel(ctx);
-    const pressed = win.locator('.rail button[aria-pressed="true"]:not([data-rail="styles"])');
+    const pressed = win.locator('.rail button[aria-pressed="true"]');
     if (await pressed.count()) await pressed.first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
     if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
@@ -1355,7 +1356,7 @@ const SHOWN_VIEW = '#editor-sidebar .side-panel-view:not([hidden])';
  * guidance rather than the page, and leaving it is work of its own.
  */
 export const FIRST_SHOW = [
-  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty` },
+  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start` },
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
   { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },
@@ -1696,7 +1697,7 @@ async function watchLayersInput(win: Page) {
 /** Show a sidebar view (its rail button pressed), and wait for it. */
 async function showSidebar(win: Page, label: string) {
   const button = win.locator(`.rail [aria-label="${label}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
 }
 
@@ -3378,10 +3379,10 @@ const DOCK_TAB_NAMES = { chat: 'AI', inspect: 'Inspector', styles: 'Site styles'
 /** The readings `memoryPanels` takes at rest: before the first edit and after the last. */
 export const PANEL_READINGS = ['edit0', `edit${PANEL_EDITS}`] as const;
 
-/** One of the sidebar's views shown (its rail button pressed, unless it is already). */
+/** One of the sidebar's views shown (its rail button pressed, unless the sidebar shows it already). */
 async function showSideView(win: Page, id: (typeof PANEL_SIDE_VIEWS)[number]): Promise<void> {
   const button = win.locator(`.rail [data-rail="${id}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
   expect((await button.getAttribute('aria-pressed')) === 'true', `the sidebar does not show its ${id} view`);
   const covering = COVERING_VIEWS[id];
@@ -3936,7 +3937,7 @@ async function checkWelcome(ctx: ScenarioContext) {
   for (const [label, button] of [
     ['New project', win.locator('.welcome-action', { hasText: 'New project' })],
     ['Open project…', win.locator('.welcome-action', { hasText: 'Open project…' })],
-    ['Settings', win.getByRole('button', { name: 'Settings', exact: true })]
+    ['App settings', win.getByRole('button', { name: 'App settings', exact: true })]
   ] as const) {
     const b = button.first();
     expect((await b.isVisible()) && (await b.isEnabled()), `${label} is not on Welcome, enabled`);
@@ -6345,8 +6346,8 @@ export const history: Scenario = {
 
     // Not timed: History opened on its saved versions, and what restoring the version changes reviewed.
     const dialog = win.getByRole('dialog', { name: 'History' });
-    await win.locator('.project-title').click();
-    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+    await win.locator('.toolbar-project').click();
+    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
     await dialog.getByRole('tab', { name: 'Saved versions' }).click();
     await dialog.getByRole('button', { name: `Restore “${HISTORY_VERSION}”…`, exact: true }).click();
     await dialog.getByTestId('version-review').waitFor({ timeout: 30_000 });

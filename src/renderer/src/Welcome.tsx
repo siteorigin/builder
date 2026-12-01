@@ -661,7 +661,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         )}
         <footer className="welcome-foot no-drag">
           <button className="btn btn-ghost" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings' } })}>
-            <Settings /> Settings
+            <Settings /> App settings
           </button>
           <p>Free and open source, from the makers of SiteOrigin Page Builder.</p>
         </footer>

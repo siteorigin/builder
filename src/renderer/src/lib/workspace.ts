@@ -5,13 +5,23 @@
 import { postWorkspace, type PostRef } from './posts';
 
 /**
- * seo: the SEO view, over the canvas whatever it shows (a page, a post's preview), while the sidebar shows its list.
+ * The workspace held in the centre (#2886), its own state apart from the sidebar: whether the sidebar shows, and which
+ * list, never changes it. Opening the SEO or Posts list enters its workspace, another list leaves it, and hiding the
+ * sidebar keeps it (store setState).
+ */
+export type CentreWorkspace = 'seo' | 'posts';
+
+/** The workspace a sidebar list belongs to: SEO's and Posts' own, none for another list. */
+export const workspaceFor = (tab: string | null | undefined): CentreWorkspace | null => (tab === 'seo' || tab === 'posts' ? tab : null);
+
+/**
+ * seo: the SEO view, over the canvas whatever it shows (a page, a post's preview), whether or not the sidebar shows its list.
  * write / preview: the Posts workspace (see postWorkspace). Null while the editor shows its page.
  */
 export type Workspace = 'seo' | 'write' | 'preview' | null;
 
-export function activeWorkspace(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): Workspace {
-  return s.leftTab === 'seo' ? 'seo' : postWorkspace(s);
+export function activeWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): Workspace {
+  return s.workspace === 'seo' ? 'seo' : postWorkspace(s);
 }
 
 /**
@@ -20,16 +30,39 @@ export function activeWorkspace(s: { leftTab: string | null; postView: 'write' |
  */
 export const canvasCovered = (w: Workspace): boolean => w === 'seo' || w === 'write';
 
+type RailState = Parameters<typeof activeWorkspace>[0] & { leftTab: string | null };
+
 /**
- * Whether the rail's Site styles button, pressed now, puts Site styles away: only while they show beside the page.
- * Beside a workspace over the canvas, it brings the page back instead (see openSiteStyles).
+ * The rail's one selected item (#2893): the workspace that fills the centre, whether or not its list shows (a post's
+ * preview is Content's), else the view whose list is open.
  */
-export const stylesShortcutCloses = (s: Parameters<typeof activeWorkspace>[0] & { dockOpen: boolean; rightTab: string }): boolean =>
-  s.dockOpen && s.rightTab === 'styles' && !canvasCovered(activeWorkspace(s));
+export function railSelection(s: RailState): string | null {
+  const centre = activeWorkspace(s);
+  return centre === 'seo' ? 'seo' : centre ? 'posts' : s.leftTab;
+}
+
+/** What ends a post's preview: it stays on the canvas past its list, so leaving it has to be said. */
+const previewEnded = (s: RailState): { postView?: 'write' } => (postWorkspace(s) === 'preview' ? { postView: 'write' } : {});
+
+/**
+ * Choosing a sidebar view by name. A page tool brings the page back from any workspace: the store lets the held one go
+ * (see CentreWorkspace), and a post's preview, on the canvas or under the SEO view, ends here.
+ */
+export const viewChoice = <T extends string>(s: RailState, id: T) => ({ leftTab: id, ...(workspaceFor(id) ? {} : previewEnded(s)) });
+
+/**
+ * What pressing a view's rail button changes: its open list is hidden, leaving the workspace it belongs to; otherwise
+ * the view is chosen. A page tool with a workspace still in front of it is chosen, never hidden.
+ */
+export function railPress<T extends string>(s: RailState, id: T): { leftTab: T | null; workspace?: null; postView?: 'write' } {
+  const own = workspaceFor(id);
+  if (s.leftTab !== id || (!own && activeWorkspace(s))) return viewChoice(s, id);
+  return { leftTab: null, ...(own ? { workspace: null } : {}), ...(own === 'posts' ? previewEnded(s) : {}) };
+}
 
 /** The sidebar panel showing before the SEO view opened, which leaving it brings back. */
 let panelBeforeSeo: string = 'pages';
-export const rememberPanelBeforeSeo = (from: string | null | undefined) => {
-  if (from && from !== 'seo') panelBeforeSeo = from;
+export const rememberPanelBeforeSeo = (from: string) => {
+  if (from !== 'seo') panelBeforeSeo = from;
 };
 export const panelAfterSeo = () => panelBeforeSeo;

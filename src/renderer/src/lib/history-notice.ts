@@ -26,7 +26,7 @@ export interface ShownPlace {
   pageId: string | null;
   definitionMode: unknown;
   templateMode: unknown;
-  leftTab: string | null;
+  workspace: string | null;
   postView: 'write' | 'preview';
   mode: 'edit' | 'preview';
   post: PostRef | null;

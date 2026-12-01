@@ -105,7 +105,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__status = ${JSON.stringify(status)};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
   };
   beforeEach(() => void (errors = []));
   afterEach(async () => {
@@ -158,6 +158,18 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-button');
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+  });
+
+  it('never says a publish visitors were asked to sign in for is live, and says why (#2815)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.';
+    await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await expect.poll(() => page.getByTestId('publish-unverified').count()).toBe(1);
+    expect(await popover().innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await popover().innerText()).not.toContain('Your website is live');
+    expect(await page.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
   });
 
   it('calls a publish off from the popover, by its ID', async () => {

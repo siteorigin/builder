@@ -11,7 +11,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
+import { askDestination, Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -358,6 +358,123 @@ describe('A question about leaving Builder hears that a published website keeps 
   });
 });
 
+describe('A question about the AI or exports hears where the request goes and what each export holds (#2910)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  type To = { provider: 'openai' | 'anthropic' | 'local'; localServer?: string };
+  const QUESTION = 'Explain what page information you receive and whether this configured endpoint is on this machine';
+  /** A runner whose adapter factory reports wherever `where.to` says, at the time each request starts. */
+  const routed = async (where: { to: To }, turns: number, capabilities: Partial<ModelCapabilities>) => {
+    const session = await sessionFor();
+    let fake: FakeAdapter | undefined;
+    const r = runner(session, Array.from({ length: turns }, () => () => finish('Here is how it works.')), {
+      adapter: async () => ({ adapter: fake!, model: 'same-model', provider: where.to.provider, ...(where.to.localServer ? { localServer: where.to.localServer } : {}) })
+    });
+    fake = r.adapter;
+    const base = r.adapter.capabilities.bind(r.adapter);
+    r.adapter.capabilities = () => ({ ...base(), ...capabilities });
+    return r;
+  };
+  const systemFor = async (to: To, mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
+    const { adapter, run } = await routed({ to }, 1, capabilities);
+    await run(mode === 'ask' ? QUESTION : 'Add a heading', { mode });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  const FULL = /Exports, drafts and private notes \(answer from this\)/;
+  const SHORT = /Exports \(Publish your website, Export files\) put nothing on a host/;
+  const exportFacts = (system: string, short: boolean) => {
+    expect(system).toMatch(short ? SHORT : FULL);
+    expect(system).not.toMatch(short ? FULL : SHORT);
+    expect(system).toMatch(/Website files, ready to upload(?: \(Node\.js server[^)]*\))? is the public website: (it leaves out draft pages and draft entries|no drafts)/);
+    expect(system).toMatch(/(the library files only drafts use, and the author's private project brief and to-do list|no library files only drafts use, no brief or to-do list)/);
+    expect(system).toMatch(/put(s)? nothing on a host/);
+    expect(system).toMatch(/Editable project (is the project itself[^.]*: by default it )?keeps (the )?drafts/);
+    // Held out of the copy's build, not merely moved.
+    expect(system).toMatch(/`siteorigin\/draft-assets\/`(,| so a build of the copy as exported) left out of its build|`siteorigin\/draft-assets\/` so a build of the copy as exported leaves them out/);
+    expect(system).toMatch(/Published content only[^.]*leaves out (the )?drafts, unused library files/);
+    // The notes checkbox governs the brief with Published content only on or off.
+    expect(system).toMatch(/Include the project brief \(or (the )?to-do list[^)]*\)[^.]*with Published content only on or off/);
+    expect(system).toMatch(/keep (the drafts as drafts|them as drafts) and export Website files/);
+    expect(system).not.toMatch(/delete (your |the )?(unpublished|draft) (posts|pages) to keep/i);
+    expect(system).not.toMatch(/the live version of your site/i);
+  };
+
+  it.each([
+    ['a hosted OpenAI question', { provider: 'openai' } as To, native, /Builder sends this request to OpenAI, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/],
+    ['a hosted Anthropic question', { provider: 'anthropic' } as To, native, /Builder sends this request to Anthropic, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/],
+    ['a loopback local question', { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, native, /compatible server at the loopback address 127\.0\.0\.1:8080, on the computer running SiteOrigin Builder/],
+    ['a constrained loopback local question', { provider: 'local', localServer: 'http://localhost:11434/v1' } as To, constrained, /compatible server at the loopback address localhost:11434, on the computer running SiteOrigin Builder/],
+    ['a remote compatible server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, native, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
+    ['a constrained remote server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, constrained, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
+    ['a local question whose server is unknown', { provider: 'local' } as To, native, /compatible server chosen in Settings > AI assistant, and its address is not known here/]
+  ] as const)('tells %s where the request goes, what it carries and what each export holds', async (_name, to, capabilities, where) => {
+    const system = await systemFor(to, 'ask', capabilities);
+    expect(system).toMatch(where);
+    // Only the one destination: a hosted or remote run never hears it is on this computer, a loopback one never that it is not.
+    expect(system.match(/Builder sends this request to/g)).toHaveLength(1);
+    if (to.provider !== 'local' || to.localServer?.includes('10.0.0.5')) expect(system).not.toMatch(/on the computer running SiteOrigin Builder/);
+    if (to.provider === 'local') {
+      expect(system).not.toMatch(/a hosted AI provider/);
+      // A server's address says where Builder sends the request, never where the model runs.
+      if (to.localServer) expect(system).toMatch(/Where the model runs depends on that server, which may pass the request on/);
+    }
+    expect(system).toMatch(/earlier reply in the conversation may describe an earlier request sent elsewhere/);
+    expect(system).toMatch(/without (running )?checks/);
+    expect(system).toMatch(/attached text files' text|Text files attached in chat \(Markdown, plain text, CSV, TSV or JSON\) go as text/);
+    expect(system).toMatch(/pictures (only as text by ID, never the file|and other library files go only as text about them[^;]*; never the file or its pixels)/i);
+    expect(system).toMatch(/not (an audit of )?every connection/i);
+    exportFacts(system, capabilities === constrained);
+  });
+
+  it('names the new destination, not the old one, when the server changes within a conversation', async () => {
+    const where: { to: To } = { to: { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } };
+    const { adapter, run } = await routed(where, 2, native);
+    await run(QUESTION, { mode: 'ask' });
+    where.to = { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' };
+    await run('Does this request still stay on this machine?', { mode: 'ask' });
+    const [first, second] = adapter.requests;
+    expect(first.system).toContain('loopback address 127.0.0.1:8080');
+    // The part kept for the provider's cache is rebuilt for the new server.
+    const stable = second.system.slice(0, second.stableSystem);
+    expect(stable).toContain('compatible server at 10.0.0.5:8080');
+    expect(second.system).not.toContain('127.0.0.1:8080');
+    // The earlier answer is replayed, so the model is told which destination is current.
+    expect(second.items.some((i) => JSON.stringify(i).includes('Here is how it works.'))).toBe(true);
+    expect(stable).toContain('This is where the current request goes');
+  });
+
+  it('tells a live-session guest’s question that it went through the host, never where the host’s AI runs', () => {
+    for (const to of [{ provider: 'openai' as const }, { provider: 'local' as const, localServer: 'http://127.0.0.1:8080/v1' }, { provider: 'local' as const, localServer: 'http://10.0.0.5:8080/v1' }]) {
+      const text = askDestination(to, true);
+      expect(text).toMatch(/^This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder/);
+      expect(text).toContain("the host's AI, as the host chose in their Settings > AI assistant");
+      expect(text).toContain("never guess or name it");
+      expect(text).toContain("The host's project brief and to-do list are not sent with a guest's question");
+      // A guest is never told where the host's AI runs (shared/live/ai.ts).
+      expect(text).not.toMatch(/OpenAI|127\.0\.0\.1|10\.0\.0\.5|loopback|hosted AI provider/);
+    }
+    expect(askDestination({ provider: 'openai' })).not.toMatch(/guest|host's/);
+  });
+
+  it('says an unreadable server address is unknown rather than guessing', () => {
+    expect(askDestination({ provider: 'local', localServer: 'not a url' })).toContain('its address is not known here');
+    expect(askDestination({ provider: 'local', localServer: 'http://[::1]:8080/v1' })).toContain('loopback address [::1]:8080');
+  });
+
+  it.each([
+    ['an edit', { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, native],
+    ["a constrained local model's edit", { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, constrained],
+    ['a hosted edit', { provider: 'openai' } as To, native]
+  ] as const)('keeps %s free of it', async (_name, to, capabilities) => {
+    const system = await systemFor(to, 'edit', capabilities);
+    expect(system).not.toContain('Builder sends this request to');
+    expect(system).not.toMatch(/The AI model and what it receives|Answer questions about the AI from here/);
+    expect(system).not.toMatch(FULL);
+    expect(system).not.toMatch(SHORT);
+  });
+});
+
 describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
@@ -420,7 +537,7 @@ describe('A question about syncing and custom code is grounded in what an export
     expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
     expect(system).toMatch(/Edit code/);
     expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
-    expect(system).toMatch(/Full site/);
+    expect(system).toMatch(/published with a server|on a site with a server/);
     expect(system).toMatch(/Developer mode/);
     expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
     expect(system).toMatch(/Component Studio[^.]*is not where code files go/);

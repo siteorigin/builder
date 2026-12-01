@@ -177,11 +177,11 @@ export function SettingsModal() {
             ...(replaced.length
               ? [
                   { kind: 'risk' as const, text: `Save and close replaces the ${replaced.length > 1 ? 'keys' : 'key'} saved now for ${replaced.join(' and ')}. Using ${replaced.length > 1 ? 'an old one' : 'the old one'} again takes a copy of it.` },
-                  { kind: 'keep' as const, text: 'Discard closes Settings and drops what you typed. Saved keys stay as they are.' }
+                  { kind: 'keep' as const, text: 'Discard closes App settings and drops what you typed. Saved keys stay as they are.' }
                 ]
               : [
                   { kind: 'note' as const, text: `Save and close keeps ${unsavedProviders.length > 1 ? 'them' : 'it'} on this computer.` },
-                  { kind: 'lose' as const, text: 'Discard closes Settings and drops what you typed.' }
+                  { kind: 'lose' as const, text: 'Discard closes App settings and drops what you typed.' }
                 ])
           ])(unsavedProviders.filter((p) => providers.find((x) => x.id === p)?.source === 'stored').map((p) => providers.find((x) => x.id === p)?.label ?? p)),
           confirmLabel: 'Save and close',
@@ -697,6 +697,22 @@ export function SettingsModal() {
     !!status?.configured &&
     (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
   const instead = canUse ? '' : isLocal && status?.configured ? ` Once ${label} answers, you can use it instead.` : ` Set up ${label} below to use it instead.`;
+  // Back to no provider (#2906): Chat stops asking any of them, and every key, server and model stays saved for Use.
+  const turnOff = async () => {
+    // A key still being saved would switch Chat back on once it lands, as would a test still running when it passes.
+    if (keyWrite.current) return;
+    testRun.current += 1;
+    setTesting(null);
+    return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
+  };
+  // What turning off keeps, or why it has to wait, for the button's tooltip and its accessible description alike.
+  const offNote = keyBusy ? 'Available once the key has finished saving.' : `Chat stops using ${chosen ? nameOf(chosen) : 'AI'}. Keys and server addresses stay saved.`;
+  // A button that disappears with the change leaves focus on the line that says what changed.
+  const focusActiveLine = () =>
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
+    });
   const activeLine = (
     <div className="settings-provider-active" id="settings-provider-active" tabIndex={-1}>
       <span>
@@ -707,20 +723,13 @@ export function SettingsModal() {
             : `Chat has no provider chosen yet.${instead}`}
       </span>
       {canUse && (
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() =>
-            void chooseProvider(provider).then(() =>
-              // The button is gone once Chat uses it: focus that had nowhere to go lands on the line that says so.
-              requestAnimationFrame(() => {
-                const at = document.activeElement;
-                if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
-              })
-            )
-          }
-        >
+        <button type="button" className="btn btn-sm" onClick={() => void chooseProvider(provider).then(focusActiveLine)}>
           Use {label}
+        </button>
+      )}
+      {chosen && (
+        <button type="button" className="btn btn-sm" title={offNote} aria-description={offNote} aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
+          Turn off AI
         </button>
       )}
     </div>
@@ -744,7 +753,7 @@ export function SettingsModal() {
 
   return (
     <Modal
-      title="Settings"
+      title="App settings"
       icon={<Settings />}
       onClose={close}
       footer={
@@ -761,7 +770,7 @@ export function SettingsModal() {
         <Tabs
           value={tab}
           onChange={setTab}
-          label="Settings sections"
+          label="App settings sections"
           idBase="settings"
           panelClassName="settings-panel"
           options={[

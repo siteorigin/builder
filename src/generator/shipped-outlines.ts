@@ -12,15 +12,40 @@
  * installed pack, or one changed from what the app ships decides in its own code what it shows, which is unknown.
  * tests/unit/shipped-outlines.test.ts holds each one to the release's markup.
  */
-import type { Binding, ButtonAppearance, ComponentDefinition, ProjectState } from '@shared/types';
+import type { Binding, ButtonAppearance, ComponentDefinition, GraphNode, ProjectState, TextTag } from '@shared/types';
 import { TreeBuilder, item, prop } from '@catalogue/dsl';
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { itemHeadingFor } from '@shared/item-heading';
 import { derived, isTracked } from './cache';
 
 type Build = (b: TreeBuilder) => string;
 
 /** A heading whose tag the placement chooses, as `{#if has(heading)}<svelte:element this={headingLevel}>` renders it. */
 const chosenHeading = (b: TreeBuilder, id: string, text: Binding) => b.text(id, prop('headingLevel'), text, { when: text });
+
+/**
+ * The nodes below that are an item's title (a card's, a step's, a plan's), which the markup renders one level below
+ * the section's own heading (#2884). They are written as `h3`, the level under the default `h2`; itemHeadingTag gives
+ * the level a placement's `headingLevel` makes. Kept by node, so a project's own design of the same IDs is never read so.
+ */
+const ITEM_HEADINGS = new WeakSet<GraphNode>();
+
+/** Mark a node built for one of the designs below as an item's title (see ITEM_HEADINGS). */
+const asItemHeading = (b: TreeBuilder, id: string) => {
+  ITEM_HEADINGS.add(b.nodes[id]);
+  return id;
+};
+
+/** An item's title, shown one level below the section's heading as `<svelte:element this={itemHeading}>` renders it. */
+const itemTitle = (b: TreeBuilder, id: string, text: Binding, opts: Parameters<TreeBuilder['text']>[3] = {}) => asItemHeading(b, b.text(id, 'h3', text, opts));
+
+/**
+ * The tag a node of a shipped section's design renders with when it is an item's title: one level below the
+ * placement's `headingLevel` (`h2` when it has none it can use), and Heading 6 at most. Undefined for any other node.
+ */
+export function itemHeadingTag(n: GraphNode, props: Readonly<Record<string, unknown>> | undefined): TextTag | undefined {
+  return ITEM_HEADINGS.has(n) ? (itemHeadingFor(props?.headingLevel) as TextTag) : undefined;
+}
 
 /** The eyebrow, heading and lead most sections open with. */
 const intro = (b: TreeBuilder) => [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), b.text('lead', 'p', prop('lead'))];
@@ -60,7 +85,7 @@ const plans = (b: TreeBuilder, prices: (b: TreeBuilder) => string[]) =>
   b.el('grid', 'ul', {}, [
     b.repeat('md-plans', 'plans', [
       b.el('plan', 'li', {}, [
-        b.text('md-name', 'h3', item('name')),
+        itemTitle(b, 'md-name', item('name')),
         b.text('md-badge', 'span', item('badge')),
         b.text('md-description', 'p', item('description')),
         ...prices(b),
@@ -103,18 +128,18 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'features.grid': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])])
+      b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('card', 'li', {}, [itemTitle(b, 'cardTitle', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])])
     ]),
   'features.bento': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
       b.el('grid', 'ul', {}, [
         b.el('featured', 'li', {}, [
-          b.text('md-featured-title', 'h3', { $prop: 'featured', field: 'title' }),
+          itemTitle(b, 'md-featured-title', { $prop: 'featured', field: 'title' }),
           b.text('md-featured-description', 'p', { $prop: 'featured', field: 'description' }),
           b.link('md-featured-link', { $prop: 'featured', field: 'link' }, { $prop: 'featured', field: 'linkLabel' }, 'text', { when: { $prop: 'featured', field: 'linkLabel' } })
         ]),
-        b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
+        b.repeat('md-items', 'items', [b.el('card', 'li', {}, [itemTitle(b, 'cardTitle', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
       ])
     ]),
   'content.media': (b) =>
@@ -130,7 +155,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
     b.el('root', 'section', {}, [
       ...intro(b),
       b.el('rows', 'ul', {}, [
-        b.repeat('md-items', 'items', [b.el('md-row', 'li', {}, [b.text('md-eyebrow', 'p', item('eyebrow')), b.text('rowTitle', 'h3', item('title')), b.text('rowText', 'p', item('text')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
+        b.repeat('md-items', 'items', [b.el('md-row', 'li', {}, [b.text('md-eyebrow', 'p', item('eyebrow')), itemTitle(b, 'rowTitle', item('title')), b.text('rowText', 'p', item('text')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
       ])
     ]),
   // Every tab's panel is in the page, chosen or not, each named by the label of the tab that shows it.
@@ -139,16 +164,16 @@ const OUTLINES: Readonly<Record<string, Build>> = {
       ...intro(b),
       b.repeat('md-tabs', 'tabs', [
         b.el('list', 'div', {}, [b.el('md-tab', 'dt', {}, [b.text('md-label', 'span', item('label'))])]),
-        b.el('panels', 'div', {}, [b.el('md-panel', 'div', {}, [b.text('md-heading', 'h3', item('heading'), { when: item('heading') }), rich(b, 'md-copy', item('copy')), b.link('md-action', item('actionLink'), item('actionLabel'), 'text', { when: item('actionLabel') })])])
+        b.el('panels', 'div', {}, [b.el('md-panel', 'div', {}, [itemTitle(b, 'md-heading', item('heading'), { when: item('heading') }), rich(b, 'md-copy', item('copy')), b.link('md-action', item('actionLink'), item('actionLabel'), 'text', { when: item('actionLabel') })])])
       ])
     ]),
   // Each step's title is the button that shows its picture, read as the step's heading.
   'content.steps-media': (b) =>
-    b.el('root', 'section', {}, [...intro(b), b.el('md-steps', 'ol', {}, [b.repeat('md-step', 'steps', [b.el('step', 'li', {}, [b.text('stepTitle', 'h3', item('title')), b.text('stepText', 'p', item('description'))])])])]),
+    b.el('root', 'section', {}, [...intro(b), b.el('md-steps', 'ol', {}, [b.repeat('md-step', 'steps', [b.el('step', 'li', {}, [itemTitle(b, 'stepTitle', item('title')), b.text('stepText', 'p', item('description'))])])])]),
   'content.steps': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('md-steps', 'ol', {}, [b.repeat('md-step', 'steps', [b.el('md-step-item', 'li', {}, [b.text('stepTitle', 'h3', item('title')), b.text('stepText', 'p', item('description'))])])]),
+      b.el('md-steps', 'ol', {}, [b.repeat('md-step', 'steps', [b.el('md-step-item', 'li', {}, [itemTitle(b, 'stepTitle', item('title')), b.text('stepText', 'p', item('description'))])])]),
       b.link('action', prop('actionLink'), prop('actionLabel'), 'primary', { when: prop('actionLabel') })
     ]),
   'content.text': (b) => b.el('root', 'section', {}, [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), rich(b, 'body', prop('body'))]),
@@ -178,7 +203,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'team.grid': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('grid', 'ul', {}, [b.repeat('md-people', 'people', [b.el('card', 'li', {}, [b.el('name', 'div', {}, [b.text('md-name', 'h3', item('name'), { unless: item('link') }), b.link('md-name-link', item('link'), item('name'), 'plain', { when: item('link') })]), b.text('md-role', 'p', item('role')), b.text('md-bio', 'p', item('bio'))])])])
+      b.el('grid', 'ul', {}, [b.repeat('md-people', 'people', [b.el('card', 'li', {}, [b.el('name', 'div', {}, [itemTitle(b, 'md-name', item('name'), { unless: item('link') }), asItemHeading(b, b.link('md-name-link', item('link'), item('name'), 'plain', { when: item('link') }))]), b.text('md-role', 'p', item('role')), b.text('md-bio', 'p', item('bio'))])])])
     ]),
   'pricing.plans': (b) =>
     b.el('root', 'section', {}, [

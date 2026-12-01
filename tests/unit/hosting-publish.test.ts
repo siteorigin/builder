@@ -66,6 +66,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
+const { updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
@@ -129,6 +130,15 @@ async function site(opts: { node?: boolean; base?: string; redirect?: boolean; f
   }
   await (await ProjectSession.create(dir, state)).close();
   return open(dir);
+}
+
+/** The business site of site(), made and closed: its folder, to open with a host or live site of a test's own. */
+async function siteDir() {
+  const dir = temp('project');
+  const state = createStarterState('business', 'Bookshop', false);
+  state.site.baseUrl = 'https://books.example';
+  await (await ProjectSession.create(dir, state)).close();
+  return dir;
 }
 
 async function open(dir: string, host = fakeHost(), builder = fixtureServerBuilder(), live = fakeLiveSite()) {
@@ -650,7 +660,7 @@ describe('publishing straight to a host', () => {
     // The stages, in order, each carrying the run's ID; the browser check and the upload count.
     expect(progress.every((p) => p.id === 'run-1')).toBe(true);
     const order = progress.map((p) => p.stage).filter((s, i, all) => s !== all[i - 1]);
-    expect(order).toEqual(['prepare', 'build', 'verify', 'upload', 'finalize']);
+    expect(order).toEqual(['prepare', 'build', 'verify', 'upload', 'smoke', 'finalize']);
     expect(progress.some((p) => p.stage === 'verify' && p.total! > 0)).toBe(true);
     expect(progress.filter((p) => p.stage === 'upload').at(-1)).toEqual({ id: 'run-1', stage: 'upload', done: paths.length, total: paths.length });
 
@@ -786,6 +796,41 @@ describe('publishing straight to a host', () => {
     const unpacked = await unpackProject(zip, found, temp('unzipped'), 'bookshop');
     expect(existsSync(join(unpacked, 'siteorigin/handover.json'))).toBe(false);
     expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).not.toContain('Published at');
+  });
+
+  it('refuses a static site with a server hook of the author’s own, unless a developer chose a static site for it (#2798)', async () => {
+    const { c, dir } = await bound();
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    await updateSettings({ developerMode: false });
+    expect(await publish(c, 'p', 'static')).toEqual({ ok: false, code: 'unsupported-target', message: 'Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.', warnings: [] });
+    expect(env.builds).toBe(0);
+    // A developer's own choice of a static site is kept: it publishes, the hook running only as the pages are built.
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] })).ok).toBe(true);
+    await updateSettings({ developerMode: true });
+    expect(await publish(c, 'p2', 'static')).toMatchObject({ ok: true });
+    await updateSettings({ developerMode: false });
+  });
+
+  it('stops a static publish at the copy it builds from, for a server hook of the author’s own come since the request was checked (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    // The project as the request was checked: no hook yet. The copy built from has it.
+    const session = (c as unknown as { session: { ownServerHook(): string | undefined } }).session;
+    let asked = 0;
+    session.ownServerHook = () => (asked++, undefined);
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: false, message: expect.stringContaining('Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published.') });
+    expect(asked).toBe(1);
+    expect(env.builds).toBe(0);
+  });
+
+  it('publishes a static site whose own server hook was taken away, with the generated hook back in the copy it builds (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    // The author's own hook took the generated one's place; then it is deleted outside the editor.
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    rmSync(join(dir, 'src/hooks.server.ts'));
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: true });
   });
 
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {
@@ -1187,8 +1232,8 @@ describe('publishing a website the host already serves (#2651)', () => {
     expect(host.deploys).toHaveLength(1);
     // Asked before the build (#2656), whether it still serves the last publish, and just before anything would be sent.
     expect(host.liveReads.length - reads).toBe(3);
-    // Built and checked as ever, then nothing uploaded, and nothing recorded.
-    expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify']);
+    // Built and checked as ever, then nothing uploaded, and nothing recorded; what visitors get is asked again (#2815).
+    expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify', 'smoke', 'finalize']);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: first.receipt } });
   });
 
@@ -2040,12 +2085,113 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'failed' } } } });
   }, 30_000);
 
-  it('checks no public static site at the host', async () => {
+  it('asks a public static site on Netlify for its page alone, as a visitor would (#2815)', async () => {
     const { c, live } = await bound();
     const r = await publish(c, 's');
     if (!r.ok) throw new Error(r.message);
+    expect(r.receipt.smoke).toEqual({ status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] });
+    expect(live.requests).toEqual(['/']);
+  });
+
+  it('checks no public static site at another host', async () => {
+    const live = fakeLiveSite();
+    const at = await open(await siteDir(), fakeHost({ provider: 'vercel' }), fixtureServerBuilder(), live);
+    at.c.hostingProviders = { vercel: at.host.adapter };
+    expect(await at.c.hostingConnect('vercel', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('vercel', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    expect(await at.c.hostingSetBinding({ provider: 'vercel', accountId: 'team_books', kind: 'site', siteId: made.site.id, siteName: made.site.name, mode: 'static' })).toMatchObject({ ok: true });
+    const r = await publish(at.c, 's');
+    if (!r.ok) throw new Error(r.message);
     expect(r.receipt.smoke).toBeUndefined();
     expect(live.requests).toEqual([]);
+  });
+
+  it('says who the target is open to, asked about the target shown (#2815)', async () => {
+    const { c, host, binding } = await bound();
+    // A host that cannot say is not known, never a warning.
+    expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'unknown' });
+    let access: unknown = 'team';
+    const asked: unknown[][] = [];
+    c.hostingProviders = { netlify: { ...host.adapter, visitorAccess: async (token, target) => (asked.push([token, target]), access as 'team') } };
+    expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'team' });
+    expect(asked).toEqual([[TOKEN, { accountId: 'team_books', kind: 'site', siteId: binding.siteId }]]);
+    // Only the target the editor shows, the way it publishes: another is asked about by its own ID.
+    expect(await c.hostingVisitorAccess('static', 'hb_000000000000000000000000')).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingVisitorAccess('full', binding.id)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingVisitorAccess('server', binding.id)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(asked).toHaveLength(1);
+    // Anything else the host says is not known; a refusal is said as the host's.
+    access = 'members';
+    expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'unknown' });
+    c.hostingProviders = { netlify: { ...host.adapter, visitorAccess: async () => Promise.reject(new HostingError('auth-rejected', 'The host refused the token.')) } };
+    expect(await c.hostingVisitorAccess('static', binding.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
+  });
+
+  it('says a static Netlify site whose visitors are asked to sign in is not live, and why, and sends it again (#2815)', async () => {
+    const live = fakeLiveSite(() => new Response('', { status: 401, headers: { location: 'https://app.netlify.com/edge-access?site=bookshop' } }));
+    const at = await open(await siteDir(), fakeHost(), fixtureServerBuilder(), live);
+    expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    expect(await at.c.hostingSetBinding(netlifySite(made.site.id, made.site.name, 'static'))).toMatchObject({ ok: true });
+    const r = await publish(at.c, 's');
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'a sign-in to the host' }] } } });
+    if (r.ok || !('receipt' in r)) throw new Error('not checked');
+    expect(r.message).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
+    expect(r.message).toMatch(/private to your Netlify team.*Make it public/);
+    expect(r.message).not.toMatch(/is live/);
+    // The same website again: nothing is sent, and visitors are asked again, still turned away.
+    const sent = at.host.deploys.length;
+    const still = await publish(at.c, 's2');
+    expect(still).toMatchObject({ ok: false, code: 'smoke-failed', upToDate: true, receiptSaved: true, receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed' } } });
+    expect(at.host.deploys.length).toBe(sent);
+    // Made public at Netlify: asked again, without sending it again, it is up to date and checked.
+    at.c.hostingSmoke = { fetch: fakeLiveSite().fetch, budgetMs: 0, backoffMs: [0] };
+    const again = await publish(at.c, 's3');
+    if (!again.ok) throw new Error(again.message);
+    expect(again).toMatchObject({ upToDate: true, receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] } } });
+    expect(at.host.deploys.length).toBe(sent);
+    expect(((await at.c.hostingBinding()) as { binding: { receipt: { smoke: unknown } } }).binding.receipt.smoke).toEqual({ status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] });
+  });
+
+  it('calls off asking visitors again, saying nothing is up to date and keeping the receipt (#2815)', async () => {
+    const { c, host } = await bound();
+    const first = await publish(c, 's');
+    if (!first.ok) throw new Error(first.message);
+    let asking = () => {};
+    c.hostingSmoke = {
+      fetch: ((_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          asking();
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        })) as typeof fetch,
+      budgetMs: 0,
+      backoffMs: [0]
+    };
+    const asked = new Promise<void>((resolve) => (asking = resolve));
+    const run = publish(c, 's2');
+    await asked;
+    expect(c.hostingCancel('s2')).toBe('requested');
+    expect(await run).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(host.deploys).toHaveLength(1);
+    expect(((await c.hostingBinding()) as { binding: { receipt: unknown } }).binding.receipt).toEqual(first.receipt);
+  });
+
+  it('asks visitors again when the website is up to date, saying a site made private since (#2815)', async () => {
+    const { c, host, live } = await bound();
+    const first = await publish(c, 's');
+    if (!first.ok) throw new Error(first.message);
+    expect(live.requests).toEqual(['/']);
+    c.hostingSmoke = { fetch: fakeLiveSite(() => new Response('', { status: 401 })).fetch, budgetMs: 0, backoffMs: [0] };
+    const sent = host.deploys.length;
+    const again = await publish(c, 's2');
+    expect(again).toMatchObject({ ok: false, code: 'smoke-failed', upToDate: true, receipt: { deployId: first.receipt.deployId, smoke: { status: 'failed' } } });
+    // Kept, so the dialog says it again once the result is gone.
+    expect(((await c.hostingBinding()) as { binding: { receipt: { smoke: { status: string } } } }).binding.receipt.smoke.status).toBe('failed');
+    if (again.ok || !('message' in again)) throw new Error('not checked');
+    expect(again.message).toMatch(/private to your Netlify team/);
+    expect(host.deploys.length).toBe(sent);
   });
 
   it('offers a full site only where the host’s adapter and the app can take one', async () => {
@@ -2116,7 +2262,7 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A target chosen for a static site is never sent a full site, even by its ID: the full site has none until chosen.
     const node = await bound({ node: true, mode: 'static' });
-    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.', warnings: [] });
+    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose where this project publishes with a server first.', warnings: [] });
     // Chosen again for a full site, the same Netlify site is a new target, with nothing known of it, beside the static site's.
     const again = await node.c.hostingSetBinding(netlifySite('site-1', 'bookshop', 'full'));
     expect(again).toMatchObject({ ok: true, binding: { siteId: 'site-1', mode: 'full', receipt: null } });
@@ -2127,11 +2273,11 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A host whose adapter takes static sites only.
     node.c.hostingProviders = { netlify: { ...node.host.adapter, capabilities: STATIC_ONLY_CAPABILITIES } };
-    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot take a full site in a site from the app yet'), warnings: [] });
+    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot publish a site with a server to a site from the app yet'), warnings: [] });
     // A host the app has no builder for yet.
     node.c.hostingProviders = { netlify: node.host.adapter };
     node.c.hostingServerBuilder = null;
-    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('full site is not available yet') });
+    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('site with a server is not available yet') });
     expect(node.builder.calls).toEqual([]);
     expect(node.host.servers).toEqual([]);
     expect(node.host.deploys).toEqual([]);
@@ -2256,7 +2402,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     // An adapter that takes Pages projects alone: the Worker is refused before anything is built or sent.
     c.hostingProviders = { cloudflare: { ...cf.adapter, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } } };
     const builds = (c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length;
-    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a full site in a worker') });
+    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a site with a server to a worker') });
     expect((c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length).toBe(builds);
     expect(cf.servers).toHaveLength(1);
     expect(cf.deploys).toEqual([]);

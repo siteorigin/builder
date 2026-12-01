@@ -29,7 +29,7 @@ import { derived } from './cache';
 import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
-import { shippedOutline } from './shipped-outlines';
+import { itemHeadingTag, shippedOutline } from './shipped-outlines';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
@@ -524,7 +524,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     text: (n, scope, _reportId, _inDef, def) => {
       const value = evaluate(n.text, scope);
       if (n.rich) return addRich(value, plainAsOf(n.text, scope, def));
-      const tag = tagOf(n.tag, scope);
+      // An item's title in a shipped section's design sits one level below the heading its placement chooses.
+      const tag = itemHeadingTag(n, scope.props) ?? tagOf(n.tag, scope);
       if (tag === 'blockquote') {
         const paras = paragraphs(typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
         if (paras.length) add(paras.map(quoted).join('\n>\n'));

@@ -38,7 +38,8 @@ import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { runsOnNode } from '@shared/deploy-target';
+import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
 import { markHandover } from './project/handover-marker';
@@ -122,6 +123,8 @@ import {
   type HostingBindings,
   type HostingBindingResult,
   type HostingProductionUrlResult,
+  type HostingVisitorAccessResult,
+  type HostingVisitorAccess,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -458,6 +461,8 @@ const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editio
 const CHECKS_END_MS = 10_000;
 /** The longest a host is given to say where a target is served (#2640). */
 const ADDRESS_MS = 20_000;
+/** Who a host says a target is open to (#2815), as the editor is sent it: anything else is not known. */
+const visitorAccessOf = (v: unknown): HostingVisitorAccess => (v === 'public' || v === 'team' ? v : 'unknown');
 /** Whether two bindings name the same target at the same host, published the same way. */
 const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.connectionId === b.connectionId && a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
@@ -611,9 +616,13 @@ interface DeployRun {
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
-const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published as a full site, with its server code. Publish it as a full site, or change it to a static website in Site settings.';
+const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
 /** Why a static website is not published as a full site (#2522). */
 const HOSTING_WANTS_STATIC = 'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
+/** A server hook of the author's own in a staged copy of the project (#2798): under a name the generated hook never has. */
+const stagedServerHook = (dir: string): string | undefined => ownServerHook(dir, true);
+/** Why a static site with a server hook of the author's own is not published (#2798): the hook runs only on a server. */
+const hostingHookNeedsServer = (hook: string): string => `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
 /** What a website set one way and published the other is told. */
 const hostingModeMismatch = (asked: HostingPublishMode): string => (asked === 'full' ? HOSTING_WANTS_STATIC : HOSTING_WANTS_FULL);
 
@@ -6414,15 +6423,18 @@ export class Controller {
    * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
    * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
    * the dialog was shown in. Named whichever way the site is set to build, since the Publish dialog says why Static site
-   * is unavailable for a site set to run as a server too (#2525).
+   * is unavailable for a site set to run as a server too (#2525). With them, `hook`: the project's own server hook, when
+   * it has one (#2798), the other server code the Publish dialog picks a site with a server for. The generated hook every
+   * site has is not one.
    */
-  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }> {
+  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     const s = this.session;
     if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
     try {
       const found = await staticExportEndpoints(s.dir);
       if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-      return { ok: true, ...found };
+      const hook = s.ownServerHook();
+      return { ok: true, ...found, ...(hook ? { hook } : {}) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
@@ -9132,7 +9144,7 @@ export class Controller {
   async hostingBinding(mode?: unknown): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
     const s = this.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
-    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a full site.' };
+    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
     try {
       const binding = await readDeployBinding(s.dir, this.deployOwner(s), mode ?? (runsOnNode(s.state.site) ? 'full' : 'static'));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
@@ -9182,6 +9194,30 @@ export class Controller {
   }
 
   /**
+   * Who the live address of the open project's target is open to (#2815), for the way `mode` publishes, asked about
+   * the target `bindingId` the editor shows. A host that cannot say is `unknown`.
+   */
+  async hostingVisitorAccess(mode: unknown, bindingId: unknown): Promise<HostingVisitorAccessResult> {
+    if (!isHostingPublishMode(mode) || typeof bindingId !== 'string') return { ok: false, code: 'invalid', message: 'That is not a site this project publishes to.' };
+    const bound = await this.hostingBinding(mode);
+    if (!bound.ok) return bound;
+    const binding = bound.binding;
+    if (!binding || binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    // A web server folder is open to whoever the author's server lets in (#2659).
+    if (binding.server || !this.hostingProviders[binding.provider]?.visitorAccess) return { ok: true, access: 'unknown' };
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+    if ('ok' in access) return access;
+    if (!access.adapter.visitorAccess) return { ok: true, access: 'unknown' };
+    try {
+      // Read only: who can see it is changed at the host (the dialog links to where), never from here. The adapter's
+      // own time limit says it ran out rather than that it was called off.
+      return { ok: true, access: visitorAccessOf(await access.adapter.visitorAccess(access.token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId })) };
+    } catch (e) {
+      return this.hostingFailed(e, access.secrets);
+    }
+  }
+
+  /**
    * What `adapter` says `binding`'s target is served at, as a public address holding none of `secrets`, or null when it
    * has none. Throws when the host does not say, within ADDRESS_MS.
    */
@@ -9225,7 +9261,7 @@ export class Controller {
     // A web server folder is chosen with its server, folder and password (hostingSetWebServer, #2659).
     if (t?.provider === 'web-server') return { ok: false, code: 'invalid', message: 'Enter the web server’s address, folder and password to publish there.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
-      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the full site.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a full site only. Choose a target for the static site.` };
+      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the site with a server.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a site with a server only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
     let connectionId: string | undefined;
@@ -9740,7 +9776,7 @@ export class Controller {
     const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
-    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a full site.');
+    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
     const mode = r.mode;
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
@@ -9778,6 +9814,12 @@ export class Controller {
       if (blocked) return fail(s.readOnly ? 'read-only' : 'failed', blocked.message);
       // The way the author chose is Site settings › Deployment's: a website set to run as a server goes out as a full site.
       if ((runsOnNode(s.state.site) ? 'full' : 'static') !== mode) return fail('unsupported-target', hostingModeMismatch(mode));
+      // A server hook of the author's own that came after the editor last looked (#2798): a static site would go out
+      // without it running, so it goes nowhere until Publish to web has followed the pick and said so.
+      if (mode === 'static') {
+        const hook = s.ownServerHook();
+        if (hook && publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return fail('unsupported-target', hostingHookNeedsServer(hook));
+      }
       const owner = this.deployOwner(s);
       let binding: HostingBinding | null;
       try {
@@ -9785,7 +9827,7 @@ export class Controller {
       } catch (e) {
         return fail('failed', (e as Error).message);
       }
-      if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
+      if (!binding) return fail('not-bound', mode === 'full' ? 'Choose where this project publishes with a server first.' : 'Choose the site this project publishes its static site to first.');
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
       // Password protected (#2618): nothing is built or sent but to Cloudflare, which checks the password built into the
       // website (#2619), or to a host whose own protection the author confirmed is on (#2620).
@@ -9794,7 +9836,7 @@ export class Controller {
       const locked = passwordStop(s.state.site);
       if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
-      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
+      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'site with a server' : 'static site'}. Choose a site for the ${mode === 'full' ? 'site with a server' : 'static site'}, then publish again.`);
       run.provider = binding.provider;
       // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
       try {
@@ -9813,10 +9855,10 @@ export class Controller {
       const access = web ? { adapter: web as HostingProviderAdapter, token: '', connectionId: binding.connectionId, secrets: web.secrets } : await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
       if ('ok' in access) return { ...access, warnings: [] };
       // The app builds a full site only once it has a builder for one (#2523, #2524).
-      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a full site is not available yet. Publish it as a static site, or export it to deploy by hand.');
+      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
       // The host, and the app, can take this way of publishing to this kind of target: else nothing is built.
       if (!hostingCan(this.hostingCapabilities(binding.provider), binding.kind, mode))
-        return fail('unsupported-target', mode === 'full' ? `This host cannot take a full site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
+        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
       if (web) secretValues.push(...web.secrets);
@@ -9873,7 +9915,10 @@ export class Controller {
         // Password protected otherwise (#2619): built with the host's password check, which must go live with it, and is
         // checked where it runs, as a full site is, for the lock page.
         const locked = passwordProtected(live.site) && !behindHost;
-        const checkAtHost = !!built || locked || !!behindHost;
+        // A static site on Netlify has its page asked for as a visitor would (#2815): a team's default Project visibility
+        // can make it private to the team, and visitors then get Netlify's sign-in page.
+        const visitorCheck = !built && !locked && !behindHost && bound.provider === 'netlify';
+        const checkAtHost = !!built || locked || !!behindHost || visitorCheck;
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -9916,7 +9961,8 @@ export class Controller {
               const receipt = now && sameTarget(now) ? now.receipt : null;
               // Nor while a publish of its own whose outcome was unknown may yet go live there (#2656): the website is sent.
               // One with no digest (recorded by Check what's live) says nothing of what it was built from.
-              // Nor one checked behind the host's password: that check says nothing of how an open website answers.
+              // Nor one checked behind the host's password: that check says nothing of how an open website answers. A static
+              // site's is, whatever its visitors got: they are asked again without sending it again (#2815).
               const last = receipt?.digest && !receipt.hostProtected && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
               if (!last) return null;
               compared.receipt = last.receipt;
@@ -10002,16 +10048,53 @@ export class Controller {
         // Built the same as what the host serves: nothing was sent, and the last publish's receipt still says what is live.
         // (Only ever found against the receipt compared with, which is kept in `compared`.)
         if ('upToDate' in d) {
-          const kept = compared.receipt!;
+          let kept = compared.receipt!;
+          // What visitors get is asked again (#2815), at the address they use now: the site may have been made private at
+          // the host since, with nothing of the website changed. Asked before the publish settles, so Cancel publish still
+          // calls it off; one called off or closed is not known, and the receipt stays as it was.
+          // Nothing was sent, whatever the check says: marked so first, so a check cut short by a crash leaves no upload
+          // that never happened waiting to be heard of.
+          await (notSent as (() => Promise<void>) | null)?.();
+          notSent = null;
+          let smoke: HostingSmoke | null = null;
+          if (visitorCheck) {
+            say('smoke');
+            const stop = AbortSignal.any([run.closed.signal, signal]);
+            const address = await this.readHostAddress(access.adapter, uploadedWith, bound, secretValues, stop).catch((e: unknown) => {
+              const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
+              return own && !holdsSecretValue(own, secretValues) ? own : null;
+            });
+            const url = address ?? kept.url;
+            const asked = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url, live, endpoints: [], pageOnly: true, signal: stop }), (r) => ({ status: r?.status ?? 'failed' }))();
+            if (asked.status !== 'interrupted') {
+              smoke = asked;
+              kept = { ...kept, url };
+            } else if (signal.aborted) {
+              // Called off while visitors were asked: nothing was sent, and what they get is not known, so nothing is
+              // said to be up to date.
+              outcome.result = fail('cancelled', HOSTING_CANCELLED);
+              return { ok: false, message: '', warnings: [] };
+            }
+            say('finalize');
+          }
           // Settled: nothing is left to call off.
           run.finalizing = true;
-          // Nothing was sent, so the target holds what it did; and that is what this build is, as the record of that
-          // delivery now says. One with no record of it lists no version of its own: it delivered nothing.
-          await (notSent as (() => Promise<void>) | null)?.();
+          // The target holds what it did; and that is what this build is, as the record of that delivery now says. One
+          // with no record of it lists no version of its own: it delivered nothing.
           if (compared.recorded) await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: kept.url, delivery: kept.deployId, publishedAt: kept.publishedAt }, sent, warn);
           await this.refreshPublishing(s);
           const shown = clean(notes);
-          outcome.result = { ok: true, upToDate: true, receipt: kept, receiptSaved: true, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
+          // The receipt keeps what visitors got, whatever it was: one turned away is said, with Publish anyway still
+          // offered, as the website is up to date there.
+          let receiptSaved = true;
+          if (smoke) {
+            kept = { ...kept, smoke };
+            receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, kept);
+          }
+          outcome.result =
+            smoke?.status === 'failed'
+              ? { ok: false, code: 'smoke-failed', upToDate: true, message: smokeMessage(smoke, false, false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+              : { ok: true, upToDate: true, receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
           return { ok: true, message: '', warnings: [] };
         }
         this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
@@ -10053,7 +10136,7 @@ export class Controller {
         let receipt = confirmed;
         if (checkAtHost) {
           const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
@@ -10068,7 +10151,7 @@ export class Controller {
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost, HOSTING_PROVIDER_LABELS[bound.provider]), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state), ...(web?.backup ? { backup: web.backup } : {}) };
         return { ok: true, message: '', warnings: [] };
       };
@@ -10297,9 +10380,9 @@ export class Controller {
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.' };
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose where this project publishes with a server first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a full site only: this project publishes a static site there.' };
+    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a site with a server only: this project publishes a static site there.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
@@ -10940,6 +11023,14 @@ export class Controller {
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
+    // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
+    // since the request was checked, stops it, as it would never run. Staging writes the generated hook into the copy
+    // for itself, so only a hook under another name counts there; one of the author's at the generated hook's own path
+    // is found in the project when the request is checked.
+    if (opts.deploy?.mode === 'static') {
+      const hook = stagedServerHook(project);
+      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
+    }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
     if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
@@ -11015,7 +11106,7 @@ export class Controller {
     // its server code.
     const host = opts.deploy?.mode === 'full' ? opts.deploy.provider : null;
     const serverBuilder = opts.deploy?.server;
-    if (host && !serverBuilder) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
+    if (host && !serverBuilder) return { ok: false, message: 'Publishing a site with a server is not available yet.', warnings: [] };
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
