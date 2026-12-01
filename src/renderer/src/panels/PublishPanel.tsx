@@ -874,7 +874,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="export-note-body">
             {outcome.kind === 'live' && outcome.upToDate ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={`The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                <LiveReceipt receipt={outcome.receipt} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                {outcome.unverified && (
+                  <span className="export-note-line warn" data-testid="publish-unverified">
+                    <TriangleAlert aria-hidden />
+                    {outcome.unverified}
+                  </span>
+                )}
                 <span className="export-note-line publish-up-to-date" data-testid="publish-up-to-date">
                   <span>
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.

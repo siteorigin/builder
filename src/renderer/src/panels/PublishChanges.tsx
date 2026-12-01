@@ -159,7 +159,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
         )}
         {live && (
           <div role="status" className="publish-popover-outcome">
-            <LiveReceipt receipt={live.receipt} title={live.upToDate ? `The live site on ${live.host} is already up to date.` : liveTitle(live)} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
+            <LiveReceipt receipt={live.receipt} title={live.upToDate && !live.unverified ? `The live site on ${live.host} is already up to date.` : liveTitle(live)} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
             {/* Nothing sent (#2651): Publish anyway is in the dialog, behind Open details. */}
             {live.upToDate && (
               <span className="export-note-line" data-testid="publish-up-to-date">

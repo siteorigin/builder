@@ -867,6 +867,8 @@ export type HostingPublishResult =
        */
       ok: false;
       code: 'smoke-failed';
+      /** Nothing was sent: the website builds the same as what the host serves, and its visitors were asked again (#2815). */
+      upToDate?: true;
       message: string;
       receipt: HostingReceipt;
       receiptSaved: boolean;

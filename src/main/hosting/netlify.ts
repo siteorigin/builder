@@ -634,8 +634,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     async openToVisitors(token, target, signal) {
       if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
       try {
-        // The same field a site is made with (createSite): asking again sets it again, so a lost answer is asked again.
-        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal, { method: 'PATCH', json: { sso_login: false } }));
+        // The same field a site is made with (createSite), sent once: the project's claim is held while it is (controller.ts),
+        // and asking again is the author's to do.
+        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal, { method: 'PATCH', json: { sso_login: false }, attempts: 1 }));
       } catch (e) {
         // Refused for this token alone (a team member who may not change it, or a plan that keeps it): the dashboard can.
         if (e instanceof NetlifyHttpError && (e.status === 403 || e.status === 422)) throw new HostingError('failed', MESSAGES.notOpened);

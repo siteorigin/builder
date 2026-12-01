@@ -90,19 +90,26 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   // Where the caret goes once what was typed is made an address: after what it followed, as that is made one.
   const nameField = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
+  // After every render, not only a changed name: a sign typed where a hyphen already is leaves the name as it was.
   useLayoutEffect(() => {
     const at = caret.current;
     caret.current = null;
     if (at !== null && nameField.current && document.activeElement === nameField.current) nameField.current.setSelectionRange(at, at);
-  }, [typed]);
-  const typeName = (e: ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    setCreateProblem('');
-    if (composing.current) return setName(raw);
+  });
+  const [, rendered] = useState(0);
+  /** What `field` holds made an address, with the caret after what it followed. */
+  const nameFrom = (field: HTMLInputElement) => {
+    const raw = field.value;
     const next = netlifySiteNameTyped(raw);
-    const before = e.target.selectionStart;
+    const before = field.selectionStart;
     caret.current = before === null ? null : Math.min(netlifySiteNameTyped(raw.slice(0, before)).length, next.length);
     setName(next);
+    rendered((n) => n + 1);
+  };
+  const typeName = (e: ChangeEvent<HTMLInputElement>) => {
+    setCreateProblem('');
+    if (composing.current) return setName(e.target.value);
+    nameFrom(e.target);
   };
   const [createProblem, setCreateProblem] = useState('');
   const [useProblem, setUseProblem] = useState('');
@@ -548,7 +555,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                       onCompositionStart={() => void (composing.current = true)}
                       onCompositionEnd={(e) => {
                         composing.current = false;
-                        setName(netlifySiteNameTyped(e.currentTarget.value));
+                        nameFrom(e.currentTarget);
                       }}
                     />
                     <span className="host-panel-suffix" aria-hidden>

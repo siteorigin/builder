@@ -25,15 +25,18 @@ export function PublishVisitorAccess({ binding, disabled, published }: { binding
     return () => void (mounted.current = false);
   }, []);
   const said = useRef<HTMLParagraphElement>(null);
+  // Each Make it public asked: a read begun before one is older than its answer, and is dropped.
+  const changes = useRef(0);
   const { id, mode, server } = binding;
 
   useEffect(() => {
     if (server) return;
     let current = true;
+    const asked = changes.current;
     Promise.resolve()
       .then(() => api.project.hostingVisitorAccess(mode, id))
       .then((r) => {
-        if (current && r?.ok === true) setAccess(r.access);
+        if (current && asked === changes.current && r?.ok === true) setAccess(r.access);
       })
       .catch(() => undefined);
     return () => void (current = false);
@@ -45,7 +48,8 @@ export function PublishVisitorAccess({ binding, disabled, published }: { binding
   }, [opened]);
 
   const host = HOSTING_PROVIDER_LABELS[binding.provider];
-  if (protectedSite) return null;
+  // Password protected now, or the version live there published so: the host's sign-in may be what keeps visitors out.
+  if (protectedSite || binding.receipt?.hostProtected) return null;
   if (opened && access === 'public')
     return (
       <p className="publish-host-unverified publish-visitor-access" data-testid="publish-visitor-opened" role="status" tabIndex={-1} ref={said}>
@@ -57,6 +61,7 @@ export function PublishVisitorAccess({ binding, disabled, published }: { binding
   if (access !== 'team') return null;
   const open = async () => {
     if (disabled || readOnly || opening) return;
+    changes.current++;
     setOpening(true);
     setProblem('');
     try {

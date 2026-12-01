@@ -4093,6 +4093,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await newSite().evaluate((el) => (el as unknown as { selectionStart: number | null }).selectionStart)).toBe(2);
     await newSite().pressSequentially('m');
     expect(await newSite().inputValue()).toBe('m-mmvillas');
+    // A sign typed where a hyphen already is leaves the name as it was, and the caret where it was.
+    await newSite().fill('a-bcd');
+    await newSite().evaluate((el) => (el as unknown as { setSelectionRange: (a: number, b: number) => void }).setSelectionRange(2, 2));
+    await newSite().press('&');
+    expect(await newSite().inputValue()).toBe('a-bcd');
+    await newSite().pressSequentially('x');
+    expect(await newSite().inputValue()).toBe('a-xbcd');
     await newSite().fill('m-m-villas-');
     await netlify().getByRole('button', { name: 'Create and use' }).click();
     // Made with the address, without the hyphen it was left ending in.
@@ -4141,6 +4148,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: 'The new version went to Netlify, but visitors can’t see it.', receipt: { url: 'https://test-studio.netlify.app/', revision: 2, publishedAt: '2026-12-01T10:00:00.000Z', deployId: 'dep-9', digest: '${'a'.repeat(64)}', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-visitor-access').count()).toBe(1);
     expect(await visitorCalls()).toHaveLength(2);
+  });
+
+  it('says a website up to date whose visitors are turned away, still offering Publish anyway (#2815)', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', upToDate: true, message: 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.', receipt: { url: 'https://test-studio.netlify.app/', revision: 2, publishedAt: '2026-12-01T10:00:00.000Z', deployId: 'dep-9', digest: '${'a'.repeat(64)}', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
+    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await outcome.innerText()).not.toContain('already up to date');
+    expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
+    expect(await outcome.getByTestId('publish-anyway').count()).toBe(1);
+  });
+
+  it('says nothing of the team’s sign-in where the version live there was published Password protected (#2815)', async () => {
+    await open({ setup: "window.__visitorAccess = 'team'; window.__binding = { ...window.__binding, receipt: { url: 'https://test-studio.netlify.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dep-1', kind: 'site', mode: 'static', hostProtected: true, smoke: { status: 'passed', checks: [] } } };" });
+    await expect.poll(() => visitorCalls()).toHaveLength(1);
+    expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
   });
 
   it('says nothing of the team’s sign-in for a Password protected website (#2815)', async () => {

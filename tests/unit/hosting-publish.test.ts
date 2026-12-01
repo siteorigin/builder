@@ -2146,7 +2146,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     // The same website again: nothing is sent, and visitors are asked again, still turned away.
     const sent = at.host.deploys.length;
     const still = await publish(at.c, 's2');
-    expect(still).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed' } } });
+    expect(still).toMatchObject({ ok: false, code: 'smoke-failed', upToDate: true, receiptSaved: true, receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed' } } });
     expect(at.host.deploys.length).toBe(sent);
     // Made public at Netlify: asked again, without sending it again, it is up to date and checked.
     at.c.hostingSmoke = { fetch: fakeLiveSite().fetch, budgetMs: 0, backoffMs: [0] };
@@ -2165,7 +2165,9 @@ describe('publishing a full site (#2522, #2524)', () => {
     c.hostingSmoke = { fetch: fakeLiveSite(() => new Response('', { status: 401 })).fetch, budgetMs: 0, backoffMs: [0] };
     const sent = host.deploys.length;
     const again = await publish(c, 's2');
-    expect(again).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: first.receipt.deployId, smoke: { status: 'failed' } } });
+    expect(again).toMatchObject({ ok: false, code: 'smoke-failed', upToDate: true, receipt: { deployId: first.receipt.deployId, smoke: { status: 'failed' } } });
+    // Kept, so the dialog says it again once the result is gone.
+    expect(((await c.hostingBinding()) as { binding: { receipt: { smoke: { status: string } } } }).binding.receipt.smoke.status).toBe('failed');
     if (again.ok || !('message' in again)) throw new Error('not checked');
     expect(again.message).toMatch(/private to your Netlify team/);
     expect(host.deploys.length).toBe(sent);
