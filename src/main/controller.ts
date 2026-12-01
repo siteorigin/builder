@@ -50,7 +50,8 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answersUnavailable, holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -7649,7 +7650,7 @@ export class Controller {
    * Opens one page of a served website build as a visitor's browser does, to see that it still shows its content once
    * started; set by the app (main/page-check-window). Without it, exports open no page.
    */
-  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number) => Promise<PageCheck>) | null = null;
+  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number, status?: number) => Promise<PageCheck>) | null = null;
   /** The website exports opening their pages, called off when their project closes. */
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
@@ -9015,6 +9016,8 @@ export class Controller {
       const outcome: { result?: HostingPublishResult } = {};
       let notSent: (() => Promise<void>) | null = null;
       const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent }) => {
+        // A full site in Maintenance whose host answers it with HTTP 503 (#2617), as its build was set up to.
+        const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, bound.provider);
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -9088,7 +9091,7 @@ export class Controller {
         let receipt = confirmed;
         if (built) {
           const endpoints = await listEndpoints(built.within).catch(() => []);
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
@@ -9104,7 +9107,7 @@ export class Controller {
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
@@ -9683,6 +9686,18 @@ export class Controller {
     // Called off, the build is not explained as a failure, nor used if it finished just as the word came.
     if ((off = calledOff())) return off;
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
+    // Maintenance (#2617): where code runs in front of the site's files (a Node.js server, a Cloudflare Worker), every
+    // address answers HTTP 503 with the holding page, set up in the build before anything in it is listed or checked.
+    const unavailable = holding && answersUnavailable(live.site, host ?? (node ? 'node' : 'static'));
+    if (unavailable) {
+      try {
+        if (host === 'cloudflare') await answerMaintenanceOnWorker(join(project, '.svelte-kit', 'cloudflare', 'worker'), join(project, '.svelte-kit', 'cloudflare', 'client'), basePath(state), await builtAppDir(project));
+        else await answerMaintenanceOnNode(join(project, 'build'), basePath(state));
+      } catch (e) {
+        if (e instanceof MaintenanceBuildError) return { ok: false, message: e.message, warnings: [] };
+        throw e;
+      }
+    }
     job?.stage({ phase: 'verify' });
     // A host's build (#2524) is found where its adapter wrote it (hosting/server-build.ts): its served files together
     // in one folder, the site's sub-path inside it, beside its server code and the host's configuration. Every file
@@ -9916,7 +9931,7 @@ export class Controller {
     // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
     // checked there once it went live (hosting/smoke.ts).
     if (!opts.review && !hostBuild) {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
@@ -10011,10 +10026,11 @@ export class Controller {
    * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
    * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob, unavailable = false): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
-    if (!check || !pages.length || this.session !== s || parent?.signal.aborted) return {};
+    // A Node.js server in Maintenance (#2617) is asked how it answers even when no page can be opened in a browser.
+    if ((!check && !unavailable) || !pages.length || this.session !== s || parent?.signal.aborted) return {};
     const job = new AbortController();
     this.pageChecks.add(job);
     // The export called off (#1891) ends the checks as its project closing does.
@@ -10040,6 +10056,11 @@ export class Controller {
       const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal) : null;
       if (gone()) return {};
       if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a ${unredirected.temporary ? 'temporary' : 'permanent'} redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
+      // In Maintenance (#2617), its home page and an address the site does not have answer HTTP 503 with the holding page.
+      const unanswered = unavailable ? await unansweredMaintenance(new URL(served.url).origin + basePath(live), job.signal) : null;
+      if (gone()) return {};
+      if (unanswered) return { stop: { message: `Maintenance is on, but the website’s Node.js server answers ${unanswered.path} with ${unanswered.answer} instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
+      if (!check) return {};
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
@@ -10047,6 +10068,7 @@ export class Controller {
         measuring: this.pageChecksMs * MEASURE_SHARE,
         stopOnError: true,
         outOfTime: 'the export ran out of time to open it',
+        ...(unavailable ? { status: 503 } : {}),
         onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
       });
       if (gone()) return {};
@@ -10075,7 +10097,7 @@ export class Controller {
     check: NonNullable<Controller['pageCheck']>,
     rest: AbortController,
     gone: () => boolean,
-    opts: { measuring: number; stopOnError: boolean; outOfTime: string; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+    opts: { measuring: number; stopOnError: boolean; outOfTime: string; status?: number; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
   ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
     let timeUp = false;
     let failed = false;
@@ -10099,7 +10121,7 @@ export class Controller {
             rest.signal.addEventListener('abort', onEnd, { once: true });
           });
           const r = await Promise.race([
-            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
+            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {

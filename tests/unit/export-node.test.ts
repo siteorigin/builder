@@ -11,7 +11,9 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
+import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
+
+const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false as boolean | 'bypass', oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -95,9 +97,15 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       if (unprerendered.has(dirname(f))) continue;
       const html = dirname(f).endsWith('.html') ? join(pages, dirname(f)) : join(pages, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
-      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p></main></body></html>`);
+      // A holding page (#2616) is built as one, loading SvelteKit's stylesheet from the root.
+      const holding = readFileSync(join(dir, 'src/routes', f), 'utf8').includes('so-holding') || filesIn(join(dir, 'src/routes')).some((r) => r.endsWith('+page.svelte') && dirname(f).endsWith('.html') && readFileSync(join(dir, 'src/routes', r), 'utf8').includes('so-holding'));
+      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8">${holding ? `<link rel="stylesheet" href="${paths.base}/_app/immutable/assets/0.abc.css">` : ''}</head><body><main id="main">${holding ? '<section class="so-holding">' : ''}<p>Built ${f}</p></main></body></html>`);
     }
-    if (node) {
+    if (node && env.handoff) {
+      mkdirSync(join(assets, '_app', 'immutable', 'assets'), { recursive: true });
+      writeFileSync(join(assets, '_app', 'immutable', 'assets', '0.abc.css'), 'main{color:red}');
+      writeAdapterNodeBuild(out, paths.base, { bypass: env.handoff === 'bypass' });
+    } else if (node) {
       mkdirSync(join(out, 'server'), { recursive: true });
       writeFileSync(join(out, 'server', 'index.js'), 'export const server = {};\n');
       writeFileSync(join(out, 'index.js'), `export * from './handler.js';\n`);
@@ -140,6 +148,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.served = [];
   env.unstartable = false;
+  env.handoff = false;
   env.oldAddress = 'redirected';
 });
 afterEach(async () => {
@@ -150,11 +159,12 @@ afterEach(async () => {
 });
 
 /** A business site, built as `target`, open in a controller whose page checks fetch each page and the endpoint. */
-async function site(target: 'static' | 'node', opts: { base?: string; endpoint?: boolean; vercel?: boolean; draft?: boolean; lock?: string; manifest?: string } = {}) {
+async function site(target: 'static' | 'node', opts: { base?: string; endpoint?: boolean; vercel?: boolean; draft?: boolean; lock?: string; manifest?: string; visibility?: 'coming-soon' | 'maintenance' } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Harbour Lane', false);
   if (opts.base) state.site.baseUrl = `https://harbour.example${opts.base}`;
   state = applyOperations(state, [{ type: 'site.update', deployTarget: target, ...(opts.vercel ? { redirectHost: 'vercel' as const } : {}) }, ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])]).state;
+  if (opts.visibility) state = applyOperations(state, [{ type: 'site.update', visibility: opts.visibility }]).state;
   if (opts.draft) state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' }, { type: 'page.update', pageId: 'pg_staff001', draft: true }]).state;
   await (await ProjectSession.create(dir, state)).close();
   if (opts.manifest) writeFileSync(join(dir, 'package.json'), opts.manifest);
@@ -174,11 +184,12 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
   const asked: string[] = [];
   const answers: unknown[] = [];
-  c.pageCheck = async (url): Promise<PageCheck> => {
+  c.pageCheck = async (url, _signal, _until, status): Promise<PageCheck> => {
     asked.push(url);
     const at = new URL(url);
     answers.push(await (await fetch(`${at.origin}${opts.base ?? ''}/api/hello?name=check`)).json().catch(() => null));
-    return (await fetch(url)).ok ? { status: 'working' } : { status: 'error-page', heading: 'Error 404', cause: 'Not found', logged: [] };
+    const res = await fetch(url);
+    return (status === undefined ? res.ok : res.status === status) ? { status: 'working' } : { status: 'error-page', heading: `Error ${res.status}`, cause: 'Not found', logged: [] };
   };
   return { c, dir, asked, answers };
 }
@@ -238,6 +249,61 @@ describe('a website built as a Node.js server', () => {
     expect(r.message).toContain('_app/immutable/assets/pkg.abc.jpg');
     expect(r.message).toContain('Node.js server');
     expect(existsSync(dest)).toBe(false);
+  });
+});
+
+describe('a Node.js server in Maintenance (#2617)', () => {
+  it('answers every address with HTTP 503 and the holding page, as checked before it is delivered', async () => {
+    env.handoff = true;
+    const { c, asked } = await site('node', { base: '/harbour', endpoint: true, visibility: 'maintenance' });
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('as a Node.js server') });
+    // The holding page alone was opened, expecting the 503 it answers with.
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(['/harbour/']);
+    expect(readFileSync(join(dest, 'adapter-node.js'), 'utf8')).toContain('Maintenance is on');
+    expect(existsSync(join(dest, 'adapter-node-site.js'))).toBe(true);
+    // Started where it is delivered, it answers the home page, an endpoint and a missing address alike.
+    const { serveBuilt } = await import('../../src/runtime/serve-built');
+    const { url, server } = await serveBuilt(dest);
+    try {
+      for (const path of ['/harbour/', '/harbour/api/hello', '/harbour/nowhere/']) {
+        const res = await fetch(url + path);
+        expect([path, res.status, res.headers.get('retry-after')]).toEqual([path, 503, '3600']);
+        expect(await res.text()).toContain('class="so-holding"');
+      }
+      expect((await fetch(`${url}/harbour/_app/immutable/assets/0.abc.css`)).status).toBe(200);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
+    const { c } = await site('node', { base: '/harbour', visibility: 'maintenance' });
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('stops, delivering nothing, when its server still answers the holding page with 200, even with no browser to open it', async () => {
+    env.handoff = 'bypass';
+    const { c } = await site('node', { base: '/harbour', visibility: 'maintenance' });
+    c.pageCheck = null;
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: false, message: 'Maintenance is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.' });
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('leaves Coming soon answering as it is built', async () => {
+    env.handoff = true;
+    const { c, asked } = await site('node', { base: '/harbour', visibility: 'coming-soon' });
+    const dest = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(['/harbour/']);
+    expect(existsSync(join(dest, 'adapter-node-site.js'))).toBe(false);
   });
 });
 

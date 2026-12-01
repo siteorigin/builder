@@ -38,6 +38,11 @@ export interface PageCheckOptions {
    * checks of later pages need.
    */
   measureUntil?: number;
+  /**
+   * The status the page answers with: any success (2xx) unless set. A site in Maintenance (#2617) answers 503 at every
+   * address, with its holding page.
+   */
+  status?: number;
 }
 
 const CHECK_MS = 8000;
@@ -215,7 +220,7 @@ export async function checkBuiltPage(page: CdpPage, url: string, opts: PageCheck
     await until(() => documentLoaded || !!documentFailed);
     if (documentFailed) throw new Unchecked(`The page could not be opened (${documentFailed}).`);
     const doc = document as { requestId: string; status: number; url: string } | null;
-    if (!doc || doc.status < 200 || doc.status >= 300) throw new Unchecked(`The website’s preview answered ${doc ? doc.status : 'nothing'} for this page.`);
+    if (!doc || (opts.status === undefined ? doc.status < 200 || doc.status >= 300 : doc.status !== opts.status)) throw new Unchecked(`The website’s preview answered ${doc ? doc.status : 'nothing'} for this page.`);
     if (doc.url !== url) throw new Unchecked('The page led to another address.');
     const body = (await race(page.send('Network.getResponseBody', { requestId: doc.requestId }))) as { body: string; base64Encoded: boolean };
     const html = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
