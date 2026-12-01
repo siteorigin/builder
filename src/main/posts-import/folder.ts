@@ -18,7 +18,7 @@ import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml } from '@shared/markdown-html';
 import { isFileAddress, normalizeFileAddress, normalizeRoute, validateSegment } from '@shared/routes';
 import { readMdx } from './mdx';
-import { readFrontmatter, type FrontValue } from './markdown';
+import { readFrontmatter, type FrontValue, type Frontmatter } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, type ParsedSource, type SourcePost, type SourceTerm } from './source';
@@ -278,6 +278,35 @@ const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'
 const UPDATED_KEYS = ['updateddate', 'lastmod', 'last_modified_at', 'updated', 'modified'] as const;
 const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published'] as const;
 
+/** Every frontmatter setting a post is read from, under each name a generator gives it. Any other is left out, and said to be. */
+const READ_KEYS = new Set<string>([
+  ...['title', 'slug', 'draft', 'description', 'excerpt', 'summary', 'author', 'alt', 'noindex'],
+  ...['canonical_url', 'canonicalurl', 'canonical', 'categories', 'category', 'tags', 'tag', 'keywords'],
+  ...DATE_KEYS,
+  ...UPDATED_KEYS,
+  ...PUBLISH_KEYS,
+  ...ADDRESS_KEYS,
+  ...REDIRECT_KEYS,
+  ...PICTURE_KEYS,
+  ...PICTURE_KEYS.map((k) => `${k}_alt`)
+]);
+/** The most settings left out that one post's note names; the rest are counted. */
+const NAMED_SETTINGS = 10;
+
+/**
+ * The note naming the frontmatter settings a post has no place for (`custom_owner`, a Hugo `[params]` table), so an
+ * archive's own settings are never lost without a word. One that could not be read is said so already, and not again.
+ */
+function leftOutSettings(fm: Frontmatter): string | undefined {
+  const read = Object.keys(fm.data).filter((k) => !fm.unreadable.includes(k));
+  const names = [...new Set([...read, ...(fm.skipped ?? [])])].filter((k) => !READ_KEYS.has(k));
+  if (!names.length) return undefined;
+  const shown = names.slice(0, NAMED_SETTINGS).map((k) => `“${k.length > 60 ? `${k.slice(0, 60)}…` : k}”`);
+  const more = names.length - shown.length;
+  const one = names.length === 1;
+  return `Left out its frontmatter ${one ? 'setting' : 'settings'} ${shown.join(', ')}${more ? `, and ${more} more` : ''}: a post has no place to keep ${one ? 'it' : 'them'}.`;
+}
+
 /**
  * Why a post whose settings give a date has none: the first date setting that is not a day of the calendar, quoted, or
  * one that could not be read. `published: true` (Jekyll) is a draft setting, not a date.
@@ -388,6 +417,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
+    const left = leftOutSettings(fm);
+    if (left) notes.push(left);
     // A ref's post, by its path from the post, or else by its name alone (a section's `_index.md` is no post). Only
     // the address a ref becomes is read this way: a link written as an address is read by its path alone.
     const ref = (path: string): string | null => {
