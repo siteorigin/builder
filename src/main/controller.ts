@@ -89,6 +89,8 @@ import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
 import {
+  ownDeployIds,
+  receiptDeployIds,
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
@@ -8992,7 +8994,7 @@ export class Controller {
   /** Everything a binding names that is kept or shown, for a search for the user's tokens in it. */
   private static bindingText(b: HostingBinding): string {
     const smoke = b.receipt?.smoke?.checks.flatMap((c) => [c.path ?? '', c.answer ?? '']) ?? [];
-    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : [])].join('\n');
+    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', b.receipt?.envDeployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : [])].join('\n');
   }
 
   /** A target's key among those made from this app. */
@@ -9261,7 +9263,7 @@ export class Controller {
         // replace as it chose it, or what the site was made with from this app.
         const here = [both.static, both.full].filter((b): b is HostingBinding => !!b && b.provider === t.provider && b.accountId === t.accountId && b.kind === t.kind && b.siteId === t.siteId);
         const made = this.hostingMade.get(Controller.targetKey({ provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId! }));
-        const own = !live || here.some((b) => live.deployId === b.receipt?.deployId || (!b.receipt && live.deployId === b.replaces)) || (made?.projectId === owner.projectId && made.deployId === live.deployId);
+        const own = !live || here.some((b) => ownDeployIds(b).includes(live.deployId)) || (made?.projectId === owner.projectId && made.deployId === live.deployId);
         if (!own && o.replaceLive !== live.deployId) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
         replaces = live?.deployId ?? null;
       }
@@ -9283,7 +9285,7 @@ export class Controller {
         // Changed meanwhile from the target it was chosen again as, so never looked at: chosen again, it is asked about.
         if (!same && !looked) return void (busy = true);
         // A receipt edited by hand to name a token is not kept, nor sent.
-        const receipt = same?.receipt && holdsSecretValue(`${same.receipt.url}\n${same.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
+        const receipt = same?.receipt && holdsSecretValue(`${same.receipt.url}\n${same.receipt.deployId}\n${same.receipt.envDeployId ?? ''}`, tokens) ? null : (old?.receipt ?? null);
         next = same
           ? { ...withoutAccountName(same), siteName: t.siteName!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : same.accountName && !holdsSecretValue(same.accountName, tokens) ? { accountName: same.accountName } : {}), receipt, replaces: same.replaces !== null && holdsSecretValue(same.replaces, tokens) ? null : same.replaces }
           : { id: `hb_${randomBytes(12).toString('hex')}`, connectionId: connectionId!, provider: t.provider!, accountId: t.accountId!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null, replaces };
@@ -9829,8 +9831,8 @@ export class Controller {
       // What the author agreed to replace as they chose the target counts only until this project first publishes there.
       // The same site chosen for the other way of publishing (#2530) serves this project's own when that way last published.
       const other = await readDeployBinding(s.dir, owner, mode === 'full' ? 'static' : 'full').catch(() => null);
-      const otherHere = other && sameHostingTarget({ ...other, mode: bound.mode, connectionId: bound.connectionId }, bound) ? other.receipt?.deployId : undefined;
-      const expected = new Set([bound.receipt ? bound.receipt.deployId : bound.replaces, otherHere, r.replaceLive as string | undefined, unknownHere?.deployId].filter((v): v is string => typeof v === 'string'));
+      const otherHere = other && sameHostingTarget({ ...other, mode: bound.mode, connectionId: bound.connectionId }, bound) ? receiptDeployIds(other.receipt) : [];
+      const expected = new Set([...ownDeployIds(bound), ...otherHere, r.replaceLive as string | undefined, unknownHere?.deployId].filter((v): v is string => typeof v === 'string'));
       const target: EnvTarget = { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId };
       /**
        * `observed`: the deployment the target served when it was last looked at. `stop`: what else it served just before
@@ -10202,7 +10204,7 @@ export class Controller {
     if (!binding) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     // The same site chosen for the other way serves this project's own when that way last published there.
     const other = all[binding.mode === 'full' ? 'static' : 'full'];
-    const otherHere = other && sameHostingTarget({ ...other, mode: binding.mode, connectionId: binding.connectionId }, binding) ? other.receipt?.deployId : undefined;
+    const otherHere = other && sameHostingTarget({ ...other, mode: binding.mode, connectionId: binding.connectionId }, binding) ? receiptDeployIds(other.receipt) : [];
     // A web server keeps no deployments to look at: its upload picks up from its record in the folder (#2659).
     if (binding.server) return { ok: false, code: 'unavailable', message: 'A web server keeps no record of deployments to check. Publish again: the upload picks up where it stopped.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
@@ -10256,7 +10258,7 @@ export class Controller {
         : `The publish went live on ${label} after all. It is recorded as the last publish, so there is no need to publish again.`;
       return { ok: true, status: 'recorded', message: [recorded, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null } };
     }
-    if (live.deployId === bound.receipt?.deployId || live.deployId === bound.replaces || live.deployId === otherHere || (unknown && live.deployId === unknown.before))
+    if (ownDeployIds(bound).includes(live.deployId) || otherHere.includes(live.deployId) || (unknown && live.deployId === unknown.before))
       return {
         ok: true,
         status: 'unchanged',
@@ -10409,19 +10411,37 @@ export class Controller {
         // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still
         // this app's: the same project and target, and no publish begun.
         let refused = null as HostingFailure | null;
+        const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
+          !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
+        // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
+        let owned: string[] = [];
         const fenced = await this.writeFence(at.s)(async () => {
           if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then set the variable.' });
           const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
-          if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || now.provider !== at.binding.provider || now.accountId !== at.binding.accountId || now.kind !== at.binding.kind || now.siteId !== at.binding.siteId || now.mode !== at.binding.mode)
-            refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+          if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+          else owned = ownDeployIds(now);
         }).catch(() => false);
         if (refused) return refused;
         if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+        let said: unknown;
         try {
-          await at.adapter.setEnv!(at.token, at.target, name, value);
+          said = await at.adapter.setEnv!(at.token, at.target, name, value, undefined, owned);
         } catch (e) {
           return this.hostingEnvFailed(e, name, [value, at.token]);
         }
+        // The deployment the host made to set it is the project's own too (#2868), so the next publish and Check what's
+        // live don't ask about it. Kept only while the target and what it counts as its own are as they were.
+        const told = said && typeof said === 'object' ? (said as { redeployed?: unknown }).redeployed : null;
+        const redeployed = opaqueOk(told) && !holdsSecretValue(told, [value, at.token]) ? told : null;
+        if (redeployed && owned.length && !at.s.readOnly)
+          await this.writeFence(at.s)(async () => {
+            const owner = this.deployOwner(at.s);
+            const all = await readDeployBindingsToReplace(at.s.dir, owner);
+            const now = all[at.binding.mode];
+            if (!sameTarget(now) || ownDeployIds(now).join('\n') !== owned.join('\n')) return;
+            const next: HostingBinding = now.receipt ? { ...now, receipt: { ...now.receipt, envDeployId: redeployed } } : { ...now, replaces: redeployed };
+            await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: next });
+          }).catch(() => undefined);
       } finally {
         this.hostingEnvWrites.delete(writing);
       }

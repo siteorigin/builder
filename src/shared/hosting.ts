@@ -368,6 +368,11 @@ export interface HostingReceipt {
   /** The provider's own name for the deployment. */
   deployId: string;
   /**
+   * The deployment the host made of this one as the app set a variable on the site (#2868): a Cloudflare Worker is
+   * deployed again with each secret set. Served, it is still this publish, so it is never asked about.
+   */
+  envDeployId?: string;
+  /**
    * The SHA-256 (hex) of everything the publish handed the host, every file's path and bytes (main/hosting/publish.ts,
    * deployDigest): a later build with the same digest, while the host still serves this deployment, is not sent (#2651).
    * Absent from one Check what's live recorded (#2656), which did not see what was handed over: never compared with.
@@ -390,6 +395,12 @@ export interface HostingReceipt {
    */
   forms: Record<string, string>;
 }
+
+/** The deployments a receipt says this project put live: its publish, and the host's redeploy of it as a variable was set (#2868). */
+export const receiptDeployIds = (r: HostingReceipt | null | undefined): string[] => (r ? (r.envDeployId ? [r.deployId, r.envDeployId] : [r.deployId]) : []);
+
+/** What a target's record counts as this project's own there: its last publish's, else what the author agreed to replace as they chose it. */
+export const ownDeployIds = (b: HostingBinding): string[] => (b.receipt ? receiptDeployIds(b.receipt) : b.replaces ? [b.replaces] : []);
 
 /** The most forms a receipt keeps the fingerprints of. */
 export const HOSTING_RECEIPT_FORMS = 500;

@@ -137,6 +137,15 @@ const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build()
 };
 
 /** What `p` rejects with, as the author would be told it (and as it would be written anywhere). */
+/**
+ * A deployment made at Cloudflare (a deploy or a rollback in its dashboard), newest of the Worker's, running `versionId`;
+ * the clock moved past it, so the fake's next deployment is newer still.
+ */
+function deployElsewhereAt(time: ReturnType<typeof clock>, w: { deployments: unknown[] }, id: string, versionId: string) {
+  w.deployments.unshift({ id, created_on: new Date(time.c.t + 1000).toISOString(), source: 'dash', strategy: 'percentage', versions: [{ version_id: versionId, percentage: 100 }] });
+  time.c.t += 2000;
+}
+
 async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; remedy: boolean; serialized: string }> {
   const e = await p.then(
     () => {
@@ -866,6 +875,92 @@ describe('a Worker’s secrets', () => {
     expect(await adapter.listEnv!(TOKEN, target, ['API_KEY'])).toEqual(['API_KEY']);
     // The value went only into the request that set it.
     expect(cf.requests.filter((r) => r !== put).some((r) => JSON.stringify({ p: r.path, j: r.json ?? null }).includes(SECRET))).toBe(false);
+  });
+
+  it('name the deployment setting one made as the project’s own only when the Worker served its own just before and nothing else was deployed since (#2868)', async () => {
+    const { cf, adapter, time } = await withWorker();
+    const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    const outcome = await deploy(adapter).run;
+    const live = async () => (await adapter.liveDeployment(TOKEN, target))!.deployId;
+
+    // Cloudflare deploys the live version again for the secret: that deployment is named, by the ID the live one has.
+    const said = await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [outcome.deployId]);
+    const first = await live();
+    expect(first).not.toBe(outcome.deployId);
+    expect(said).toEqual({ redeployed: first });
+    // And again from that one.
+    const again = await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [outcome.deployId, first]);
+    expect(again).toEqual({ redeployed: await live() });
+
+    // Nothing the project counts as its own: the deployments are not read, and none is named.
+    cf.requests.splice(0);
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET)).toBeUndefined();
+    expect(cf.requests.map((r) => r.method)).toEqual(['PUT']);
+
+    // The Worker served something else just before (a deploy at Cloudflare): the secret's deployment is not named.
+    const mine = await live();
+    deployElsewhereAt(time, w, 'dash-1', w.versions[w.versions.length - 1].id);
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [mine])).toBeUndefined();
+
+    // A deploy at Cloudflare (a new version) between the secret and the read after it: none is named, the secret's nor
+    // the deploy, though the deploy's version was never deployed before.
+    const before = await live();
+    let put = false;
+    cf.hook = (req) => {
+      if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
+      else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) {
+        put = false;
+        deployElsewhereAt(time, w, 'wrangler-1', 'a1b2c3d4-0000-4000-8000-00000000abcd');
+      }
+      return undefined;
+    };
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [before])).toBeUndefined();
+    expect(put).toBe(false);
+    cf.hook = null;
+    expect(await live()).toBe('wrangler-1');
+
+    // The secret's deployment listed at the same moment as the one before it: which came first can't be told.
+    deployElsewhereAt(time, w, 'dash-1b', w.versions[w.versions.length - 1].id);
+    const tied = await live();
+    cf.hook = (req) => {
+      if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
+      else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) {
+        put = false;
+        (w.deployments[0] as { created_on: string }).created_on = (w.deployments[1] as { created_on: string }).created_on;
+      }
+      return undefined;
+    };
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [tied])).toBeUndefined();
+    cf.hook = null;
+
+    // A deployment after the secret's that runs an earlier version (a rollback the read after it sees alone): not named.
+    // (Cloudflare sets no secret while a rollback is live: the latest version is deployed again first.)
+    deployElsewhereAt(time, w, 'dash-2', w.versions[w.versions.length - 1].id);
+    const now = await live();
+    cf.hook = (req) => {
+      if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
+      else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) {
+        put = false;
+        w.deployments.shift();
+        deployElsewhereAt(time, w, 'rollback-2', w.versions[0].id);
+      }
+      return undefined;
+    };
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [now])).toBeUndefined();
+    cf.hook = null;
+
+    // The deployments cannot be read after the secret: it is still set, and none is named.
+    deployElsewhereAt(time, w, 'dash-3', w.versions[w.versions.length - 1].id);
+    const last = await live();
+    cf.hook = (req) => {
+      if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
+      else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) return refusal(500, 10000, 'Internal error');
+      return undefined;
+    };
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', 'kept-anyway', undefined, [last])).toBeUndefined();
+    cf.hook = null;
+    expect(w.secrets.get('API_KEY')).toBe('kept-anyway');
   });
 
   it('say why one could not be set without its value, whatever Cloudflare echoes', async () => {
