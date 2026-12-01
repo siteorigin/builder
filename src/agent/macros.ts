@@ -906,8 +906,8 @@ function prunePageUpdate(
   if (op.description !== undefined && afterSeo?.description !== beforeSeo?.description) kept.description = op.description;
   if (op.seoTitle !== undefined && afterSeo?.title !== beforeSeo?.title) kept.seoTitle = op.seoTitle;
   if (op.socialImage !== undefined && afterSeo?.socialImage !== beforeSeo?.socialImage) kept.socialImage = op.socialImage;
-  if (op.noindex !== undefined && (afterSeo?.noindex === true) !== (beforeSeo?.noindex === true)) kept.noindex = op.noindex;
-  if (op.searchHidden !== undefined && (afterSeo?.searchHidden === true) !== (beforeSeo?.searchHidden === true)) kept.searchHidden = op.searchHidden;
+  if (op.noindex !== undefined && Boolean(afterSeo?.noindex) !== Boolean(beforeSeo?.noindex)) kept.noindex = op.noindex;
+  if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden)) kept.searchHidden = op.searchHidden;
   if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;
   if (op.showFooter !== undefined && showsPart(afterPage, 'footer') !== showsPart(beforePage, 'footer')) kept.showFooter = op.showFooter;
   if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true)) kept.preferStaticHtml = op.preferStaticHtml;

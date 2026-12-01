@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -544,6 +545,7 @@ describe('upsert_page_with_sections page settings', () => {
     expect(pageAfterClear.preferStaticHtml).toBeUndefined();
     expect(pageAfterClear.language).toBeUndefined();
     expect(pageAfterClear.translationGroup).toBeUndefined();
+    expect(session.state.pages[aboutId].translationGroup).toBeUndefined();
     expect(pageAfterClear.seo).toEqual({});
     expect(describeOps(applied, beforeClear, session.state, results).map((c) => c.label)).toEqual([
       'Changed the menu label, search title, description, search visibility, site search visibility, draft status, shared header, shared footer, static HTML preference, sharing image, canonical URL, language, translations and structured data of page Services'
@@ -631,64 +633,98 @@ describe('upsert_page_with_sections page settings', () => {
     expect(applied).toEqual([{ type: 'page.update', pageId: aboutId, linkTranslationTo: deId }]);
     expect(describeOps(applied, beforePeer, session.state, results).map((c) => c.label)).toEqual(['Changed the translations of page About']);
 
+    // Hand-edited document fixtures run against a mutable in-memory host (ProjectSession freezes its state).
+    let state = structuredClone(session.state);
+    let rev = session.revision;
+    const rawHost: ToolHost = {
+      state: () => state,
+      revision: () => rev,
+      diagnostics: () => [],
+      apply: async (operations) => {
+        attempts++;
+        const r = applyOperations(state, operations);
+        state = r.state;
+        rev++;
+        applied.push(...operations);
+        results.push(...r.results);
+        return { ok: true, revision: rev, results: r.results };
+      },
+      compileAll: async () => [],
+      inspectLayout: async () => ({}),
+      ask: async () => ''
+    };
+
     // (2) Unlinking a singleton orphan group key keeps linkTranslationTo: null to clean up, with empty report.
-    const contactId = byRoute(session.state, '/contact/')!;
-    session.state.pages[contactId].translationGroup = 'tr_orphan';
+    const contactId = byRoute(state, '/contact/')!;
+    state.pages[contactId].translationGroup = 'tr_orphan';
     applied.length = 0;
     results.length = 0;
-    const beforeOrphan = structuredClone(session.state);
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', translationOf: '' })).content).toMatchObject({ ok: true });
+    const beforeOrphan = structuredClone(state);
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', translationOf: '' })).content).toMatchObject({ ok: true });
     expect(applied).toEqual([{ type: 'page.update', pageId: contactId, linkTranslationTo: null }]);
-    expect(session.state.pages[contactId].translationGroup).toBeUndefined();
-    expect(describeOps(applied, beforeOrphan, session.state, results)).toEqual([]);
+    expect(state.pages[contactId].translationGroup).toBeUndefined();
+    expect(describeOps(applied, beforeOrphan, state, results)).toEqual([]);
 
     // (3) Unlinking a page with no group but a leftover translationReview cleans up the review silently.
-    session.state.pages[contactId].translationReview = { [aboutId]: 'pending' };
+    state.pages[contactId].translationReview = { [aboutId]: 'pending' };
     applied.length = 0;
     results.length = 0;
-    const beforeReview = structuredClone(session.state);
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', translationOf: '' })).content).toMatchObject({ ok: true });
+    const beforeReview = structuredClone(state);
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', translationOf: '' })).content).toMatchObject({ ok: true });
     expect(applied).toEqual([{ type: 'page.update', pageId: contactId, linkTranslationTo: null }]);
-    expect(session.state.pages[contactId].translationReview).toBeUndefined();
-    expect(describeOps(applied, beforeReview, session.state, results)).toEqual([]);
+    expect(state.pages[contactId].translationReview).toBeUndefined();
+    expect(describeOps(applied, beforeReview, state, results)).toEqual([]);
 
-    // Strict boolean / malformed state: truthy string draft is fixed to true; omitted showHeader is already true;
-    // own __proto__ key in stored structuredData is replaced; malformed seo is repaired by { type: 'WebPage' }.
-    (session.state.pages[contactId] as unknown as Record<string, unknown>).draft = 'true';
+    // Malformed state: truthy string draft is fixed to true; truthy string noindex/searchHidden can be cleared with
+    // false; omitted showHeader is already true; own __proto__ key in stored structuredData is replaced; malformed
+    // seo is repaired by { type: 'WebPage' }.
+    (state.pages[contactId] as unknown as Record<string, unknown>).draft = 'true';
     applied.length = 0;
     results.length = 0;
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', draft: true })).content).toMatchObject({ ok: true });
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', draft: true })).content).toMatchObject({ ok: true });
     expect(applied).toEqual([{ type: 'page.update', pageId: contactId, draft: true }]);
-    expect(session.state.pages[contactId].draft).toBe(true);
+    expect(state.pages[contactId].draft).toBe(true);
 
-    delete (session.state.pages[contactId] as Partial<typeof session.state.pages[string]>).showHeader;
+    (state.pages[contactId].seo as unknown as Record<string, unknown>).noindex = 'true';
+    (state.pages[contactId].seo as unknown as Record<string, unknown>).searchHidden = 'true';
+    applied.length = 0;
+    results.length = 0;
+    const beforeSeoClear = structuredClone(state);
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', noindex: false, searchHidden: false })).content).toMatchObject({ ok: true });
+    expect(applied).toEqual([{ type: 'page.update', pageId: contactId, noindex: false, searchHidden: false }]);
+    expect(state.pages[contactId].seo.noindex).toBeUndefined();
+    expect(state.pages[contactId].seo.searchHidden).toBeUndefined();
+    expect(describeOps(applied, beforeSeoClear, state, results).map((c) => c.label)).toEqual(['Changed the search visibility and site search visibility of page Contact']);
+
+    delete (state.pages[contactId] as Partial<typeof state.pages[string]>).showHeader;
     applied.length = 0;
     attempts = 0;
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', showHeader: true })).content).toMatchObject({ ok: true, note: 'Nothing needed to change.' });
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', showHeader: true })).content).toMatchObject({ ok: true, note: 'Nothing needed to change.' });
     expect(attempts).toBe(0);
 
-    session.state.pages[contactId].seo.structuredData = JSON.parse('{"type":"Service","__proto__":{}}');
+    state.pages[contactId].seo.structuredData = JSON.parse('{"type":"Service","__proto__":{}}');
     applied.length = 0;
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', structuredData: { type: 'Service', serviceType: 'Design' } })).content).toMatchObject({ ok: true });
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', structuredData: { type: 'Service', serviceType: 'Design' } })).content).toMatchObject({ ok: true });
     expect(applied).toEqual([{ type: 'page.update', pageId: contactId, structuredData: { type: 'Service', serviceType: 'Design' } }]);
-    expect(session.state.pages[contactId].seo.structuredData).toEqual({ type: 'Service', serviceType: 'Design' });
+    expect(state.pages[contactId].seo.structuredData).toEqual({ type: 'Service', serviceType: 'Design' });
 
-    (session.state.pages[contactId] as unknown as Record<string, unknown>).seo = null;
+    (state.pages[contactId] as unknown as Record<string, unknown>).seo = null;
     applied.length = 0;
     results.length = 0;
-    const beforeMalformed = structuredClone(session.state);
-    expect((await tool(h, 'upsert_page_with_sections', { slug: '/contact/', structuredData: { type: 'WebPage' } })).content).toMatchObject({ ok: true });
+    const beforeMalformed = structuredClone(state);
+    expect((await tool(rawHost, 'upsert_page_with_sections', { slug: '/contact/', structuredData: { type: 'WebPage' } })).content).toMatchObject({ ok: true });
     expect(applied).toEqual([{ type: 'page.update', pageId: contactId, structuredData: { type: 'WebPage' } }]);
-    expect(session.state.pages[contactId].seo).toEqual({});
-    expect(describeOps(applied, beforeMalformed, session.state, results)).toEqual([]);
+    expect(state.pages[contactId].seo).toEqual({});
+    expect(describeOps(applied, beforeMalformed, state, results)).toEqual([]);
 
-    // Repair mode: unchanged defaults in the rejected draft are still pruned once the section is repaired.
+    // Repair mode: real settings from the rejected draft survive the merge while unchanged defaults are pruned.
     const memory = { drafts: new Map(), replay: new Map(), pendingLinks: [] };
     const repairHost: ToolHost = { ...h, macros: memory };
     const rejected = await tool(repairHost, 'upsert_page_with_sections', {
       slug: '/contact/',
       navLabel: '',
-      description: '',
+      description: session.state.pages[contactId].seo.description ?? '',
+      seoTitle: 'Contact us',
       showHeader: true,
       showFooter: true,
       sections: [{ componentId: 'no.such-component', props: { heading: 'Contact' } }]
@@ -701,7 +737,7 @@ describe('upsert_page_with_sections page settings', () => {
       sections: [{ index: 0, componentId: 'intro.page', props: { heading: 'Get in touch', lead: 'Write to us.' } }]
     });
     expect(repaired.content, JSON.stringify(repaired.content)).toMatchObject({ ok: true });
-    expect(applied.filter((op) => op.type === 'page.update')).toEqual([]);
+    expect(applied.filter((op) => op.type === 'page.update')).toEqual([{ type: 'page.update', pageId: contactId, seoTitle: 'Contact us' }]);
   });
 });
 

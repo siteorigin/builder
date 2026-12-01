@@ -87,9 +87,9 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
     case 'description':
       return seo?.description || undefined;
     case 'noindex':
-      return seo?.noindex === true;
+      return Boolean(seo?.noindex);
     case 'searchHidden':
-      return seo?.searchHidden === true;
+      return Boolean(seo?.searchHidden);
     case 'draft':
       return page.draft === true;
     case 'showHeader':
