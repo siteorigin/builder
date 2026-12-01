@@ -4076,9 +4076,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     expect((await calls('connect')).at(-1)).toEqual(['connect', 'nfp_good_token_value_123']);
     expect(await netlify().getByLabel('Personal access token').count()).toBe(0);
-    // The focus goes on to the sites, and nothing is chosen until the author says so.
+    // The focus goes on to the website's address, which leads the sites (#2866), and nothing is chosen until the
+    // author says so.
     await expect.poll(netlifySiteNames).toEqual(['test-studio', 'other-site']);
-    await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Use test-studio');
+    await expect.poll(() => newSite().evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
     expect(await netlifyInUse()).toEqual([]);
     expect(await calls('bind')).toEqual([]);
     await chooseNetlifySite('other-site');
@@ -4103,23 +4104,31 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const message = 'other-site already has a live site at https://other-site.netlify.app/, last deployed 2026-11-20 at 09:30 UTC, which wasn’t published from this project. Publishing from here will replace it.';
     await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
     const ask = page.getByTestId('publish-replace-target');
-    await expect.poll(() => ask.innerText()).toContain(message);
+    // Said as what choosing it would replace, at its address (#2866).
+    await expect.poll(() => ask.innerText()).toContain('Publishing will replace what’s live at https://other-site.netlify.app.');
+    expect(await ask.innerText()).toContain('Nothing changes there until you publish.');
     expect(await ask.getAttribute('role')).toBe('alert');
     // Asked once, above the hosts: the host's own controls do not say it again as a problem.
     expect(await netlify().innerText()).not.toContain('already has a live site');
+    expect(await netlify().innerText()).not.toContain('will replace');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
     // Kept as it is: nothing more is asked.
     await ask.getByRole('button', { name: 'Keep current site' }).click();
     await expect.poll(() => ask.count()).toBe(0);
     expect(await calls('bind')).toHaveLength(1);
 
-    // Keeping it folds the destinations again. Asked again, and confirmed: chosen, replacing the one deployment the
-    // author was shown.
+    // Kept, the author is still choosing (#2866): the destinations stay open, with the focus back on Where to publish,
+    // and the target card's Cancel folds them again.
+    await expect.poll(() => destinationSelect(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+    expect(await page.getByTestId('publish-hosts').isHidden()).toBe(false);
+    await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect.poll(() => page.getByTestId('publish-hosts').isHidden()).toBe(true);
+    expect(await calls('bind')).toHaveLength(1);
+    // Asked again, and confirmed: chosen, replacing the one deployment the author was shown.
     await changeTarget();
     await chooseNetlifySite('other-site');
     await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
-    await page.getByTestId('publish-replace-target').getByRole('button', { name: 'Use other-site', exact: true }).click();
+    await page.getByTestId('publish-replace-target').getByRole('button', { name: 'Replace on next publish', exact: true }).click();
     await expect.poll(() => calls('bind')).toHaveLength(3);
     expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' }, { replaceLive: 'dpl_theirs' }]);
     await page.evaluate('window.__settleBind()');
@@ -4143,6 +4152,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.site.name = 'Café Harbour';
     await open({ state });
     await changeTarget();
+    // Change puts the focus on Where to publish a frame later: typed into only once it has (#2866).
+    await expect.poll(() => destinationSelect(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
     // Filled from the website's name, made an address.
     await expect.poll(() => newSite().inputValue()).toBe('cafe-harbour');
     expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('cafe-harbour.netlify.app');
@@ -4176,13 +4187,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await newSite().pressSequentially('x');
     expect(await newSite().inputValue()).toBe('a-xbcd');
     await newSite().fill('m-m-villas-');
-    await netlify().getByRole('button', { name: 'Create and use' }).click();
+    await netlify().getByRole('button', { name: 'Create site', exact: true }).click();
     // Made with the address, without the hyphen it was left ending in.
     expect(await calls('create')).toEqual([['create', 'netlify', 'acc-1', 'm-m-villas', undefined, 'hc_0123456789abcdef01234567']]);
     // Nothing typed is left for Netlify to name.
     await page.evaluate("window.__settleCreate({ ok: false, code: 'invalid', message: 'Netlify already has a site named m-m-villas.' })");
     await newSite().fill('');
-    await netlify().getByRole('button', { name: 'Create and use' }).click();
+    await netlify().getByRole('button', { name: 'Create site', exact: true }).click();
     expect((await calls('create')).at(-1)).toEqual(['create', 'netlify', 'acc-1', undefined, undefined, 'hc_0123456789abcdef01234567']);
   });
 
@@ -4240,13 +4251,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       setup:
         "window.__hostAccounts = { netlify: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }, { id: 'hc_0b0123456789abcdef012345', name: 'Client Co', method: 'token' }] }; window.__listAnswers = { hc_0b0123456789abcdef012345: { ok: false, code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked.' } };"
     });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     await changeTarget();
     const picker = netlify().getByLabel('Connected account');
     await expect.poll(() => picker.inputValue()).toBe('hc_0123456789abcdef01234567');
-    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     await picker.selectOption('hc_0b0123456789abcdef012345');
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
     // The project's site publishes with Studio's token, which nothing refused.
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    // While another destination is being chosen, the card has Cancel in Publish's place (#2866): back from it, Publish
+    // is still free, and the target folds again, as a target that can be published to does.
+    await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.poll(() => page.getByTestId('publish-hosts').isHidden()).toBe(true);
     expect(await publishButton().getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
@@ -4285,22 +4302,31 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('shows the Netlify mark in the text’s colour in light and dark', async () => {
     await open();
-    // The card's head, with its mark beside its name, is drawn once connected, behind the target's Change.
+    // The host card no longer draws a head of its own (#2866): the mark is drawn beside the name where it publishes,
+    // on the target card, and beside Netlify in Where to publish, which opens behind the target's Change.
     await changeTarget();
-    const mark = netlify().locator('svg[data-host-mark="netlify"]');
-    expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
-    expect(await mark.getAttribute('aria-hidden')).toBe('true');
-    expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.netlify);
-    expect(await netlify().locator('.host-panel-title strong').innerText()).toBe('Netlify');
-    const colours: string[] = [];
-    for (const appearance of ['light', 'dark']) {
-      await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
-      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('[data-testid="publish-netlify"] svg[data-host-mark="netlify"]'); return [getComputedStyle(el).fill, getComputedStyle(document.querySelector('[data-testid="publish-netlify"] .host-panel-title strong')).color]; })()`);
-      expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(15);
-      expect(fill).toBe(text);
-      colours.push(fill);
+    const places = [
+      { mark: '[data-testid="publish-target"] .publish-target-head svg[data-host-mark="netlify"]', text: '[data-testid="publish-target"] .publish-target-text > strong', name: 'Publishes to test-studio on Studio’s Netlify', size: 15 },
+      { mark: '[data-testid="publish-destination"] .option-select-button svg[data-host-mark="netlify"]', text: '[data-testid="publish-destination"] .option-select-button .option-select-name', name: 'Netlify', size: 12 }
+    ];
+    for (const at of places) {
+      const mark = page.locator(at.mark);
+      expect(await mark.count()).toBe(1);
+      expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
+      expect(await mark.getAttribute('aria-hidden')).toBe('true');
+      expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.netlify);
+      expect(await page.locator(at.text).innerText()).toBe(at.name);
+      const colours: string[] = [];
+      for (const appearance of ['light', 'dark']) {
+        await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
+        const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector(${JSON.stringify(at.mark)})).fill, getComputedStyle(document.querySelector(${JSON.stringify(at.text)})).color]`);
+        // Drawn at the size it is given there: 20px on the card, 16px in the select.
+        expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(at.size);
+        expect(fill).toBe(text);
+        colours.push(fill);
+      }
+      expect(colours[0]).not.toBe(colours[1]);
     }
-    expect(colours[0]).not.toBe(colours[1]);
   });
 
   it('keeps the host shown while a site is made, and keeps every site when it is made', async () => {
