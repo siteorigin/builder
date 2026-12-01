@@ -7928,8 +7928,9 @@ export class Controller {
    * to suggest before they have, from their own Git settings. Tests give their own.
    */
   publicationAuthors: { saved(): Promise<GitPublicationAuthor | null>; save(author: unknown): Promise<GitPublicationAuthor>; suggested(): Promise<Partial<GitPublicationAuthor>> } = {
-    saved: publicationAuthor,
-    save: setPublicationAuthor,
+    // Read when called, not when the controller is made, so settings mocked without them (in tests) still load.
+    saved: () => publicationAuthor(),
+    save: (author) => setPublicationAuthor(author),
     suggested: () => gitConfigAuthor()
   };
 
