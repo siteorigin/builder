@@ -8964,7 +8964,9 @@ export class Controller {
     if (unknown) unknown.checked = true;
     if (!live) return { ok: true, status: 'none', message: `${bound.siteName} has nothing live at ${label}. Publish to put the website there.`, live: null, binding: bound };
     // The publish whose outcome was unknown went live after all: recorded as it would have been, once its address is known.
-    const url = live.url ?? bound.receipt?.url ?? null;
+    // The address visitors use, as a publish records it (#2640): what the host says now, else what the deployment is at.
+    const address = unknown?.deployId && live.deployId === unknown.deployId ? await this.readHostAddress(access.adapter, access.token, bound, [access.token, ...tokens]).catch((e: unknown) => (e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null)) : null;
+    const url = (address && !holdsSecretValue(address, [access.token, ...tokens]) ? address : null) ?? live.url ?? bound.receipt?.url ?? null;
     if (unknown?.deployId && live.deployId === unknown.deployId && unknown.mode === bound.mode && url) {
       const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, ...(bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
