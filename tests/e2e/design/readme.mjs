@@ -128,7 +128,7 @@ const dismissToasts = async () => {
 };
 await dismissToasts();
 // The starter's leftover sample copy, kept as it is, so the status bar and Project health show only real findings.
-const health = win.locator('.status-bar button[title^="Project health:"]');
+const health = win.locator('.status-bar button.problems');
 await health.click();
 await win.locator('.modal').first().waitFor();
 for (let i = 0; i < 120; i++) {

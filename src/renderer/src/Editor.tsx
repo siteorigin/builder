@@ -29,6 +29,7 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
+import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
@@ -358,6 +359,8 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
   };
   /** The width menu at a point: a right-click on the seam, or Shift+F10 / the context menu key. */
   const openMenu = (x: number, y: number, el: HTMLElement) => {
+    // The seam's own tooltip steps aside for its menu (a right-click opens it without the control's `aria-expanded`).
+    dismissTooltip();
     fromGrip.current = false;
     menu.open(x, y, items(), SPLIT[side].label, el);
   };
@@ -414,70 +417,72 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
-      <div
-        ref={splitter}
-        className={`resizer${lit ? ' dragging' : ''}`}
-        tabIndex={0}
-        role="separator"
-        aria-orientation="vertical"
-        aria-valuenow={width}
-        aria-valuemin={collapsed ? 0 : PANEL_LIMITS[side].min}
-        aria-valuemax={max}
-        aria-valuetext={collapsed ? 'Hidden. Press Enter to show it.' : `${width} pixels wide`}
-        aria-label={SPLIT[side].label}
-        aria-controls={SPLIT[side].panel}
-        title={collapsed ? undefined : 'Drag to resize. Double-click for the default width, or right-click for more.'}
-        {...dragProps}
-        onDoubleClick={collapsed ? undefined : reset}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (collapsed) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          // From the keyboard (the context menu key) the menu opens beside the seam, level with the panel heads.
-          if (e.clientX || e.clientY) openMenu(e.clientX, e.clientY, e.currentTarget);
-          else openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
-        }}
-        onKeyDown={(e) => {
-          // Enter puts the panel away and brings it back; focus stays on the seam either way.
-          if (e.key === 'Enter') {
+      <Tooltip state={collapsed ? undefined : 'Drag to resize. Double-click for the default width, or right-click for more.'}>
+        <div
+          ref={splitter}
+          className={`resizer${lit ? ' dragging' : ''}`}
+          tabIndex={0}
+          role="separator"
+          aria-orientation="vertical"
+          aria-valuenow={width}
+          aria-valuemin={collapsed ? 0 : PANEL_LIMITS[side].min}
+          aria-valuemax={max}
+          aria-valuetext={collapsed ? 'Hidden. Press Enter to show it.' : `${width} pixels wide`}
+          aria-label={SPLIT[side].label}
+          aria-controls={SPLIT[side].panel}
+          {...dragProps}
+          onDoubleClick={collapsed ? undefined : reset}
+          onContextMenu={(e) => {
             e.preventDefault();
-            return collapsed ? restore() : hide();
-          }
-          if (collapsed) return;
-          if (e.key === 'F10' && e.shiftKey) {
-            e.preventDefault();
+            if (collapsed) return;
             const r = e.currentTarget.getBoundingClientRect();
-            return openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
-          }
-          const w = drawn();
-          const next = e.key === 'ArrowRight' ? w + 16 * outward : e.key === 'ArrowLeft' ? w - 16 * outward : e.key === 'Home' ? PANEL_LIMITS[side].min : e.key === 'End' ? max : null;
-          if (next === null) return;
-          e.preventDefault();
-          step(next);
-        }}
-      />
+            // From the keyboard (the context menu key) the menu opens beside the seam, level with the panel heads.
+            if (e.clientX || e.clientY) openMenu(e.clientX, e.clientY, e.currentTarget);
+            else openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
+          }}
+          onKeyDown={(e) => {
+            // Enter puts the panel away and brings it back; focus stays on the seam either way.
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              return collapsed ? restore() : hide();
+            }
+            if (collapsed) return;
+            if (e.key === 'F10' && e.shiftKey) {
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              return openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
+            }
+            const w = drawn();
+            const next = e.key === 'ArrowRight' ? w + 16 * outward : e.key === 'ArrowLeft' ? w - 16 * outward : e.key === 'Home' ? PANEL_LIMITS[side].min : e.key === 'End' ? max : null;
+            if (next === null) return;
+            e.preventDefault();
+            step(next);
+          }}
+          />
+      </Tooltip>
       {/* The seam's visible handle, level with the panel heads, where the preview's own width grips never are:
           drag it like the splitter, or click it for the width menu (a pointer that cannot drag). The keyboard has
           the splitter, whose focus is drawn on this grip. */}
       {!collapsed && (
-        <button
-          type="button"
-          className={`split-grip${lit ? ' active' : ''}`}
-          tabIndex={-1}
-          aria-label={SPLIT[side].grip}
-          aria-haspopup="menu"
-          aria-expanded={menu.isOpen && fromGrip.current}
-          title="Drag to resize, or click for width options"
-          {...dragProps}
-          onClick={(e) => {
-            if (dragged.current) return void (dragged.current = false);
-            // Below the grip, opening over the canvas side; closing it hands focus to the splitter, the seam's
-            // keyboard control (the grip is for the pointer and is not in the Tab order).
-            const r = e.currentTarget.getBoundingClientRect();
-            menu.open(r.left, r.bottom + 4, items(), SPLIT[side].label, splitter.current);
-            fromGrip.current = true;
-          }}
-        />
+        <Tooltip label="Drag to resize, or click for width options">
+          <button
+            type="button"
+            className={`split-grip${lit ? ' active' : ''}`}
+            tabIndex={-1}
+            aria-label={SPLIT[side].grip}
+            aria-haspopup="menu"
+            aria-expanded={menu.isOpen && fromGrip.current}
+            {...dragProps}
+            onClick={(e) => {
+              if (dragged.current) return void (dragged.current = false);
+              // Below the grip, opening over the canvas side; closing it hands focus to the splitter, the seam's
+              // keyboard control (the grip is for the pointer and is not in the Tab order).
+              const r = e.currentTarget.getBoundingClientRect();
+              menu.open(r.left, r.bottom + 4, items(), SPLIT[side].label, splitter.current);
+              fromGrip.current = true;
+            }}
+          />
+        </Tooltip>
       )}
       {menu.node}
     </div>
@@ -1007,23 +1012,26 @@ export function Editor() {
             </span>
           </p>
           {!studio && studied?.owner === 'project' && (
-            <button
-              className="btn btn-sm mode-band-studio"
-              title="Show the component on its own, to try its variants, long or empty content and widths"
-              onClick={() => {
-                // This button goes once Studio opens; the way out, which stays, takes focus rather than the page.
-                if (openComponentStudio(studied.id)) requestAnimationFrame(() => doneRef.current?.focus());
-              }}
-            >
-              <SquareDashed aria-hidden="true" />
-              Open in Component Studio
-            </button>
+            <Tooltip state="Show the component on its own, to try its variants, long or empty content and widths">
+              <button
+                className="btn btn-sm mode-band-studio"
+                onClick={() => {
+                  // This button goes once Studio opens; the way out, which stays, takes focus rather than the page.
+                  if (openComponentStudio(studied.id)) requestAnimationFrame(() => doneRef.current?.focus());
+                }}
+              >
+                <SquareDashed aria-hidden="true" />
+                Open in Component Studio
+              </button>
+            </Tooltip>
           )}
           {/* In Component Studio's Preview, Escape is the visitor's and does not finish. */}
-          <button ref={doneRef} className="btn btn-sm mode-band-done" title={studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'} aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'} onClick={leaveDefinitionMode}>
-            <Check aria-hidden="true" />
-            Done editing
-          </button>
+          <Tooltip state={studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'}>
+            <button ref={doneRef} className="btn btn-sm mode-band-done" aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'} onClick={leaveDefinitionMode}>
+              <Check aria-hidden="true" />
+              Done editing
+            </button>
+          </Tooltip>
           {/* Studio's preview choices take a row of their own under the name and the way out. */}
           {studio && studied && <StudioControls def={studied} />}
         </div>
@@ -1035,10 +1043,12 @@ export function Editor() {
             <strong>Content mode</strong>
             <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
           </p>
-          <button className="btn btn-sm mode-band-studio" title="Change the site’s styles, sections and layout again" disabled={contentHeld} onClick={() => void setContentMode(false)}>
-            <LockOpen aria-hidden="true" />
-            Unlock design editing
-          </button>
+          <Tooltip state={contentHeld ? 'Not while the project is read-only or the AI is working on it' : 'Change the site’s styles, sections and layout again'}>
+            <button className="btn btn-sm mode-band-studio" disabled={contentHeld} onClick={() => void setContentMode(false)}>
+              <LockOpen aria-hidden="true" />
+              Unlock design editing
+            </button>
+          </Tooltip>
         </div>
       )}
       <span className="sr-only" role="status">
@@ -1132,17 +1142,25 @@ export function Editor() {
                   <Sparkles aria-hidden="true" />
                   AI
                 </h2>
-                {aiRun && <span className={`live${aiRun.phase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiRun.label} title={`AI: ${aiRun.label}`} />}
+                {aiRun && (
+                  <Tooltip label={`AI: ${aiRun.label}`}>
+                    <span className={`live${aiRun.phase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiRun.label} />
+                  </Tooltip>
+                )}
                 {/* The working notes the AI reads on every request (#2897), in Site settings' Project group: this
                     computer's own project's alone, never a guest's. */}
                 {!remoteShell && (
-                  <button type="button" className="icon-btn sm ai-notes" title="Working notes: what the AI reads about this project on every request" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
-                    <NotebookPen />
-                  </button>
+                  <Tooltip label="Working notes" state="What the AI reads about this project on every request">
+                    <button type="button" className="icon-btn sm ai-notes" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
+                      <NotebookPen />
+                    </button>
+                  </Tooltip>
                 )}
-                <button type="button" className="icon-btn sm" title={`Hide AI (${shortcutKeys(askAiHint())})`} aria-label="Hide AI" onClick={() => setState({ aiOpen: false })}>
-                  <X />
-                </button>
+                <Tooltip label="Hide AI" shortcut="askAi">
+                  <button type="button" className="icon-btn sm" aria-label="Hide AI" onClick={() => setState({ aiOpen: false })}>
+                    <X />
+                  </button>
+                </Tooltip>
               </div>
               <div className="ai-column-body">{timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)}</div>
             </aside>

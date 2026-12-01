@@ -11,6 +11,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { hoverTip } from './app-tip';
 import { TOOLBAR_FULL_MIN, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
 import { MENU_BUTTON_ROOM } from '@shared/window-chrome';
 
@@ -215,7 +216,9 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     await fit(1640, { publish });
     const state = page!.getByTestId('publish-state');
     expect(await state.innerText()).toMatch(/^Changes not published\n.*2025 · Cloudflare$/);
-    expect(await state.getAttribute('title')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    expect(await state.getAttribute('title')).toBeNull();
+    expect(await state.getAttribute('aria-label')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    expect((await hoverTip(page!, state)).name).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
     if (macFonts) {
       const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM;
       await fit(words, { publish });

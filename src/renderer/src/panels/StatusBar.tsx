@@ -7,6 +7,7 @@ import { SEO_PILLARS } from '@shared/seo';
 import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type PerformanceFinding, type PerformanceStatus } from '@shared/performance';
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
+import { Tooltip } from '../components/Tooltip';
 import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
@@ -202,17 +203,13 @@ export function StatusBar() {
   return (
     <footer className="status-bar">
       {openingPage && !covered && !keptPageShown ? null : actionable ? (
-        <button
-          className={`row preview-status${broken ? ' error' : ''}`}
-          title={`${label}: open Project health`}
-          onClick={openHealth}
-          onFocus={() => (previewHadFocus.current = true)}
-          onBlur={() => (previewHadFocus.current = false)}
-        >
-          {broken ? <CircleAlert aria-hidden="true" /> : <span className={`status-dot ${dot}`} aria-hidden="true" />}
-          {label}
-          <ChevronRight className="go" aria-hidden="true" />
-        </button>
+        <Tooltip side="top" state="Open Project health">
+          <button className={`row preview-status${broken ? ' error' : ''}`} onClick={openHealth} onFocus={() => (previewHadFocus.current = true)} onBlur={() => (previewHadFocus.current = false)}>
+            {broken ? <CircleAlert aria-hidden="true" /> : <span className={`status-dot ${dot}`} aria-hidden="true" />}
+            {label}
+            <ChevronRight className="go" aria-hidden="true" />
+          </button>
+        </Tooltip>
       ) : (
         <span className="row preview-status">
           <span className={`status-dot ${dot}`} aria-hidden="true" />
@@ -225,25 +222,29 @@ export function StatusBar() {
           {isRemoteOpening(snap.workspaceKey) ? (
             // The host's project in a live session (#766): its health is the host's; the reason is all there is to say.
             // A copy editor (#1318) edits its words and pictures, unless editing is paused.
-            <span className="read-only" title={snap.readOnly.reason}>
-              {snap.readOnly.copyOnly && !snap.readOnly.copyOnly.paused ? (
-                <>
-                  <Pencil aria-hidden="true" />
-                  Copy editing
-                </>
-              ) : (
-                <>
-                  <Lock aria-hidden="true" />
-                  Read-only
-                </>
-              )}
-            </span>
+            <Tooltip side="top" state={snap.readOnly.reason}>
+              <span className="read-only">
+                {snap.readOnly.copyOnly && !snap.readOnly.copyOnly.paused ? (
+                  <>
+                    <Pencil aria-hidden="true" />
+                    Copy editing
+                  </>
+                ) : (
+                  <>
+                    <Lock aria-hidden="true" />
+                    Read-only
+                  </>
+                )}
+              </span>
+            </Tooltip>
           ) : (
-            <button className="read-only" title={`${snap.readOnly.reason} Open Project health for what you can do.`} onClick={openHealth}>
-              <Lock aria-hidden="true" />
-              Read-only
-              <ChevronRight className="go" aria-hidden="true" />
-            </button>
+            <Tooltip side="top" state={`${snap.readOnly.reason} Open Project health for what you can do.`}>
+              <button className="read-only" onClick={openHealth}>
+                <Lock aria-hidden="true" />
+                Read-only
+                <ChevronRight className="go" aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
         </>
       )}
@@ -256,30 +257,32 @@ export function StatusBar() {
               <li key={c ? (c.ref ? refKey(c.ref) : 'start') : 'more'}>
                 {i > 0 && <ChevronRight aria-hidden="true" />}
                 {c ? (
-                  <button
-                    className={[c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') || undefined}
-                    aria-current={i === shown.length - 1 ? 'location' : undefined}
-                    aria-label={c.full !== c.label ? c.full : undefined}
-                    title={c.full}
-                    onClick={(e) => select(c.ref, e.currentTarget.closest('nav'))}
-                  >
-                    {/* A placed component's boundary, plum when it was made in this project. */}
-                    {c.component && <Component className="crumb-mark" aria-hidden="true" />}
-                    {c.label}
-                  </button>
+                  <Tooltip side="top" label={c.full}>
+                    <button
+                      className={[c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') || undefined}
+                      aria-current={i === shown.length - 1 ? 'location' : undefined}
+                      aria-label={c.full !== c.label ? c.full : undefined}
+                      onClick={(e) => select(c.ref, e.currentTarget.closest('nav'))}
+                    >
+                      {/* A placed component's boundary, plum when it was made in this project. */}
+                      {c.component && <Component className="crumb-mark" aria-hidden="true" />}
+                      {c.label}
+                    </button>
+                  </Tooltip>
                 ) : (
-                  <button
-                    className="more"
-                    {...menu.triggerProps()}
-                    aria-label={`${hidden.length} more parent elements`}
-                    title={hidden.map((h) => h.label).join(' › ')}
-                    onClick={(e) => {
-                      parentsNav.current = e.currentTarget.closest('nav');
-                      menu.openAt(e.currentTarget, () => parentRows.current, 'Parent elements');
-                    }}
-                  >
-                    <Ellipsis />
-                  </button>
+                  <Tooltip side="top" label={hidden.map((h) => h.label).join(' › ')}>
+                    <button
+                      className="more"
+                      {...menu.triggerProps()}
+                      aria-label={`${hidden.length} more parent elements`}
+                      onClick={(e) => {
+                        parentsNav.current = e.currentTarget.closest('nav');
+                        menu.openAt(e.currentTarget, () => parentRows.current, 'Parent elements');
+                      }}
+                    >
+                      <Ellipsis />
+                    </button>
+                  </Tooltip>
                 )}
               </li>
             ))}
@@ -293,39 +296,45 @@ export function StatusBar() {
       {/* The shown project's pinned notes and tasks (#770, #2962), just before Project health. */}
       <NotesControl />
       {/* Each severity keeps its own glyph and words, so both can be picked out at a glance; red rests only on problems. */}
-      <button ref={problemsRef} className={`problems${errors ? ' error' : warnings ? ' warn' : ''}`} onClick={openHealth} title="Project health: check this project for problems">
-        {errors > 0 && (
-          <span className="tally error">
-            <CircleAlert aria-hidden="true" />
-            {plural(errors, 'problem')}
-          </span>
-        )}
-        {errors > 0 && warnings > 0 && <span className="sr-only">, </span>}
-        {warnings > 0 && (
-          <span className="tally warn">
-            <TriangleAlert aria-hidden="true" />
-            {plural(warnings, 'warning')}
-          </span>
-        )}
-        {(errors > 0 || warnings > 0) && samples > 0 && <span className="sr-only">, </span>}
-        {samples > 0 && (
-          <span className="tally sample">
-            <SquarePen aria-hidden="true" />
-            {plural(samples, 'sample item')}
-          </span>
-        )}
-        {!errors && !warnings && !samples && (
-          <span className="tally ok">
-            <CircleCheck aria-hidden="true" />
-            No problems
-          </span>
-        )}
-        <ChevronRight className="go" aria-hidden="true" />
-      </button>
+      <Tooltip side="top" label="Project health" state="Check this project for problems">
+        <button ref={problemsRef} className={`problems${errors ? ' error' : warnings ? ' warn' : ''}`} onClick={openHealth}>
+          {errors > 0 && (
+            <span className="tally error">
+              <CircleAlert aria-hidden="true" />
+              {plural(errors, 'problem')}
+            </span>
+          )}
+          {errors > 0 && warnings > 0 && <span className="sr-only">, </span>}
+          {warnings > 0 && (
+            <span className="tally warn">
+              <TriangleAlert aria-hidden="true" />
+              {plural(warnings, 'warning')}
+            </span>
+          )}
+          {(errors > 0 || warnings > 0) && samples > 0 && <span className="sr-only">, </span>}
+          {samples > 0 && (
+            <span className="tally sample">
+              <SquarePen aria-hidden="true" />
+              {plural(samples, 'sample item')}
+            </span>
+          )}
+          {!errors && !warnings && !samples && (
+            <span className="tally ok">
+              <CircleCheck aria-hidden="true" />
+              No problems
+            </span>
+          )}
+          <ChevronRight className="go" aria-hidden="true" />
+        </button>
+      </Tooltip>
       <span className="sr-only" role="status">
         {announce}
       </span>
-      {dev && <span className="faint" title="Document revision">rev {snap.revision}</span>}
+      {dev && (
+        <Tooltip side="top" label="Document revision">
+          <span className="faint">rev {snap.revision}</span>
+        </Tooltip>
+      )}
       {menu.node}
     </footer>
   );
@@ -1154,9 +1163,11 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
         <span className="sample-what">{item.what}</span>
         {item.words && (
           // The whole of it is read out and shown on hover; on screen it keeps to the line, its closing quote in view.
-          <span className="sample-words" title={item.words}>
-            {item.photo && 'sample photo '}“<span className="sample-quote">{item.words}</span>”
-          </span>
+          <Tooltip label={item.words}>
+            <span className="sample-words">
+              {item.photo && 'sample photo '}“<span className="sample-quote">{item.words}</span>”
+            </span>
+          </Tooltip>
         )}
       </HealthRow>
     );
@@ -2593,9 +2604,9 @@ function SavedCopyRow({ copy: c, state, dir, readOnly, autoFocus, onTaken }: { c
       }
     >
       <strong>{subject}.</strong> {which}, saved at{' '}
-      <time dateTime={at.toISOString()} title={full}>
-        {time}
-      </time>
+      <Tooltip label={full}>
+        <time dateTime={at.toISOString()}>{time}</time>
+      </Tooltip>
       .{c.removed && ' There’s no file to open.'}
       <span className="health-path">{c.path}</span>
     </HealthRow>

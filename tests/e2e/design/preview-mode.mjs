@@ -135,7 +135,7 @@ await openPage('Home');
 await eventually(async () => assert.equal(await (await page()).evaluate(() => location.pathname), '/'), 30000);
 
 // ---- The pill ----
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await pill.waitFor();
 await eventually(async () => assert.equal(await frame.locator('html').evaluate((h) => document.readyState === 'complete' && !h.hasAttribute('data-so-editing')), true), 30000);
 

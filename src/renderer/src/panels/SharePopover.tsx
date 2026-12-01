@@ -7,6 +7,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { SESSION_DURATIONS, type SessionDuration } from '@shared/live/expiry';
 import { LIVE_AI_TURN_LIMITS } from '@shared/live/ai';
 import { api, confirmDialog, getState, setState, useStore } from '../store';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
 import { selectPage } from '../lib/actions';
@@ -70,40 +71,32 @@ export function ShareControl({ compact }: { compact?: boolean }) {
   const people = hasRoom(live) ? admittedGuests(live).length : 0;
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`btn btn-sm share-btn ${pill.kind}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={pill.label}
-        title={pill.label.replace(/^Share: /, '')}
-        onClick={() => setState({ shareOpen: !open })}
-      >
-        {pill.kind === 'busy' ? (
-          <Spinner decorative />
-        ) : pill.kind === 'idle' ? (
-          <Users aria-hidden="true" />
-        ) : pill.kind === 'reconnecting' ? (
-          <RefreshCw aria-hidden="true" className="live-glyph" />
-        ) : (
-          <Radio aria-hidden="true" className="live-glyph" />
-        )}
-        {(!compact || pill.kind !== 'idle') && <span className="share-text">{pill.text}</span>}
-        {hasRoom(live) && live.locked && <Lock aria-hidden="true" className="share-lock" />}
-        {(pill.kind === 'live' || pill.kind === 'reconnecting') && people > 0 && (
-          <span className="share-count" aria-hidden="true">
-            <Users />
-            {people}
-          </span>
-        )}
-        {waiting > 0 && (
-          <span className="share-badge" aria-hidden="true">
-            {waiting}
-          </span>
-        )}
-      </button>
+      <Tooltip label={pill.label.replace(/^Share: /, '')}>
+        <button ref={trigger} type="button" className={`btn btn-sm share-btn ${pill.kind}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={pill.label} onClick={() => setState({ shareOpen: !open })}>
+          {pill.kind === 'busy' ? (
+            <Spinner decorative />
+          ) : pill.kind === 'idle' ? (
+            <Users aria-hidden="true" />
+          ) : pill.kind === 'reconnecting' ? (
+            <RefreshCw aria-hidden="true" className="live-glyph" />
+          ) : (
+            <Radio aria-hidden="true" className="live-glyph" />
+          )}
+          {(!compact || pill.kind !== 'idle') && <span className="share-text">{pill.text}</span>}
+          {hasRoom(live) && live.locked && <Lock aria-hidden="true" className="share-lock" />}
+          {(pill.kind === 'live' || pill.kind === 'reconnecting') && people > 0 && (
+            <span className="share-count" aria-hidden="true">
+              <Users />
+              {people}
+            </span>
+          )}
+          {waiting > 0 && (
+            <span className="share-badge" aria-hidden="true">
+              {waiting}
+            </span>
+          )}
+        </button>
+      </Tooltip>
       {open && <SharePopover id={id} live={live} at={at} trigger={trigger} />}
     </>
   );
@@ -132,7 +125,8 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
   }, [asking]);
   const close = (back: boolean) => {
     setState({ shareOpen: false });
-    if (back) requestAnimationFrame(() => trigger.current?.focus());
+    // Back where the person was: their button's tooltip has nothing new to say.
+    if (back) requestAnimationFrame(() => trigger.current && quietFocus(trigger.current));
   };
   // The editor's own shortcuts stay out of the way while it is open, as for a menu; focus starts on its first control.
   useEffect(() => {
@@ -224,9 +218,11 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>{hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share a live session'}</h2>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
-          <X />
-        </button>
+        <Tooltip label="Close">
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => close(true)}>
+            <X />
+          </button>
+        </Tooltip>
       </div>
       {live.phase === 'idle' ? <StartView /> : hasRoom(live) ? <RoomView live={live} at={at} /> : <BusyView live={live} />}
     </div>,
@@ -551,7 +547,11 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
         <div className="share-time">
           {timed ? (
             <span>
-              Ends in <strong title={spanWords(left)}>{formatSpan(left)}</strong> <span className="share-quiet">· {clockTime(live, live.expiresAt)}</span>
+              Ends in{' '}
+              <Tooltip label={spanWords(left)}>
+                <strong>{formatSpan(left)}</strong>
+              </Tooltip>{' '}
+              <span className="share-quiet">· {clockTime(live, live.expiresAt)}</span>
             </span>
           ) : (
             <span className="share-time-open">

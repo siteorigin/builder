@@ -30,7 +30,7 @@ const setDeveloperMode = async (on) => {
 };
 const modal = win.locator('.modal');
 const openHealth = async () => {
-  await win.getByTitle('Project health: check this project for problems').click();
+  await win.locator('.status-bar button.problems').click();
   const health = win.getByRole('dialog', { name: 'Project health' });
   await health.waitFor();
   return health;

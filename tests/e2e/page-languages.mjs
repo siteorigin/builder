@@ -203,8 +203,8 @@ try {
   assert.equal(htmlLang(await served('/contact/')), 'en', 'a page without translations keeps the site language');
   // In Preview, a visitor's link clicks move through the site in the editor's own frame.
   await win.locator('.pages-list [data-page]', { hasText: /^About/ }).click();
-  await win.locator('button[title^="Preview:"]').click();
-  await eventually(async () => assert.equal(await win.locator('button[title^="Preview:"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
+  await eventually(async () => assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
   const frame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
   await eventually(async () => assert.equal(await frame.evaluate(() => location.pathname), '/about/'), 30000);
   const revision = (await win.evaluate(() => window.builder.project.snapshot())).revision;
@@ -220,7 +220,7 @@ try {
   await eventually(async () => assert.deepEqual(await frame.locator('link[rel="alternate"][hreflang]').evaluateAll((links) => links.map((link) => `${link.getAttribute('hreflang')} ${new URL(link.href).pathname}`)), BOTH), 30000);
   const previewSteps = await walk(frame);
   assertWalk(previewSteps, 'preview');
-  await win.locator('button[title^="Edit:"]').click();
+  await win.locator('button[role="radio"][aria-label="Edit"]').click();
 
   step('the exported website declares the same, on first load and as visitors move between the versions');
   const out = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');

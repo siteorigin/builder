@@ -139,7 +139,7 @@ await inspector.getByLabel('Form endpoint URL', { exact: true }).fill(ENDPOINT);
 await inspector.getByLabel('Form endpoint URL', { exact: true }).press('Enter');
 await eventually(async () => assert.equal(await frame.locator('form.so-form__form').first().getAttribute('action'), ENDPOINT), 30000);
 
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await panel.waitFor({ timeout: 30000 });
 await pause(900);
 

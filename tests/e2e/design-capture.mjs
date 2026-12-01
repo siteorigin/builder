@@ -314,7 +314,7 @@ await pause(400);
 await shot('history', '.modal', ['light']);
 await closeModal();
 
-await win.locator('.status-bar button[title^="Project health:"]').click();
+await win.locator('.status-bar button.problems').click();
 await pause(300);
 await shot('diagnostics', '.modal');
 await closeModal();

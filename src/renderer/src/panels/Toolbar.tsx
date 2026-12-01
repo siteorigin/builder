@@ -7,6 +7,7 @@ import { projectDisplayName } from '@shared/project-name';
 import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
+import { Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
@@ -39,16 +40,17 @@ import { PublishControls } from './PublishChanges';
 function AiToggle() {
   const offered = useStore(aiChatOffered);
   const aiOpen = useStore((s) => s.aiOpen);
-  const { hint, aria } = useAskAiKeys();
+  const { aria } = useAskAiKeys();
   const run = useAiRunMark();
   if (!offered) return null;
   // The key shows the column from anywhere, and hides it only from inside: the toggle names it where it does the same.
-  const title = `${aiOpen ? 'Hide AI' : `Show AI (${shortcutLabel(hint, api.platform)})`}${run ? `. AI: ${run.label}` : ''}`;
   return (
-    <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} title={title} aria-label="AI" aria-description={run ? `AI: ${run.label}` : undefined} data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
-      <Sparkles />
-      {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
-    </button>
+    <Tooltip label={aiOpen ? 'Hide AI' : 'Show AI'} shortcut={aiOpen ? undefined : 'askAi'} state={run ? `AI: ${run.label}` : undefined}>
+      <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} aria-label="AI" data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
+        <Sparkles />
+        {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -359,6 +361,9 @@ export function Toolbar() {
   // What the author calls this project: a working copy's own name (#176), otherwise the site's.
   const projectName = projectDisplayName(state);
   const named = projectName === siteName ? projectName : `${projectName} (site name: ${siteName})`;
+  // Named once for the tooltip and the button: what the next press undoes or redoes.
+  const undoName = snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
+  const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
   const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed) : null;
   const shownPage = shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId) ? state.pages[shown.pageId] : null;
   // The entry or collection in front is drawn as the Content list draws it: a newspaper for articles, else a page, and
@@ -511,69 +516,78 @@ export function Toolbar() {
   return (
     <header ref={header} className={`toolbar drag${isMac ? ' mac' : ''}`} data-tier={tier} onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}>
       <div className="toolbar-start">
-        <button className="icon-btn toolbar-sidebar" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={toggleSidebar}>
-          <PanelLeft />
-        </button>
+        <Tooltip label="Show or hide the sidebar" shortcut="toggleSidebar">
+          <button className="icon-btn toolbar-sidebar" aria-pressed={!!leftTab} aria-label="Sidebar" onClick={toggleSidebar}>
+            <PanelLeft />
+          </button>
+        </Tooltip>
         {/* App › Project › Page (#2888): the mark opens the App menu, the project's name its own menu, and the page's
             name the site's pages. */}
-        <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" title={remoteShell ? 'App: leave the live session, or App settings' : 'App: your projects, live sessions and App settings'} onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}>
-          {/* Addo on the button's own face, 2px clear of its edge. */}
-          <AppMark size={24} tile={false} />
-        </button>
+        <Tooltip label="App" state={remoteShell ? 'Leave the live session, or App settings' : 'Your projects, live sessions and App settings'}>
+          <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}>
+            {/* Addo on the button's own face, 2px clear of its edge. */}
+            <AppMark size={24} tile={false} />
+          </button>
+        </Tooltip>
         <div className="toolbar-group">
           <div className={`toolbar-crumbs${projectName !== siteName ? ' copy' : ''}`}>
             {remoteShell ? (
               // The host's project, named: its actions are the host's.
-              <span className="toolbar-project" title={named}>
-                <strong className="site ellipsis">{projectName}</strong>
-              </span>
+              <Tooltip label={named}>
+                <span className="toolbar-project">
+                  <strong className="site ellipsis">{projectName}</strong>
+                </span>
+              </Tooltip>
             ) : (
-              <button className="toolbar-project" {...menu.triggerProps('project')} title={`${named}: project folder, versions and Close project`} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
-                <strong className="site ellipsis">{projectName}</strong>
-                {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
-                {projectName !== siteName && (
-                  <span className="brand ellipsis">
-                    <span aria-hidden="true">· </span>
-                    <span className="sr-only">site name </span>
-                    {siteName}
-                  </span>
-                )}
-                <ChevronDown className="chev" aria-hidden="true" />
-              </button>
+              <Tooltip label={named} state="Project folder, versions and Close project">
+                <button className="toolbar-project" {...menu.triggerProps('project')} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
+                  <strong className="site ellipsis">{projectName}</strong>
+                  {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
+                  {projectName !== siteName && (
+                    <span className="brand ellipsis">
+                      <span aria-hidden="true">· </span>
+                      <span className="sr-only">site name </span>
+                      {siteName}
+                    </span>
+                  )}
+                  <ChevronDown className="chev" aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
             <span className="sep" aria-hidden="true">
               /
             </span>
             {pageMenu ? (
-              <button
-                className="toolbar-page"
-                {...menu.triggerProps('page')}
-                title={defName ? `Editing ${defName} everywhere: switch page` : layoutName ? `${placeName}: switch page` : `${placeName}: switch page, or add one`}
-                onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}
-              >
-                {place}
-                <ChevronDown className="chev" aria-hidden="true" />
-              </button>
+              <Tooltip label={defName ? `Editing ${defName} everywhere` : placeName} state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}>
+                <button className="toolbar-page" {...menu.triggerProps('page')} onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}>
+                  {place}
+                  <ChevronDown className="chev" aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
-              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : siteSetting ? 'Site settings: Esc goes back to the page' : `${placeName}, in Content`}>
-                {place}
-              </span>
+              <Tooltip label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeName}, in Content`} state={seo || siteSetting ? 'Esc goes back to the page' : undefined}>
+                <span className="toolbar-page">{place}</span>
+              </Tooltip>
             )}
           </div>
           {/* The slot keeps the quiet states' width (see .save-slot); its blank end still drags the window. */}
           <span className="save-slot">
             {save.kind !== 'saved' && save.kind !== 'pending' ? (
-              <button className={`save-state ${save.kind}`} title={save.title} onClick={act}>
-                {save.icon}
-                <span className="save-text">{save.text}</span>
-                <ChevronRight className="go" aria-hidden="true" />
-              </button>
+              <Tooltip state={save.title}>
+                <button className={`save-state ${save.kind}`} onClick={act}>
+                  {save.icon}
+                  <span className="save-text">{save.text}</span>
+                  <ChevronRight className="go" aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : (
-              <span className={`save-state ${save.kind}`} title={save.title}>
-                {save.icon}
-                <span className="save-text">{save.text}</span>
-              </span>
+              <Tooltip state={save.title}>
+                <span className={`save-state ${save.kind}`}>
+                  {save.icon}
+                  <span className="save-text">{save.text}</span>
+                </span>
+              </Tooltip>
             )}
           </span>
           <span className="sr-only" role="status">
@@ -598,37 +612,40 @@ export function Toolbar() {
                 if (e.button === 0 && e.target !== e.currentTarget && (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.closest('#dock-panel-inspect')) e.preventDefault();
               }}
               options={[
-                { value: 'desktop', icon: <Monitor />, name: 'Desktop', title: 'Desktop, 1280 px' },
-                { value: 'tablet', icon: <Tablet />, name: 'Tablet', title: 'Tablet, 834 px' },
-                { value: 'phone', icon: <Smartphone />, name: 'Phone', title: 'Phone, 390 px' }
+                { value: 'desktop', icon: <Monitor />, name: 'Desktop', tip: '1280 px' },
+                { value: 'tablet', icon: <Tablet />, name: 'Tablet', tip: '834 px' },
+                { value: 'phone', icon: <Smartphone />, name: 'Phone', tip: '390 px' }
               ]}
             />
-            <label className="width-field" title={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}>
-              <input
-                className="width-input"
-                aria-label="Preview width in pixels"
-                type="number"
-                min={VIEWPORT_LIMITS.min}
-                max={VIEWPORT_LIMITS.max}
-                value={widthDraft}
-                aria-invalid={widthError > 0 || undefined}
-                aria-describedby={widthError > 0 ? 'width-error' : undefined}
-                onChange={(e) => {
-                  reported.current = null;
-                  setWidthError(0);
-                  setWidthDraft(e.target.value);
-                }}
-                onBlur={(e) => commitWidth(false, e.currentTarget)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitWidth(true, e.currentTarget);
-                  if (e.key === 'Escape') {
+            <label className="width-field">
+              {/* On the input itself: the label never takes the keyboard's focus, so its own would never show. */}
+              <Tooltip label={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}>
+                <input
+                  className="width-input"
+                  aria-label="Preview width in pixels"
+                  type="number"
+                  min={VIEWPORT_LIMITS.min}
+                  max={VIEWPORT_LIMITS.max}
+                  value={widthDraft}
+                  aria-invalid={widthError > 0 || undefined}
+                  aria-describedby={widthError > 0 ? 'width-error' : undefined}
+                  onChange={(e) => {
                     reported.current = null;
                     setWidthError(0);
-                    setWidthDraft(String(viewport));
-                    requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
-                  }
-                }}
-              />
+                    setWidthDraft(e.target.value);
+                  }}
+                  onBlur={(e) => commitWidth(false, e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitWidth(true, e.currentTarget);
+                    if (e.key === 'Escape') {
+                      reported.current = null;
+                      setWidthError(0);
+                      setWidthDraft(String(viewport));
+                      requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
+                    }
+                  }}
+                />
+              </Tooltip>
               <span className="unit" aria-hidden="true">
                 px
               </span>
@@ -640,27 +657,19 @@ export function Toolbar() {
               )}
             </label>
             {dualPalette && tier !== 'overflow' && (
-              <button
-                className="icon-btn scheme-btn"
-                {...menu.triggerProps('scheme')}
-                title={`Preview colors: ${schemeLabel.toLowerCase()}`}
-                aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`}
-                onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}
-              >
-                {SCHEMES.find(([id]) => id === previewScheme)![2]}
-              </button>
+              <Tooltip label={`Preview colors: ${schemeLabel.toLowerCase()}`}>
+                <button className="icon-btn scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
+                  {SCHEMES.find(([id]) => id === previewScheme)![2]}
+                </button>
+              </Tooltip>
             )}
             {tier !== 'overflow' && (
-              <button
-                className="btn btn-sm btn-ghost zoom-btn"
-                {...menu.triggerProps('zoom')}
-                title="Zoom"
-                aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`}
-                onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
-              >
-                <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
+              <Tooltip label="Zoom">
+                <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
+                  <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
             <div className="toolbar-divider" role="presentation" />
             {/* Named by aria-label, so the buttons keep their names when a narrow window shows only the icons. */}
@@ -670,8 +679,8 @@ export function Toolbar() {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: 'Edit: click things on the page to select and change them' },
-                { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: definitionMode?.studio ? 'Preview: use the component as a visitor would' : 'Preview: use the site as a visitor would' }
+                { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', tip: 'Click things on the page to select and change them' },
+                { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
               ]}
             />
           </>
@@ -679,31 +688,31 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-end">
-        <button className="icon-btn" disabled={!snap.history.canUndo} title={`${snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo'} (${keys('⌘Z')})`} aria-label={snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo'} onClick={() => projectHistory('undo')}>
-          <Undo2 />
-        </button>
-        <button className="icon-btn" disabled={!snap.history.canRedo} title={`${snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo'} (${keys('⇧⌘Z')})`} aria-label={snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo'} onClick={() => projectHistory('redo')}>
-          <Redo2 />
-        </button>
+        <Tooltip label={undoName} shortcut="undo" state={snap.history.canUndo ? undefined : 'Nothing to undo'}>
+          <button className="icon-btn" disabled={!snap.history.canUndo} aria-label={undoName} onClick={() => projectHistory('undo')}>
+            <Undo2 />
+          </button>
+        </Tooltip>
+        <Tooltip label={redoName} shortcut="redo" state={snap.history.canRedo ? undefined : 'Nothing to redo'}>
+          <button className="icon-btn" disabled={!snap.history.canRedo} aria-label={redoName} onClick={() => projectHistory('redo')}>
+            <Redo2 />
+          </button>
+        </Tooltip>
         <div className="toolbar-divider" role="presentation" />
-        <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
-          <PanelRight />
-        </button>
+        <Tooltip label="Show or hide the right panel" shortcut="toggleRightPanel">
+          <button className="icon-btn" aria-pressed={dockOpen} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
+            <PanelRight />
+          </button>
+        </Tooltip>
         {!aiInMore && <AiToggle />}
         {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
         {tier === 'overflow' && !covered && (
-          <button
-            key="more"
-            className="icon-btn toolbar-more"
-            {...menu.triggerProps('more')}
-            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}${aiInMore && aiOffered ? ' and AI' : ''}`}
-            aria-label="More"
-            aria-description={moreRun ? `AI: ${moreRun.label}` : undefined}
-            onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
-          >
-            <Ellipsis />
-            {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
-          </button>
+          <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}${aiInMore && aiOffered ? ' and AI' : ''}${moreRun ? `. AI: ${moreRun.label}` : ''}`}>
+            <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
+              <Ellipsis />
+              {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+            </button>
+          </Tooltip>
         )}
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.

@@ -221,7 +221,7 @@ await win.setViewportSize({ width: 1024, height: 760 });
 await pause(900);
 await shot('index-narrow', STRIP, { themes: LIGHT });
 const setZoom = async (label) => {
-  await win.locator('button[title^="More: zoom"]').click();
+  await win.locator('button.toolbar-more').click();
   await win.getByRole('menuitemradio', { name: label }).or(win.getByRole('menuitem', { name: label })).first().click();
   await pause(900);
 };

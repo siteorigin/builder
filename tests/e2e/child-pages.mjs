@@ -195,7 +195,7 @@ try {
   await pageRow('Home').click();
   const frameAt = () => frame.locator('html').evaluate(() => decodeURI(location.pathname));
   await eventually(async () => assert.equal(await frameAt(), '/'), 30000);
-  await win.locator('button[title^="Preview:"]').click();
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
   const pill = win.getByRole('group', { name: 'Preview', exact: true });
   const pageShown = win.locator('.toolbar-page .page');
   // The Japanese page changed outside the visible Home preview, so Home need not report its revision.
@@ -227,7 +227,7 @@ try {
     assert.equal(await frameAt(), '/');
     assert.match(await pageShown.innerText(), /Home/, 'Back brings the editor home with the visitor');
   }, 15000);
-  await win.locator('button[title^="Preview:"]').click();
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
 
   step('static export, served under /studio/');
   root = join(WORK, 'export');

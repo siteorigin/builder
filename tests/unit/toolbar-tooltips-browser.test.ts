@@ -1,0 +1,145 @@
+/**
+ * The toolbar's controls are named by the app's tooltip (#2961), not a native `title` (#2967): the shortcut as keycaps
+ * where the action has one, a name that follows what the control would do now (Undo Delete section, the AI's run), and
+ * a reason on a control that cannot be used, such as Undo with nothing to undo. The real toolbar and store run in a
+ * real browser.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { hoverTip } from './app-tip';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://toolbar-tooltips.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Toolbar } from ${renderer('panels/Toolbar')};`,
+  `import { setState, useStore } from ${renderer('store')};`,
+  'const state = window.__project;',
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Toolbar)));",
+  'window.__store = useStore;',
+  // As the editor's own panels change it, so the panel before the SEO view is remembered.
+  'window.storeSet = (patch) => flushSync(() => setState(patch));',
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.current = () => useStore.getState().snapshot;'
+].join('\n');
+
+/** The preload bridge: every call answers nothing, and is recorded. */
+const BRIDGE = `
+  window.calls = [];
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (window.calls.push([path, ...args]), any(''))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'toolbar-tooltips',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The toolbar did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  const state = createStarterState('business', 'Test Studio', false);
+  const project = JSON.stringify(state).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  const open = async (width: number) => {
+    page = await (await browser.newContext({ viewport: { width, height: 800 } })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.locator('.toolbar-page').waitFor();
+  };
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const history = (h: Record<string, unknown>) => page.evaluate((h) => (globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> }).set({ snapshot: { ...(globalThis as unknown as { current: () => Record<string, unknown> }).current(), history: h } }), h);
+  const toolbar = () => page.locator('.toolbar');
+
+  it('shows Undo and Redo with their keys, follows what they would do, and says why they are unavailable', async () => {
+    await open(1440);
+    const undo = toolbar().getByRole('button', { name: 'Undo', exact: true });
+    expect(await undo.getAttribute('aria-disabled')).toBe('true');
+    expect(await hoverTip(page, undo)).toEqual({ name: 'Undo', keys: ['⌘Z'], state: 'Nothing to undo' });
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo', exact: true }))).toEqual({ name: 'Redo', keys: ['⇧⌘Z'], state: 'Nothing to redo' });
+
+    await history({ canUndo: true, canRedo: true, undoLabel: 'Delete section', redoLabel: 'Rename page' });
+    const named = toolbar().getByRole('button', { name: 'Undo Delete section' });
+    expect(await named.getAttribute('aria-disabled')).toBeNull();
+    expect(await hoverTip(page, named)).toEqual({ name: 'Undo Delete section', keys: ['⌘Z'], state: null });
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo Rename page' }))).toEqual({ name: 'Redo Rename page', keys: ['⇧⌘Z'], state: null });
+  });
+
+  it('names the panel toggles and the AI with their keys, and the AI by what it is doing', async () => {
+    await open(1440);
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Sidebar' }))).toEqual({ name: 'Show or hide the sidebar', keys: ['⌘\\'], state: null });
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Right panel' }))).toEqual({ name: 'Show or hide the right panel', keys: ['⇧⌘\\'], state: null });
+    const ai = toolbar().getByRole('button', { name: 'AI', exact: true });
+    expect(await hoverTip(page, ai)).toEqual({ name: 'Show AI', keys: ['⌘J'], state: null });
+    await set({ aiOpen: true, runStatus: 'running' });
+    expect(await hoverTip(page, ai)).toEqual({ name: 'Hide AI', keys: [], state: 'AI: Working' });
+    await set({ runStatus: 'awaiting-input' });
+    expect((await hoverTip(page, ai)).state).toBe('AI: Waiting for your answer');
+    expect(await ai.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+  });
+
+  it('names the preview widths and the two modes, which have no key', async () => {
+    await open(1440);
+    expect(await hoverTip(page, page.getByRole('radio', { name: 'Tablet' }))).toEqual({ name: 'Tablet', keys: [], state: '834 px' });
+    expect(await hoverTip(page, page.getByRole('radio', { name: 'Preview', exact: true }))).toEqual({ name: null, keys: [], state: 'Use the site as a visitor would' });
+    expect(await hoverTip(page, page.getByLabel('Preview width in pixels'))).toEqual({ name: 'Preview width, from 240 to 2560 px', keys: [], state: null });
+  });
+
+  it.each([1440, 640])('leaves no native title on a toolbar control at %ipx, and names the More menu when the window is narrow', async (width) => {
+    await open(width);
+    expect(await toolbar().locator('[title]').count()).toBe(0);
+    if (width < 1000) {
+      const more = toolbar().getByRole('button', { name: 'More' });
+      const tip = await hoverTip(page, more);
+      expect(tip.name).toBe('More');
+      expect(tip.state).toMatch(/^Zoom \(/);
+    }
+  });
+});

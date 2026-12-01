@@ -432,7 +432,7 @@ await attempt('health-details', async () => {
     w.webContents.send('project:changed', { seq: 0, base: null, revision: s.revision, snapshot: s });
   }, snap);
   await pause(400);
-  await win.locator('.status-bar button[title^="Project health:"]').click();
+  await win.locator('.status-bar button.problems').click();
   await modal().waitFor();
   await pause(350);
   const d = modal().locator('.health-details').first();
@@ -604,7 +604,7 @@ await attempt('form-practice-forms', async () => {
     await frameNow.locator('form').first().waitFor({ timeout: 30000 });
     await pause(800);
   }
-  await win.locator('button[title^="Preview:"]').click();
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
   const panel = win.locator('.form-practice');
   await panel.waitFor({ timeout: 30000 });
   const content = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();

@@ -2,6 +2,7 @@ import './RemoteSession.css';
 import { useEffect, useRef, useState } from 'react';
 import { FileText, Hourglass, LogOut, Radio, RefreshCw, Users } from 'lucide-react';
 import { getState, useStore } from '../store';
+import { Tooltip } from '../components/Tooltip';
 import { useMenu, type MenuItem } from '../components/ui';
 import { selectPage } from '../lib/actions';
 import { admittedRemote, confirmLeaveLive } from '../lib/remote-session';
@@ -79,38 +80,35 @@ export function RemoteSessionControl({ compact }: { compact?: boolean }) {
   const Glyph = pill.kind === 'reconnecting' ? RefreshCw : pill.kind === 'away' ? Hourglass : Radio;
   return (
     <div className="remote-session">
-      <button
-        ref={pillRef}
-        type="button"
-        className={`btn btn-sm remote-pill ${pill.kind}`}
-        {...menu.triggerProps()}
-        aria-label={`${pill.label}${others ? `, ${others === 1 ? 'one other' : `${others} others`} here` : ''}. Show who is where`}
-        title={pill.label}
-        onClick={(e) => menu.openAt(e.currentTarget, () => current.current, 'Live session')}
-      >
-        <Glyph aria-hidden="true" className="remote-glyph" />
-        <span className="ellipsis">{pill.text}</span>
-        {others > 0 && (
-          <span className="remote-count" aria-hidden="true">
-            <Users />
-            {others}
-          </span>
-        )}
-      </button>
+      <Tooltip label={pill.label}>
+        <button
+          ref={pillRef}
+          type="button"
+          className={`btn btn-sm remote-pill ${pill.kind}`}
+          {...menu.triggerProps()}
+          aria-label={`${pill.label}${others ? `, ${others === 1 ? 'one other' : `${others} others`} here` : ''}. Show who is where`}
+          onClick={(e) => menu.openAt(e.currentTarget, () => current.current, 'Live session')}
+        >
+          <Glyph aria-hidden="true" className="remote-glyph" />
+          <span className="ellipsis">{pill.text}</span>
+          {others > 0 && (
+            <span className="remote-count" aria-hidden="true">
+              <Users />
+              {others}
+            </span>
+          )}
+        </button>
+      </Tooltip>
       {/* What the connection is now, said once as it changes: never the minutes ticking down. */}
       <span className="sr-only" role="status">
         {pill.announce}
       </span>
-      <button
-        type="button"
-        className={`btn btn-sm remote-leave${compact ? ' icon-only' : ''}`}
-        title={`Leave the live session of ${remote.projectName}`}
-        aria-label={compact ? 'Leave session' : undefined}
-        onClick={() => void confirmLeaveLive()}
-      >
-        <LogOut aria-hidden="true" />
-        {!compact && 'Leave session'}
-      </button>
+      <Tooltip label={compact ? 'Leave session' : undefined} state={`Leave the live session of ${remote.projectName}`}>
+        <button type="button" className={`btn btn-sm remote-leave${compact ? ' icon-only' : ''}`} aria-label={compact ? 'Leave session' : undefined} onClick={() => void confirmLeaveLive()}>
+          <LogOut aria-hidden="true" />
+          {!compact && 'Leave session'}
+        </button>
+      </Tooltip>
       {menu.node}
     </div>
   );
