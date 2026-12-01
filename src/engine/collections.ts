@@ -33,6 +33,7 @@ import {
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
+import { entryListField, listBindingMap } from '@shared/entry-list-binding';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
@@ -967,6 +968,16 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (before && (!after || after.type !== before.type))
         fail(`The ${name} layout shows ${before.label}. Unbind it in the layout before ${after ? 'changing its kind' : 'removing it'}.`);
     }
+    // A cell of a list field likewise, while a section placed in the layout fills an item field from it.
+    for (const read of follows ? [] : layoutCellReads(state, c)) {
+      const before = own(c.settings.fields ?? {}, read.field);
+      const after = own(fields, read.field);
+      if (before?.type !== 'list' || after?.type !== 'list') continue;
+      const was = own(before.fields ?? {}, read.cell);
+      const now = own(after.fields ?? {}, read.cell);
+      if (was && (!now || now.type !== was.type))
+        fail(`The ${name} layout shows ${was.label} of ${before.label} as “${read.label}”. Fill it from another cell, or unbind it in the layout, before ${now ? 'changing its kind' : 'removing it'}.`);
+    }
     // A grouping likewise, while the layout shows its terms.
     for (const f of follows ? [] : layoutReads(c)) {
       // Its terms' names, or their links (`terms.<id>.links`).
@@ -1111,6 +1122,28 @@ function layoutReads(c: Collection): Set<string> {
     for (const slot of bindingSlots(n)) {
       const b = conditionRef(slot.value) ?? slot.value;
       if (isEntryBinding(b) && typeof b.$entry === 'string') out.add(b.$entry);
+    }
+  }
+  return out;
+}
+
+/**
+ * The cells of list fields a collection's layout fills a placed section's list items from: each field and cell, and
+ * the item field it fills, by its label.
+ */
+function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: string; cell: string; label: string }> {
+  const out: Array<{ field: string; cell: string; label: string }> = [];
+  const nodes = c.settings.template?.nodes;
+  for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {})) {
+    if (!n || typeof n !== 'object' || n.kind !== 'instance' || !n.props || typeof n.props !== 'object') continue;
+    const props = own(state.components, n.definitionId)?.properties;
+    for (const [prop, v] of Object.entries(n.props)) {
+      if (!isEntryBinding(v)) continue;
+      const list = entryListField(c, v.$entry);
+      if (!list) continue;
+      const to = own(props ?? {}, prop);
+      const items = to?.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {};
+      for (const [item, cell] of Object.entries(listBindingMap(list, to, v))) out.push({ field: v.$entry.slice(6), cell, label: own(items, item)?.label ?? item });
     }
   }
   return out;

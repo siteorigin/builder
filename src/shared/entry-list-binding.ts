@@ -1,0 +1,146 @@
+/**
+ * A placed section's list shown from a collection's list field (#2936): in a collection's entry layout, any list
+ * property (a Key facts section's facts, an FAQ's questions, a custom component's items) can read the rows of the
+ * entry's list field, `{ $entry: 'field.<name>', fields: { <item field>: <cell> } }`. Each row becomes one item, keeping
+ * its ID, and each item field the map names is filled from that cell of the row; every other item field shows its own
+ * default. A binding written without a map fills each item field from the cell of its own name, where that cell fits.
+ *
+ * What fits is what fits a list connected to a collection (shared/collection-rows.ts), and a recording a recording:
+ * text from text, a choice or a number, rich text from text or a choice, a choice from a choice offering none of its
+ * options, and a number, yes/no, picture or link from its own kind. An item field an item must have is filled from a
+ * cell of its own kind that every row fills.
+ */
+import type { Collection, ListFieldCellSchema, ListFieldSchema, ListItem, ListProp, PropSchema, ScalarPropSchema } from './types';
+import { asType, fieldFitProblem } from './collection-rows';
+import { listFieldProp } from './list-field';
+import { guaranteesValue } from './required';
+
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+
+/** The list field a binding reads (`field.<name>`), or undefined when it reads anything else. */
+export function entryListField(collection: Pick<Collection, 'settings'>, field: unknown): ListFieldSchema | undefined {
+  if (typeof field !== 'string' || !field.startsWith('field.')) return undefined;
+  const f = own(collection.settings.fields, field.slice(6));
+  return f && typeof f === 'object' && f.type === 'list' ? f : undefined;
+}
+
+/** A list field's cells; none for one damaged by hand. */
+const cellsOf = (f: Pick<ListFieldSchema, 'fields'>): Record<string, ListFieldCellSchema> => (f.fields && typeof f.fields === 'object' ? f.fields : {});
+
+/** An item field's fields; none for a list damaged by hand. */
+const itemFieldsOf = (to: PropSchema): Record<string, ScalarPropSchema> => (to.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {});
+
+/** Why a cell cannot fill an item field, or null when it can. */
+export function cellFitProblem(cell: ListFieldCellSchema, target: ScalarPropSchema): string | null {
+  if (target.type === 'audio') return cell.type === 'audio' ? null : `"${cell.label}" (${cell.type === 'string' ? 'text' : cell.type}) cannot fill "${target.label}", which plays a recording.`;
+  return fieldFitProblem(cell, target);
+}
+
+/** Why a cell cannot fill a required item field: it is of another kind, or a row may leave it empty. Null when it can. */
+function requiredCellProblem(cell: ListFieldCellSchema, target: ScalarPropSchema): string | null {
+  if (cell.type !== target.type) return `“${target.label}” is required, but “${cell.label}” is ${cell.type === 'string' ? 'text' : `a ${cell.type}`}, which can show as nothing`;
+  return guaranteesValue(cell) ? null : `“${target.label}” is required, but “${cell.label}” can be empty: make it required in the collection's settings`;
+}
+
+/** Whether a cell can fill an item field, its being required included. */
+export const cellFills = (cell: ListFieldCellSchema, target: ScalarPropSchema): boolean => !cellFitProblem(cell, target) && (!target.required || !requiredCellProblem(cell, target));
+
+/**
+ * The map a binding written without one is read with: each item field filled from the cell of its own name where that
+ * cell fills it, and each one an item must have that is still unfilled from the first cell that can.
+ */
+export function defaultListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined): Record<string, string> {
+  if (!to) return {};
+  const cells = cellsOf(field);
+  const out: Record<string, string> = {};
+  for (const [name, target] of Object.entries(itemFieldsOf(to))) {
+    const same = own(cells, name);
+    if (same && cellFills(same, target)) out[name] = name;
+  }
+  for (const [name, target] of Object.entries(itemFieldsOf(to))) {
+    if (!target.required || Object.hasOwn(out, name)) continue;
+    const first = Object.entries(cells).find(([, c]) => cellFills(c, target));
+    if (first) out[name] = first[0];
+  }
+  return out;
+}
+
+/** Whether a binding's map is one: item field names to cell names. */
+export const isListMap = (v: unknown): v is Record<string, string> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((s) => typeof s === 'string');
+
+/** The map a list binding is read with: its own, or the one worked out for it when it has none. */
+export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined, binding: { fields?: unknown }): Record<string, string> {
+  return binding.fields === undefined ? defaultListMap(field, to) : isListMap(binding.fields) ? binding.fields : {};
+}
+
+/**
+ * Why a list property `to` cannot show the rows of a list field `field` through `map`, or null when it can: a property
+ * that is no list, a list that fills itself, an item field it does not have, a cell the field does not have (one since
+ * removed), a cell that cannot fill its item field (one since given another kind), or an item field an item must have
+ * left unfilled or filled from a cell that can be empty.
+ */
+export function listBindingProblem(field: ListFieldSchema, to: PropSchema | undefined, map: unknown): string | null {
+  const label = typeof field.label === 'string' ? field.label : '';
+  if (!to || to.type !== 'list') return `“${label}” is a list of rows, which only a list shows.`;
+  if (to.feed || to.pageTeaser) return `“${to.label}” fills itself from the site's pages, so it takes no rows.`;
+  if (!isListMap(map)) return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;
+  const cells = cellsOf(field);
+  const items = itemFieldsOf(to);
+  for (const [name, source] of Object.entries(map)) {
+    const target = own(items, name);
+    if (!target) return `“${to.label}” has no item field "${name.slice(0, 60)}" to fill from “${label}”.`;
+    const cell = own(cells, source);
+    if (!cell) return `“${target.label}” of “${to.label}” is filled from "${source.slice(0, 60)}", which the rows of “${label}” no longer have: choose another, or unbind it.`;
+    const fit = cellFitProblem(cell, target);
+    if (fit) return `“${target.label}” of “${to.label}” is filled from a cell of “${label}” that cannot fill it: ${fit}`;
+  }
+  for (const [name, target] of Object.entries(items)) {
+    if (!target.required) continue;
+    const source = own(map, name);
+    if (source === undefined) return `“${to.label}” needs “${target.label}” on every item, which no cell of “${label}” fills: choose the cell that fills it.`;
+    const gap = requiredCellProblem(cells[source], target);
+    if (gap) return `“${to.label}” cannot show “${label}”: ${gap}.`;
+  }
+  return null;
+}
+
+/**
+ * One entry's rows as items of `to`, in their order and with their IDs: each item field the map names read from its
+ * cell (a choice shown as text by its option's words, a number as readers of `language` write it), the rest each
+ * item field's own default. Rows are as the entry's layout reads them (shared/entry-fields.ts).
+ */
+export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Record<string, string>, rows: readonly ListItem[], shownNumber: (n: number) => string): ListItem[] {
+  const cells = cellsOf(field);
+  const items = Object.entries(itemFieldsOf(to));
+  return rows.map((row) => {
+    const item: ListItem = { id: row.id };
+    for (const [name, target] of items) {
+      const source = own(map, name);
+      const cell = source !== undefined ? own(cells, source) : undefined;
+      if (!cell || cellFitProblem(cell, target)) {
+        if (target.default !== undefined) item[name] = structuredClone(target.default);
+        continue;
+      }
+      let v = row[source!];
+      if (cell.type === 'enum' && target.type !== 'enum') v = (Array.isArray(cell.options) ? cell.options.find((o) => o?.value === v)?.label : undefined) ?? v;
+      else if (cell.type === 'number' && target.type !== 'number' && typeof v === 'number' && Number.isFinite(v)) v = shownNumber(v);
+      item[name] = structuredClone(asType(target.type, v));
+    }
+    return item;
+  });
+}
+
+/**
+ * The list a binding hands `to` through `map`, as a list property: the field's own, with each item field it fills
+ * named as `to` names it and of the cell's kind. What a check of a binding's required fields reads it as.
+ */
+export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefined, map: Record<string, string>): ListProp {
+  const cells = cellsOf(field);
+  const items = itemFieldsOf(to ?? field);
+  const fields: Record<string, ScalarPropSchema> = {};
+  for (const [name, source] of Object.entries(map)) {
+    const cell = own(cells, source);
+    if (cell && Object.hasOwn(items, name)) fields[name] = cell;
+  }
+  return { ...listFieldProp(field), fields };
+}
