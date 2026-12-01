@@ -2,8 +2,9 @@
  * A cheap, deterministic check before a run may call itself finished: did it leave a page the user asked for
  * as a stub? It costs no model call. The orchestrator acts on it at most once per run.
  */
-import type { PageDoc, ProjectState } from '@shared/types';
+import type { PageDoc, ProjectState, RichText } from '@shared/types';
 import { normalizeRoute, validateRoute } from '@shared/routes';
+import { richTextToPlain } from '@shared/richtext';
 
 export interface StubPage {
   pageId: string;
@@ -12,7 +13,7 @@ export interface StubPage {
   sections: number;
   /**
    * A page this run created with an opening section that says something, for a request that asked for no page to be
-   * built out. Once the nudge has named it and the model left it, it is taken as the page the user asked for (#2822).
+   * built out (without one, only a page the run created is listed). Once the nudge has named it and the model left it, it is taken as the page the user asked for (#2822).
    */
   mayStand: boolean;
 }
@@ -84,16 +85,23 @@ function isStub(state: ProjectState, page: PageDoc): boolean {
   return state.components[node.definitionId]?.category === 'hero';
 }
 
-/** Whether a value holds any text: a string with something in it, at any depth. */
-const hasText = (value: unknown): boolean =>
-  typeof value === 'string' ? value.trim().length > 0 : Array.isArray(value) ? value.some(hasText) : !!value && typeof value === 'object' && Object.values(value).some(hasText);
+/** The plain text of a string or rich text property, and nothing for any other kind (a level, a link, an image, a list). */
+const textOf = (value: unknown, type: string | undefined): string =>
+  (type === 'string' && typeof value === 'string' ? value : type === 'richtext' && Array.isArray(value) ? richTextToPlain(value as RichText) : '').trim();
 
-/** A page down to one opening section with text of its own: a notice, not the definition's sample copied in. */
+/**
+ * A page down to one opening section with copy of its own: text that is neither the definition's sample copied in nor
+ * the page's title, which a page starter puts in the heading by itself.
+ */
 const saysSomething = (state: ProjectState, page: PageDoc): boolean => {
   const node = page.rootIds.length === 1 ? page.nodes[page.rootIds[0]] : undefined;
   if (node?.kind !== 'instance') return false;
   const schema = state.components[node.definitionId]?.properties ?? {};
-  return Object.entries(node.props).some(([name, value]) => hasText(value) && JSON.stringify(value) !== JSON.stringify(schema[name]?.default));
+  const title = page.title.trim().toLowerCase();
+  return Object.entries(node.props).some(([name, value]) => {
+    const text = textOf(value, schema[name]?.type);
+    return !!text && text !== textOf(schema[name]?.default, schema[name]?.type) && text.toLowerCase() !== title;
+  });
 };
 
 /** Whether the request names the page, by its title or the last part of its address. */
@@ -117,7 +125,7 @@ export function findStubPages(before: ProjectState, after: ProjectState, request
     const page = after.pages[id];
     if (!page || !isStub(after, page) || wantedBlank(page)) continue;
     const created = !Object.hasOwn(before.pages, id);
-    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length, mayStand: created && !build && saysSomething(after, page) });
+    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length, mayStand: !build && saysSomething(after, page) });
   }
   return out;
 }
