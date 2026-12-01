@@ -75,6 +75,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   redirects: 0,
   redirectsPending: 0,
   searchSettings: 0,
+  pageSearchSettings: 0,
   redirectsLost: 0,
   archiveRedirects: { kept: 0, pending: 0, lost: [] },
   skipped: [],

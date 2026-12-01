@@ -116,6 +116,8 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     redirectsLost: lostAddresses(plan.posts.filter((p) => !p.existing)),
     // The new posts': one already here takes those its source gives only when it is updated.
     searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
+    // The new pages' the same way, the old front page brought into Home among them (#2775).
+    pageSearchSettings: plan.pages.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,
