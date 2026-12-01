@@ -1,7 +1,8 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
 import { linkedGroup, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
-import { pageShowing, showsPart } from '@shared/page-shell';
+import { pageShowing, pagesShowing as partPages, showsPart, type ShellPart } from '@shared/page-shell';
+import { codeImports } from '@engine/code-imports';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
@@ -209,6 +210,11 @@ export interface Reach {
   pages: Set<string>;
   /** Whether it changed something every page can show: the header or footer, site styles, the theme, a placed component. */
   shared: boolean;
+  /**
+   * Whether what it shared reaches past the placed components in `components`: the header or footer, site styles, the
+   * theme, the site's settings. A change to placed components alone shows only on the pages that show them (#2834).
+   */
+  everywhere: boolean;
   /** Whether it changed what page lists and post feeds show, on whichever pages have them. */
   lists: boolean;
   /** Whether it set or reset styles for phone screens that show somewhere. */
@@ -256,7 +262,7 @@ function shellMenusDiffer(a: ProjectState, b: ProjectState): boolean {
  * state it led to, pages it created count as changed and pages it removed do not.
  */
 export function visibleReach(ops: EditOperation[], before: ProjectState, after?: ProjectState): Reach {
-  const reach: Reach = { pages: new Set(), shared: false, lists: false, phone: false, components: new Set(), unreachable: new Set() };
+  const reach: Reach = { pages: new Set(), shared: false, everywhere: false, lists: false, phone: false, components: new Set(), unreachable: new Set() };
   const article = (pageId: string) => !!pageArticle(Object.hasOwn(before.pages, pageId) ? before.pages[pageId] : undefined);
   // A component placed nowhere shows on no page yet: building one costs nothing until it is placed, which is a page edit.
   // Code can be imported by other code rather than placed, so a code component always counts.
@@ -270,7 +276,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
     if (op.type === 'collection.update' && (op.archiveTemplate !== undefined || op.archivePreset !== undefined)) reach.unreachable.add('index');
     // A rename relabels the shared header's and footer's links to its index (#1792): with the state it led to, when
     // their menus changed; without it, while they link to the index.
-    if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = true;
+    if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = reach.everywhere = true;
     switch (LOOK[op.type] ?? 'shared') {
       case 'none':
         break;
@@ -284,7 +290,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         if (typeof definitionId === 'string' && op.type.startsWith('component.')) {
           if (!placed(definitionId)) break;
           reach.components.add(definitionId);
-        }
+        } else reach.everywhere = true;
         reach.shared = true;
         break;
       }
@@ -297,6 +303,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') reach.components.add(owner.id);
+          else reach.everywhere = true;
           // A language's own header or footer shows on that language's pages alone: one of them is checked too.
           const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
           // Only a node of a language's own version: the shared one shows on the pages sampled for shared edits.
@@ -324,7 +331,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
   const set = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k]) => k);
   if (op.type === 'page.create') {
     // The page itself is found from the state it led to; a linked or dated page also shows on the others.
-    if (op.addToNavigation || op.starter === 'article' || op.articleDate !== undefined) reach.shared = true;
+    if (op.addToNavigation || op.starter === 'article' || op.articleDate !== undefined) reach.shared = reach.everywhere = true;
   } else if (op.type === 'page.duplicate') {
     // A copy is an ordinary page, even of an article (#2318): no other page lists it.
   } else if (op.type === 'page.update') {
@@ -336,7 +343,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     // On a site with dated articles, any other language moves the page's own News lists and article date to that
     // language, and an article to the News lists on that language's pages (#2212).
     const relisted = op.language !== undefined && !!page && Object.keys(before.pages).some(article) && !sameLanguage(pageLanguage(before.site, page), pageLanguage(before.site, { language: op.language }));
-    if (relisted && article(op.pageId)) reach.shared = true;
+    if (relisted && article(op.pageId)) reach.shared = reach.everywhere = true;
     const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned || relisted ? ['language'] : [])];
     // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
     // another language changes the bar on itself and on its other versions, and on the versions of a page it is
@@ -350,7 +357,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const shown = fields.filter((k) => !PAGE_LISTED.has(k));
     if (!shown.length) return;
     reach.pages.add(op.pageId);
-    if (shown.some((k) => PAGE_ELSEWHERE.has(k)) || (shown.includes('draft') && article(op.pageId))) reach.shared = true;
+    if (shown.some((k) => PAGE_ELSEWHERE.has(k)) || (shown.includes('draft') && article(op.pageId))) reach.shared = reach.everywhere = true;
   } else if (op.type === 'site.update') {
     const direction = op.direction === undefined ? before.site.direction : op.direction === 'auto' ? undefined : op.direction;
     const turned = (op.language !== undefined || op.direction !== undefined) && siteDirection(before.site) !== siteDirection({ language: op.language ?? before.site.language, direction });
@@ -366,6 +373,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
         else {
           // A design shows wherever it is placed; the header, footer and layouts on many pages.
           if (owner.kind === 'component') reach.components.add(owner.id);
+          else reach.everywhere = true;
           reach.shared = true;
         }
       }
@@ -373,18 +381,18 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     // The not-found page's wording is visitor text that no page shows, and no page check reaches.
     const wording = op.visitorText ? Object.keys(op.visitorText.text) : [];
     const notFoundOnly = wording.length > 0 && wording.every(isNotFoundTextKey);
-    if (turned || set(op).some((k) => SITE_SHOWN.has(k) && !(k === 'visitorText' && notFoundOnly))) reach.shared = true;
+    if (turned || set(op).some((k) => SITE_SHOWN.has(k) && !(k === 'visitorText' && notFoundOnly))) reach.shared = reach.everywhere = true;
     // The visitors' language selector turned on or off shows or hides its bar on every page with linked versions.
     if (op.languageSelector !== undefined && op.languageSelector !== (before.site.languageSelector === true)) {
       for (const page of Object.values(before.pages)) if (page && linkedGroup(before, page)) for (const v of translationMembers(before, linkedGroup(before, page)!)) reach.pages.add(v.id);
     }
     // A new description shows in the footer while its tagline follows the old one (#1882).
-    if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
+    if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = reach.everywhere = true;
     if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');
     if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
   } else if (op.type === 'shell.localize' || op.type === 'shell.unlocalize') {
     // What every page in that language shows: the first of them stands for the rest (shared/shell-languages.ts).
-    reach.shared = true;
+    reach.shared = reach.everywhere = true;
     const mark = shellLanguageMark(op.language);
     const site = siteLanguage(before.site);
     // A page that shows that version (or would, once made), beside every other version the part has.
@@ -393,11 +401,11 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     if (page) reach.pages.add(page);
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
-    if (op.addToNavigation) reach.shared = true;
+    if (op.addToNavigation) reach.shared = reach.everywhere = true;
   } else if (op.type === 'asset.update') {
     // A font's files change how its text is drawn everywhere; a name or description shows in the editor only.
-    if (op.font !== undefined || op.fontSource !== undefined) reach.shared = true;
-  } else reach.shared = true;
+    if (op.font !== undefined || op.fontSource !== undefined) reach.shared = reach.everywhere = true;
+  } else reach.shared = reach.everywhere = true;
 }
 
 /** "Phone number" is about contact details, not screens. */
@@ -518,30 +526,66 @@ export function introducedProblems(before: Findings | null, after: Findings): st
   return out;
 }
 
-/**
- * The pages, in site order, that show any of these components: placed on them, or inside another component that is,
- * however deep. A component in the shared header or footer shows on every page, so Home stands for those.
- */
-export function pagesShowing(state: ProjectState, definitionIds: Iterable<string>): string[] {
+/** Where these components show: placed on them, inside another component that is, or imported by code that is, however deep. */
+interface ComponentHosts {
+  /** The pages that place one, in site order. */
+  pages: string[];
+  /** The shared parts (the header, the footer) that place one: every page that shows the part shows it. */
+  parts: Set<ShellPart>;
+  /** Whether a collection's entry or index layout places one: pages no page check lists all of. */
+  layouts: boolean;
+}
+
+function componentHosts(state: ProjectState, definitionIds: Iterable<string>): ComponentHosts {
   const wanted = new Set(definitionIds);
   const pages = new Set<string>();
-  let everywhere = false;
+  const parts = new Set<ShellPart>();
+  let layouts = false;
   const trees = allTrees(state);
+  const code = Object.values(state.components).filter((d) => d.kind === 'code');
   for (let grew = true; grew; ) {
     grew = false;
     for (const t of trees) {
       if (!Object.values(t.tree.nodes).some((n) => n.kind === 'instance' && wanted.has(n.definitionId))) continue;
       if (t.owner.kind === 'page') pages.add(t.owner.id);
-      else if (t.owner.kind === 'shell') everywhere = true;
+      else if (t.owner.kind === 'shell') parts.add(t.owner.id as ShellPart);
+      else if (t.owner.kind === 'template' || t.owner.kind === 'archive') layouts = true;
       else if (t.owner.kind === 'component' && !wanted.has(t.owner.id)) {
         wanted.add(t.owner.id);
         grew = true;
       }
     }
+    // Code renders what it imports, wherever it is placed.
+    for (const d of code) {
+      if (wanted.has(d.id) || ![...wanted].some((id) => codeImports(state, d, id))) continue;
+      wanted.add(d.id);
+      grew = true;
+    }
   }
+  return { pages: state.site.pageOrder.filter((id) => pages.has(id)), parts, layouts };
+}
+
+/**
+ * The pages, in site order, that show any of these components (componentHosts). A component in the shared header or
+ * footer shows on every page, so Home stands for those.
+ */
+export function pagesShowing(state: ProjectState, definitionIds: Iterable<string>): string[] {
+  const { pages, parts } = componentHosts(state, definitionIds);
   // Pages that place a component come first; Home stands for the header and footer only after them.
   const home = state.site.homePageId;
-  return [...state.site.pageOrder.filter((id) => pages.has(id)), ...(everywhere && !pages.has(home) ? [home] : [])];
+  return [...pages, ...(parts.size && !pages.includes(home) ? [home] : [])];
+}
+
+/**
+ * The live pages that show a change to these components, or undefined when they show beyond the pages (in a
+ * collection's layout) and every page is counted.
+ */
+function pagesShowingChange(state: ProjectState, definitionIds: Iterable<string>): string[] | undefined {
+  const hosts = componentHosts(state, definitionIds);
+  if (hosts.layouts) return undefined;
+  const out = new Set(hosts.pages);
+  for (const part of hosts.parts) for (const p of partPages(state, part)) out.add(p.id);
+  return state.site.pageOrder.filter((id) => out.has(id) && Object.hasOwn(state.pages, id));
 }
 
 /** A page as it was before the run reached it: measured, empty (the run created it), or not known. */
@@ -594,6 +638,8 @@ export class PreviewCheck {
   /** Pages a landed change reached directly, in the order the run first changed them. */
   private edited: string[] = [];
   private shared = false;
+  /** Whether what it shared reaches past the placed components it changed (Reach.everywhere). */
+  private everywhere = false;
   private phone = false;
   /** Placed components the run changed, whose placements show the change. */
   private components = new Set<string>();
@@ -698,6 +744,7 @@ export class PreviewCheck {
     if (reach.shared) for (const p of this.sampled(before, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components]))) if (!this.sampledPages.includes(p)) this.sampledPages.push(p);
     for (const p of reach.pages) if (!this.edited.includes(p)) this.edited.push(p);
     if (reach.shared) this.shared = true;
+    if (reach.everywhere) this.everywhere = true;
     if (reach.phone) this.phone = true;
     for (const d of reach.components) this.components.add(d);
     for (const u of reach.unreachable) this.unreachable.add(u);
@@ -714,8 +761,10 @@ export class PreviewCheck {
     const edited = this.edited.filter(live);
     const pages = this.shared ? [...edited, ...this.sampled(state, edited, this.components)] : edited;
     const unchecked: ChatCheck[] = [];
-    // A change every page shows is checked on a few of them; the rest are said to be unchecked.
-    if (this.shared && state.site.pageOrder.some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
+    // A change every page shows is checked on a few of them; the rest are said to be unchecked. A change to placed
+    // components alone shows only where they are placed: those pages are the rest (#2834).
+    const showing = this.shared && !this.everywhere ? pagesShowingChange(state, this.components) : undefined;
+    if (this.shared && (showing ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
     // unchecked; only the blog's entries are posts (#2695). One with only drafts has no entry page on the website to
