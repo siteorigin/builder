@@ -96,3 +96,25 @@ export function readTurnModel(raw: unknown): TurnModel | null {
 export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
   return `${providerLabel(t.provider, t.localServer)} · ${t.label}`;
 }
+
+/**
+ * `turnModelText` for several recipients said together. Two local servers on this computer (different ports) read the
+ * same, so when the plain text of recipients on different servers collides, each local one names its address:
+ * "Local model (127.0.0.1:8080) · studio-a".
+ */
+export function turnModelTexts(list: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }>): string[] {
+  const plain = list.map(turnModelText);
+  return list.map((t, i) => {
+    const clash = list.some((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (t.localServer ?? null));
+    const host = clash && t.provider === 'local' && t.localServer && !remoteServerHost(t.localServer) ? safeHost(t.localServer) : null;
+    return host ? `${PROVIDER_LABELS.local} (${host}) · ${t.label}` : plain[i];
+  });
+}
+
+function safeHost(url: string): string | null {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
