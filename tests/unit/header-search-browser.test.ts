@@ -246,4 +246,32 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
       expect(await page.evaluate("document.activeElement?.matches('input[type=search]') ?? false")).toBe(true);
     });
   }, 60_000);
+  // On the search page, the link is marked as a current menu link is: the 8% fill a step over its 6% hover, kept under
+  // the pointer, and outlined in forced colours, which drop the fill (#2881).
+  it('marks the link on the search page with the current link’s fill, and outlines it in forced colours (#2881)', async () => {
+    const mark = (page: Page) =>
+      page.evaluate<{ fill: string; border: string | null }>(`(() => {
+        const link = document.querySelector('.so-header__search');
+        const after = getComputedStyle(link, '::after');
+        const bg = getComputedStyle(link).backgroundColor;
+        return { fill: bg === 'transparent' ? '0' : String(Math.round(+(bg.match(/[\\d.]+(?=\\))/)?.[0] ?? 1) * 100)), border: after.content !== 'none' && after.borderTopStyle === 'solid' ? after.borderTopWidth : null };
+      })()`);
+    await withSite('footer', 1280, 'hydrated', async (page) => {
+      expect(await mark(page)).toEqual({ fill: '8', border: null });
+      await page.locator('.so-header__search').hover();
+      await page.evaluate(SETTLED);
+      expect((await mark(page)).fill).toBe('8');
+      await page.emulateMedia({ forcedColors: 'active' });
+      await page.evaluate(SETTLED);
+      expect((await mark(page)).border).toBe('1px');
+    });
+    await withSite('on', 1280, 'hydrated', async (page) => {
+      await page.locator('.so-header__search').hover();
+      await page.evaluate(SETTLED);
+      expect(await mark(page)).toEqual({ fill: '6', border: null });
+      await page.emulateMedia({ forcedColors: 'active' });
+      await page.evaluate(SETTLED);
+      expect((await mark(page)).border).toBeNull();
+    });
+  }, 60_000);
 });

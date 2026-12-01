@@ -948,6 +948,9 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
           await page.locator('.so-header__toggle').tap();
           await expect.poll(() => menuOpen(page)).toBe(true);
         }
+        // History is measured where it shows: in About's open submenu.
+        await page.locator('.so-header__sub-toggle').first().tap();
+        await expect.poll(() => page.locator('.so-header__sub a', { hasText: 'History' }).isVisible()).toBe(true);
         const forced = await marks(page);
         expect(forced.Home.border, `${width}px`).toBe('1px');
         expect(forced.History.border, `${width}px`).toBe('1px');

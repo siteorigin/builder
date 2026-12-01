@@ -3144,7 +3144,7 @@
 			"id": "foundation.shell.header",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Site header: the brand, the site's links (a link can hold a submenu) and one action, folding into a phone menu\n\t * on a phone or wherever the row cannot hold them on one line, with an optional notice above and an optional link\n\t * to the site's search page. Sticky by default.\n\t */\n\timport { onMount, tick, untrack } from 'svelte';\n\timport { afterNavigate, beforeNavigate } from '$app/navigation';\n\timport { page } from '$app/state';\n\timport { resolve } from '$app/paths';\n\timport SoImage from '../runtime/Image.svelte';\n\timport { fillParts, visitorHome, visitorSearch, visitorText, visitorTextLang } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\tsiteName = 'Studio',\n\t\tlogo = null,\n\t\tlinks = [],\n\t\tctaLabel = '',\n\t\tctaLink = null,\n\t\tctaStyle = 'primary',\n\t\tsticky = true,\n\t\tsurface = 'background',\n\t\tshowSiteName = true,\n\t\tlogoSize = 'medium',\n\t\tnotice = '',\n\t\tnoticeLabel = '',\n\t\tnoticeLink = null,\n\t\tnoticeEndDate: _noticeEndDate = '',\n\t\tshowSearch = false,\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\t// The names of the menu and submenu buttons and of the navigation, in the language of the page.\n\tconst text = visitorText();\n\t// The pieces of that wording in English on a page in another language are marked as English.\n\tconst textLang = visitorTextLang();\n\t// The brand leads to Home in the language of the page, while Home has a version in it.\n\tconst home = visitorHome();\n\t// The navigation's name, by an ID of its own that no author's anchor can take.\n\tconst uid = $props.id();\n\tconst navNameId = `so-nav-name:${uid}`;\n\t// The item ID of the link whose submenu is open; one at a time.\n\tlet openSub = $state(null);\n\t// Until the script starts (or where it never runs) no submenu is hidden in the markup: styles open them (#2256).\n\tlet live = $state(false);\n\tlet header = $state();\n\t// The phone menu is a native disclosure, and its open attribute is the menu's only state: the browser opens it\n\t// before the site's script runs (or when it never does), and the script keeps whatever the visitor chose.\n\tlet menu = $state();\n\tlet toggle = $state();\n\tlet nav = $state();\n\t// A link marked to show under the link above joins the submenu of the nearest top-level link before it; one\n\t// with none before it stays at the top level.\n\tconst groups = $derived.by(() => {\n\t\tconst out = [];\n\t\tfor (const item of Array.isArray(links) ? links : []) {\n\t\t\tif (item?.sub === true && out.length) out[out.length - 1].children.push(item);\n\t\t\telse out.push({ item, children: [] });\n\t\t}\n\t\treturn out;\n\t});\n\t// Route IDs (\"/about\") do not depend on the base path the site is published under.\n\tconst current = $derived(page.route.id);\n\t// The visible name, when there is one to show. Beside it the logo is decorative, so the brand is announced once.\n\tconst name = $derived(typeof siteName === 'string' ? siteName.trim() : '');\n\tconst nameShown = $derived(!!name && (showSiteName || !logo?.src));\n\t// A logo shown alone names the link by its own alternative text, which matches what it visibly says.\n\tconst logoAlt = $derived(logo?.src && !logo.decorative && typeof logo.alt === 'string' ? logo.alt.trim() : '');\n\t// The logo shows at one of three heights, each with its widest, so a small copy of the picture is all it needs.\n\tconst LOGO_BOXES = { small: [26, 130], medium: [34, 160], large: [46, 220] };\n\tconst logoBox = $derived(typeof logoSize === 'string' && Object.hasOwn(LOGO_BOXES, logoSize) ? logoSize : 'medium');\n\tconst logoSizes = $derived.by(() => {\n\t\tconst [tall, wide] = LOGO_BOXES[logoBox];\n\t\treturn logo?.width > 0 && logo?.height > 0 ? `${Math.min(wide, Math.ceil((tall * logo.width) / logo.height))}px` : `${wide}px`;\n\t});\n\t// The notice above the header, on every page that shows it. Its words show it, so clearing them removes it\n\t// (link and all); its link follows them once it has both a label and somewhere to go.\n\tconst noticeText = $derived(typeof notice === 'string' ? notice.trim() : '');\n\tconst noticeLinkText = $derived(noticeText && typeof noticeLabel === 'string' && noticeLink?.href ? noticeLabel.trim() : '');\n\t// A notice too long for one line is set as a short paragraph, its lines starting on one edge so the eye finds each.\n\tconst noticeLong = $derived(noticeText.length + noticeLinkText.length > 110);\n\t// The last word carries the dot before the link, so when the link wraps the dot ends the line like punctuation. A\n\t// \"word\" too long to hold together (a phrase in a script without spaces) is left free to break.\n\tconst noticeWords = $derived.by(() => {\n\t\tconst at = noticeText.lastIndexOf(' ');\n\t\tconst last = noticeText.slice(at + 1);\n\t\treturn { head: noticeText.slice(0, at + 1), last, keep: last.length <= 24 };\n\t});\n\n\t/**\n\t * The search link leads to the site's search page in the page's language (else the first page that shows a Site\n\t * search), and shows only while the site has one. On that page it is marked as the current page.\n\t */\n\tconst searchPage = visitorSearch();\n\tconst searchRoute = $derived(showSearch === true ? searchPage() : null);\n\tconst onSearchPage = $derived(!!searchRoute && (searchRoute.length > 1 && searchRoute.endsWith('/') ? searchRoute.slice(0, -1) : searchRoute) === current);\n\tlet searchLink = $state();\n\n\t/**\n\t * Wider than a phone, the brand, the links and the action share one row while it holds them on one line, and fold\n\t * into the menu (the compact header) when it cannot. Until the script has measured the row, and wherever it never\n\t * runs, an estimate from their words decides, against the content width the row has at most; a full menu beside a\n\t * long name starts compact, so it never shows wrapped. The script measures the row once it starts and again\n\t * whenever its width or contents change (see measureFit).\n\t */\n\tconst crowded = $derived.by(() => {\n\t\tconst words = (value) => (typeof value === 'string' ? value.trim().length : 0);\n\t\tlet width = (nameShown ? words(name) * 12.5 : 0) + (logo?.src ? LOGO_BOXES[logoBox][1] + 10 : 0);\n\t\tif (groups.length) width += 24 + groups.reduce((sum, { item, children }) => sum + words(item?.label) * 8.5 + (children.length ? 30 : 0), 0) + (groups.length - 1) * 24;\n\t\tif (ctaLabel && ctaLink?.href) width += 24 + 32 + words(ctaLabel) * 8.8 + 37;\n\t\tif (searchRoute) width += 32 + 44;\n\t\treturn width > 1200;\n\t});\n\t// What the row measured as, once the script has measured it: null until then.\n\tlet fits = $state(null);\n\tconst compact = $derived(fits === null ? crowded : !fits);\n\n\tconst hasMenu = $derived(groups.length > 0 || !!(ctaLabel && ctaLink?.href));\n\n\t/** Site-relative links go through resolve() so the site works under a sub-path. */\n\tconst href = (link) => (link?.href?.startsWith('/') && !link.href.startsWith('//') ? resolve(link.href) : link?.href);\n\t/** A new tab's security tokens, then what the author said about the site the link goes to, each once. */\n\tconst relOf = (link) => [...new Set([...(link?.newTab ? ['noopener', 'noreferrer'] : []), ...(typeof link?.rel === 'string' ? link.rel.split(/\\s+/) : [])].filter(Boolean))].join(' ') || undefined;\n\t/** A link to one of the site's documents downloads it under its own file name. */\n\tconst download = (link) => (link?.href?.startsWith('/') && typeof link.download === 'string' && link.download ? link.download : undefined);\n\tconst isCurrent = (link) => !!link?.href?.startsWith('/') && !link.href.includes('#') && (link.href.length > 1 && link.href.endsWith('/') ? link.href.slice(0, -1) : link.href) === current;\n\n\tfunction closeMenu() {\n\t\tif (menu?.open) menu.open = false;\n\t}\n\n\t// Arriving on another page closes any open submenu.\n\t$effect(() => {\n\t\tvoid current;\n\t\topenSub = null;\n\t});\n\n\t/** The element ID of the submenu under the link with this item ID: by its place in the menu, unique and safe.\n\t *  A section's anchor cannot hold a colon, so it never shares an ID with one. */\n\tconst subId = (id) => `so-sub:${groups.findIndex((g) => g.item.id === id)}`;\n\tconst subToggle = (id) => header?.querySelector(`[aria-controls=\"${subId(id)}\"]`);\n\t/** The links in a submenu that go somewhere, in their order. */\n\tconst subLinks = (id) => [...(header?.querySelectorAll(`[id=\"${subId(id)}\"] a[href]`) ?? [])];\n\n\t/** Down Arrow on a submenu's button opens it and moves to its first link (the disclosure navigation pattern). */\n\tasync function onSubToggleKeydown(event, id) {\n\t\tif (event.key !== 'ArrowDown') return;\n\t\tevent.preventDefault();\n\t\topenSub = id;\n\t\tawait tick();\n\t\tsubLinks(id)[0]?.focus();\n\t}\n\n\t// A submenu panel that would cross the window's end edge opens back from its link's end edge instead (leftwards,\n\t// or rightwards on a right-to-left page). In the phone menu a submenu opens in place, so nothing is measured.\n\t$effect(() => {\n\t\tconst id = openSub;\n\t\tconst panel = id === null ? null : header?.querySelector(`[id=\"${subId(id)}\"]`);\n\t\tif (!panel) return;\n\t\tpanel.classList.remove('so-header__sub--end');\n\t\tconst style = getComputedStyle(panel);\n\t\tif (style.position !== 'absolute') return;\n\t\tconst box = panel.getBoundingClientRect();\n\t\tconst width = header.ownerDocument.documentElement.clientWidth;\n\t\tif (style.direction === 'rtl' ? box.left < 0 : box.right > width) panel.classList.add('so-header__sub--end');\n\t});\n\n\t/** Choosing a link closes the menus, including links to the current page or an anchor on it. */\n\tfunction chose() {\n\t\tcloseMenu();\n\t\topenSub = null;\n\t}\n\n\t/**\n\t * Publishes how far down the window the header reaches while it stays at the top (0 when it scrolls away, is\n\t * hidden or stays at the bottom) as --so-header-offset on the page root. The theme's [id] scroll margin adds\n\t * to it, so jump links land below it. The computed style also counts a position set as a style: a sticky\n\t * header stays in view at its top inset (only when it has one), a fixed one where it is, and either covers\n\t * the top of the window when it sits nearer the top edge than the bottom.\n\t *\n\t * First it measures the notice above the brand row as --so-header-notice on the header: a sticky header is\n\t * pinned that far above the window's top edge, so the notice scrolls away with the page however long it is,\n\t * and the brand row, the menu button and the menu stay on screen.\n\t */\n\tfunction publishOffset(el) {\n\t\t// Down to the notice's bottom edge, so the header's own padding and border above it scroll away too.\n\t\tconst notice = el.querySelector('.so-header__notice');\n\t\tconst noticeHeight = notice ? notice.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 'px' : '';\n\t\tif (el.style.getPropertyValue('--so-header-notice') !== noticeHeight) {\n\t\t\tif (noticeHeight) el.style.setProperty('--so-header-notice', noticeHeight);\n\t\t\telse el.style.removeProperty('--so-header-notice');\n\t\t}\n\t\tconst root = el.ownerDocument.documentElement;\n\t\tconst style = getComputedStyle(el);\n\t\tconst box = el.getBoundingClientRect();\n\t\tconst top = parseFloat(style.top);\n\t\tconst pinned = style.position === 'sticky' && Number.isFinite(top) ? top : style.position === 'fixed' ? box.top : NaN;\n\t\tconst bottom = pinned + box.height;\n\t\tconst reach = box.height > 0 && pinned < el.ownerDocument.defaultView.innerHeight - bottom ? Math.max(bottom, 0) : 0;\n\t\tconst value = Math.ceil(reach) + 'px';\n\t\tif (root.style.getPropertyValue('--so-header-offset') !== value) root.style.setProperty('--so-header-offset', value);\n\t}\n\n\t// The height changes when the brand or the links wrap, at a breakpoint, and when the fonts load; an inset in\n\t// window units changes with the window. The sticky setting changes the position without the size, which the\n\t// observer would miss.\n\t$effect(() => {\n\t\tconst el = header;\n\t\tif (!el) return;\n\t\tvoid sticky;\n\t\tconst win = el.ownerDocument.defaultView;\n\t\tconst update = () => publishOffset(el);\n\t\t// Chromium can resolve window units against the old size for a frame after the resize event.\n\t\tlet frame = 0;\n\t\tconst resized = () => {\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(() => {\n\t\t\t\tupdate();\n\t\t\t\tframe = win.requestAnimationFrame(update);\n\t\t\t});\n\t\t};\n\t\tupdate();\n\t\tconst observer = new ResizeObserver(update);\n\t\tobserver.observe(el, { box: 'border-box' });\n\t\twin.addEventListener('resize', resized);\n\t\t// Focus leaving the notice's link pins the header again without changing its size.\n\t\tel.addEventListener('focusout', resized);\n\t\treturn () => {\n\t\t\tobserver.disconnect();\n\t\t\tel.removeEventListener('focusout', resized);\n\t\t\twin.removeEventListener('resize', resized);\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tel.ownerDocument.documentElement.style.removeProperty('--so-header-offset');\n\t\t\tel.style.removeProperty('--so-header-notice');\n\t\t};\n\t});\n\n\t/**\n\t * Measures whether the row holds the brand, the links and the action on one line at the width it has. For a\n\t * moment within one task (nothing is painted, and focus stays where it is) the header lays the row out\n\t * as wide as its contents on one line, outside the compact header; the row's own width does not depend on its\n\t * contents, so the answer does not depend on which arrangement shows, and the two never take turns. A phone\n\t * always has the compact header, by the phone query.\n\t */\n\tfunction measureFit(el) {\n\t\tconst row = el.querySelector(':scope > .so-header__inner');\n\t\tconst win = el.ownerDocument.defaultView;\n\t\tif (!row || win.matchMedia('(max-width: 767.98px)').matches) return;\n\t\tconst available = row.getBoundingClientRect().width;\n\t\tconst wasCompact = el.classList.contains('so-header--compact');\n\t\tel.classList.remove('so-header--compact');\n\t\tel.classList.add('so-header--measure');\n\t\tconst needed = row.getBoundingClientRect().width;\n\t\tel.classList.remove('so-header--measure');\n\t\tif (wasCompact) el.classList.add('so-header--compact');\n\t\tconst next = needed <= available - 1;\n\t\t// A change that would hide the control with focus waits, and so does one that would fold away the open menu:\n\t\t// checked again once the menu closes or focus moves on.\n\t\tconst active = el.ownerDocument.activeElement;\n\t\tif (next !== !compact && (compact ? menu?.open || active === toggle : !!active && !!nav?.contains(active))) return;\n\t\tif (fits !== next) fits = next;\n\t}\n\n\t// Measured as the script starts, then (a frame later, once) whenever the row changes width, the brand changes\n\t// size (a logo loading), the row's contents change (an edited label, the colour scheme switch joining it), the\n\t// fonts load, a stylesheet changes or loads (the editor's preview restyling the links in place), the window\n\t// resizes (type sized to the window, while the row's width is held at its cap) or crosses a width where the\n\t// row's gaps change, or the menu or focus moves on.\n\t$effect(() => {\n\t\tconst el = header;\n\t\tif (!el) return;\n\t\tconst row = el.querySelector(':scope > .so-header__inner');\n\t\tif (!row) return;\n\t\tconst doc = el.ownerDocument;\n\t\tconst win = doc.defaultView;\n\t\tlet frame = 0;\n\t\tconst later = () => {\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(() => measureFit(el));\n\t\t};\n\t\t// Not a dependency of the effect: the arrangement it settles on is what it reads.\n\t\tuntrack(() => measureFit(el));\n\t\tconst resized = new ResizeObserver(later);\n\t\tresized.observe(row);\n\t\tconst brand = row.querySelector('.so-header__brand');\n\t\tif (brand) resized.observe(brand);\n\t\tconst changed = new MutationObserver(later);\n\t\tchanged.observe(row, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['src', 'hidden'] });\n\t\tdoc.fonts?.addEventListener?.('loadingdone', later);\n\t\t// New type for the links folded away in the menu changes how wide the row needs to be, and nothing the row holds.\n\t\tconst restyled = new MutationObserver(later);\n\t\trestyled.observe(doc.head, { childList: true, subtree: true, characterData: true });\n\t\tconst sheetLoaded = (event) => event.target?.localName === 'link' && later();\n\t\tdoc.addEventListener('load', sheetLoaded, true);\n\t\tmenu?.addEventListener('toggle', later);\n\t\tel.addEventListener('focusout', later);\n\t\tconst widths = ['(max-width: 767.98px)', '(max-width: 1023.98px)'].map((query) => win.matchMedia(query));\n\t\tfor (const query of widths) query.addEventListener('change', later);\n\t\twin.addEventListener('resize', later);\n\t\treturn () => {\n\t\t\tmenu?.removeEventListener('toggle', later);\n\t\t\tel.removeEventListener('focusout', later);\n\t\t\tfor (const query of widths) query.removeEventListener('change', later);\n\t\t\twin.removeEventListener('resize', later);\n\t\t\tresized.disconnect();\n\t\t\tchanged.disconnect();\n\t\t\trestyled.disconnect();\n\t\t\tdoc.removeEventListener('load', sheetLoaded, true);\n\t\t\tdoc.fonts?.removeEventListener?.('loadingdone', later);\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t};\n\t});\n\n\t/**\n\t * A visitor who opens a link to an anchor is scrolled there by the browser before the height above is\n\t * published, so a tall header can cover the target. Once that scroll (smooth by default) has come to rest, and\n\t * again once the fonts have loaded (they can make the header taller), reveals the target if the header covers\n\t * it, until the visitor moves on. Returns a function that stops it.\n\t */\n\tfunction revealBookmark(el) {\n\t\tconst doc = el.ownerDocument;\n\t\tconst win = doc.defaultView;\n\t\tconst hash = win.location.hash;\n\t\tlet done = false;\n\t\tlet frame = 0;\n\t\tconst moves = ['pointerdown', 'wheel', 'touchstart', 'keydown'];\n\t\tconst stop = () => {\n\t\t\tdone = true;\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tfor (const type of moves) win.removeEventListener(type, stop, { capture: true });\n\t\t};\n\t\tfor (const type of moves) win.addEventListener(type, stop, { capture: true, passive: true });\n\t\tconst reveal = () => {\n\t\t\tif (done || win.location.hash !== hash) return;\n\t\t\tlet target;\n\t\t\ttry {\n\t\t\t\ttarget = doc.getElementById(decodeURIComponent(hash.slice(1)));\n\t\t\t} catch {\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (!target || el.contains(target)) return;\n\t\t\tpublishOffset(el);\n\t\t\tconst box = target.getBoundingClientRect();\n\t\t\tconst cover = el.getBoundingClientRect();\n\t\t\tif (box.top < cover.bottom - 0.5 && box.bottom > Math.max(cover.top, 0)) target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });\n\t\t};\n\t\t// At rest once the page has not moved for three frames, or after two seconds of movement.\n\t\tconst settle = () => {\n\t\t\tlet last = NaN;\n\t\t\tlet still = 0;\n\t\t\tlet frames = 0;\n\t\t\tconst step = () => {\n\t\t\t\tif (done) return;\n\t\t\t\tstill = win.scrollY === last ? still + 1 : 0;\n\t\t\t\tlast = win.scrollY;\n\t\t\t\tif (still >= 3 || ++frames >= 120) reveal();\n\t\t\t\telse frame = win.requestAnimationFrame(step);\n\t\t\t};\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(step);\n\t\t};\n\t\tsettle();\n\t\tdoc.fonts?.ready.then(() => {\n\t\t\tif (!done) settle();\n\t\t});\n\t\treturn stop;\n\t}\n\n\t// Only on arriving at the site with an anchor in a fresh visit: a reload, a history visit or a reopened tab\n\t// (whose position SvelteKit has restored) keeps that position, and a header shown again later in the visit\n\t// leaves the page where it is.\n\tlet stopReveal;\n\tafterNavigate(({ type }) => {\n\t\t// Arriving on another page folds the menu away; the page the visit starts on keeps it as the visitor left it.\n\t\tif (type !== 'enter') closeMenu();\n\t\tstopReveal?.();\n\t\tstopReveal = undefined;\n\t\tconst win = header?.ownerDocument.defaultView;\n\t\tif (type !== 'enter' || !win || win.location.hash.length < 2) return;\n\t\tif (win.performance.getEntriesByType?.('navigation')[0]?.type !== 'navigate' || win.history.scrollRestoration === 'manual') return;\n\t\tstopReveal = revealBookmark(header);\n\t});\n\t// Leaving the page, the outgoing one stays put until the next one renders.\n\tbeforeNavigate(() => {\n\t\tstopReveal?.();\n\t\tstopReveal = undefined;\n\t});\n\tonMount(() => () => stopReveal?.());\n\t// A menu opened before the script started, which focus has since left for the page, folds away as it starts.\n\tonMount(() => {\n\t\tconst active = header?.ownerDocument.activeElement;\n\t\tif (active && active !== header.ownerDocument.body && !header.contains(active)) closeMenu();\n\t});\n\t// As the script starts, a submenu that focus or the pointer is in stays open.\n\tonMount(() => {\n\t\tconst held = header?.ownerDocument.activeElement?.closest('.so-header__sub') ?? header?.querySelector('.so-header__sub:hover');\n\t\tif (held) openSub = groups[+held.id.slice(7)]?.item.id ?? null;\n\t\tlive = true;\n\t});\n\n\t// Up and Down Arrow, Home and End move through an open submenu's links. Escape closes an open submenu first, back\n\t// to its toggle, and then the phone menu, back to its button. Focus goes back only from inside the header (or from\n\t// nowhere), never from the page.\n\tfunction onKeydown(event) {\n\t\tif (searchKey(event)) return;\n\t\tconst active = header?.ownerDocument.activeElement;\n\t\tif (openSub !== null && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {\n\t\t\tconst links = subLinks(openSub);\n\t\t\tconst at = links.indexOf(active);\n\t\t\tif (at === -1) return;\n\t\t\tevent.preventDefault();\n\t\t\tconst step = event.key === 'ArrowDown' ? 1 : -1;\n\t\t\tconst next = event.key === 'Home' ? 0 : event.key === 'End' ? links.length - 1 : Math.min(Math.max(at + step, 0), links.length - 1);\n\t\t\tlinks[next]?.focus();\n\t\t\treturn;\n\t\t}\n\t\tif (event.key !== 'Escape') return;\n\t\tconst inside = !active || active === header?.ownerDocument.body || !!header?.contains(active);\n\t\tif (openSub !== null) {\n\t\t\tconst id = openSub;\n\t\t\topenSub = null;\n\t\t\tif (inside) subToggle(id)?.focus();\n\t\t} else if (menu?.open) {\n\t\t\tcloseMenu();\n\t\t\tif (inside) toggle?.focus();\n\t\t}\n\t}\n\n\t/** Whether a key goes to something the visitor types in: a field, a list to choose from, or editable text. */\n\tfunction typing(event) {\n\t\tfor (const el of event.composedPath()) {\n\t\t\tif (!(el instanceof Element)) continue;\n\t\t\tif (el.matches('input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), [role=\"textbox\"], [role=\"combobox\"], [role=\"searchbox\"]')) return true;\n\t\t}\n\t\treturn false;\n\t}\n\n\t/** Whether an element is shown: laid out and not hidden by its styles. */\n\tconst shown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0);\n\n\t/**\n\t * Cmd+K or Ctrl+K takes the visitor to search from anywhere on the page but a field or an open dialog: to the\n\t * search page, or on that page to its search box. A key the page has already used, or one held down, is left alone.\n\t * A key of its own with no modifier would fire as visitors type elsewhere, so there is none. Says whether it took the\n\t * key.\n\t */\n\tfunction searchKey(event) {\n\t\tconst link = searchLink;\n\t\tif (!link?.isConnected || event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey) return false;\n\t\tif (!(event.key === 'k' || event.key === 'K') || event.ctrlKey === event.metaKey || typing(event)) return false;\n\t\tconst doc = link.ownerDocument;\n\t\tif (!shown(link) || [...doc.querySelectorAll('dialog[open], [aria-modal=\"true\"]')].some(shown)) return false;\n\t\tconst box = onSearchPage ? [...doc.querySelectorAll('input[type=\"search\"]')].find((el) => !el.matches(':disabled') && !el.closest('[inert]') && shown(el)) : null;\n\t\tevent.preventDefault();\n\t\tif (box) box.focus();\n\t\telse link.click();\n\t\treturn true;\n\t}\n\n\t// A press outside the open submenu's link and list closes it; one outside the header closes the phone menu.\n\tfunction onPointerdown(event) {\n\t\tif (openSub !== null && !subToggle(openSub)?.closest('li')?.contains(event.target)) openSub = null;\n\t\tif (menu?.open && header && !header.contains(event.target)) closeMenu();\n\t}\n\n\t// Focus that leaves the header (Tab past the last link, Shift+Tab past the brand) folds the menu away and stays\n\t// on the control it reached. Moving between the button and the links keeps it open.\n\tfunction onFocusin(event) {\n\t\tif (menu?.open && header && !header.contains(event.target)) closeMenu();\n\t}\n\n\t// Focus moving to something outside a submenu's link and list closes it. Focus going nowhere (a press on the\n\t// page, another window) is left to the press.\n\tfunction onGroupFocusout(event, id) {\n\t\tif (openSub === id && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) openSub = null;\n\t}\n</script>\n\n<svelte:window onkeydown={onKeydown} onpointerdown={onPointerdown} onfocusin={onFocusin} />\n\n<header class={['so-header', `so-header--surface-${surface}`, sticky && 'so-header--sticky', compact && 'so-header--compact', !live && 'so-header--plain', so_o?.root, className]} id={so_id} data-search-ignore bind:this={header}>\n\t{#if noticeText}\n\t\t<div class=\"so-header__notice\">\n\t\t\t<div class=\"so-header__notice-inner\">\n\t\t\t\t<p class={['so-header__notice-text', noticeLong && 'so-header__notice-text--long']}>\n\t\t\t\t\t<span>{noticeWords.head}<span class={noticeWords.keep ? 'so-header__notice-last' : undefined}\n\t\t\t\t\t\t\t>{noticeWords.last}{#if noticeLinkText}<span class=\"so-header__notice-dot\" aria-hidden=\"true\">·</span>{/if}</span\n\t\t\t\t\t\t></span\n\t\t\t\t\t>{#if noticeLinkText}<wbr /><a\n\t\t\t\t\t\t\tclass=\"so-header__notice-action\"\n\t\t\t\t\t\t\thref={href(noticeLink)}\n\t\t\t\t\t\t\ttarget={noticeLink.newTab ? '_blank' : undefined}\n\t\t\t\t\t\t\trel={relOf(noticeLink)}\n\t\t\t\t\t\t\tonclick={chose}\n\t\t\t\t\t\t\t><span class=\"so-header__notice-link\"\n\t\t\t\t\t\t\t\t><span class=\"so-header__notice-words\">{noticeLinkText}</span>&#8288;<svg class=\"so-header__notice-arrow\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"\n\t\t\t\t\t\t\t\t\t><path d=\"M3 8h10M9 4l4 4-4 4\" /></svg\n\t\t\t\t\t\t\t\t></span\n\t\t\t\t\t\t\t></a\n\t\t\t\t\t\t>{/if}\n\t\t\t\t</p>\n\t\t\t</div>\n\t\t</div>\n\t{/if}\n\t<div class=\"so-header__inner\">\n\t\t<!-- Without the visible name, the link is still named for screen readers. -->\n\t\t<!-- The logo and the name are one lockup, the mark level with the name's first line. -->\n\t\t<a class={['so-header__brand', 'so-action', `so-header__brand--${logoBox}`, logo?.src && nameShown && 'so-header__brand--lockup']} href={resolve(home())} aria-label={nameShown || logoAlt ? undefined : name || text().home} lang={nameShown || logoAlt || name ? undefined : textLang('home')}>\n\t\t\t{#if logo?.src}\n\t\t\t\t<SoImage image={nameShown ? { ...logo, decorative: true } : logo} class={`so-header__logo so-header__logo--${logoBox}`} sizes={logoSizes} eager />\n\t\t\t{/if}\n\t\t\t{#if nameShown}\n\t\t\t\t<span class={['so-header__name', so_o?.brand]}>{name}</span>\n\t\t\t{/if}\n\t\t</a>\n\n\t\t<!-- The search link, an icon before the links (and before the phone menu button), so it stays on screen at every\n\t\t     width. Shown only while the site has a search page to lead to. Cmd+K or Ctrl+K follows it (searchKey). -->\n\t\t{#if searchRoute}\n\t\t\t<a class=\"so-header__search\" href={resolve(searchRoute)} aria-current={onSearchPage ? 'page' : undefined} bind:this={searchLink}>\n\t\t\t\t<svg class=\"so-header__search-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\">\n\t\t\t\t\t<circle cx=\"10.5\" cy=\"10.5\" r=\"6\" />\n\t\t\t\t\t<path d=\"M15 15l5 5\" />\n\t\t\t\t</svg>\n\t\t\t\t<span class=\"so-visually-hidden\" lang={textLang('searchLink')}>{text().searchLink}</span>\n\t\t\t</a>\n\t\t{/if}\n\n\t\t<!-- Only a header with links or an action has a menu: a phone menu button that opens nothing is left out.\n\t\t     The browser announces whether the menu is expanded, so the button's name stays the same either way. Opening\n\t\t     or closing it folds any open submenu away. -->\n\t\t{#if hasMenu}\n\t\t<details class=\"so-header__menu\" bind:this={menu} ontoggle={() => (!menu?.open || !nav?.contains(nav.ownerDocument.activeElement)) && (openSub = null)}>\n\t\t\t<summary bind:this={toggle} class=\"so-header__toggle\" aria-controls=\"so-site-nav\">\n\t\t\t\t<svg class=\"so-header__toggle-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\">\n\t\t\t\t\t<path class=\"so-header__icon-open\" d=\"M4 7h16M4 12h16M4 17h16\" />\n\t\t\t\t\t<path class=\"so-header__icon-close\" d=\"M6 6l12 12M18 6L6 18\" />\n\t\t\t\t</svg>\n\t\t\t\t<span class=\"so-visually-hidden\" lang={textLang('menu')}>{text().menu}</span>\n\t\t\t</summary>\n\t\t</details>\n\n\t\t<!-- A link with others under it keeps going to its own page; the button beside it shows and hides them. -->\n\t\t<!-- Named by a hidden element rather than aria-label, so the name can be marked as English when it is. -->\n\t\t<nav id=\"so-site-nav\" class=\"so-header__nav\" aria-labelledby={navNameId} bind:this={nav}>\n\t\t\t<span id={navNameId} hidden lang={textLang('mainNav')}>{text().mainNav}</span>\n\t\t\t<ul class=\"so-header__list\">\n\t\t\t\t{#each groups as { item, children } (item.id)}\n\t\t\t\t\t{#if children.length}\n\t\t\t\t\t\t<li class={['so-header__item', 'so-header__group', (isCurrent(item.link) || children.some((c) => isCurrent(c.link))) && 'so-header__group--current']} onfocusout={(e) => onGroupFocusout(e, item.id)}>\n\t\t\t\t\t\t\t{@render menuLink(item)}\n\t\t\t\t\t\t\t<button\n\t\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\t\tclass=\"so-header__sub-toggle\"\n\t\t\t\t\t\t\t\taria-expanded={live ? openSub === item.id : undefined}\n\t\t\t\t\t\t\t\taria-controls={subId(item.id)}\n\t\t\t\t\t\t\t\tonclick={() => (openSub = openSub === item.id ? null : item.id)}\n\t\t\t\t\t\t\t\tonkeydown={(e) => onSubToggleKeydown(e, item.id)}\n\t\t\t\t\t\t\t>\n\t\t\t\t\t\t\t\t<!-- The link's own name keeps the page's language; the words around it may be English. -->\n\t\t\t\t\t\t\t\t<span class=\"so-visually-hidden\">{#each fillParts(text().submenu, { link: item.label }) as part}{#if part.name || !textLang('submenu')}{part.text}{:else}<span lang={textLang('submenu')}>{part.text}</span>{/if}{/each}</span>\n\t\t\t\t\t\t\t\t<svg class=\"so-header__sub-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\t\t\t\t\t\t\t\t\t<path d=\"M4 6l4 4 4-4\" />\n\t\t\t\t\t\t\t\t</svg>\n\t\t\t\t\t\t\t</button>\n\t\t\t\t\t\t\t<ul id={subId(item.id)} class=\"so-header__sub\" hidden={live ? openSub !== item.id : undefined} inert={live ? openSub !== item.id : undefined}>\n\t\t\t\t\t\t\t\t{#each children as child (child.id)}\n\t\t\t\t\t\t\t\t\t<li>{@render menuLink(child)}</li>\n\t\t\t\t\t\t\t\t{/each}\n\t\t\t\t\t\t\t</ul>\n\t\t\t\t\t\t</li>\n\t\t\t\t\t{:else}\n\t\t\t\t\t\t<li class={['so-header__item', isCurrent(item.link) && 'so-header__item--current']}>{@render menuLink(item)}</li>\n\t\t\t\t\t{/if}\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t\t{#if ctaLabel && ctaLink?.href}\n\t\t\t\t<a data-so-text={so_text?.('ctaLabel')}\n\t\t\t\t\tclass={['so-btn', ctaStyle === 'secondary' ? 'so-btn--secondary' : 'so-btn--primary', 'so-header__cta', so_o?.action]}\n\t\t\t\t\thref={href(ctaLink)}\n\t\t\t\t\tdownload={download(ctaLink)}\n\t\t\t\t\ttarget={ctaLink.newTab ? '_blank' : undefined}\n\t\t\t\t\trel={relOf(ctaLink)}\n\t\t\t\t\tonclick={chose}>{ctaLabel}</a\n\t\t\t\t>\n\t\t\t{/if}\n\t\t</nav>\n\t\t{/if}\n\t</div>\n</header>\n\n<!-- A link with nowhere to go yet shows its words as a placeholder (an <a> without href): it neither jumps to the top\n     of the page nor closes the menu, and a submenu under it still opens from its button. -->\n{#snippet menuLink(item)}\n\t<a\n\t\tclass={['so-header__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}\n\t\thref={href(item.link)}\n\t\tdownload={download(item.link)}\n\t\ttarget={item.link?.newTab ? '_blank' : undefined}\n\t\trel={relOf(item.link)}\n\t\taria-current={isCurrent(item.link) ? 'page' : undefined}\n\t\tonclick={href(item.link) ? chose : undefined}><span class=\"so-header__label\" data-label={item.label}><span class=\"so-header__label-text\">{item.label}</span></span></a\n\t>\n{/snippet}\n\n<style>\n\t.so-header {\n\t\t/* The submenu button: small beside a link under a mouse, a whole 44 px target under a finger. */\n\t\t--so-header-sub-toggle: 28px;\n\t\t/* A bar link's inline padding: the room each pill takes beside its words, narrower on a tablet's shorter row. */\n\t\t--so-header-link-x: var(--so-space-sm);\n\t\t/* Its own light ground: the theme's colours for what is drawn straight on it. */\n\t\t--so-surface-ink: initial;\n\t\t--so-surface-ink-text: initial;\n\t\t--so-surface-ink-hover: initial;\n\t\tposition: relative;\n\t\tz-index: 50;\n\t\tborder-block-end: 1px solid color-mix(in srgb, var(--so-color-border) 70%, transparent);\n\t\tbackground: var(--so-color-background);\n\t\t/* Everything inside takes its colour from here, so one colour change reaches the whole header. */\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-header:where(.so-header--sticky) {\n\t\tposition: sticky;\n\t\t/* Pinned by the brand row: a notice above it scrolls away with the page (publishOffset measures it). */\n\t\tinset-block-start: calc(-1 * var(--so-header-notice, 0px));\n\t}\n\t/* While the keyboard is on the notice's link, the header scrolls with the page like the rest of it, so the browser\n\t   can bring the link into view however long the notice is. */\n\t.so-header:where(.so-header--sticky):has(.so-header__notice-action:focus-visible) {\n\t\tposition: relative;\n\t\tinset-block-start: 0;\n\t\t/* At once: reduced motion gives every property a moment's transition, and the browser would scroll first. */\n\t\ttransition-property: none;\n\t}\n\t/* The phone menu takes the header's own background and text colour (see the phone rules), so a colour set on\n\t   the header reaches the menu too. A submenu's panel, which hangs over the page on wider screens, takes the\n\t   header's surface (see .so-header__sub). */\n\t.so-header:where(.so-header--surface-surface) {\n\t\tbackground: var(--so-color-surface);\n\t}\n\t.so-header:where(.so-header--surface-subtle) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t/* Dark: what is drawn straight on it (focus rings, the action) takes its light ink. */\n\t.so-header:where(.so-header--surface-inverse) {\n\t\t--so-surface-ink: var(--so-color-on-inverse);\n\t\t--so-surface-ink-text: var(--so-color-inverse);\n\t\t--so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n\t\tborder-color: transparent;\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t/* The notice spans the header's full width above the brand row. On a phone its words wrap and push the row\n\t   (and the menu that hangs from the header's bottom edge) down, so it never covers the menu button, and it\n\t   scrolls away with the page while the brand row stays (see .so-header--sticky). Its brand colour is painted\n\t   over the page colour over white, as the theme's contrast check measures Text on brand on Brand, whatever\n\t   the header's own background. */\n\t.so-header__notice {\n\t\tbackground: linear-gradient(var(--so-color-brand), var(--so-color-brand)), linear-gradient(var(--so-color-background), var(--so-color-background)) white;\n\t\tcolor: var(--so-color-on-brand);\n\t}\n\t.so-header__notice-inner {\n\t\tmax-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter));\n\t\tmargin-inline: auto;\n\t\tpadding-block: 12px;\n\t\tpadding-inline: var(--so-container-gutter);\n\t}\n\t/* PageSugar's announcement bar: one sentence, then a dot and the link with its arrow, centred on the band and\n\t   balanced when it wraps. A notice too long for one line is a short paragraph instead, its lines starting on one\n\t   edge, held to 32em and centred as a block, with the link on a line of its own. */\n\t.so-header__notice-text {\n\t\tmargin-inline: auto;\n\t\toverflow-wrap: anywhere;\n\t\tfont-size: 0.9rem;\n\t\tfont-weight: 500;\n\t\tline-height: 1.4;\n\t\ttext-align: center;\n\t\ttext-wrap: balance;\n\t}\n\t.so-header__notice-text:where(.so-header__notice-text--long) {\n\t\tmax-width: 32em;\n\t\ttext-align: start;\n\t\ttext-wrap: pretty;\n\t}\n\t.so-header__notice-text:where(:lang(ja)) {\n\t\tword-break: auto-phrase;\n\t}\n\t.so-header__notice-last {\n\t\twhite-space: nowrap;\n\t}\n\t/* The link's own inline padding (for its focus ring) makes up the space after the dot. */\n\t.so-header__notice-dot {\n\t\tmargin-inline: 0.5em calc(0.5em - 12px);\n\t}\n\t/* The link, in the band's ink at the title weight with an arrow that leans forward under the pointer, needs no\n\t   resting underline: the underline comes with the hover. It keeps its line's height, and the band's padding\n\t   holds a 44 px target. The arrow is joined to the last word, so it never starts a line alone. */\n\t.so-header__notice-action {\n\t\tmargin-inline-end: -12px;\n\t\tpadding-block: 14px;\n\t\tpadding-inline: 12px;\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t\ttext-decoration: none;\n\t\ttext-underline-offset: 0.22em;\n\t}\n\t.so-header__notice-arrow {\n\t\tdisplay: inline-block;\n\t\twidth: 0.875rem;\n\t\theight: 0.875rem;\n\t\tmargin-inline-start: 0.25rem;\n\t\tvertical-align: -0.125em;\n\t}\n\t.so-header__notice-arrow:where(:dir(rtl)) {\n\t\tscale: -1 1;\n\t}\n\t/* Long, or on a phone, the link takes a row of its own under the words, 44 px tall, and the dot goes. */\n\t:where(.so-header__notice-text--long) .so-header__notice-dot {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__notice-text--long) .so-header__notice-action {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\twidth: fit-content;\n\t\tmin-height: 44px;\n\t\tmargin-block-end: -12px;\n\t\tmargin-inline-start: -12px;\n\t\tpadding-block: 0;\n\t}\n\t/* The theme's focus colour can match the band (or nearly): the outline takes the band's text colour instead. The\n\t   link's box reaches the band's edges, so its ring is drawn round its words and arrow instead, and stays on the\n\t   band. */\n\t.so-header__notice-action:where(:focus-visible) {\n\t\toutline: none;\n\t}\n\t:where(.so-header__notice-action:focus-visible) > .so-header__notice-link {\n\t\toutline: 2px solid currentColor;\n\t\toutline-offset: 3px;\n\t\tborder-radius: 2px;\n\t}\n\n\t.so-header__inner {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-lg);\n\t\tmax-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter));\n\t\tmin-height: 72px;\n\t\tmargin-inline: auto;\n\t\t/* Air above and below a brand that wraps past the row's height; a one-line row is the 72 px it was. */\n\t\tpadding-block: var(--so-space-sm);\n\t\tpadding-inline: var(--so-container-gutter);\n\t}\n\n\t.so-header__brand {\n\t\t/* The logo's height at its size; the gap between it and the name is about a third of it (brand-lockup-01). */\n\t\t--so-header-mark: 34px;\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tgap: 12px;\n\t\tmin-width: 0;\n\t\t/* A whole 44 px target however short the name, inside the 72 px row. */\n\t\tmin-height: 44px;\n\t\toverflow-wrap: anywhere;\n\t\tcolor: inherit;\n\t\tfont-family: var(--so-font-display);\n\t\tfont-size: 1.35rem;\n\t\tfont-weight: 520;\n\t\tline-height: 1.2;\n\t\t/* A heading's tracking, which the theme resets for right-to-left and East Asian scripts. */\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-decoration: none;\n\t}\n\t.so-header__brand:where(.so-header__brand--small) {\n\t\t--so-header-mark: 26px;\n\t\tgap: 8px;\n\t}\n\t.so-header__brand:where(.so-header__brand--large) {\n\t\t--so-header-mark: 46px;\n\t\tgap: 16px;\n\t}\n\t/* With a logo and the name, one line of the name is padded to the logo's height, so the two centre on each other\n\t   and the logo stays level with the first line when a long name wraps. The link's own padding makes up the 44 px\n\t   target a small logo leaves. */\n\t.so-header__brand:where(.so-header__brand--lockup) {\n\t\talign-items: flex-start;\n\t\tmin-height: 0;\n\t\tpadding-block: max(0px, calc((44px - var(--so-header-mark)) / 2));\n\t}\n\t/* On a narrow phone a logo shrinks, letterboxed, to leave the menu and the switch their room: only once the name\n\t   beside it has wrapped as far as it can (it gives up its room first), so a logo that fits keeps its size. */\n\t.so-header__name {\n\t\tflex-shrink: 1000;\n\t}\n\t:where(.so-header__brand--lockup) > .so-header__name {\n\t\tpadding-block: max(0px, calc((var(--so-header-mark) - 1.2em) / 2));\n\t}\n\t/* A name in Chinese, Japanese or Korean breaks between phrases, never inside a word. */\n\t.so-header__name:where(:lang(zh), :lang(ja), :lang(ko)) {\n\t\tline-break: strict;\n\t\tword-break: keep-all;\n\t}\n\t.so-header__name:where(:lang(ja)) {\n\t\tword-break: auto-phrase;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo) {\n\t\twidth: auto;\n\t\tmin-width: 0;\n\t\tmax-width: 160px;\n\t\theight: 34px;\n\t\tobject-fit: contain;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo--small) {\n\t\tmax-width: 130px;\n\t\theight: 26px;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo--large) {\n\t\tmax-width: 220px;\n\t\theight: 46px;\n\t}\n\n\t/* The search link: a whole 44 × 44 target on the brand row at every width, quiet like the links until it is\n\t   pointed at or leads to the page shown. It takes the row's spare room before it, so the links (or the phone menu\n\t   button) follow it at the row's end. */\n\t.so-header__search {\n\t\tdisplay: inline-flex;\n\t\tflex: none;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tmargin-inline-start: auto;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t.so-header__search:where(:hover, [aria-current='page']) {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\tcolor: inherit;\n\t}\n\t.so-header__search-icon {\n\t\twidth: 22px;\n\t\theight: 22px;\n\t}\n\t/* The colour scheme switch joins the row after it, and sits beside it rather than across the row's spare room. */\n\t.so-header__search ~ :global(.so-theme-toggle) {\n\t\tmargin-inline-start: 0;\n\t}\n\n\t/* The menu button keeps its whole 44 × 44 target beside the brand, however long the name: the brand wraps instead.\n\t   Pulled out by its own padding, so the icon ends on the page's edge. */\n\t.so-header__menu {\n\t\tdisplay: none;\n\t\tflex: none;\n\t\tmargin-inline-end: -10px;\n\t}\n\t.so-header__toggle {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: inherit;\n\t}\n\t:where(.so-header__menu[open]) .so-header__toggle {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t}\n\t.so-header__toggle-icon {\n\t\twidth: 24px;\n\t\theight: 24px;\n\t}\n\t.so-header__icon-close {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__menu[open]) .so-header__icon-open {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__menu[open]) .so-header__icon-close {\n\t\tdisplay: inline;\n\t}\n\n\t.so-header__nav {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: flex-end;\n\t\talign-items: stretch;\n\t\talign-self: stretch;\n\t\tmin-width: 0;\n\t\t/* With the links' own padding, the action sits a step further from the last link's words than they are apart. */\n\t\tgap: var(--so-space-sm);\n\t}\n\t/* The pills' padding takes no room of its own at the list's ends: the first link's words keep the row's gap from\n\t   the brand, and without an action after them the last link's words end on the page's edge. */\n\t.so-header__list {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: stretch;\n\t\tgap: 2px;\n\t\tmargin-inline-start: calc(-1 * var(--so-header-link-x));\n\t}\n\t.so-header__list:where(:last-child) {\n\t\tmargin-inline-end: calc(-1 * var(--so-header-link-x));\n\t}\n\t.so-header__item {\n\t\tposition: relative;\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t}\n\t/* A tablet's row is short: the words sit as far apart as they did without pills, and the brand a step closer. */\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t.so-header {\n\t\t\t--so-header-link-x: var(--so-space-xs);\n\t\t}\n\t\t.so-header__inner {\n\t\t\tgap: var(--so-space-md);\n\t\t}\n\t\t.so-header__nav {\n\t\t\tgap: var(--so-space-xs);\n\t\t}\n\t\t.so-header__list {\n\t\t\tgap: 0;\n\t\t}\n\t}\n\t/* Each link is a quiet pill: muted at rest, the header's ink and a faint fill on hover. The fill shows where the\n\t   click lands without drawing a line under a navigation label. */\n\t.so-header__link {\n\t\tdisplay: block;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-header-link-x);\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tfont-size: 0.95rem;\n\t\tfont-weight: 500;\n\t\tline-height: 1.35;\n\t\ttext-decoration: none;\n\t}\n\t/* The current page, or the section holding it, is set in the ink at the title weight (and filled: see the end).\n\t   Every label reserves its heavier width (an invisible copy at that weight sharing its cell), so marking another\n\t   page never moves the links after it. */\n\t.so-header__link:where([aria-current='page']),\n\t:where(.so-header__group--current) > .so-header__link {\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t}\n\t.so-header__label {\n\t\tdisplay: grid;\n\t\tjustify-items: start;\n\t\tmin-width: 0;\n\t}\n\t.so-header__label-text {\n\t\tgrid-area: 1 / 1;\n\t}\n\t.so-header__label::before {\n\t\tcontent: attr(data-label);\n\t\tgrid-area: 1 / 1;\n\t\theight: 0;\n\t\toverflow: hidden;\n\t\tvisibility: hidden;\n\t\tfont-weight: 600;\n\t}\n\n\t/* A link with others under it: the link, then a button that shows them in a panel hanging below it. */\n\t.so-header__group {\n\t\tgap: 0;\n\t}\n\t:where(.so-header__group) > .so-header__link {\n\t\tpadding-inline-end: 4px;\n\t}\n\t.so-header__sub-toggle {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: var(--so-header-sub-toggle);\n\t\theight: var(--so-header-sub-toggle);\n\t\tpadding: 0;\n\t\tborder: 0;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tbackground: transparent;\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tcursor: pointer;\n\t}\n\t.so-header__sub-toggle:where([aria-expanded='true']) {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\tcolor: inherit;\n\t}\n\t.so-header__sub-icon {\n\t\twidth: 16px;\n\t\theight: 16px;\n\t}\n\t:where(.so-header__sub-toggle[aria-expanded='true']) .so-header__sub-icon {\n\t\ttransform: rotate(180deg);\n\t}\n\t/* The one raised surface: a compact panel with the popover shadow, 8 px below the header, pulled back by its own\n\t   padding so the rows' words start under the link's. Rows round to the panel's corner less its padding. */\n\t.so-header__sub {\n\t\tposition: absolute;\n\t\tinset-block-start: calc(100% + var(--so-space-xs));\n\t\tinset-inline-start: calc(var(--so-header-link-x) - var(--so-space-xs) - var(--so-space-sm));\n\t\tz-index: 1;\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: 2px;\n\t\tmin-width: 15rem;\n\t\tmax-width: min(20rem, calc(100vw - 2 * var(--so-container-gutter)));\n\t\tmax-height: min(70vh, 480px);\n\t\toverflow-y: auto;\n\t\tpadding: var(--so-space-xs);\n\t\tborder: 1px solid var(--so-color-border);\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t\tbox-shadow: var(--so-shadow-md);\n\t}\n\t:where(.so-header--surface-surface) .so-header__sub {\n\t\tbackground: var(--so-color-surface);\n\t}\n\t:where(.so-header--surface-subtle) .so-header__sub {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t/* On the dark header a black shadow vanishes: the panel steps one tone lighter, with a ring and a top highlight. */\n\t:where(.so-header--surface-inverse) .so-header__sub {\n\t\tborder-color: transparent;\n\t\tbackground: color-mix(in srgb, var(--so-color-inverse) 94%, var(--so-color-on-inverse));\n\t\tcolor: var(--so-color-on-inverse);\n\t\tbox-shadow:\n\t\t\t0 0 0 1px color-mix(in srgb, var(--so-color-on-inverse) 12%, transparent),\n\t\t\tinset 0 1px 0 color-mix(in srgb, var(--so-color-on-inverse) 8%, transparent);\n\t}\n\t/* The last link's panel, or one that would cross the window's end edge (the script marks it), opens back from its\n\t   end edge (leftwards, or rightwards on a right-to-left page), so it stays inside the window; a long one scrolls. */\n\t:where(.so-header__group:last-child) > .so-header__sub,\n\t.so-header__sub:where(:global(.so-header__sub--end)) {\n\t\tinset-inline-start: auto;\n\t\tinset-inline-end: calc(-1 * var(--so-space-xs));\n\t}\n\t.so-header__sub:where([hidden]) {\n\t\tdisplay: none;\n\t}\n\t/* Before the script, a submenu shows under the pointer (bridging the gap above it) or focus. */\n\t:where(.so-header--plain) .so-header__sub {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header--plain) .so-header__group:where(:hover, :focus-within) > .so-header__sub {\n\t\tdisplay: flex;\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.so-header--plain:not(.so-header--compact)) .so-header__group:where(:hover)::before {\n\t\t\tcontent: '';\n\t\t\tposition: absolute;\n\t\t\tinset-inline: 0;\n\t\t\tinset-block-start: 100%;\n\t\t\theight: calc(var(--so-space-xs) + 1px);\n\t\t}\n\t}\n\t:where(.so-header__sub) .so-header__link {\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tborder-radius: max(0px, calc(var(--so-radius-md) - var(--so-space-xs)));\n\t\tcolor: inherit;\n\t\toverflow-wrap: anywhere;\n\t}\n\t/* The panel opens over 200 ms from 4 px above on the enter curve, and closes faster on the exit curve. */\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t.so-header__sub {\n\t\t\ttransition:\n\t\t\t\topacity 150ms cubic-bezier(0.4, 0, 1, 1),\n\t\t\t\ttranslate 150ms cubic-bezier(0.4, 0, 1, 1),\n\t\t\t\tdisplay 150ms allow-discrete;\n\t\t}\n\t\t.so-header__sub:where(:not([hidden])) {\n\t\t\ttransition-duration: 200ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);\n\t\t}\n\t\t.so-header__sub:where([hidden]) {\n\t\t\topacity: 0;\n\t\t\ttranslate: 0 -4px;\n\t\t}\n\t\t@starting-style {\n\t\t\t.so-header__sub:where(:not([hidden])) {\n\t\t\t\topacity: 0;\n\t\t\t\ttranslate: 0 -4px;\n\t\t\t}\n\t\t}\n\t}\n\n\t.so-header__cta {\n\t\talign-self: center;\n\t\tmin-height: 40px;\n\t\tpadding-block: 0.55em;\n\t\tpadding-inline: 1.15em;\n\t\tfont-size: var(--so-text-button-size);\n\t}\n\t/* Under a finger (a tablet, a touch laptop) every control in the bar clears 44 px. */\n\t@media (pointer: coarse) {\n\t\t.so-header {\n\t\t\t--so-header-sub-toggle: 44px;\n\t\t}\n\t\t:where(.so-header__item) > .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t}\n\t\t.so-header__cta {\n\t\t\tmin-height: 44px;\n\t\t}\n\t}\n\n\t/* For a moment, while the script measures it (measureFit): the row as wide as everything in it needs, on one line. */\n\t:where(.so-header--measure) > .so-header__inner {\n\t\twidth: max-content;\n\t\tmax-width: none;\n\t}\n\t:where(.so-header--measure) .so-header__brand,\n\t:where(.so-header--measure) .so-header__name {\n\t\tflex-shrink: 0;\n\t}\n\t:where(.so-header--measure) .so-header__name,\n\t:where(.so-header--measure) .so-header__link,\n\t:where(.so-header--measure) .so-header__cta {\n\t\twhite-space: nowrap;\n\t}\n\t:where(.so-header--measure) .so-header__nav,\n\t:where(.so-header--measure) .so-header__list {\n\t\tflex-wrap: nowrap;\n\t}\n\n\t/* A phone's notice starts on the page's edge, where a centred paragraph is hard to read. */\n\t@media (max-width: 767.98px) {\n\t\t.so-header__notice-text {\n\t\t\ttext-align: start;\n\t\t\ttext-wrap: pretty;\n\t\t}\n\t\t.so-header__notice-dot {\n\t\t\tdisplay: none;\n\t\t}\n\t\t.so-header__notice-action {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\twidth: fit-content;\n\t\t\tmin-height: 44px;\n\t\t\tmargin-block-end: -12px;\n\t\t\tmargin-inline-start: -12px;\n\t\t\tpadding-block: 0;\n\t\t}\n\t}\n\n\t/*\n\t * The menu, on a phone (MEDIA_QUERIES.phone) and wider while the row cannot hold everything on one line (the\n\t * compact header, see measureFit): the same rules twice. An opaque panel hanging from the brand row: full-width\n\t * rows at least 44 px tall, pulled out by their padding so their words start on the brand's edge (but leaving room\n\t * for a focused row's outline), submenus open in place, indented and muted, at once, and the action at the foot.\n\t * Taller than the space below the sticky brand row, it scrolls on its own. It takes the header's background and\n\t * text colour, so it reads as the header does.\n\t */\n\t@media (max-width: 767.98px) {\n\t\t.so-header__menu {\n\t\t\tdisplay: block;\n\t\t}\n\t\t.so-header__nav {\n\t\t\tposition: absolute;\n\t\t\tinset-block-start: 100%;\n\t\t\tinset-inline: 0;\n\t\t\tdisplay: none;\n\t\t\tflex-direction: column;\n\t\t\tflex-wrap: nowrap;\n\t\t\tjustify-content: flex-start;\n\t\t\talign-items: stretch;\n\t\t\tgap: var(--so-space-lg);\n\t\t\tmax-height: calc(100vh - 100% + var(--so-header-notice, 0px));\n\t\t\tmax-height: calc(100dvh - 100% + var(--so-header-notice, 0px));\n\t\t\toverflow-y: auto;\n\t\t\tpadding-block: var(--so-space-xs) var(--so-space-lg);\n\t\t\tpadding-inline: max(5px, calc(var(--so-container-gutter) - var(--so-space-sm)));\n\t\t\tborder-block-end: 1px solid var(--so-color-border);\n\t\t\tbox-shadow: var(--so-shadow-md);\n\t\t}\n\t\t.so-header__inner,\n\t\t.so-header__nav {\n\t\t\tbackground: inherit;\n\t\t}\n\t\t:where(.so-header__menu[open]) ~ .so-header__nav {\n\t\t\tdisplay: flex;\n\t\t}\n\t\t.so-header__list {\n\t\t\tflex-direction: column;\n\t\t\talign-items: stretch;\n\t\t\tgap: 2px;\n\t\t\tmargin-inline: 0;\n\t\t}\n\t\t.so-header__item {\n\t\t\tdisplay: block;\n\t\t}\n\t\t:where(.so-header__item) > .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t\tpadding-block: var(--so-space-xs);\n\t\t\tpadding-inline: var(--so-space-sm);\n\t\t\tcolor: inherit;\n\t\t\tfont-size: 1.0625rem;\n\t\t}\n\t\t.so-header__group {\n\t\t\tdisplay: flex;\n\t\t\tflex-wrap: wrap;\n\t\t\talign-items: center;\n\t\t}\n\t\t:where(.so-header__group) > .so-header__link {\n\t\t\tflex: 1;\n\t\t\tmin-width: 0;\n\t\t\tpadding-inline-end: var(--so-space-sm);\n\t\t}\n\t\t.so-header__sub-toggle {\n\t\t\twidth: 44px;\n\t\t\theight: 44px;\n\t\t}\n\t\t.so-header__sub {\n\t\t\tposition: static;\n\t\t\tflex-basis: 100%;\n\t\t\tmin-width: 0;\n\t\t\tmax-width: none;\n\t\t\tmax-height: none;\n\t\t\toverflow: visible;\n\t\t\tmargin: 0;\n\t\t\tmargin-block-end: var(--so-space-xs);\n\t\t\tpadding: 0;\n\t\t\tpadding-inline-start: var(--so-space-sm);\n\t\t\tborder: 0;\n\t\t\tborder-radius: 0;\n\t\t\tbackground: transparent;\n\t\t\tcolor: inherit;\n\t\t\tbox-shadow: none;\n\t\t\ttransition: none;\n\t\t}\n\t\t:where(.so-header__sub) .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t\tpadding-block: var(--so-space-xs);\n\t\t\tpadding-inline: var(--so-space-sm);\n\t\t\tborder-radius: var(--so-radius-sm);\n\t\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\t\tfont-size: 1rem;\n\t\t\tfont-weight: 400;\n\t\t}\n\t\t.so-header__cta {\n\t\t\talign-self: stretch;\n\t\t\tjustify-content: center;\n\t\t\tmin-height: 48px;\n\t\t\tmargin-inline: var(--so-space-sm);\n\t\t\tfont-size: var(--so-text-button-size);\n\t\t}\n\t\t/* Before the script, every submenu lies open in the menu. */\n\t\t:where(.so-header--plain) .so-header__sub {\n\t\t\tdisplay: flex;\n\t\t}\n\t\t:where(.so-header--plain) .so-header__sub-toggle {\n\t\t\tdisplay: none;\n\t\t}\n\t}\n\t:where(.so-header--compact) .so-header__menu {\n\t\tdisplay: block;\n\t}\n\t:where(.so-header--compact) .so-header__nav {\n\t\tposition: absolute;\n\t\tinset-block-start: 100%;\n\t\tinset-inline: 0;\n\t\tdisplay: none;\n\t\tflex-direction: column;\n\t\tflex-wrap: nowrap;\n\t\tjustify-content: flex-start;\n\t\talign-items: stretch;\n\t\tgap: var(--so-space-lg);\n\t\tmax-height: calc(100vh - 100% + var(--so-header-notice, 0px));\n\t\tmax-height: calc(100dvh - 100% + var(--so-header-notice, 0px));\n\t\toverflow-y: auto;\n\t\tpadding-block: var(--so-space-xs) var(--so-space-lg);\n\t\tpadding-inline: max(5px, calc(var(--so-container-gutter) - var(--so-space-sm)));\n\t\tborder-block-end: 1px solid var(--so-color-border);\n\t\tbox-shadow: var(--so-shadow-md);\n\t}\n\t:where(.so-header--compact) .so-header__inner,\n\t:where(.so-header--compact) .so-header__nav {\n\t\tbackground: inherit;\n\t}\n\t:where(.so-header--compact .so-header__menu[open]) ~ .so-header__nav {\n\t\tdisplay: flex;\n\t}\n\t:where(.so-header--compact) .so-header__list {\n\t\tflex-direction: column;\n\t\talign-items: stretch;\n\t\tgap: 2px;\n\t\tmargin-inline: 0;\n\t}\n\t:where(.so-header--compact) .so-header__item {\n\t\tdisplay: block;\n\t}\n\t:where(.so-header--compact .so-header__item) > .so-header__link {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tcolor: inherit;\n\t\tfont-size: 1.0625rem;\n\t}\n\t:where(.so-header--compact) .so-header__group {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: center;\n\t}\n\t:where(.so-header--compact .so-header__group) > .so-header__link {\n\t\tflex: 1;\n\t\tmin-width: 0;\n\t\tpadding-inline-end: var(--so-space-sm);\n\t}\n\t:where(.so-header--compact) .so-header__sub-toggle {\n\t\twidth: 44px;\n\t\theight: 44px;\n\t}\n\t:where(.so-header--compact) .so-header__sub {\n\t\tposition: static;\n\t\tflex-basis: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: none;\n\t\tmax-height: none;\n\t\toverflow: visible;\n\t\tmargin: 0;\n\t\tmargin-block-end: var(--so-space-xs);\n\t\tpadding: 0;\n\t\tpadding-inline-start: var(--so-space-sm);\n\t\tborder: 0;\n\t\tborder-radius: 0;\n\t\tbackground: transparent;\n\t\tcolor: inherit;\n\t\tbox-shadow: none;\n\t\ttransition: none;\n\t}\n\t:where(.so-header--compact .so-header__sub) .so-header__link {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tfont-size: 1rem;\n\t\tfont-weight: 400;\n\t}\n\t:where(.so-header--compact) .so-header__cta {\n\t\talign-self: stretch;\n\t\tjustify-content: center;\n\t\tmin-height: 48px;\n\t\tmargin-inline: var(--so-space-sm);\n\t\tfont-size: var(--so-text-button-size);\n\t}\n\t:where(.so-header--compact.so-header--plain) .so-header__sub {\n\t\tdisplay: flex;\n\t}\n\t:where(.so-header--compact.so-header--plain) .so-header__sub-toggle {\n\t\tdisplay: none;\n\t}\n\t/* The dark header's menu has no hairline under it, wherever it hangs. */\n\t:where(.so-header--surface-inverse) .so-header__nav {\n\t\tborder-color: transparent;\n\t}\n\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t.so-header__notice-arrow {\n\t\t\ttransition: translate 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__name {\n\t\t\ttransition: color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__brand {\n\t\t\ttransition: scale 80ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__brand:where(:active) {\n\t\t\tscale: 0.98;\n\t\t}\n\t\t.so-header__toggle {\n\t\t\ttransition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__link,\n\t\t.so-header__sub-toggle {\n\t\t\ttransition:\n\t\t\t\tcolor 150ms cubic-bezier(0.2, 0, 0, 1),\n\t\t\t\tbackground-color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t/* The submenu's chevron turns over on the exit curve, and back on the enter curve as it opens. */\n\t\t.so-header__sub-icon {\n\t\t\ttransition: transform 150ms cubic-bezier(0.4, 0, 1, 1);\n\t\t}\n\t\t:where(.so-header__sub-toggle[aria-expanded='true']) .so-header__sub-icon {\n\t\t\ttransition-duration: 200ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);\n\t\t}\n\t\t@media (hover: hover) {\n\t\t\t:where(.so-header__notice-action:hover) .so-header__notice-arrow {\n\t\t\t\ttranslate: 2px 0;\n\t\t\t}\n\t\t\t:where(.so-header__notice-action:hover) .so-header__notice-arrow:where(:dir(rtl)) {\n\t\t\t\ttranslate: -2px 0;\n\t\t\t}\n\t\t}\n\t}\n\n\t/* Under the pointer: a link, the menu and submenu buttons take a faint fill and the ink; the brand's name softens\n\t   a step (its logo as it is); the notice's link takes its underline. Pressed, a step deeper and quicker, over the\n\t   hover and the open state alike. Last, so they hold over every arrangement above. */\n\t@media (hover: hover) {\n\t\t.so-header__link:where([href]:hover),\n\t\t.so-header__sub-toggle:where(:hover),\n\t\t.so-header__toggle:where(:hover) {\n\t\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\t\tcolor: inherit;\n\t\t}\n\t\t:where(.so-header__brand:hover) > .so-header__name {\n\t\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\t}\n\t\t:where(.so-header__notice-action:hover) .so-header__notice-words {\n\t\t\ttext-decoration: underline;\n\t\t}\n\t}\n\t/* The current page is marked one way in every menu (the row, the phone menu and a submenu): the hover's fill a step\n\t   deeper, in the ink at the title weight, and kept under the pointer. In the row, where a submenu folds away, the\n\t   section holding the current page is filled too; in the phone menu its open submenu shows the page itself. Here,\n\t   after every arrangement and the hover, so neither a submenu's muted links nor the pointer take it down a step;\n\t   pressing still goes deeper. */\n\t.so-header__link:where([aria-current='page']) {\n\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link {\n\t\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\t}\n\t}\n\t/* Forced colours drop the fill, so the current link is outlined in the text colour: a border drawn over its own\n\t   box, which takes no room and leaves the focus ring outside it. */\n\t@media (forced-colors: active) {\n\t\t.so-header__link:where([aria-current='page']) {\n\t\t\tposition: relative;\n\t\t}\n\t\t.so-header__link:where([aria-current='page'])::after {\n\t\t\tcontent: '';\n\t\t\tposition: absolute;\n\t\t\tinset: 0;\n\t\t\tborder: 1px solid CanvasText;\n\t\t\tborder-radius: inherit;\n\t\t\tpointer-events: none;\n\t\t}\n\t\t@media (min-width: 768px) {\n\t\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link {\n\t\t\t\tposition: relative;\n\t\t\t}\n\t\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link::after {\n\t\t\t\tcontent: '';\n\t\t\t\tposition: absolute;\n\t\t\t\tinset: 0;\n\t\t\t\tborder: 1px solid CanvasText;\n\t\t\t\tborder-radius: inherit;\n\t\t\t\tpointer-events: none;\n\t\t\t}\n\t\t}\n\t}\n\t.so-header__link:where([href]:active),\n\t.so-header__sub-toggle:where(:active),\n\t.so-header__toggle:where(:active) {\n\t\tbackground: color-mix(in srgb, currentColor 11%, transparent);\n\t\ttransition-duration: 80ms;\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Site header: the brand, the site's links (a link can hold a submenu) and one action, folding into a phone menu\n\t * on a phone or wherever the row cannot hold them on one line, with an optional notice above and an optional link\n\t * to the site's search page. Sticky by default.\n\t */\n\timport { onMount, tick, untrack } from 'svelte';\n\timport { afterNavigate, beforeNavigate } from '$app/navigation';\n\timport { page } from '$app/state';\n\timport { resolve } from '$app/paths';\n\timport SoImage from '../runtime/Image.svelte';\n\timport { fillParts, visitorHome, visitorSearch, visitorText, visitorTextLang } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\tsiteName = 'Studio',\n\t\tlogo = null,\n\t\tlinks = [],\n\t\tctaLabel = '',\n\t\tctaLink = null,\n\t\tctaStyle = 'primary',\n\t\tsticky = true,\n\t\tsurface = 'background',\n\t\tshowSiteName = true,\n\t\tlogoSize = 'medium',\n\t\tnotice = '',\n\t\tnoticeLabel = '',\n\t\tnoticeLink = null,\n\t\tnoticeEndDate: _noticeEndDate = '',\n\t\tshowSearch = false,\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\t// The names of the menu and submenu buttons and of the navigation, in the language of the page.\n\tconst text = visitorText();\n\t// The pieces of that wording in English on a page in another language are marked as English.\n\tconst textLang = visitorTextLang();\n\t// The brand leads to Home in the language of the page, while Home has a version in it.\n\tconst home = visitorHome();\n\t// The navigation's name, by an ID of its own that no author's anchor can take.\n\tconst uid = $props.id();\n\tconst navNameId = `so-nav-name:${uid}`;\n\t// The item ID of the link whose submenu is open; one at a time.\n\tlet openSub = $state(null);\n\t// Until the script starts (or where it never runs) no submenu is hidden in the markup: styles open them (#2256).\n\tlet live = $state(false);\n\tlet header = $state();\n\t// The phone menu is a native disclosure, and its open attribute is the menu's only state: the browser opens it\n\t// before the site's script runs (or when it never does), and the script keeps whatever the visitor chose.\n\tlet menu = $state();\n\tlet toggle = $state();\n\tlet nav = $state();\n\t// A link marked to show under the link above joins the submenu of the nearest top-level link before it; one\n\t// with none before it stays at the top level.\n\tconst groups = $derived.by(() => {\n\t\tconst out = [];\n\t\tfor (const item of Array.isArray(links) ? links : []) {\n\t\t\tif (item?.sub === true && out.length) out[out.length - 1].children.push(item);\n\t\t\telse out.push({ item, children: [] });\n\t\t}\n\t\treturn out;\n\t});\n\t// Route IDs (\"/about\") do not depend on the base path the site is published under.\n\tconst current = $derived(page.route.id);\n\t// The visible name, when there is one to show. Beside it the logo is decorative, so the brand is announced once.\n\tconst name = $derived(typeof siteName === 'string' ? siteName.trim() : '');\n\tconst nameShown = $derived(!!name && (showSiteName || !logo?.src));\n\t// A logo shown alone names the link by its own alternative text, which matches what it visibly says.\n\tconst logoAlt = $derived(logo?.src && !logo.decorative && typeof logo.alt === 'string' ? logo.alt.trim() : '');\n\t// The logo shows at one of three heights, each with its widest, so a small copy of the picture is all it needs.\n\tconst LOGO_BOXES = { small: [26, 130], medium: [34, 160], large: [46, 220] };\n\tconst logoBox = $derived(typeof logoSize === 'string' && Object.hasOwn(LOGO_BOXES, logoSize) ? logoSize : 'medium');\n\tconst logoSizes = $derived.by(() => {\n\t\tconst [tall, wide] = LOGO_BOXES[logoBox];\n\t\treturn logo?.width > 0 && logo?.height > 0 ? `${Math.min(wide, Math.ceil((tall * logo.width) / logo.height))}px` : `${wide}px`;\n\t});\n\t// The notice above the header, on every page that shows it. Its words show it, so clearing them removes it\n\t// (link and all); its link follows them once it has both a label and somewhere to go.\n\tconst noticeText = $derived(typeof notice === 'string' ? notice.trim() : '');\n\tconst noticeLinkText = $derived(noticeText && typeof noticeLabel === 'string' && noticeLink?.href ? noticeLabel.trim() : '');\n\t// A notice too long for one line is set as a short paragraph, its lines starting on one edge so the eye finds each.\n\tconst noticeLong = $derived(noticeText.length + noticeLinkText.length > 110);\n\t// The last word carries the dot before the link, so when the link wraps the dot ends the line like punctuation. A\n\t// \"word\" too long to hold together (a phrase in a script without spaces) is left free to break.\n\tconst noticeWords = $derived.by(() => {\n\t\tconst at = noticeText.lastIndexOf(' ');\n\t\tconst last = noticeText.slice(at + 1);\n\t\treturn { head: noticeText.slice(0, at + 1), last, keep: last.length <= 24 };\n\t});\n\n\t/**\n\t * The search link leads to the site's search page in the page's language (else the first page that shows a Site\n\t * search), and shows only while the site has one. On that page it is marked as the current page.\n\t */\n\tconst searchPage = visitorSearch();\n\tconst searchRoute = $derived(showSearch === true ? searchPage() : null);\n\tconst onSearchPage = $derived(!!searchRoute && (searchRoute.length > 1 && searchRoute.endsWith('/') ? searchRoute.slice(0, -1) : searchRoute) === current);\n\tlet searchLink = $state();\n\n\t/**\n\t * Wider than a phone, the brand, the links and the action share one row while it holds them on one line, and fold\n\t * into the menu (the compact header) when it cannot. Until the script has measured the row, and wherever it never\n\t * runs, an estimate from their words decides, against the content width the row has at most; a full menu beside a\n\t * long name starts compact, so it never shows wrapped. The script measures the row once it starts and again\n\t * whenever its width or contents change (see measureFit).\n\t */\n\tconst crowded = $derived.by(() => {\n\t\tconst words = (value) => (typeof value === 'string' ? value.trim().length : 0);\n\t\tlet width = (nameShown ? words(name) * 12.5 : 0) + (logo?.src ? LOGO_BOXES[logoBox][1] + 10 : 0);\n\t\tif (groups.length) width += 24 + groups.reduce((sum, { item, children }) => sum + words(item?.label) * 8.5 + (children.length ? 30 : 0), 0) + (groups.length - 1) * 24;\n\t\tif (ctaLabel && ctaLink?.href) width += 24 + 32 + words(ctaLabel) * 8.8 + 37;\n\t\tif (searchRoute) width += 32 + 44;\n\t\treturn width > 1200;\n\t});\n\t// What the row measured as, once the script has measured it: null until then.\n\tlet fits = $state(null);\n\tconst compact = $derived(fits === null ? crowded : !fits);\n\n\tconst hasMenu = $derived(groups.length > 0 || !!(ctaLabel && ctaLink?.href));\n\n\t/** Site-relative links go through resolve() so the site works under a sub-path. */\n\tconst href = (link) => (link?.href?.startsWith('/') && !link.href.startsWith('//') ? resolve(link.href) : link?.href);\n\t/** A new tab's security tokens, then what the author said about the site the link goes to, each once. */\n\tconst relOf = (link) => [...new Set([...(link?.newTab ? ['noopener', 'noreferrer'] : []), ...(typeof link?.rel === 'string' ? link.rel.split(/\\s+/) : [])].filter(Boolean))].join(' ') || undefined;\n\t/** A link to one of the site's documents downloads it under its own file name. */\n\tconst download = (link) => (link?.href?.startsWith('/') && typeof link.download === 'string' && link.download ? link.download : undefined);\n\tconst isCurrent = (link) => !!link?.href?.startsWith('/') && !link.href.includes('#') && (link.href.length > 1 && link.href.endsWith('/') ? link.href.slice(0, -1) : link.href) === current;\n\n\tfunction closeMenu() {\n\t\tif (menu?.open) menu.open = false;\n\t}\n\n\t// Arriving on another page closes any open submenu.\n\t$effect(() => {\n\t\tvoid current;\n\t\topenSub = null;\n\t});\n\n\t/** The element ID of the submenu under the link with this item ID: by its place in the menu, unique and safe.\n\t *  A section's anchor cannot hold a colon, so it never shares an ID with one. */\n\tconst subId = (id) => `so-sub:${groups.findIndex((g) => g.item.id === id)}`;\n\tconst subToggle = (id) => header?.querySelector(`[aria-controls=\"${subId(id)}\"]`);\n\t/** The links in a submenu that go somewhere, in their order. */\n\tconst subLinks = (id) => [...(header?.querySelectorAll(`[id=\"${subId(id)}\"] a[href]`) ?? [])];\n\n\t/** Down Arrow on a submenu's button opens it and moves to its first link (the disclosure navigation pattern). */\n\tasync function onSubToggleKeydown(event, id) {\n\t\tif (event.key !== 'ArrowDown') return;\n\t\tevent.preventDefault();\n\t\topenSub = id;\n\t\tawait tick();\n\t\tsubLinks(id)[0]?.focus();\n\t}\n\n\t// A submenu panel that would cross the window's end edge opens back from its link's end edge instead (leftwards,\n\t// or rightwards on a right-to-left page). In the phone menu a submenu opens in place, so nothing is measured.\n\t$effect(() => {\n\t\tconst id = openSub;\n\t\tconst panel = id === null ? null : header?.querySelector(`[id=\"${subId(id)}\"]`);\n\t\tif (!panel) return;\n\t\tpanel.classList.remove('so-header__sub--end');\n\t\tconst style = getComputedStyle(panel);\n\t\tif (style.position !== 'absolute') return;\n\t\tconst box = panel.getBoundingClientRect();\n\t\tconst width = header.ownerDocument.documentElement.clientWidth;\n\t\tif (style.direction === 'rtl' ? box.left < 0 : box.right > width) panel.classList.add('so-header__sub--end');\n\t});\n\n\t/** Choosing a link closes the menus, including links to the current page or an anchor on it. */\n\tfunction chose() {\n\t\tcloseMenu();\n\t\topenSub = null;\n\t}\n\n\t/**\n\t * Publishes how far down the window the header reaches while it stays at the top (0 when it scrolls away, is\n\t * hidden or stays at the bottom) as --so-header-offset on the page root. The theme's [id] scroll margin adds\n\t * to it, so jump links land below it. The computed style also counts a position set as a style: a sticky\n\t * header stays in view at its top inset (only when it has one), a fixed one where it is, and either covers\n\t * the top of the window when it sits nearer the top edge than the bottom.\n\t *\n\t * First it measures the notice above the brand row as --so-header-notice on the header: a sticky header is\n\t * pinned that far above the window's top edge, so the notice scrolls away with the page however long it is,\n\t * and the brand row, the menu button and the menu stay on screen.\n\t */\n\tfunction publishOffset(el) {\n\t\t// Down to the notice's bottom edge, so the header's own padding and border above it scroll away too.\n\t\tconst notice = el.querySelector('.so-header__notice');\n\t\tconst noticeHeight = notice ? notice.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 'px' : '';\n\t\tif (el.style.getPropertyValue('--so-header-notice') !== noticeHeight) {\n\t\t\tif (noticeHeight) el.style.setProperty('--so-header-notice', noticeHeight);\n\t\t\telse el.style.removeProperty('--so-header-notice');\n\t\t}\n\t\tconst root = el.ownerDocument.documentElement;\n\t\tconst style = getComputedStyle(el);\n\t\tconst box = el.getBoundingClientRect();\n\t\tconst top = parseFloat(style.top);\n\t\tconst pinned = style.position === 'sticky' && Number.isFinite(top) ? top : style.position === 'fixed' ? box.top : NaN;\n\t\tconst bottom = pinned + box.height;\n\t\tconst reach = box.height > 0 && pinned < el.ownerDocument.defaultView.innerHeight - bottom ? Math.max(bottom, 0) : 0;\n\t\tconst value = Math.ceil(reach) + 'px';\n\t\tif (root.style.getPropertyValue('--so-header-offset') !== value) root.style.setProperty('--so-header-offset', value);\n\t}\n\n\t// The height changes when the brand or the links wrap, at a breakpoint, and when the fonts load; an inset in\n\t// window units changes with the window. The sticky setting changes the position without the size, which the\n\t// observer would miss.\n\t$effect(() => {\n\t\tconst el = header;\n\t\tif (!el) return;\n\t\tvoid sticky;\n\t\tconst win = el.ownerDocument.defaultView;\n\t\tconst update = () => publishOffset(el);\n\t\t// Chromium can resolve window units against the old size for a frame after the resize event.\n\t\tlet frame = 0;\n\t\tconst resized = () => {\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(() => {\n\t\t\t\tupdate();\n\t\t\t\tframe = win.requestAnimationFrame(update);\n\t\t\t});\n\t\t};\n\t\tupdate();\n\t\tconst observer = new ResizeObserver(update);\n\t\tobserver.observe(el, { box: 'border-box' });\n\t\twin.addEventListener('resize', resized);\n\t\t// Focus leaving the notice's link pins the header again without changing its size.\n\t\tel.addEventListener('focusout', resized);\n\t\treturn () => {\n\t\t\tobserver.disconnect();\n\t\t\tel.removeEventListener('focusout', resized);\n\t\t\twin.removeEventListener('resize', resized);\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tel.ownerDocument.documentElement.style.removeProperty('--so-header-offset');\n\t\t\tel.style.removeProperty('--so-header-notice');\n\t\t};\n\t});\n\n\t/**\n\t * Measures whether the row holds the brand, the links and the action on one line at the width it has. For a\n\t * moment within one task (nothing is painted, and focus stays where it is) the header lays the row out\n\t * as wide as its contents on one line, outside the compact header; the row's own width does not depend on its\n\t * contents, so the answer does not depend on which arrangement shows, and the two never take turns. A phone\n\t * always has the compact header, by the phone query.\n\t */\n\tfunction measureFit(el) {\n\t\tconst row = el.querySelector(':scope > .so-header__inner');\n\t\tconst win = el.ownerDocument.defaultView;\n\t\tif (!row || win.matchMedia('(max-width: 767.98px)').matches) return;\n\t\tconst available = row.getBoundingClientRect().width;\n\t\tconst wasCompact = el.classList.contains('so-header--compact');\n\t\tel.classList.remove('so-header--compact');\n\t\tel.classList.add('so-header--measure');\n\t\tconst needed = row.getBoundingClientRect().width;\n\t\tel.classList.remove('so-header--measure');\n\t\tif (wasCompact) el.classList.add('so-header--compact');\n\t\tconst next = needed <= available - 1;\n\t\t// A change that would hide the control with focus waits, and so does one that would fold away the open menu:\n\t\t// checked again once the menu closes or focus moves on.\n\t\tconst active = el.ownerDocument.activeElement;\n\t\tif (next !== !compact && (compact ? menu?.open || active === toggle : !!active && !!nav?.contains(active))) return;\n\t\tif (fits !== next) fits = next;\n\t}\n\n\t// Measured as the script starts, then (a frame later, once) whenever the row changes width, the brand changes\n\t// size (a logo loading), the row's contents change (an edited label, the colour scheme switch joining it), the\n\t// fonts load, a stylesheet changes or loads (the editor's preview restyling the links in place), the window\n\t// resizes (type sized to the window, while the row's width is held at its cap) or crosses a width where the\n\t// row's gaps change, or the menu or focus moves on.\n\t$effect(() => {\n\t\tconst el = header;\n\t\tif (!el) return;\n\t\tconst row = el.querySelector(':scope > .so-header__inner');\n\t\tif (!row) return;\n\t\tconst doc = el.ownerDocument;\n\t\tconst win = doc.defaultView;\n\t\tlet frame = 0;\n\t\tconst later = () => {\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(() => measureFit(el));\n\t\t};\n\t\t// Not a dependency of the effect: the arrangement it settles on is what it reads.\n\t\tuntrack(() => measureFit(el));\n\t\tconst resized = new ResizeObserver(later);\n\t\tresized.observe(row);\n\t\tconst brand = row.querySelector('.so-header__brand');\n\t\tif (brand) resized.observe(brand);\n\t\tconst changed = new MutationObserver(later);\n\t\tchanged.observe(row, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['src', 'hidden'] });\n\t\tdoc.fonts?.addEventListener?.('loadingdone', later);\n\t\t// New type for the links folded away in the menu changes how wide the row needs to be, and nothing the row holds.\n\t\tconst restyled = new MutationObserver(later);\n\t\trestyled.observe(doc.head, { childList: true, subtree: true, characterData: true });\n\t\tconst sheetLoaded = (event) => event.target?.localName === 'link' && later();\n\t\tdoc.addEventListener('load', sheetLoaded, true);\n\t\tmenu?.addEventListener('toggle', later);\n\t\tel.addEventListener('focusout', later);\n\t\tconst widths = ['(max-width: 767.98px)', '(max-width: 1023.98px)'].map((query) => win.matchMedia(query));\n\t\tfor (const query of widths) query.addEventListener('change', later);\n\t\twin.addEventListener('resize', later);\n\t\treturn () => {\n\t\t\tmenu?.removeEventListener('toggle', later);\n\t\t\tel.removeEventListener('focusout', later);\n\t\t\tfor (const query of widths) query.removeEventListener('change', later);\n\t\t\twin.removeEventListener('resize', later);\n\t\t\tresized.disconnect();\n\t\t\tchanged.disconnect();\n\t\t\trestyled.disconnect();\n\t\t\tdoc.removeEventListener('load', sheetLoaded, true);\n\t\t\tdoc.fonts?.removeEventListener?.('loadingdone', later);\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t};\n\t});\n\n\t/**\n\t * A visitor who opens a link to an anchor is scrolled there by the browser before the height above is\n\t * published, so a tall header can cover the target. Once that scroll (smooth by default) has come to rest, and\n\t * again once the fonts have loaded (they can make the header taller), reveals the target if the header covers\n\t * it, until the visitor moves on. Returns a function that stops it.\n\t */\n\tfunction revealBookmark(el) {\n\t\tconst doc = el.ownerDocument;\n\t\tconst win = doc.defaultView;\n\t\tconst hash = win.location.hash;\n\t\tlet done = false;\n\t\tlet frame = 0;\n\t\tconst moves = ['pointerdown', 'wheel', 'touchstart', 'keydown'];\n\t\tconst stop = () => {\n\t\t\tdone = true;\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tfor (const type of moves) win.removeEventListener(type, stop, { capture: true });\n\t\t};\n\t\tfor (const type of moves) win.addEventListener(type, stop, { capture: true, passive: true });\n\t\tconst reveal = () => {\n\t\t\tif (done || win.location.hash !== hash) return;\n\t\t\tlet target;\n\t\t\ttry {\n\t\t\t\ttarget = doc.getElementById(decodeURIComponent(hash.slice(1)));\n\t\t\t} catch {\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (!target || el.contains(target)) return;\n\t\t\tpublishOffset(el);\n\t\t\tconst box = target.getBoundingClientRect();\n\t\t\tconst cover = el.getBoundingClientRect();\n\t\t\tif (box.top < cover.bottom - 0.5 && box.bottom > Math.max(cover.top, 0)) target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });\n\t\t};\n\t\t// At rest once the page has not moved for three frames, or after two seconds of movement.\n\t\tconst settle = () => {\n\t\t\tlet last = NaN;\n\t\t\tlet still = 0;\n\t\t\tlet frames = 0;\n\t\t\tconst step = () => {\n\t\t\t\tif (done) return;\n\t\t\t\tstill = win.scrollY === last ? still + 1 : 0;\n\t\t\t\tlast = win.scrollY;\n\t\t\t\tif (still >= 3 || ++frames >= 120) reveal();\n\t\t\t\telse frame = win.requestAnimationFrame(step);\n\t\t\t};\n\t\t\twin.cancelAnimationFrame(frame);\n\t\t\tframe = win.requestAnimationFrame(step);\n\t\t};\n\t\tsettle();\n\t\tdoc.fonts?.ready.then(() => {\n\t\t\tif (!done) settle();\n\t\t});\n\t\treturn stop;\n\t}\n\n\t// Only on arriving at the site with an anchor in a fresh visit: a reload, a history visit or a reopened tab\n\t// (whose position SvelteKit has restored) keeps that position, and a header shown again later in the visit\n\t// leaves the page where it is.\n\tlet stopReveal;\n\tafterNavigate(({ type }) => {\n\t\t// Arriving on another page folds the menu away; the page the visit starts on keeps it as the visitor left it.\n\t\tif (type !== 'enter') closeMenu();\n\t\tstopReveal?.();\n\t\tstopReveal = undefined;\n\t\tconst win = header?.ownerDocument.defaultView;\n\t\tif (type !== 'enter' || !win || win.location.hash.length < 2) return;\n\t\tif (win.performance.getEntriesByType?.('navigation')[0]?.type !== 'navigate' || win.history.scrollRestoration === 'manual') return;\n\t\tstopReveal = revealBookmark(header);\n\t});\n\t// Leaving the page, the outgoing one stays put until the next one renders.\n\tbeforeNavigate(() => {\n\t\tstopReveal?.();\n\t\tstopReveal = undefined;\n\t});\n\tonMount(() => () => stopReveal?.());\n\t// A menu opened before the script started, which focus has since left for the page, folds away as it starts.\n\tonMount(() => {\n\t\tconst active = header?.ownerDocument.activeElement;\n\t\tif (active && active !== header.ownerDocument.body && !header.contains(active)) closeMenu();\n\t});\n\t// As the script starts, a submenu that focus or the pointer is in stays open.\n\tonMount(() => {\n\t\tconst held = header?.ownerDocument.activeElement?.closest('.so-header__sub') ?? header?.querySelector('.so-header__sub:hover');\n\t\tif (held) openSub = groups[+held.id.slice(7)]?.item.id ?? null;\n\t\tlive = true;\n\t});\n\n\t// Up and Down Arrow, Home and End move through an open submenu's links. Escape closes an open submenu first, back\n\t// to its toggle, and then the phone menu, back to its button. Focus goes back only from inside the header (or from\n\t// nowhere), never from the page.\n\tfunction onKeydown(event) {\n\t\tif (searchKey(event)) return;\n\t\tconst active = header?.ownerDocument.activeElement;\n\t\tif (openSub !== null && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {\n\t\t\tconst links = subLinks(openSub);\n\t\t\tconst at = links.indexOf(active);\n\t\t\tif (at === -1) return;\n\t\t\tevent.preventDefault();\n\t\t\tconst step = event.key === 'ArrowDown' ? 1 : -1;\n\t\t\tconst next = event.key === 'Home' ? 0 : event.key === 'End' ? links.length - 1 : Math.min(Math.max(at + step, 0), links.length - 1);\n\t\t\tlinks[next]?.focus();\n\t\t\treturn;\n\t\t}\n\t\tif (event.key !== 'Escape') return;\n\t\tconst inside = !active || active === header?.ownerDocument.body || !!header?.contains(active);\n\t\tif (openSub !== null) {\n\t\t\tconst id = openSub;\n\t\t\topenSub = null;\n\t\t\tif (inside) subToggle(id)?.focus();\n\t\t} else if (menu?.open) {\n\t\t\tcloseMenu();\n\t\t\tif (inside) toggle?.focus();\n\t\t}\n\t}\n\n\t/** Whether a key goes to something the visitor types in: a field, a list to choose from, or editable text. */\n\tfunction typing(event) {\n\t\tfor (const el of event.composedPath()) {\n\t\t\tif (!(el instanceof Element)) continue;\n\t\t\tif (el.matches('input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), [role=\"textbox\"], [role=\"combobox\"], [role=\"searchbox\"]')) return true;\n\t\t}\n\t\treturn false;\n\t}\n\n\t/** Whether an element is shown: laid out and not hidden by its styles. */\n\tconst shown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0);\n\n\t/**\n\t * Cmd+K or Ctrl+K takes the visitor to search from anywhere on the page but a field or an open dialog: to the\n\t * search page, or on that page to its search box. A key the page has already used, or one held down, is left alone.\n\t * A key of its own with no modifier would fire as visitors type elsewhere, so there is none. Says whether it took the\n\t * key.\n\t */\n\tfunction searchKey(event) {\n\t\tconst link = searchLink;\n\t\tif (!link?.isConnected || event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey) return false;\n\t\tif (!(event.key === 'k' || event.key === 'K') || event.ctrlKey === event.metaKey || typing(event)) return false;\n\t\tconst doc = link.ownerDocument;\n\t\tif (!shown(link) || [...doc.querySelectorAll('dialog[open], [aria-modal=\"true\"]')].some(shown)) return false;\n\t\tconst box = onSearchPage ? [...doc.querySelectorAll('input[type=\"search\"]')].find((el) => !el.matches(':disabled') && !el.closest('[inert]') && shown(el)) : null;\n\t\tevent.preventDefault();\n\t\tif (box) box.focus();\n\t\telse link.click();\n\t\treturn true;\n\t}\n\n\t// A press outside the open submenu's link and list closes it; one outside the header closes the phone menu.\n\tfunction onPointerdown(event) {\n\t\tif (openSub !== null && !subToggle(openSub)?.closest('li')?.contains(event.target)) openSub = null;\n\t\tif (menu?.open && header && !header.contains(event.target)) closeMenu();\n\t}\n\n\t// Focus that leaves the header (Tab past the last link, Shift+Tab past the brand) folds the menu away and stays\n\t// on the control it reached. Moving between the button and the links keeps it open.\n\tfunction onFocusin(event) {\n\t\tif (menu?.open && header && !header.contains(event.target)) closeMenu();\n\t}\n\n\t// Focus moving to something outside a submenu's link and list closes it. Focus going nowhere (a press on the\n\t// page, another window) is left to the press.\n\tfunction onGroupFocusout(event, id) {\n\t\tif (openSub === id && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) openSub = null;\n\t}\n</script>\n\n<svelte:window onkeydown={onKeydown} onpointerdown={onPointerdown} onfocusin={onFocusin} />\n\n<header class={['so-header', `so-header--surface-${surface}`, sticky && 'so-header--sticky', compact && 'so-header--compact', !live && 'so-header--plain', so_o?.root, className]} id={so_id} data-search-ignore bind:this={header}>\n\t{#if noticeText}\n\t\t<div class=\"so-header__notice\">\n\t\t\t<div class=\"so-header__notice-inner\">\n\t\t\t\t<p class={['so-header__notice-text', noticeLong && 'so-header__notice-text--long']}>\n\t\t\t\t\t<span>{noticeWords.head}<span class={noticeWords.keep ? 'so-header__notice-last' : undefined}\n\t\t\t\t\t\t\t>{noticeWords.last}{#if noticeLinkText}<span class=\"so-header__notice-dot\" aria-hidden=\"true\">·</span>{/if}</span\n\t\t\t\t\t\t></span\n\t\t\t\t\t>{#if noticeLinkText}<wbr /><a\n\t\t\t\t\t\t\tclass=\"so-header__notice-action\"\n\t\t\t\t\t\t\thref={href(noticeLink)}\n\t\t\t\t\t\t\ttarget={noticeLink.newTab ? '_blank' : undefined}\n\t\t\t\t\t\t\trel={relOf(noticeLink)}\n\t\t\t\t\t\t\tonclick={chose}\n\t\t\t\t\t\t\t><span class=\"so-header__notice-link\"\n\t\t\t\t\t\t\t\t><span class=\"so-header__notice-words\">{noticeLinkText}</span>&#8288;<svg class=\"so-header__notice-arrow\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"\n\t\t\t\t\t\t\t\t\t><path d=\"M3 8h10M9 4l4 4-4 4\" /></svg\n\t\t\t\t\t\t\t\t></span\n\t\t\t\t\t\t\t></a\n\t\t\t\t\t\t>{/if}\n\t\t\t\t</p>\n\t\t\t</div>\n\t\t</div>\n\t{/if}\n\t<div class=\"so-header__inner\">\n\t\t<!-- Without the visible name, the link is still named for screen readers. -->\n\t\t<!-- The logo and the name are one lockup, the mark level with the name's first line. -->\n\t\t<a class={['so-header__brand', 'so-action', `so-header__brand--${logoBox}`, logo?.src && nameShown && 'so-header__brand--lockup']} href={resolve(home())} aria-label={nameShown || logoAlt ? undefined : name || text().home} lang={nameShown || logoAlt || name ? undefined : textLang('home')}>\n\t\t\t{#if logo?.src}\n\t\t\t\t<SoImage image={nameShown ? { ...logo, decorative: true } : logo} class={`so-header__logo so-header__logo--${logoBox}`} sizes={logoSizes} eager />\n\t\t\t{/if}\n\t\t\t{#if nameShown}\n\t\t\t\t<span class={['so-header__name', so_o?.brand]}>{name}</span>\n\t\t\t{/if}\n\t\t</a>\n\n\t\t<!-- The search link, an icon before the links (and before the phone menu button), so it stays on screen at every\n\t\t     width. Shown only while the site has a search page to lead to. Cmd+K or Ctrl+K follows it (searchKey). -->\n\t\t{#if searchRoute}\n\t\t\t<a class=\"so-header__search\" href={resolve(searchRoute)} aria-current={onSearchPage ? 'page' : undefined} bind:this={searchLink}>\n\t\t\t\t<svg class=\"so-header__search-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\">\n\t\t\t\t\t<circle cx=\"10.5\" cy=\"10.5\" r=\"6\" />\n\t\t\t\t\t<path d=\"M15 15l5 5\" />\n\t\t\t\t</svg>\n\t\t\t\t<span class=\"so-visually-hidden\" lang={textLang('searchLink')}>{text().searchLink}</span>\n\t\t\t</a>\n\t\t{/if}\n\n\t\t<!-- Only a header with links or an action has a menu: a phone menu button that opens nothing is left out.\n\t\t     The browser announces whether the menu is expanded, so the button's name stays the same either way. Opening\n\t\t     or closing it folds any open submenu away. -->\n\t\t{#if hasMenu}\n\t\t<details class=\"so-header__menu\" bind:this={menu} ontoggle={() => (!menu?.open || !nav?.contains(nav.ownerDocument.activeElement)) && (openSub = null)}>\n\t\t\t<summary bind:this={toggle} class=\"so-header__toggle\" aria-controls=\"so-site-nav\">\n\t\t\t\t<svg class=\"so-header__toggle-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\">\n\t\t\t\t\t<path class=\"so-header__icon-open\" d=\"M4 7h16M4 12h16M4 17h16\" />\n\t\t\t\t\t<path class=\"so-header__icon-close\" d=\"M6 6l12 12M18 6L6 18\" />\n\t\t\t\t</svg>\n\t\t\t\t<span class=\"so-visually-hidden\" lang={textLang('menu')}>{text().menu}</span>\n\t\t\t</summary>\n\t\t</details>\n\n\t\t<!-- A link with others under it keeps going to its own page; the button beside it shows and hides them. -->\n\t\t<!-- Named by a hidden element rather than aria-label, so the name can be marked as English when it is. -->\n\t\t<nav id=\"so-site-nav\" class=\"so-header__nav\" aria-labelledby={navNameId} bind:this={nav}>\n\t\t\t<span id={navNameId} hidden lang={textLang('mainNav')}>{text().mainNav}</span>\n\t\t\t<ul class=\"so-header__list\">\n\t\t\t\t{#each groups as { item, children } (item.id)}\n\t\t\t\t\t{#if children.length}\n\t\t\t\t\t\t<li class={['so-header__item', 'so-header__group', (isCurrent(item.link) || children.some((c) => isCurrent(c.link))) && 'so-header__group--current']} onfocusout={(e) => onGroupFocusout(e, item.id)}>\n\t\t\t\t\t\t\t{@render menuLink(item)}\n\t\t\t\t\t\t\t<button\n\t\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\t\tclass=\"so-header__sub-toggle\"\n\t\t\t\t\t\t\t\taria-expanded={live ? openSub === item.id : undefined}\n\t\t\t\t\t\t\t\taria-controls={subId(item.id)}\n\t\t\t\t\t\t\t\tonclick={() => (openSub = openSub === item.id ? null : item.id)}\n\t\t\t\t\t\t\t\tonkeydown={(e) => onSubToggleKeydown(e, item.id)}\n\t\t\t\t\t\t\t>\n\t\t\t\t\t\t\t\t<!-- The link's own name keeps the page's language; the words around it may be English. -->\n\t\t\t\t\t\t\t\t<span class=\"so-visually-hidden\">{#each fillParts(text().submenu, { link: item.label }) as part}{#if part.name || !textLang('submenu')}{part.text}{:else}<span lang={textLang('submenu')}>{part.text}</span>{/if}{/each}</span>\n\t\t\t\t\t\t\t\t<svg class=\"so-header__sub-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\t\t\t\t\t\t\t\t\t<path d=\"M4 6l4 4 4-4\" />\n\t\t\t\t\t\t\t\t</svg>\n\t\t\t\t\t\t\t</button>\n\t\t\t\t\t\t\t<ul id={subId(item.id)} class=\"so-header__sub\" hidden={live ? openSub !== item.id : undefined} inert={live ? openSub !== item.id : undefined}>\n\t\t\t\t\t\t\t\t{#each children as child (child.id)}\n\t\t\t\t\t\t\t\t\t<li>{@render menuLink(child)}</li>\n\t\t\t\t\t\t\t\t{/each}\n\t\t\t\t\t\t\t</ul>\n\t\t\t\t\t\t</li>\n\t\t\t\t\t{:else}\n\t\t\t\t\t\t<li class={['so-header__item', isCurrent(item.link) && 'so-header__item--current']}>{@render menuLink(item)}</li>\n\t\t\t\t\t{/if}\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t\t{#if ctaLabel && ctaLink?.href}\n\t\t\t\t<a data-so-text={so_text?.('ctaLabel')}\n\t\t\t\t\tclass={['so-btn', ctaStyle === 'secondary' ? 'so-btn--secondary' : 'so-btn--primary', 'so-header__cta', so_o?.action]}\n\t\t\t\t\thref={href(ctaLink)}\n\t\t\t\t\tdownload={download(ctaLink)}\n\t\t\t\t\ttarget={ctaLink.newTab ? '_blank' : undefined}\n\t\t\t\t\trel={relOf(ctaLink)}\n\t\t\t\t\tonclick={chose}>{ctaLabel}</a\n\t\t\t\t>\n\t\t\t{/if}\n\t\t</nav>\n\t\t{/if}\n\t</div>\n</header>\n\n<!-- A link with nowhere to go yet shows its words as a placeholder (an <a> without href): it neither jumps to the top\n     of the page nor closes the menu, and a submenu under it still opens from its button. -->\n{#snippet menuLink(item)}\n\t<a\n\t\tclass={['so-header__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}\n\t\thref={href(item.link)}\n\t\tdownload={download(item.link)}\n\t\ttarget={item.link?.newTab ? '_blank' : undefined}\n\t\trel={relOf(item.link)}\n\t\taria-current={isCurrent(item.link) ? 'page' : undefined}\n\t\tonclick={href(item.link) ? chose : undefined}><span class=\"so-header__label\" data-label={item.label}><span class=\"so-header__label-text\">{item.label}</span></span></a\n\t>\n{/snippet}\n\n<style>\n\t.so-header {\n\t\t/* The submenu button: small beside a link under a mouse, a whole 44 px target under a finger. */\n\t\t--so-header-sub-toggle: 28px;\n\t\t/* A bar link's inline padding: the room each pill takes beside its words, narrower on a tablet's shorter row. */\n\t\t--so-header-link-x: var(--so-space-sm);\n\t\t/* Its own light ground: the theme's colours for what is drawn straight on it. */\n\t\t--so-surface-ink: initial;\n\t\t--so-surface-ink-text: initial;\n\t\t--so-surface-ink-hover: initial;\n\t\tposition: relative;\n\t\tz-index: 50;\n\t\tborder-block-end: 1px solid color-mix(in srgb, var(--so-color-border) 70%, transparent);\n\t\tbackground: var(--so-color-background);\n\t\t/* Everything inside takes its colour from here, so one colour change reaches the whole header. */\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-header:where(.so-header--sticky) {\n\t\tposition: sticky;\n\t\t/* Pinned by the brand row: a notice above it scrolls away with the page (publishOffset measures it). */\n\t\tinset-block-start: calc(-1 * var(--so-header-notice, 0px));\n\t}\n\t/* While the keyboard is on the notice's link, the header scrolls with the page like the rest of it, so the browser\n\t   can bring the link into view however long the notice is. */\n\t.so-header:where(.so-header--sticky):has(.so-header__notice-action:focus-visible) {\n\t\tposition: relative;\n\t\tinset-block-start: 0;\n\t\t/* At once: reduced motion gives every property a moment's transition, and the browser would scroll first. */\n\t\ttransition-property: none;\n\t}\n\t/* The phone menu takes the header's own background and text colour (see the phone rules), so a colour set on\n\t   the header reaches the menu too. A submenu's panel, which hangs over the page on wider screens, takes the\n\t   header's surface (see .so-header__sub). */\n\t.so-header:where(.so-header--surface-surface) {\n\t\tbackground: var(--so-color-surface);\n\t}\n\t.so-header:where(.so-header--surface-subtle) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t/* Dark: what is drawn straight on it (focus rings, the action) takes its light ink. */\n\t.so-header:where(.so-header--surface-inverse) {\n\t\t--so-surface-ink: var(--so-color-on-inverse);\n\t\t--so-surface-ink-text: var(--so-color-inverse);\n\t\t--so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n\t\tborder-color: transparent;\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t/* The notice spans the header's full width above the brand row. On a phone its words wrap and push the row\n\t   (and the menu that hangs from the header's bottom edge) down, so it never covers the menu button, and it\n\t   scrolls away with the page while the brand row stays (see .so-header--sticky). Its brand colour is painted\n\t   over the page colour over white, as the theme's contrast check measures Text on brand on Brand, whatever\n\t   the header's own background. */\n\t.so-header__notice {\n\t\tbackground: linear-gradient(var(--so-color-brand), var(--so-color-brand)), linear-gradient(var(--so-color-background), var(--so-color-background)) white;\n\t\tcolor: var(--so-color-on-brand);\n\t}\n\t.so-header__notice-inner {\n\t\tmax-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter));\n\t\tmargin-inline: auto;\n\t\tpadding-block: 12px;\n\t\tpadding-inline: var(--so-container-gutter);\n\t}\n\t/* PageSugar's announcement bar: one sentence, then a dot and the link with its arrow, centred on the band and\n\t   balanced when it wraps. A notice too long for one line is a short paragraph instead, its lines starting on one\n\t   edge, held to 32em and centred as a block, with the link on a line of its own. */\n\t.so-header__notice-text {\n\t\tmargin-inline: auto;\n\t\toverflow-wrap: anywhere;\n\t\tfont-size: 0.9rem;\n\t\tfont-weight: 500;\n\t\tline-height: 1.4;\n\t\ttext-align: center;\n\t\ttext-wrap: balance;\n\t}\n\t.so-header__notice-text:where(.so-header__notice-text--long) {\n\t\tmax-width: 32em;\n\t\ttext-align: start;\n\t\ttext-wrap: pretty;\n\t}\n\t.so-header__notice-text:where(:lang(ja)) {\n\t\tword-break: auto-phrase;\n\t}\n\t.so-header__notice-last {\n\t\twhite-space: nowrap;\n\t}\n\t/* The link's own inline padding (for its focus ring) makes up the space after the dot. */\n\t.so-header__notice-dot {\n\t\tmargin-inline: 0.5em calc(0.5em - 12px);\n\t}\n\t/* The link, in the band's ink at the title weight with an arrow that leans forward under the pointer, needs no\n\t   resting underline: the underline comes with the hover. It keeps its line's height, and the band's padding\n\t   holds a 44 px target. The arrow is joined to the last word, so it never starts a line alone. */\n\t.so-header__notice-action {\n\t\tmargin-inline-end: -12px;\n\t\tpadding-block: 14px;\n\t\tpadding-inline: 12px;\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t\ttext-decoration: none;\n\t\ttext-underline-offset: 0.22em;\n\t}\n\t.so-header__notice-arrow {\n\t\tdisplay: inline-block;\n\t\twidth: 0.875rem;\n\t\theight: 0.875rem;\n\t\tmargin-inline-start: 0.25rem;\n\t\tvertical-align: -0.125em;\n\t}\n\t.so-header__notice-arrow:where(:dir(rtl)) {\n\t\tscale: -1 1;\n\t}\n\t/* Long, or on a phone, the link takes a row of its own under the words, 44 px tall, and the dot goes. */\n\t:where(.so-header__notice-text--long) .so-header__notice-dot {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__notice-text--long) .so-header__notice-action {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\twidth: fit-content;\n\t\tmin-height: 44px;\n\t\tmargin-block-end: -12px;\n\t\tmargin-inline-start: -12px;\n\t\tpadding-block: 0;\n\t}\n\t/* The theme's focus colour can match the band (or nearly): the outline takes the band's text colour instead. The\n\t   link's box reaches the band's edges, so its ring is drawn round its words and arrow instead, and stays on the\n\t   band. */\n\t.so-header__notice-action:where(:focus-visible) {\n\t\toutline: none;\n\t}\n\t:where(.so-header__notice-action:focus-visible) > .so-header__notice-link {\n\t\toutline: 2px solid currentColor;\n\t\toutline-offset: 3px;\n\t\tborder-radius: 2px;\n\t}\n\n\t.so-header__inner {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-lg);\n\t\tmax-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter));\n\t\tmin-height: 72px;\n\t\tmargin-inline: auto;\n\t\t/* Air above and below a brand that wraps past the row's height; a one-line row is the 72 px it was. */\n\t\tpadding-block: var(--so-space-sm);\n\t\tpadding-inline: var(--so-container-gutter);\n\t}\n\n\t.so-header__brand {\n\t\t/* The logo's height at its size; the gap between it and the name is about a third of it (brand-lockup-01). */\n\t\t--so-header-mark: 34px;\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tgap: 12px;\n\t\tmin-width: 0;\n\t\t/* A whole 44 px target however short the name, inside the 72 px row. */\n\t\tmin-height: 44px;\n\t\toverflow-wrap: anywhere;\n\t\tcolor: inherit;\n\t\tfont-family: var(--so-font-display);\n\t\tfont-size: 1.35rem;\n\t\tfont-weight: 520;\n\t\tline-height: 1.2;\n\t\t/* A heading's tracking, which the theme resets for right-to-left and East Asian scripts. */\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-decoration: none;\n\t}\n\t.so-header__brand:where(.so-header__brand--small) {\n\t\t--so-header-mark: 26px;\n\t\tgap: 8px;\n\t}\n\t.so-header__brand:where(.so-header__brand--large) {\n\t\t--so-header-mark: 46px;\n\t\tgap: 16px;\n\t}\n\t/* With a logo and the name, one line of the name is padded to the logo's height, so the two centre on each other\n\t   and the logo stays level with the first line when a long name wraps. The link's own padding makes up the 44 px\n\t   target a small logo leaves. */\n\t.so-header__brand:where(.so-header__brand--lockup) {\n\t\talign-items: flex-start;\n\t\tmin-height: 0;\n\t\tpadding-block: max(0px, calc((44px - var(--so-header-mark)) / 2));\n\t}\n\t/* On a narrow phone a logo shrinks, letterboxed, to leave the menu and the switch their room: only once the name\n\t   beside it has wrapped as far as it can (it gives up its room first), so a logo that fits keeps its size. */\n\t.so-header__name {\n\t\tflex-shrink: 1000;\n\t}\n\t:where(.so-header__brand--lockup) > .so-header__name {\n\t\tpadding-block: max(0px, calc((var(--so-header-mark) - 1.2em) / 2));\n\t}\n\t/* A name in Chinese, Japanese or Korean breaks between phrases, never inside a word. */\n\t.so-header__name:where(:lang(zh), :lang(ja), :lang(ko)) {\n\t\tline-break: strict;\n\t\tword-break: keep-all;\n\t}\n\t.so-header__name:where(:lang(ja)) {\n\t\tword-break: auto-phrase;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo) {\n\t\twidth: auto;\n\t\tmin-width: 0;\n\t\tmax-width: 160px;\n\t\theight: 34px;\n\t\tobject-fit: contain;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo--small) {\n\t\tmax-width: 130px;\n\t\theight: 26px;\n\t}\n\t:where(.so-header__brand) :global(.so-header__logo--large) {\n\t\tmax-width: 220px;\n\t\theight: 46px;\n\t}\n\n\t/* The search link: a whole 44 × 44 target on the brand row at every width, quiet like the links until it is\n\t   pointed at or leads to the page shown. It takes the row's spare room before it, so the links (or the phone menu\n\t   button) follow it at the row's end. */\n\t.so-header__search {\n\t\tdisplay: inline-flex;\n\t\tflex: none;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tmargin-inline-start: auto;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t.so-header__search:where(:hover, [aria-current='page']) {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\tcolor: inherit;\n\t}\n\t/* On the search page it is marked as the current link is: a step deeper, under the pointer too. */\n\t.so-header__search:where([aria-current='page']) {\n\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t}\n\t.so-header__search-icon {\n\t\twidth: 22px;\n\t\theight: 22px;\n\t}\n\t/* The colour scheme switch joins the row after it, and sits beside it rather than across the row's spare room. */\n\t.so-header__search ~ :global(.so-theme-toggle) {\n\t\tmargin-inline-start: 0;\n\t}\n\n\t/* The menu button keeps its whole 44 × 44 target beside the brand, however long the name: the brand wraps instead.\n\t   Pulled out by its own padding, so the icon ends on the page's edge. */\n\t.so-header__menu {\n\t\tdisplay: none;\n\t\tflex: none;\n\t\tmargin-inline-end: -10px;\n\t}\n\t.so-header__toggle {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: inherit;\n\t}\n\t:where(.so-header__menu[open]) .so-header__toggle {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t}\n\t.so-header__toggle-icon {\n\t\twidth: 24px;\n\t\theight: 24px;\n\t}\n\t.so-header__icon-close {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__menu[open]) .so-header__icon-open {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header__menu[open]) .so-header__icon-close {\n\t\tdisplay: inline;\n\t}\n\n\t.so-header__nav {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: flex-end;\n\t\talign-items: stretch;\n\t\talign-self: stretch;\n\t\tmin-width: 0;\n\t\t/* With the links' own padding, the action sits a step further from the last link's words than they are apart. */\n\t\tgap: var(--so-space-sm);\n\t}\n\t/* The pills' padding takes no room of its own at the list's ends: the first link's words keep the row's gap from\n\t   the brand, and without an action after them the last link's words end on the page's edge. */\n\t.so-header__list {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: stretch;\n\t\tgap: 2px;\n\t\tmargin-inline-start: calc(-1 * var(--so-header-link-x));\n\t}\n\t.so-header__list:where(:last-child) {\n\t\tmargin-inline-end: calc(-1 * var(--so-header-link-x));\n\t}\n\t.so-header__item {\n\t\tposition: relative;\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t}\n\t/* A tablet's row is short: the words sit as far apart as they did without pills, and the brand a step closer. */\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t.so-header {\n\t\t\t--so-header-link-x: var(--so-space-xs);\n\t\t}\n\t\t.so-header__inner {\n\t\t\tgap: var(--so-space-md);\n\t\t}\n\t\t.so-header__nav {\n\t\t\tgap: var(--so-space-xs);\n\t\t}\n\t\t.so-header__list {\n\t\t\tgap: 0;\n\t\t}\n\t}\n\t/* Each link is a quiet pill: muted at rest, the header's ink and a faint fill on hover. The fill shows where the\n\t   click lands without drawing a line under a navigation label. */\n\t.so-header__link {\n\t\tdisplay: block;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-header-link-x);\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tfont-size: 0.95rem;\n\t\tfont-weight: 500;\n\t\tline-height: 1.35;\n\t\ttext-decoration: none;\n\t}\n\t/* The current page, or the section holding it, is set in the ink at the title weight (and filled: see the end).\n\t   Every label reserves its heavier width (an invisible copy at that weight sharing its cell), so marking another\n\t   page never moves the links after it. */\n\t.so-header__link:where([aria-current='page']),\n\t:where(.so-header__group--current) > .so-header__link {\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t}\n\t.so-header__label {\n\t\tdisplay: grid;\n\t\tjustify-items: start;\n\t\tmin-width: 0;\n\t}\n\t.so-header__label-text {\n\t\tgrid-area: 1 / 1;\n\t}\n\t.so-header__label::before {\n\t\tcontent: attr(data-label);\n\t\tgrid-area: 1 / 1;\n\t\theight: 0;\n\t\toverflow: hidden;\n\t\tvisibility: hidden;\n\t\tfont-weight: 600;\n\t}\n\n\t/* A link with others under it: the link, then a button that shows them in a panel hanging below it. */\n\t.so-header__group {\n\t\tgap: 0;\n\t}\n\t:where(.so-header__group) > .so-header__link {\n\t\tpadding-inline-end: 4px;\n\t}\n\t.so-header__sub-toggle {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: var(--so-header-sub-toggle);\n\t\theight: var(--so-header-sub-toggle);\n\t\tpadding: 0;\n\t\tborder: 0;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tbackground: transparent;\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tcursor: pointer;\n\t}\n\t.so-header__sub-toggle:where([aria-expanded='true']) {\n\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\tcolor: inherit;\n\t}\n\t.so-header__sub-icon {\n\t\twidth: 16px;\n\t\theight: 16px;\n\t}\n\t:where(.so-header__sub-toggle[aria-expanded='true']) .so-header__sub-icon {\n\t\ttransform: rotate(180deg);\n\t}\n\t/* The one raised surface: a compact panel with the popover shadow, 8 px below the header, pulled back by its own\n\t   padding so the rows' words start under the link's. Rows round to the panel's corner less its padding. */\n\t.so-header__sub {\n\t\tposition: absolute;\n\t\tinset-block-start: calc(100% + var(--so-space-xs));\n\t\tinset-inline-start: calc(var(--so-header-link-x) - var(--so-space-xs) - var(--so-space-sm));\n\t\tz-index: 1;\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: 2px;\n\t\tmin-width: 15rem;\n\t\tmax-width: min(20rem, calc(100vw - 2 * var(--so-container-gutter)));\n\t\tmax-height: min(70vh, 480px);\n\t\toverflow-y: auto;\n\t\tpadding: var(--so-space-xs);\n\t\tborder: 1px solid var(--so-color-border);\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t\tbox-shadow: var(--so-shadow-md);\n\t}\n\t:where(.so-header--surface-surface) .so-header__sub {\n\t\tbackground: var(--so-color-surface);\n\t}\n\t:where(.so-header--surface-subtle) .so-header__sub {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t/* On the dark header a black shadow vanishes: the panel steps one tone lighter, with a ring and a top highlight. */\n\t:where(.so-header--surface-inverse) .so-header__sub {\n\t\tborder-color: transparent;\n\t\tbackground: color-mix(in srgb, var(--so-color-inverse) 94%, var(--so-color-on-inverse));\n\t\tcolor: var(--so-color-on-inverse);\n\t\tbox-shadow:\n\t\t\t0 0 0 1px color-mix(in srgb, var(--so-color-on-inverse) 12%, transparent),\n\t\t\tinset 0 1px 0 color-mix(in srgb, var(--so-color-on-inverse) 8%, transparent);\n\t}\n\t/* The last link's panel, or one that would cross the window's end edge (the script marks it), opens back from its\n\t   end edge (leftwards, or rightwards on a right-to-left page), so it stays inside the window; a long one scrolls. */\n\t:where(.so-header__group:last-child) > .so-header__sub,\n\t.so-header__sub:where(:global(.so-header__sub--end)) {\n\t\tinset-inline-start: auto;\n\t\tinset-inline-end: calc(-1 * var(--so-space-xs));\n\t}\n\t.so-header__sub:where([hidden]) {\n\t\tdisplay: none;\n\t}\n\t/* Before the script, a submenu shows under the pointer (bridging the gap above it) or focus. */\n\t:where(.so-header--plain) .so-header__sub {\n\t\tdisplay: none;\n\t}\n\t:where(.so-header--plain) .so-header__group:where(:hover, :focus-within) > .so-header__sub {\n\t\tdisplay: flex;\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.so-header--plain:not(.so-header--compact)) .so-header__group:where(:hover)::before {\n\t\t\tcontent: '';\n\t\t\tposition: absolute;\n\t\t\tinset-inline: 0;\n\t\t\tinset-block-start: 100%;\n\t\t\theight: calc(var(--so-space-xs) + 1px);\n\t\t}\n\t}\n\t:where(.so-header__sub) .so-header__link {\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tborder-radius: max(0px, calc(var(--so-radius-md) - var(--so-space-xs)));\n\t\tcolor: inherit;\n\t\toverflow-wrap: anywhere;\n\t}\n\t/* The panel opens over 200 ms from 4 px above on the enter curve, and closes faster on the exit curve. */\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t.so-header__sub {\n\t\t\ttransition:\n\t\t\t\topacity 150ms cubic-bezier(0.4, 0, 1, 1),\n\t\t\t\ttranslate 150ms cubic-bezier(0.4, 0, 1, 1),\n\t\t\t\tdisplay 150ms allow-discrete;\n\t\t}\n\t\t.so-header__sub:where(:not([hidden])) {\n\t\t\ttransition-duration: 200ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);\n\t\t}\n\t\t.so-header__sub:where([hidden]) {\n\t\t\topacity: 0;\n\t\t\ttranslate: 0 -4px;\n\t\t}\n\t\t@starting-style {\n\t\t\t.so-header__sub:where(:not([hidden])) {\n\t\t\t\topacity: 0;\n\t\t\t\ttranslate: 0 -4px;\n\t\t\t}\n\t\t}\n\t}\n\n\t.so-header__cta {\n\t\talign-self: center;\n\t\tmin-height: 40px;\n\t\tpadding-block: 0.55em;\n\t\tpadding-inline: 1.15em;\n\t\tfont-size: var(--so-text-button-size);\n\t}\n\t/* Under a finger (a tablet, a touch laptop) every control in the bar clears 44 px. */\n\t@media (pointer: coarse) {\n\t\t.so-header {\n\t\t\t--so-header-sub-toggle: 44px;\n\t\t}\n\t\t:where(.so-header__item) > .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t}\n\t\t.so-header__cta {\n\t\t\tmin-height: 44px;\n\t\t}\n\t}\n\n\t/* For a moment, while the script measures it (measureFit): the row as wide as everything in it needs, on one line. */\n\t:where(.so-header--measure) > .so-header__inner {\n\t\twidth: max-content;\n\t\tmax-width: none;\n\t}\n\t:where(.so-header--measure) .so-header__brand,\n\t:where(.so-header--measure) .so-header__name {\n\t\tflex-shrink: 0;\n\t}\n\t:where(.so-header--measure) .so-header__name,\n\t:where(.so-header--measure) .so-header__link,\n\t:where(.so-header--measure) .so-header__cta {\n\t\twhite-space: nowrap;\n\t}\n\t:where(.so-header--measure) .so-header__nav,\n\t:where(.so-header--measure) .so-header__list {\n\t\tflex-wrap: nowrap;\n\t}\n\n\t/* A phone's notice starts on the page's edge, where a centred paragraph is hard to read. */\n\t@media (max-width: 767.98px) {\n\t\t.so-header__notice-text {\n\t\t\ttext-align: start;\n\t\t\ttext-wrap: pretty;\n\t\t}\n\t\t.so-header__notice-dot {\n\t\t\tdisplay: none;\n\t\t}\n\t\t.so-header__notice-action {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\twidth: fit-content;\n\t\t\tmin-height: 44px;\n\t\t\tmargin-block-end: -12px;\n\t\t\tmargin-inline-start: -12px;\n\t\t\tpadding-block: 0;\n\t\t}\n\t}\n\n\t/*\n\t * The menu, on a phone (MEDIA_QUERIES.phone) and wider while the row cannot hold everything on one line (the\n\t * compact header, see measureFit): the same rules twice. An opaque panel hanging from the brand row: full-width\n\t * rows at least 44 px tall, pulled out by their padding so their words start on the brand's edge (but leaving room\n\t * for a focused row's outline), submenus open in place, indented and muted, at once, and the action at the foot.\n\t * Taller than the space below the sticky brand row, it scrolls on its own. It takes the header's background and\n\t * text colour, so it reads as the header does.\n\t */\n\t@media (max-width: 767.98px) {\n\t\t.so-header__menu {\n\t\t\tdisplay: block;\n\t\t}\n\t\t.so-header__nav {\n\t\t\tposition: absolute;\n\t\t\tinset-block-start: 100%;\n\t\t\tinset-inline: 0;\n\t\t\tdisplay: none;\n\t\t\tflex-direction: column;\n\t\t\tflex-wrap: nowrap;\n\t\t\tjustify-content: flex-start;\n\t\t\talign-items: stretch;\n\t\t\tgap: var(--so-space-lg);\n\t\t\tmax-height: calc(100vh - 100% + var(--so-header-notice, 0px));\n\t\t\tmax-height: calc(100dvh - 100% + var(--so-header-notice, 0px));\n\t\t\toverflow-y: auto;\n\t\t\tpadding-block: var(--so-space-xs) var(--so-space-lg);\n\t\t\tpadding-inline: max(5px, calc(var(--so-container-gutter) - var(--so-space-sm)));\n\t\t\tborder-block-end: 1px solid var(--so-color-border);\n\t\t\tbox-shadow: var(--so-shadow-md);\n\t\t}\n\t\t.so-header__inner,\n\t\t.so-header__nav {\n\t\t\tbackground: inherit;\n\t\t}\n\t\t:where(.so-header__menu[open]) ~ .so-header__nav {\n\t\t\tdisplay: flex;\n\t\t}\n\t\t.so-header__list {\n\t\t\tflex-direction: column;\n\t\t\talign-items: stretch;\n\t\t\tgap: 2px;\n\t\t\tmargin-inline: 0;\n\t\t}\n\t\t.so-header__item {\n\t\t\tdisplay: block;\n\t\t}\n\t\t:where(.so-header__item) > .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t\tpadding-block: var(--so-space-xs);\n\t\t\tpadding-inline: var(--so-space-sm);\n\t\t\tcolor: inherit;\n\t\t\tfont-size: 1.0625rem;\n\t\t}\n\t\t.so-header__group {\n\t\t\tdisplay: flex;\n\t\t\tflex-wrap: wrap;\n\t\t\talign-items: center;\n\t\t}\n\t\t:where(.so-header__group) > .so-header__link {\n\t\t\tflex: 1;\n\t\t\tmin-width: 0;\n\t\t\tpadding-inline-end: var(--so-space-sm);\n\t\t}\n\t\t.so-header__sub-toggle {\n\t\t\twidth: 44px;\n\t\t\theight: 44px;\n\t\t}\n\t\t.so-header__sub {\n\t\t\tposition: static;\n\t\t\tflex-basis: 100%;\n\t\t\tmin-width: 0;\n\t\t\tmax-width: none;\n\t\t\tmax-height: none;\n\t\t\toverflow: visible;\n\t\t\tmargin: 0;\n\t\t\tmargin-block-end: var(--so-space-xs);\n\t\t\tpadding: 0;\n\t\t\tpadding-inline-start: var(--so-space-sm);\n\t\t\tborder: 0;\n\t\t\tborder-radius: 0;\n\t\t\tbackground: transparent;\n\t\t\tcolor: inherit;\n\t\t\tbox-shadow: none;\n\t\t\ttransition: none;\n\t\t}\n\t\t:where(.so-header__sub) .so-header__link {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-height: 44px;\n\t\t\tpadding-block: var(--so-space-xs);\n\t\t\tpadding-inline: var(--so-space-sm);\n\t\t\tborder-radius: var(--so-radius-sm);\n\t\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\t\tfont-size: 1rem;\n\t\t\tfont-weight: 400;\n\t\t}\n\t\t.so-header__cta {\n\t\t\talign-self: stretch;\n\t\t\tjustify-content: center;\n\t\t\tmin-height: 48px;\n\t\t\tmargin-inline: var(--so-space-sm);\n\t\t\tfont-size: var(--so-text-button-size);\n\t\t}\n\t\t/* Before the script, every submenu lies open in the menu. */\n\t\t:where(.so-header--plain) .so-header__sub {\n\t\t\tdisplay: flex;\n\t\t}\n\t\t:where(.so-header--plain) .so-header__sub-toggle {\n\t\t\tdisplay: none;\n\t\t}\n\t}\n\t:where(.so-header--compact) .so-header__menu {\n\t\tdisplay: block;\n\t}\n\t:where(.so-header--compact) .so-header__nav {\n\t\tposition: absolute;\n\t\tinset-block-start: 100%;\n\t\tinset-inline: 0;\n\t\tdisplay: none;\n\t\tflex-direction: column;\n\t\tflex-wrap: nowrap;\n\t\tjustify-content: flex-start;\n\t\talign-items: stretch;\n\t\tgap: var(--so-space-lg);\n\t\tmax-height: calc(100vh - 100% + var(--so-header-notice, 0px));\n\t\tmax-height: calc(100dvh - 100% + var(--so-header-notice, 0px));\n\t\toverflow-y: auto;\n\t\tpadding-block: var(--so-space-xs) var(--so-space-lg);\n\t\tpadding-inline: max(5px, calc(var(--so-container-gutter) - var(--so-space-sm)));\n\t\tborder-block-end: 1px solid var(--so-color-border);\n\t\tbox-shadow: var(--so-shadow-md);\n\t}\n\t:where(.so-header--compact) .so-header__inner,\n\t:where(.so-header--compact) .so-header__nav {\n\t\tbackground: inherit;\n\t}\n\t:where(.so-header--compact .so-header__menu[open]) ~ .so-header__nav {\n\t\tdisplay: flex;\n\t}\n\t:where(.so-header--compact) .so-header__list {\n\t\tflex-direction: column;\n\t\talign-items: stretch;\n\t\tgap: 2px;\n\t\tmargin-inline: 0;\n\t}\n\t:where(.so-header--compact) .so-header__item {\n\t\tdisplay: block;\n\t}\n\t:where(.so-header--compact .so-header__item) > .so-header__link {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tcolor: inherit;\n\t\tfont-size: 1.0625rem;\n\t}\n\t:where(.so-header--compact) .so-header__group {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: center;\n\t}\n\t:where(.so-header--compact .so-header__group) > .so-header__link {\n\t\tflex: 1;\n\t\tmin-width: 0;\n\t\tpadding-inline-end: var(--so-space-sm);\n\t}\n\t:where(.so-header--compact) .so-header__sub-toggle {\n\t\twidth: 44px;\n\t\theight: 44px;\n\t}\n\t:where(.so-header--compact) .so-header__sub {\n\t\tposition: static;\n\t\tflex-basis: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: none;\n\t\tmax-height: none;\n\t\toverflow: visible;\n\t\tmargin: 0;\n\t\tmargin-block-end: var(--so-space-xs);\n\t\tpadding: 0;\n\t\tpadding-inline-start: var(--so-space-sm);\n\t\tborder: 0;\n\t\tborder-radius: 0;\n\t\tbackground: transparent;\n\t\tcolor: inherit;\n\t\tbox-shadow: none;\n\t\ttransition: none;\n\t}\n\t:where(.so-header--compact .so-header__sub) .so-header__link {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t\tpadding-block: var(--so-space-xs);\n\t\tpadding-inline: var(--so-space-sm);\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\tfont-size: 1rem;\n\t\tfont-weight: 400;\n\t}\n\t:where(.so-header--compact) .so-header__cta {\n\t\talign-self: stretch;\n\t\tjustify-content: center;\n\t\tmin-height: 48px;\n\t\tmargin-inline: var(--so-space-sm);\n\t\tfont-size: var(--so-text-button-size);\n\t}\n\t:where(.so-header--compact.so-header--plain) .so-header__sub {\n\t\tdisplay: flex;\n\t}\n\t:where(.so-header--compact.so-header--plain) .so-header__sub-toggle {\n\t\tdisplay: none;\n\t}\n\t/* The dark header's menu has no hairline under it, wherever it hangs. */\n\t:where(.so-header--surface-inverse) .so-header__nav {\n\t\tborder-color: transparent;\n\t}\n\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t.so-header__notice-arrow {\n\t\t\ttransition: translate 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__name {\n\t\t\ttransition: color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__brand {\n\t\t\ttransition: scale 80ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__brand:where(:active) {\n\t\t\tscale: 0.98;\n\t\t}\n\t\t.so-header__toggle {\n\t\t\ttransition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t.so-header__link,\n\t\t.so-header__sub-toggle {\n\t\t\ttransition:\n\t\t\t\tcolor 150ms cubic-bezier(0.2, 0, 0, 1),\n\t\t\t\tbackground-color 150ms cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t\t/* The submenu's chevron turns over on the exit curve, and back on the enter curve as it opens. */\n\t\t.so-header__sub-icon {\n\t\t\ttransition: transform 150ms cubic-bezier(0.4, 0, 1, 1);\n\t\t}\n\t\t:where(.so-header__sub-toggle[aria-expanded='true']) .so-header__sub-icon {\n\t\t\ttransition-duration: 200ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);\n\t\t}\n\t\t@media (hover: hover) {\n\t\t\t:where(.so-header__notice-action:hover) .so-header__notice-arrow {\n\t\t\t\ttranslate: 2px 0;\n\t\t\t}\n\t\t\t:where(.so-header__notice-action:hover) .so-header__notice-arrow:where(:dir(rtl)) {\n\t\t\t\ttranslate: -2px 0;\n\t\t\t}\n\t\t}\n\t}\n\n\t/* Under the pointer: a link, the menu and submenu buttons take a faint fill and the ink; the brand's name softens\n\t   a step (its logo as it is); the notice's link takes its underline. Pressed, a step deeper and quicker, over the\n\t   hover and the open state alike. Last, so they hold over every arrangement above. */\n\t@media (hover: hover) {\n\t\t.so-header__link:where([href]:hover),\n\t\t.so-header__sub-toggle:where(:hover),\n\t\t.so-header__toggle:where(:hover) {\n\t\t\tbackground: color-mix(in srgb, currentColor 6%, transparent);\n\t\t\tcolor: inherit;\n\t\t}\n\t\t:where(.so-header__brand:hover) > .so-header__name {\n\t\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t\t}\n\t\t:where(.so-header__notice-action:hover) .so-header__notice-words {\n\t\t\ttext-decoration: underline;\n\t\t}\n\t}\n\t/* The current page is marked one way in every menu (the row, the phone menu and a submenu): the hover's fill a step\n\t   deeper, in the ink at the title weight, and kept under the pointer. In the row, where a submenu folds away, the\n\t   section holding the current page is filled too; in the phone menu its open submenu shows the page itself. Here,\n\t   after every arrangement and the hover, so neither a submenu's muted links nor the pointer take it down a step;\n\t   pressing still goes deeper. */\n\t.so-header__link:where([aria-current='page']) {\n\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\tcolor: inherit;\n\t\tfont-weight: 600;\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link {\n\t\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\t}\n\t}\n\t/* Forced colours drop the fill, so the current link (or the search link, on the search page) is outlined in the\n\t   text colour: a border drawn over its own box, which takes no room and leaves the focus ring outside it. */\n\t@media (forced-colors: active) {\n\t\t.so-header__link:where([aria-current='page']),\n\t\t.so-header__search:where([aria-current='page']) {\n\t\t\tposition: relative;\n\t\t}\n\t\t.so-header__link:where([aria-current='page'])::after,\n\t\t.so-header__search:where([aria-current='page'])::after {\n\t\t\tcontent: '';\n\t\t\tposition: absolute;\n\t\t\tinset: 0;\n\t\t\tborder: 1px solid CanvasText;\n\t\t\tborder-radius: inherit;\n\t\t\tpointer-events: none;\n\t\t}\n\t\t@media (min-width: 768px) {\n\t\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link {\n\t\t\t\tposition: relative;\n\t\t\t}\n\t\t\t:where(.so-header:not(.so-header--compact) .so-header__group--current) > .so-header__link::after {\n\t\t\t\tcontent: '';\n\t\t\t\tposition: absolute;\n\t\t\t\tinset: 0;\n\t\t\t\tborder: 1px solid CanvasText;\n\t\t\t\tborder-radius: inherit;\n\t\t\t\tpointer-events: none;\n\t\t\t}\n\t\t}\n\t}\n\t.so-header__link:where([href]:active),\n\t.so-header__sub-toggle:where(:active),\n\t.so-header__toggle:where(:active) {\n\t\tbackground: color-mix(in srgb, currentColor 11%, transparent);\n\t\ttransition-duration: 80ms;\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
@@ -16151,39 +16151,39 @@
 		},
 		"previews/block.audio--tone-card.webp": {
 			"size": 1272,
-			"sha256": "65ab00adae9aa8eb00ce8266292b178e89d9f8ba5177db4d8c15c812e4436e64"
+			"sha256": "7a03879ef9fd175627ca9fdd224c1a959138ea04a3bec7816cbb6e2a5cd0a8ac"
 		},
 		"previews/block.audio--tone-inverse.webp": {
-			"size": 1420,
-			"sha256": "70baa2f58a1a2dba160e5f3fd0b7b0a1dd4cd94d62932297ba81f11fc84c8b81"
+			"size": 1424,
+			"sha256": "6e21db4742bd25ede01252f052b69cdfbb5bbf401217ad0a459813a14a60c451"
 		},
 		"previews/block.audio.webp": {
 			"size": 1746,
-			"sha256": "1f52debf2f1e47039c2db1945af621b8532ccafce6a1f56ad54ffbc35ecd2e11"
+			"sha256": "0e083afb56d4616729e8de5b8bc9281610c3992b23c628de32e2f89c675bd6cb"
 		},
 		"previews/block.callout--tone-inverse.webp": {
-			"size": 3704,
-			"sha256": "89967db920e1567cbe99d36525faad456a627894b83720780f9490485b9fbb93"
+			"size": 3688,
+			"sha256": "e02d47a405f61f8044fdf388700cca260257459dc7f109c7d059419479a9d224"
 		},
 		"previews/block.callout--tone-muted.webp": {
-			"size": 3386,
-			"sha256": "93fe4bad1b22165095363e811dca7b82d187df555ea50c3c5f9bd4c8ce855793"
+			"size": 3392,
+			"sha256": "94786bb5d2468dc74bec56a1832731602bc3982e5ca39f087939824a84dc679b"
 		},
 		"previews/block.callout.webp": {
-			"size": 3372,
-			"sha256": "25b99fb4b94dca5d655081589f3eea4cf9b8138f7fd2ca92d1a5b428f6a1b31f"
+			"size": 3374,
+			"sha256": "fd4a5b1d88749c2720065dd3476e1a6c669c9e1b222251ae14eca1d3a4343d08"
 		},
 		"previews/block.download--tone-inverse.webp": {
-			"size": 4052,
-			"sha256": "5709906a6373cdee20e3c0bfa80bf57ea10c151b79317bfa1018bdef0363fa8c"
+			"size": 4062,
+			"sha256": "5459f33c50b0496ab36b7da448749e4cedcdb3e7899d02a95820a926cef2716d"
 		},
 		"previews/block.download--tone-muted.webp": {
 			"size": 3732,
 			"sha256": "bf27b7cf95b06ba56194ed28784f465d820632d5b3ced003f31ceffcfaf23b7a"
 		},
 		"previews/block.download.webp": {
-			"size": 3728,
-			"sha256": "0a648f468ead75e73db682b1bf2d44420443e48d36e874c20c2c7d2f0efe99d8"
+			"size": 3734,
+			"sha256": "eea0d4b3201693191083a048f88b5988b604db4ac0750f2878cd867a626f1630"
 		},
 		"previews/block.embed--tone-card.webp": {
 			"size": 270,
@@ -16206,28 +16206,28 @@
 			"sha256": "cc9fe259533d67f8eca4ec73c7d92acc5104a1cac376e132ebc0ebcc38eb4ca0"
 		},
 		"previews/block.facts--tone-inverse.webp": {
-			"size": 3082,
-			"sha256": "e9f11923d91d99ffcd3302df148c8ae55b037adf05f68ec7afb4a0f66d8e4183"
+			"size": 3062,
+			"sha256": "11786638cf7647841f8752139fc6aba637bd90bb2ab6f32ac807c3d0a33ce4e8"
 		},
 		"previews/block.facts--tone-muted.webp": {
-			"size": 2894,
-			"sha256": "21151ebf28dbcd9204d8fa7bb2e85388d25e99fefbed93409bafcfd1e874694b"
+			"size": 2898,
+			"sha256": "b97bd39dd851f85c072499f611a8440653f4d4e7348ea468780147fb9e5ff98d"
 		},
 		"previews/block.facts.webp": {
 			"size": 2874,
 			"sha256": "cc9fe259533d67f8eca4ec73c7d92acc5104a1cac376e132ebc0ebcc38eb4ca0"
 		},
 		"previews/block.feature--tone-inverse.webp": {
-			"size": 5134,
-			"sha256": "50c111ca368ef4fabc3794a7cbbe4543f48978520da1720c49376420ee7a7d46"
+			"size": 5132,
+			"sha256": "bc5d7e6b6614d3fc97f14fcfa54e9ed09fe715e9c392ed4e15e5e0ab39a7b08a"
 		},
 		"previews/block.feature--tone-muted.webp": {
-			"size": 4590,
-			"sha256": "591bb231a718813814c74cf2840990996d9214045157fc15801cf493b9ff5df1"
+			"size": 4588,
+			"sha256": "56d39d6beeb3a6de093f2e1577519ad41a224d90a63fc0fb85c23264ffba2919"
 		},
 		"previews/block.feature.webp": {
-			"size": 4682,
-			"sha256": "9b332b94843f0c541970b853100964a26f74ec96afefef6130ed1356282cae2f"
+			"size": 4684,
+			"sha256": "7faa6f315d043d0085e6c95b694aec22d3d5e1a9c2879d11ec7948baf81035f1"
 		},
 		"previews/block.map--tone-card.webp": {
 			"size": 270,
@@ -16242,8 +16242,8 @@
 			"sha256": "89f628a4aa1fb077ca87c78b97b0d91a16470dddcf3bf8b91fa3e3693b6580f1"
 		},
 		"previews/block.signup--tone-inverse.webp": {
-			"size": 4116,
-			"sha256": "44253f133c23bad717fe207b21cc55e720c5d776ed68305d8fd70bfe7d716ff7"
+			"size": 4118,
+			"sha256": "c7b9dc20d1a5d1435e2fb4e8a09d8943e7c39fd43307881022c32d233b516b9c"
 		},
 		"previews/block.signup--tone-muted.webp": {
 			"size": 3806,
@@ -16254,32 +16254,32 @@
 			"sha256": "8598ef5023b87aba56e2d5741a77a3688ae2940227ec9d292ecc9fe1b08c0b18"
 		},
 		"previews/block.stat--tone-inverse.webp": {
-			"size": 3452,
-			"sha256": "c4c58ecc847000398068031d9cdebee31df96b074b4b9731033295f185613ebe"
+			"size": 3450,
+			"sha256": "2f9dd6adf0c3b32aa77b544e8af18370c8df0155aff8934ef8f000e8973ab3db"
 		},
 		"previews/block.stat--tone-muted.webp": {
-			"size": 3072,
-			"sha256": "30ca79e74549c0bb6c7175af30d9db4eb35d5ef7ead132eb686a95392371034c"
+			"size": 3070,
+			"sha256": "8c0654b38c6a85583f08f75098b9cb17b9e78d9dff24a03a73d5f8e9c46d01c2"
 		},
 		"previews/block.stat.webp": {
-			"size": 3098,
-			"sha256": "9ea654f61d93b2f83914f3d3794db0427fbc22f13b1a6cdeca9d104e1c1936e6"
+			"size": 3102,
+			"sha256": "0d4f658840f888c6f171400b7fb0d587564369739dd9d9db93e4ab4c1117851c"
 		},
 		"previews/block.testimonial--size-featured.webp": {
-			"size": 5494,
-			"sha256": "8099ff62239ca08b6cf1ee8ab048b3977497f654f221a90068685e7b276d51dd"
+			"size": 5496,
+			"sha256": "55433cc066c14b496cb22bbd989adf28edc0bbcfc70a307c3cddb8a2e242563e"
 		},
 		"previews/block.testimonial--tone-inverse.webp": {
-			"size": 6060,
-			"sha256": "7536ef0804292c02c7841d3392ad3fe3948f37d9fc5c9e6986b2a61794ef60e4"
+			"size": 6048,
+			"sha256": "952f2b7423f8467e76a91908c82f9e2f844a2d90709c4f860b8dfd8612853f31"
 		},
 		"previews/block.testimonial--tone-muted.webp": {
-			"size": 5732,
-			"sha256": "dd93d00bfb3e674bc861e6d435cfaffc8e5ea98ef6a89d805b975368ef10423e"
+			"size": 5734,
+			"sha256": "97e9f9489176042410437ad0f69c5a1917dbe34896b914db7ed0662fcd33b2cc"
 		},
 		"previews/block.testimonial.webp": {
-			"size": 5740,
-			"sha256": "7a2d5d2a99c943130100453b55d22976b3ba4d25dab631bc8e811bb3d72aa7e5"
+			"size": 5734,
+			"sha256": "9f6f93bbc3b1874c8f1f7c224a1053b8eed67aebbd6028874f0033882aaa057b"
 		},
 		"previews/block.video--tone-card.webp": {
 			"size": 270,
@@ -16294,88 +16294,88 @@
 			"sha256": "89f628a4aa1fb077ca87c78b97b0d91a16470dddcf3bf8b91fa3e3693b6580f1"
 		},
 		"previews/blog.featured--layout-stacked.webp": {
-			"size": 3274,
-			"sha256": "c3331e404e5aed30f5223dce698fd6ba02984b773e51e631c931b69dbd91a695"
+			"size": 3272,
+			"sha256": "505b358c89c0ca81b8b9142b41a65f271ae78c2c784b522c7670af4889b0c051"
 		},
 		"previews/blog.featured--tone-inverse.webp": {
-			"size": 3498,
-			"sha256": "b7a2030af25c2e9dccb8618a023ea73a34751e328582ae536b2d95745c79d56c"
+			"size": 3496,
+			"sha256": "8a814b81cf005b5ef7ef45e63f18d8ec86510a3cfd5cad98e48b4c8d290f6658"
 		},
 		"previews/blog.featured--tone-muted.webp": {
 			"size": 3330,
-			"sha256": "b64ba94e5ca00426d9a61a779d397049404c8b1c8e7d58be55a20796160040c7"
+			"sha256": "428a045d8e54c6b227abc9c3d9f616a885ae3d6185e28183460ab8dc261d9f9d"
 		},
 		"previews/blog.featured.webp": {
-			"size": 3274,
-			"sha256": "c3331e404e5aed30f5223dce698fd6ba02984b773e51e631c931b69dbd91a695"
+			"size": 3272,
+			"sha256": "505b358c89c0ca81b8b9142b41a65f271ae78c2c784b522c7670af4889b0c051"
 		},
 		"previews/blog.grid--layout-four-columns.webp": {
 			"size": 3636,
-			"sha256": "11121616ee86bc2ecb4e655b50c4ac21ab72e7299a66edf39a5715649f4b81e8"
+			"sha256": "58e0689dce4bea52aefe360990b644c5744c8a7b9c949ca98807a75c32bd25bd"
 		},
 		"previews/blog.grid--layout-two-columns.webp": {
-			"size": 2432,
-			"sha256": "972f7b213f26c9fd82a7a6b7cbed03c87ae2ea7b293a80f0c7de90452b5f7fd1"
+			"size": 2428,
+			"sha256": "ad1e06919e1bc077839e25c462a809bac63858b2c9bc89d13e039ece8c7389c5"
 		},
 		"previews/blog.grid--tone-inverse.webp": {
-			"size": 2584,
-			"sha256": "4aebcac71d1bba769b0a0dd2c2c5d86ea04e76bdf2a14c297c228f9880311e98"
+			"size": 2588,
+			"sha256": "55821e469e3677023a53f277f23a6025d9d646707bd2b5e7760e94d20ea8a6db"
 		},
 		"previews/blog.grid--tone-muted.webp": {
-			"size": 2228,
-			"sha256": "882c700e5edb496ff4a1bfc8e01f35b409c3a46ab78ce7b99162ab7340da4e45"
+			"size": 2232,
+			"sha256": "6b80083110a697a2f231639599176b3fcfd2e0811369a0ff3e695b37821112e6"
 		},
 		"previews/blog.grid.webp": {
-			"size": 2296,
-			"sha256": "3ab1fd778ad2ef02f7aa44eef99b2ccb795fde2b09793cff858d02f5e6498bcc"
+			"size": 2292,
+			"sha256": "4d6893778450caa29d6e02433eabc5a34c1a3650a0f153d745c1e06be4a34fb1"
 		},
 		"previews/blog.list--tone-inverse.webp": {
-			"size": 4732,
-			"sha256": "dcf067e82131a5245362ac591532a8476b0ee5ec749758385df5e9ae944f5bf6"
+			"size": 4726,
+			"sha256": "a28a048979810fe375f7751dd5ef6d7f89da55f15519362d47e7144e41966f6b"
 		},
 		"previews/blog.list--tone-muted.webp": {
-			"size": 4578,
-			"sha256": "ec09d4f03ca437f477fa559549f1aa98fc4db250f7de3c9575ace704f78938b1"
+			"size": 4582,
+			"sha256": "72f3bd6347b60ad2bd3a8fe3455c48ecf1fcf17b44b7e04d2667c717496d60d5"
 		},
 		"previews/blog.list.webp": {
-			"size": 4678,
-			"sha256": "10bc9626d9b7d33f06b6ffc41f523b14efd443108ef1f6680be2832841d5e698"
+			"size": 4674,
+			"sha256": "f2bc2546af838116088411229f9f5d4db2e3919d12351f0f4b74cdf41cc80d21"
 		},
 		"previews/contact.details--tone-inverse.webp": {
-			"size": 3002,
-			"sha256": "42a3425685fed96bfaeab88229a791d6d61d82dcc2ed30a885364fa6b6318bcb"
+			"size": 3008,
+			"sha256": "5b9f412fac70d8b2239979665a02359f6a67da815bfb9086d0a54d8c9b620246"
 		},
 		"previews/contact.details--tone-muted.webp": {
-			"size": 2688,
-			"sha256": "941c8ff08ff7e72d0c0b0d1de496cb0ff01468bd2d91c75acfe811dbacc54512"
+			"size": 2680,
+			"sha256": "b3952461c887a19cb51ca5b7e97bea63a811a036ff3fdb50a5ec1ecc2fb756ca"
 		},
 		"previews/contact.details.webp": {
 			"size": 2628,
-			"sha256": "b813692d2e19fa0029917ca83feb1354731c043b8b395f232c77bddb25e3623e"
+			"sha256": "90a5583f08f9120371c0474de6fbb6a5471817c2c057bda9ee68cf310eff55ff"
 		},
 		"previews/contact.form--tone-inverse.webp": {
 			"size": 2162,
 			"sha256": "dd2f894444ed4d125c0b242af44f6a36ef356fd10187bd957dcf1238acdbd4d9"
 		},
 		"previews/contact.form--tone-muted.webp": {
-			"size": 2122,
-			"sha256": "34533d258483d946e838c3f9ac4b8dd2f806d0475cca92982cb200b2f8d5cd75"
+			"size": 2120,
+			"sha256": "27be76627fe29187e686c61ec5862e8bf224ff623a96eabfd90f737b7190a83f"
 		},
 		"previews/contact.form.webp": {
 			"size": 2098,
 			"sha256": "23c6c4859f798dd4be2d772a215ba3a24b8df726116fbb02658dc670ee1b4067"
 		},
 		"previews/content.article--tone-default.webp": {
-			"size": 3932,
-			"sha256": "d5de1bb3bcaa2faebbd775bbc6476cb9542cd2bc6e6826a502923601bf69e5a2"
+			"size": 3934,
+			"sha256": "49f8d472c1ba170e7fd494f46148f3230f46a8f33765ef46c071c483100148bd"
 		},
 		"previews/content.article--tone-inverse.webp": {
 			"size": 4112,
-			"sha256": "bbbaa0f4b9759e6eda1411cedcb8f1205591b76832744f0b3f0cfec21be8bec0"
+			"sha256": "8ff3da133292f9bae479dfbadf02a44dd190a0ac619107b4394cbb81f1b85bdc"
 		},
 		"previews/content.article.webp": {
-			"size": 3898,
-			"sha256": "d8e5dc3e69972cf4c5eecc34bebb2eaf054047bab260cf7951168b7ba2354073"
+			"size": 3888,
+			"sha256": "d4f28c7e7f6921982d54a16772a759fb90a51c2f3813ebe6fc0a4d3c0049a310"
 		},
 		"previews/content.media--layout-media-end.webp": {
 			"size": 3360,
@@ -16383,27 +16383,27 @@
 		},
 		"previews/content.media--tone-inverse.webp": {
 			"size": 3274,
-			"sha256": "c3d67f126384d278a4ae8b8bf05474bc1c195ff6b8a6eb71bdc265b6498a5480"
+			"sha256": "61fc322cffcb9047fecd126aad6353e4bd0f3846daff73f3ef54ec6e100ac7aa"
 		},
 		"previews/content.media--tone-muted.webp": {
-			"size": 3106,
-			"sha256": "bd9ab01c8854e3bdeb421c6fdf87b924012d456834e319351d149f0c26cb7292"
+			"size": 3108,
+			"sha256": "519183cfb3703e8cb1ff33afe64f636028e6c486f9fb319bf67177e3ee10e88f"
 		},
 		"previews/content.media.webp": {
-			"size": 3134,
-			"sha256": "c3bde62f7a0ab118846d52b02d2038478e054d3938f7e42b050a0865bcc9fdf5"
+			"size": 3140,
+			"sha256": "18c6d998ff79c6f4c1cd0859bf42f569b1b2bd3e4cf5814bbe20b90d53fd777b"
 		},
 		"previews/content.news--layout-one-column.webp": {
-			"size": 6198,
-			"sha256": "e6c7655b7b0789bca16b9077bec8f6b093a5e237c178423f7240e1749f59e05e"
+			"size": 6202,
+			"sha256": "870c76d965b04f9c740367e76ae54f6bbe6e031ab9e6216a137ecae5c93ca9a5"
 		},
 		"previews/content.news--layout-two-columns.webp": {
-			"size": 2512,
-			"sha256": "f56106cd7a1f0633ea45b94eb040e292911501778c7caf5639c44a9ff5a3c782"
+			"size": 2506,
+			"sha256": "06e3736f2968abf216234c4ff8417304b66fa40303f18defa450e4bd1e42809d"
 		},
 		"previews/content.news--tone-inverse.webp": {
-			"size": 2378,
-			"sha256": "550f4000414823e03b803a19d4f6245a492da1239fcd8c66eb8c6de9d99c5bc0"
+			"size": 2380,
+			"sha256": "daf1ff7062cee1fe44f08308b86d18df059ebd11a62e6b96fa6b6c43c4265d49"
 		},
 		"previews/content.news--tone-muted.webp": {
 			"size": 2274,
@@ -16418,232 +16418,232 @@
 			"sha256": "27f4616382617e2f97d0ba4a9740bb912eb9495199286bb63fada4f72595b39a"
 		},
 		"previews/content.pages--tone-inverse.webp": {
-			"size": 2582,
-			"sha256": "5cff917670ddf71993257b69fddbdddb651d24d1e46f88888b54d753cdd6ba34"
+			"size": 2586,
+			"sha256": "acd63eaf4b9e543538aeddd29cabc6d18143251a97666b4ba569d2a3e74a752f"
 		},
 		"previews/content.pages--tone-muted.webp": {
-			"size": 2504,
-			"sha256": "9bc53548befb2dc8283beeb10f4dff15a7063b3991e7163f68446187ffe822ee"
+			"size": 2506,
+			"sha256": "8a1dc6387d54c771c05737bac50c98210a4d5afd982156b9f9eb136db877ca66"
 		},
 		"previews/content.pages.webp": {
 			"size": 2528,
 			"sha256": "27f4616382617e2f97d0ba4a9740bb912eb9495199286bb63fada4f72595b39a"
 		},
 		"previews/content.steps--layout-split.webp": {
-			"size": 5048,
-			"sha256": "0b7b98ddf99cdadfed62a42434056b6986bcc5f87b1fc6b4d05dce54542f52de"
+			"size": 5054,
+			"sha256": "98f742471e60c464253886e2b91b78e4caadb710017a24936090599b7a02f528"
 		},
 		"previews/content.steps--tone-inverse.webp": {
-			"size": 3892,
-			"sha256": "223183be8a96dead4c329f665ebaf2999ba5b732387dd612fe590f043d94053b"
+			"size": 3888,
+			"sha256": "9591ac562998c82fbeebf1cd2710ea913521b2cc5db55c89ea15d7c95aa6caf4"
 		},
 		"previews/content.steps--tone-muted.webp": {
 			"size": 3758,
-			"sha256": "822a9d7f379c2572cd03b86cc46faa049bbe36ec65fda371f602a97b3e3aab2c"
+			"sha256": "ddd6924aa4e50a8cffa5a4edbcf9e7b15129d78828edc909f326f424c17916de"
 		},
 		"previews/content.steps-media--layout-media-first.webp": {
-			"size": 2874,
-			"sha256": "a9cf0e66ab749d611201ac4a945b15f9a25f1396be3bd9106d3a8fa7ac6a98b9"
+			"size": 2864,
+			"sha256": "fc1343658da57d4a066e40c348e6c331180bb0373659f1191e964f8115467cd2"
 		},
 		"previews/content.steps-media--tone-inverse.webp": {
 			"size": 3290,
-			"sha256": "e30ddb38c2be365c9774ac1b2e1be2655318cb52006b5bc7492143e1a18e413d"
+			"sha256": "59024bea4818cbb85afbddab1128ba104352068ebd66ee8df54e6b067f25063f"
 		},
 		"previews/content.steps-media--tone-muted.webp": {
-			"size": 2864,
-			"sha256": "505889ff1077c26cdee0e9d0fd0a6828619e979b31eab742c2b1fc8b0a42c827"
+			"size": 2866,
+			"sha256": "9b9d2f2b729be65bff846b1607578c484b39c4fec8083d0c0dd24bad69962e28"
 		},
 		"previews/content.steps-media.webp": {
-			"size": 2872,
-			"sha256": "7faccac4e8b4c49d3aecca6c3d3e10b729b11d7a567475a2e2318c3c9dfda46d"
+			"size": 2874,
+			"sha256": "4a8e8c340f9de899c6874cb63ea3564197aa53fc049c7e6657a88ce5e141c18c"
 		},
 		"previews/content.steps.webp": {
-			"size": 3770,
-			"sha256": "64e3e74147ff296915ff30a98979060ca4863285e620d22173f1dca19e9b785a"
+			"size": 3772,
+			"sha256": "a80d00962cb667e6f1a6960940997bfbd7ec28584ba348d02f6f8075169ae9de"
 		},
 		"previews/content.text--layout-stacked.webp": {
-			"size": 9054,
-			"sha256": "c60ca86b854ba5b76a2044430c4da02e4a585356a0275957e63208e4d5f9bf74"
+			"size": 9052,
+			"sha256": "5974fac26c564ff081679c1b2778332b0a40ce89a54f98f06a3021d9f4ae0c59"
 		},
 		"previews/content.text--tone-inverse.webp": {
-			"size": 3468,
-			"sha256": "e18fb0f7917dfc18fcac94204f64ab6623ef97e4ddf682871f4101053612a657"
+			"size": 3470,
+			"sha256": "b235b0fb7afb5321f9b792018efe0164f5e697cf42eafbe91495cb375e7ea212"
 		},
 		"previews/content.text--tone-muted.webp": {
 			"size": 3446,
-			"sha256": "91c2152b792a4a75b6d0c3d49432b16b771726851af8808c06e542ab80093f52"
+			"sha256": "7ca8f2167b67c0a9576a9ed78aeaaa44cc531e52e35b55fe1d134e1f47216a5e"
 		},
 		"previews/content.text.webp": {
-			"size": 3390,
-			"sha256": "8b93735c7e07389e423568813a0ece9296f80b202b9880090f3ca7fabd1d3541"
+			"size": 3392,
+			"sha256": "77760eae1ec326ed8e04bdb11f215428cc51bcd663f3097c402410130006384f"
 		},
 		"previews/cta.banner--layout-start.webp": {
 			"size": 3416,
-			"sha256": "c551b3c1bb32455d9714b7aab4a74165118c502ee93b67f67d75222fc419b8b8"
+			"sha256": "304759eb26b5f06b13f3ef93581ecd3007605e5f9c24d8c85222900656973bed"
 		},
 		"previews/cta.banner--tone-inverse.webp": {
-			"size": 8144,
-			"sha256": "1ae5857024c69ee36fb1c0758c375dde035375c9742a0a174ce69f6655ad14a0"
+			"size": 8156,
+			"sha256": "c7d4e7f7e6e445029bd71ddd8f0e666ef2a04a7399107cecc5027a678fcb7011"
 		},
 		"previews/cta.banner--tone-muted.webp": {
-			"size": 7554,
-			"sha256": "982261ebc64d9bb66b870a54b727f6a92427b28cd48783e261841848c63c56c2"
+			"size": 7566,
+			"sha256": "7a6d7ce116587d8d0cdab9202f152850c980ee7d9bfabb2dff35a69ad0f2c855"
 		},
 		"previews/cta.banner.webp": {
-			"size": 8342,
-			"sha256": "164e26b0183a68680e4b06de7ec4197d14ff25b5f4e0d0db254ab49539620f78"
+			"size": 8340,
+			"sha256": "8e0b0c6a6c299e7b66916f78e061eb36f0e8a71cc982475506239a5ae2407507"
 		},
 		"previews/data.table--tone-inverse.webp": {
-			"size": 1800,
-			"sha256": "273d7a382bfd6b4d46c6b7b201b236675a218c43297f5f89ac3ad58c64958ccc"
+			"size": 1822,
+			"sha256": "44a37b2767a937e52b4dfe68430b1fad7dd960252a14c17c5dfa5398324c9ef1"
 		},
 		"previews/data.table--tone-muted.webp": {
-			"size": 1816,
-			"sha256": "0e202423d197209d566430e899efb43360d8253a7bd26c6d2871ffeaa12d8989"
+			"size": 1814,
+			"sha256": "818cd48b8b040707226936abc4c1e02c28ef33fd07f5523454034bb8f63e2e2a"
 		},
 		"previews/data.table.webp": {
-			"size": 1830,
-			"sha256": "24b85ecf16eea9d4d2f979de7fa7221b7fa13fc2693968b1735acc1f40918732"
+			"size": 1840,
+			"sha256": "a8af82e908a401ba6c308091e765a80ddd57ccca5b4f5e876d4420c5d3e644d3"
 		},
 		"previews/faq.list--tone-inverse.webp": {
 			"size": 3094,
 			"sha256": "a534ebd82a23401304a861fe80a9b4caba45539d07bd435b7cba19485f56b10d"
 		},
 		"previews/faq.list--tone-muted.webp": {
-			"size": 3046,
-			"sha256": "00c5784dd3cebfe98106627bacfb4da2305b155e7d24d657d9ad6f2b81d36fcb"
+			"size": 3050,
+			"sha256": "ef253c97daafd1ba07d643282b03a1822b96a6a4f5dc14fd38b44208e360cebc"
 		},
 		"previews/faq.list.webp": {
-			"size": 3036,
-			"sha256": "32e147b2af0a412c7e6fb9d01ba565602cbdaf357a7008265f41f4ed49dd5797"
+			"size": 3038,
+			"sha256": "bd6d1ec813c280c5b274ce9b880a63984aa9b0c3dd490c87e91222b319b93860"
 		},
 		"previews/features.alternating--shape-square.webp": {
-			"size": 4158,
-			"sha256": "ed6897f1fa556ebafdd87eb5ba6d7a47d57c37f8744d40a8dd2c4a0e6e8886c2"
+			"size": 4160,
+			"sha256": "9a3281ed283198b82057b8f35d125ede5c3e9116c7ae547da09850556c9effed"
 		},
 		"previews/features.alternating--shape-wide.webp": {
-			"size": 4986,
-			"sha256": "705f6a9b3053c896c9fd9e0765d7ff12cc26047558a9a92ff92075e4d71f8808"
+			"size": 4984,
+			"sha256": "5aa56992f8534223d3b83b56c7bcfd6ebb2bb9d91b42da0f933b418f26d7e68e"
 		},
 		"previews/features.alternating--tone-inverse.webp": {
 			"size": 4988,
-			"sha256": "a46a2d689e819dc4b3f18e9dde6d6caa4f8773ee21e140fb072cb386a824d47c"
+			"sha256": "98fa2a0fdc27669f900e1b270379e3894e50a1ea7f4b4399745cd3af4f5ab950"
 		},
 		"previews/features.alternating--tone-muted.webp": {
-			"size": 4742,
-			"sha256": "ebf5c077363a689039a17b1464d28cd610141e7da7a7163abcb48563aebcacdc"
+			"size": 4736,
+			"sha256": "f28a159a3595a1b8baab3b8b8f4d65ee6de3d7544903a7cde2c8aa1db60f72c7"
 		},
 		"previews/features.alternating.webp": {
-			"size": 4808,
-			"sha256": "541b493210b0ee74ec331f462d213f182906ba104acd6344cabd1df8996b37d9"
+			"size": 4796,
+			"sha256": "b1f363b615f0900c5d0855d5119ba52de1b3f68b3536e3c40973e784ac18c0fb"
 		},
 		"previews/features.bento--layout-featured-end.webp": {
-			"size": 4364,
-			"sha256": "60033d4eac48f4a0c7a4b4fe77f1f65f4d3091779a33d12b80341a183b86c3b1"
+			"size": 4334,
+			"sha256": "4bf7d5c3abec2896a321f73f57988396ada2e0be52199bd1d3e5bb6a086fbf84"
 		},
 		"previews/features.bento--tone-inverse.webp": {
-			"size": 4466,
-			"sha256": "9882d42068b3e1531812273119117df5f12dc9385efa43eba3a855bcad6d6950"
+			"size": 4468,
+			"sha256": "130abda39a958c7510e2babc24643bcdcc3b0fc8e83bdd9bdb3210e691e70e2c"
 		},
 		"previews/features.bento--tone-muted.webp": {
-			"size": 4328,
-			"sha256": "6dbc2d414ef47dbc3610082f243cc53f3aa100a05f93ed5ff70cdf04d6cf67ca"
+			"size": 4314,
+			"sha256": "ce35fd02265bb45eb4704d52e7779dca78a68e0884e0ec743d84a29e48ed2777"
 		},
 		"previews/features.bento.webp": {
 			"size": 4362,
 			"sha256": "1f80e2abd6b64f9b95f123414a22dd78539bdd5b9b49120d701d357df9785366"
 		},
 		"previews/features.grid--layout-four-columns.webp": {
-			"size": 5392,
-			"sha256": "92fa8ce2dc04ec4868e556ffb7bae06e8145efd3c9eb3f832f74ca52c608804a"
+			"size": 5382,
+			"sha256": "61ca5454c96e7227fa46760e92c5ce03119ea54b140cb1fe874149fe82cd926a"
 		},
 		"previews/features.grid--layout-sticky-split.webp": {
-			"size": 4346,
-			"sha256": "675a2da8815cadff08a05c936a6d758cfc4f8abee0af4090da3be13f75d6c077"
+			"size": 4318,
+			"sha256": "be815fc7aebf61fb27f3091c2056ba42bf33b9671c41cd23e2a57d72d81836bb"
 		},
 		"previews/features.grid--layout-two-columns.webp": {
-			"size": 4292,
-			"sha256": "9990e147a189f0b242544d29f24e56fd5bc37dafa306a809e22fae3e630708ba"
+			"size": 4286,
+			"sha256": "4871583a5852f6ac36c05e1d82c552fb77243c9ac2589b12dc93d6b862c74cc1"
 		},
 		"previews/features.grid--tone-inverse.webp": {
-			"size": 5276,
-			"sha256": "9a9b5b1dfc4a1b4c429c1d198048cf1bdbec1cc413dd43b4f1c103bcf1d48412"
+			"size": 5292,
+			"sha256": "ed9e4f37026fd1a453f7fd09b9ec5e215d3d447e674291842d2ccd2f040f172e"
 		},
 		"previews/features.grid--tone-muted.webp": {
-			"size": 5110,
-			"sha256": "6f678714d3aeaebc8a673959429da38835f62d222def9aa289ab176e339d5de1"
+			"size": 5104,
+			"sha256": "38e4113031a7aa246d56ead4fbfe033731de5b0f4b8396fa059ca0ae3abd7c65"
 		},
 		"previews/features.grid.webp": {
-			"size": 5098,
-			"sha256": "ee6a1b330d0043cdce01c8e1ae2a14e683a1e5593f880a39b66fb0efe5bd949d"
+			"size": 5090,
+			"sha256": "4275a95146ce2d4a8ad4c59dd8c18dd2434b1685c9a27ecaafcae841a831c28b"
 		},
 		"previews/hero.centered--layout-start.webp": {
-			"size": 7370,
-			"sha256": "d009eada9bea08a6659d48de1aa1002dc4f594236cbc012737b408ebb1e7e04f"
+			"size": 7396,
+			"sha256": "344ac7a3a1c5467b1bfb1fd037580a7010ce233ed9263b84d6b4e8d0faf3c28b"
 		},
 		"previews/hero.centered--tone-brand.webp": {
-			"size": 7902,
-			"sha256": "d88f1bcbdd58d34b9b50da9cd52e64392540a813a08b10b3f7c810ea05a50d00"
+			"size": 7898,
+			"sha256": "a5f9f12e33048f60bff8a599133d5d506240aa2ea54f4ad7b404adf647d077a1"
 		},
 		"previews/hero.centered--tone-inverse.webp": {
-			"size": 7518,
-			"sha256": "cd5989b4310fc2106a224a6a3fc5e1555f597335cca9c3544d1889c24c30c6fe"
+			"size": 7504,
+			"sha256": "e7c5822a5e5af3bc226b662d3c84c8a38222d95b9381fdc3c7da7fff6e669ff6"
 		},
 		"previews/hero.centered--tone-muted.webp": {
-			"size": 7346,
-			"sha256": "5fda660e63cef86ef2b4f33b2c12137d0c961db646422a40cde17bbaba7a4749"
+			"size": 7348,
+			"sha256": "e9aa9dd354b8cf798a6e160e57c8b5d5cfb7b0330b46290d9a975da3b3e4770c"
 		},
 		"previews/hero.centered.webp": {
-			"size": 7368,
-			"sha256": "5e9e48eabe5f8afcb6bb718f95860f6388db892d229d4f80539fec04ed58fb6e"
+			"size": 7366,
+			"sha256": "b75d6ceb67ff3a82a2eee4c11f7e3a62b2fd20c06f1d80c4c5b2a4b8d6455253"
 		},
 		"previews/hero.screenshot--frame-plain.webp": {
-			"size": 4050,
-			"sha256": "9d30a57f151a2f2286928aa6ad9fb434168eaba71cd87e06d2013e023d2855b6"
+			"size": 4048,
+			"sha256": "2581132fe6dba522dc1304c79924cfb5989e7c51ddedecb3af532526365709f4"
 		},
 		"previews/hero.screenshot--layout-centered.webp": {
-			"size": 5034,
-			"sha256": "fe0d1fbad085999f1bd542e82ec12542fd4788bae2d80fabc7b0641474e3d0ec"
+			"size": 5036,
+			"sha256": "9c4c31bd64c84f2a67dff962631da726ce44bd02b3e62fe2473b8794f926d528"
 		},
 		"previews/hero.screenshot--tone-inverse.webp": {
-			"size": 4174,
-			"sha256": "94f0eb9eccc45aa0cbd428195400470a45542597c1bae18e8481f2da15e2ea0c"
+			"size": 4176,
+			"sha256": "ef0432e34af9b5d89e641a149e6938d7871b272edbe98b62261941fe34aee161"
 		},
 		"previews/hero.screenshot--tone-muted.webp": {
-			"size": 4182,
-			"sha256": "bf806a484f7be66cad964cc2df09f8125319535fa60171e6a4ab42fa4f2844df"
+			"size": 4168,
+			"sha256": "6085732252e324edef101dc2f40bd10b0d8c954db064665b5cb9d10b4d53e460"
 		},
 		"previews/hero.screenshot.webp": {
-			"size": 4140,
-			"sha256": "62c549c8b0c7bf8fb3f8b57195f2de93d4cec79c180ed35ee898711eafc1b5d7"
+			"size": 4142,
+			"sha256": "67336926731e586d0fac3ddedd198da7a701c95337fb319e5d3847f24147ca48"
 		},
 		"previews/hero.split--layout-media-start.webp": {
 			"size": 3612,
-			"sha256": "595e276813db680fe06cd95c1e858f19ea0033d090726ef1b2ab51dbcb4424fe"
+			"sha256": "b0193a8b41e5316c30d70168f03aa37b5caac1e820354a09dc18b6f84e78866e"
 		},
 		"previews/hero.split--tone-inverse.webp": {
 			"size": 3310,
 			"sha256": "b8bfb011be86b15833f9342e12b54324682beac1b8b133e1c60ad1211e3b8fe3"
 		},
 		"previews/hero.split--tone-muted.webp": {
-			"size": 3336,
-			"sha256": "fe4a0c9ea25b8b190cc7c95af210ea300a5971b441b1c61c1929f0ce9a663f88"
+			"size": 3318,
+			"sha256": "e545764c6007502fc389f1618b0084e856487e62af3c1311b06c445abec85fcd"
 		},
 		"previews/hero.split.webp": {
-			"size": 3364,
-			"sha256": "66afb5db5305fbbd8caeb9237614d46586f4cb07fa513a84c4bb19844dc9d241"
+			"size": 3360,
+			"sha256": "90ffe36e3a3bc12c5e96d86173e9242e5528a4d101ef77360ded0b706cd5cab0"
 		},
 		"previews/intro.page--tone-default.webp": {
 			"size": 3602,
-			"sha256": "c0c2d0f2dc48217e5abe72046bb4356a3b10c5a56efc1c0b6c7d5d2cdb9d6ce3"
+			"sha256": "a7570177a33dfa6cd29f5b82c968c3c5c214b91c6115ce89bee16c9392c9b76d"
 		},
 		"previews/intro.page--tone-inverse.webp": {
-			"size": 3710,
-			"sha256": "a336fbaed53d306ca575e576e0f51935c826010b75ee4c2939bf43e455c225ae"
+			"size": 3708,
+			"sha256": "a038551e6c5955c26bd7f97bde50f652f64c43d5cd61a2b1ef8cbc20a9ceec1c"
 		},
 		"previews/intro.page.webp": {
-			"size": 3580,
-			"sha256": "b5439ff11bde3a6654676d3e8e1e44b0d9559051f57355413c08a24604479dc8"
+			"size": 3578,
+			"sha256": "d8786a29363283ff20ee4ea80f84eed57f990277986af25f4b6019e3d1be099c"
 		},
 		"previews/layout.section--height-medium.webp": {
 			"size": 186,
@@ -16743,15 +16743,15 @@
 		},
 		"previews/logos.strip.webp": {
 			"size": 1488,
-			"sha256": "954090d29d2f12a62723d7dcd9e9c04528a737c15fcac78483635aa1d2a22136"
+			"sha256": "a2fdc691adc8d5066d3f6f25923708013b59dbb667b954dd52cc77654b04bd4d"
 		},
 		"previews/media.audio--tone-inverse.webp": {
-			"size": 1492,
-			"sha256": "db6fd2b88b735ac1ef32d9119e095cd499b4a3937d1962fd3ab6fcc56a42d46b"
+			"size": 1488,
+			"sha256": "05d6ddc2c6bcdb7c4cf96a51653c923728e2cf82e3abd4e5f77d9e7acb545c29"
 		},
 		"previews/media.audio--tone-muted.webp": {
-			"size": 1486,
-			"sha256": "abc9b796465f9a7490a2a9d431c49c1ed8b5d078cac8d92e5f2ba8ce8441f46a"
+			"size": 1488,
+			"sha256": "edf1aebedba399d66fa8fc30742004abc0c3dbd1ff2ee90060efad62cc4b28fc"
 		},
 		"previews/media.audio.webp": {
 			"size": 1410,
@@ -16759,11 +16759,11 @@
 		},
 		"previews/media.carousel--layout-one-column.webp": {
 			"size": 2590,
-			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
+			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
 		},
 		"previews/media.carousel--layout-two-columns.webp": {
 			"size": 2590,
-			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
+			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
 		},
 		"previews/media.carousel--tone-inverse.webp": {
 			"size": 2666,
@@ -16771,11 +16771,11 @@
 		},
 		"previews/media.carousel--tone-muted.webp": {
 			"size": 2584,
-			"sha256": "953d2d307518530abdb2e33f0a5324b1efd0e6d1fec6b8dfdf6777dcaea3bf4e"
+			"sha256": "fd7252894927035fbd598742afded180ac8e22f73c0d2985caaffb8fb90bf894"
 		},
 		"previews/media.carousel.webp": {
 			"size": 2590,
-			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
+			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
 		},
 		"previews/media.embed--tone-inverse.webp": {
 			"size": 2028,
@@ -16783,23 +16783,23 @@
 		},
 		"previews/media.embed--tone-muted.webp": {
 			"size": 1960,
-			"sha256": "1ae33b9214f96243ae67cc0e6af4d647bf79bceb9b23a1cb7a3b0ceb36f834d8"
+			"sha256": "9c3a6d5baa10fbcfcbb373f63932b1ede26cdb1a5e0b469215188ca79eb84a58"
 		},
 		"previews/media.embed.webp": {
 			"size": 2010,
-			"sha256": "4031e72ebcaa49cdbfd3732ba472913ed833a76a4f80c9b9330d21fde0e5c536"
+			"sha256": "f9dabe1e6e8c03369cc1fa7f82f5f31c89c45eb86915a24d39ea86e33cce612f"
 		},
 		"previews/media.gallery--tone-inverse.webp": {
-			"size": 3526,
-			"sha256": "7d81132c63ba76f7530ad61c2c527f8d1d36944f2323fffbd079001b1db773f8"
+			"size": 3520,
+			"sha256": "89efe55d8218f4dc4519a9f611c699dc2e6aa18481fc2a71df1f023c892f4235"
 		},
 		"previews/media.gallery--tone-muted.webp": {
 			"size": 3366,
-			"sha256": "184354cde4958c244c642f7aa7813bbfc757cc65f042161a6f81a7cd5cb5e882"
+			"sha256": "a9eb08fa47926a77287fe74fbf60d3aba60ad8e1e7cd3018f89aacf8caefab01"
 		},
 		"previews/media.gallery.webp": {
-			"size": 3360,
-			"sha256": "12fa1231e503ed893be0c78b38dfc9de1c8856112ac30c13e77222c788da680e"
+			"size": 3362,
+			"sha256": "e943ef41605d443aa5b4e8c70bcaff8d8ed6edbf7308076cb0bc22adf1227b32"
 		},
 		"previews/media.map--tone-inverse.webp": {
 			"size": 1290,
@@ -16811,135 +16811,135 @@
 		},
 		"previews/media.map.webp": {
 			"size": 1296,
-			"sha256": "02b16919ec89850ddfee76f640fb3631a7050dabf78aaf82914a40ff997dce51"
+			"sha256": "8a4c87d5f8e36d8298b57cb2405548c9cfdfcb2d3049deb9b5843800c1d5e4d4"
 		},
 		"previews/media.video--tone-inverse.webp": {
-			"size": 2468,
-			"sha256": "2f40e46e30cc02e98c072989e33e4bf61df0f2ddd8a2b4ba0357d49baff22e67"
+			"size": 2464,
+			"sha256": "317ee53e7f200412c1645d774f9da2fd7bf0be3ed3f1a7cc35d6d6bc6341299e"
 		},
 		"previews/media.video--tone-muted.webp": {
-			"size": 2444,
-			"sha256": "e3b77349f1219b1070728b81cf0b90b4c3e80ec12a2ab72259fa7caa914a6843"
+			"size": 2442,
+			"sha256": "c36d426f233fbd8fb2c7456a5de0ab33a2944450c94083438b0a4e6ddbf1dbbc"
 		},
 		"previews/media.video.webp": {
-			"size": 2412,
-			"sha256": "3e0ebbe1f78819d8b593f52f1aef57c0254fd3bd69e57f14228b92d2c669aad3"
+			"size": 2410,
+			"sha256": "ba0977f3b1fa2d30c3ecf0c50f4102070506ddd632f7c461a828dd4a9288130a"
 		},
 		"previews/pricing.compare--highlight-none.webp": {
-			"size": 4690,
-			"sha256": "4d5f264e40c22c7b289f545cc7f4cdec0baa22b6ac9d2f91b5e8979e3ee81ae9"
+			"size": 4720,
+			"sha256": "fa0875cd92b167cff4a1c496ede43b7748ca81c75bf35b71882c5722ddda8b36"
 		},
 		"previews/pricing.compare--highlight-one.webp": {
-			"size": 4756,
-			"sha256": "b6f8769f44e9185bbed1fa15aa1bbf0775724ec196998706e6ee0983e6723934"
+			"size": 4746,
+			"sha256": "fb1c03f9f3961e56b7a88fa7631067399bb8ab103df3ac9b28da2f12709c3f2a"
 		},
 		"previews/pricing.compare--highlight-three.webp": {
-			"size": 4274,
-			"sha256": "ce3576ad28a797d2b26bc40184e238530cdd0a9e311a5916bde4432707a591fc"
+			"size": 4270,
+			"sha256": "8c77eb005b730819b5dad7f44da8d0300ea2bb126d0153c42049c3411f98c5b5"
 		},
 		"previews/pricing.compare--tone-inverse.webp": {
-			"size": 4846,
-			"sha256": "d70cc587c08003b8883faecc4c43b006cf277e67dcefd85e75718f553746736f"
+			"size": 4850,
+			"sha256": "24834ec0e49ad6bce610f8e40dd30adc758d958e3a176abccb625eae51158374"
 		},
 		"previews/pricing.compare--tone-muted.webp": {
-			"size": 4746,
-			"sha256": "b78acf9fbc2ea8669c84293bce61b2726d699203b044d973fcf9c0dd83d6b35a"
+			"size": 4748,
+			"sha256": "3f49532aaf65980a13d18b75349dad8ec383a38b10a8534aaf836e3e24aa9723"
 		},
 		"previews/pricing.compare.webp": {
-			"size": 4752,
-			"sha256": "7a04d002075a3c2ef7abde23f80bedde7f0cb7facc37eec783c448c061a4ba9b"
+			"size": 4744,
+			"sha256": "92285de1c63d9ccc536a33d4f919afe018cb729ab1e4ce6c8d34ce772fbe8fdd"
 		},
 		"previews/pricing.plans--tone-inverse.webp": {
-			"size": 5426,
-			"sha256": "42a8a15d21fce9b6c5a2e5d72352dd7abfce6d672d16d89ef6e8ca776842454e"
+			"size": 5430,
+			"sha256": "5a1c967efccfa037e1f867984616bb44d320b2ac76cfd3a3272092ee5b3637e4"
 		},
 		"previews/pricing.plans--tone-muted.webp": {
-			"size": 5214,
-			"sha256": "c2eafbb6ed8c80bf7d520085f092a6bdbe553d8bb2ccd937450db87c335e55ba"
+			"size": 5216,
+			"sha256": "1c3f4a33cd9adca7e6cfc18b43064eb1015cb482ddbd1bfd28c74f5bee64cf73"
 		},
 		"previews/pricing.plans.webp": {
-			"size": 5134,
-			"sha256": "49c912c5593b94fc5934d9ebe50f38fd8048d4ad6670b14fb9c59d45d4fa7182"
+			"size": 5138,
+			"sha256": "83c40d2fc7a8043a75e3d938f8309b09dca21190d82845ad7fe84d85907461f5"
 		},
 		"previews/pricing.toggle--tone-inverse.webp": {
-			"size": 5118,
-			"sha256": "03ee505ac6c5782f9604e374878b00a8c48e40d1fc2168bfb640d7eb924c19d0"
+			"size": 5114,
+			"sha256": "2ad4bfcca956c0125a59d131a6a065f85d0aceae8e909ebcb992ae3e35247263"
 		},
 		"previews/pricing.toggle--tone-muted.webp": {
-			"size": 4826,
-			"sha256": "f03ad1284c49af7374f10d2fc11fb87f61107bd116def99a1884f4960b8a9909"
+			"size": 4820,
+			"sha256": "747eff33e8a9849916635d5ee105272b2bf89a6fd73a5c6a7109b9fc499702c4"
 		},
 		"previews/pricing.toggle.webp": {
-			"size": 4852,
-			"sha256": "f2c069b15842c3c97d294fe305c816cde9e50975fd43908e1d1c9d6567ed8770"
+			"size": 4854,
+			"sha256": "947d88dabfa3e95c0ed124ca49d53071d1152264424830c4885725898e00ed9e"
 		},
 		"previews/site.search--tone-inverse.webp": {
 			"size": 2710,
-			"sha256": "1d2d4946b6b3db21d2aa5fc0423481d0aba00b90e036e213161753a82c82b1a5"
+			"sha256": "15644fd270f08246a806642d72061ebd94f244327c5c75591b70435efa40fd7a"
 		},
 		"previews/site.search--tone-muted.webp": {
 			"size": 2698,
 			"sha256": "d1c5fa657d9f3132d5946928b56c2196b6c0ee406d0597804f0acf7f433eced6"
 		},
 		"previews/site.search.webp": {
-			"size": 2660,
-			"sha256": "92ecbbd84efcdc257d1142d2bd663fa6606f893312ec84ce17585c7e83d1ce3b"
+			"size": 2664,
+			"sha256": "cc2505866b049cae8b899cd5f502a02dd4556aa09f6a4ffff4e2c927be12886d"
 		},
 		"previews/stats.row--layout-split.webp": {
 			"size": 3280,
 			"sha256": "1f0230f03f225c51a32dec0b69512425b8a3a965d0e87b8b0da874d061e9c167"
 		},
 		"previews/stats.row--layout-three-columns.webp": {
-			"size": 3278,
-			"sha256": "32718bec4692cd65f64fc1177534a983e9ce800b9e9bf7d723e7f22fb7ac6310"
+			"size": 3282,
+			"sha256": "b9592a7cdc56e3e9d07b2a2fb41c68dc5dd69a106f9f6d88e4b01c93f59213de"
 		},
 		"previews/stats.row--tone-inverse.webp": {
-			"size": 3370,
-			"sha256": "fc5790eac93dbebda8768002174c9ff860b375419c52a7589ac03249e9a34f19"
+			"size": 3368,
+			"sha256": "f167f65402d0093cd2112c38117b4d7e735f33b1e99691430fdbc252d6a0289e"
 		},
 		"previews/stats.row--tone-muted.webp": {
-			"size": 3284,
-			"sha256": "dc649105307b1990d6e8ec9818aa38e2b57e1969cee8692cab461dd02ab40e97"
+			"size": 3282,
+			"sha256": "4e6086a3f3d97170b597ec597bfd317e72aeff0bbc393894d603f1fda38483c8"
 		},
 		"previews/stats.row.webp": {
 			"size": 3302,
-			"sha256": "b7ac046dfd5b1f08fc9d358822151b560313f87735887ca4aa48753fc42745b0"
+			"sha256": "f178a8123e7af50c7ff66bdedbe0bbf83db9617eca8aa30d51442c3ea97e78b8"
 		},
 		"previews/tabs.showcase--tone-inverse.webp": {
-			"size": 6512,
-			"sha256": "68c1ff3c16b71816bc5d93da4dd2119f02c326fd34382d6e1d9f2ef07d064205"
+			"size": 6526,
+			"sha256": "2f654b66d36cb2814d34581c10b46a7e524ce1ef4b12970f1359e8679aea6cf6"
 		},
 		"previews/tabs.showcase--tone-muted.webp": {
-			"size": 6350,
-			"sha256": "ab62272b6672d0a3d305bb309ce5785a29b61d940e5ef3ac0263f0865fcf66a2"
+			"size": 6362,
+			"sha256": "0c62c91d2be2809c3a53c2e6f60cade771f3006641e65253e5041f4fcb61821c"
 		},
 		"previews/tabs.showcase.webp": {
 			"size": 6322,
-			"sha256": "c465a0aa9ac640bce8dd9c8702cdb56404e8a65cd5280b852b56a7fb4e3af009"
+			"sha256": "6cd02120601f8fd567d159319ea440c079e5aa6ea82a6353dea8ca63af4d3fb2"
 		},
 		"previews/team.grid--tone-inverse.webp": {
-			"size": 3084,
-			"sha256": "e1627e020e3c1afdf8682b70eb605746d46b1f2abe7b83446b5c262cd53df03b"
+			"size": 3082,
+			"sha256": "df1e27033509a6ef4975b005304ef9ecacde130506038d220dd11211dbfe9dc0"
 		},
 		"previews/team.grid--tone-muted.webp": {
 			"size": 3018,
 			"sha256": "0f474def57247fb3eb607ce087fabfdf83ca7ee6650c67b6a594be65aeea8cf3"
 		},
 		"previews/team.grid.webp": {
-			"size": 3092,
-			"sha256": "4ebc13f66e77fc5eb0d21b9bef5a0372bd14b40dacd8353c4e2a1e2118668dab"
+			"size": 3100,
+			"sha256": "aedf9535768bba86bdb20a28eaa1d9a34613bb98ce6d2f9556fcbd9015aebe41"
 		},
 		"previews/testimonials.grid--tone-default.webp": {
-			"size": 7540,
-			"sha256": "0d26e38451468bc19cd3b1c8330d9e40b1844fd64b098eedd7d27baab20bfff2"
+			"size": 7544,
+			"sha256": "5540471f831b3bcd350f3eea3c99a76797371e3a049f0262abcb17f5d4b77480"
 		},
 		"previews/testimonials.grid--tone-inverse.webp": {
-			"size": 7568,
-			"sha256": "f4ecc7477ef68d850d7d1174c929bae4b6cab68b7811e82f496fd165be2af40b"
+			"size": 7566,
+			"sha256": "b6ba35a8e19436f9f705632ada961ec46a1bf4c2c1cac1a7f83e4fe35d6c391f"
 		},
 		"previews/testimonials.grid.webp": {
-			"size": 7560,
-			"sha256": "372112a6de62420b70bbac854a3843a7d0c3a2e214b238f6bdef228d4ba2c037"
+			"size": 7582,
+			"sha256": "a94b7c8cf7b20352031e6fd907898a103b5a4f90c3c645af0c1d1896ec0fad5b"
 		}
 	}
 }
