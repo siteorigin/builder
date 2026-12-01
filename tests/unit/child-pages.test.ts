@@ -13,6 +13,7 @@ import { generateProject, pageFile, redirectFile } from '@generator/index';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeFolder, routeLeaf, routeWithin } from '@shared/page-tree';
 import { suggestRoute, validateRoute } from '@shared/routes';
 import { withPublished } from '@shared/published';
+import { outline } from '../../src/renderer/src/lib/page-outline';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -245,6 +246,51 @@ describe('moving a page', () => {
   });
 });
 
+describe('where a new page is listed (#2693)', () => {
+  const titles = (s: ProjectState) => s.site.pageOrder.map((id) => s.pages[id].title);
+  const create = (s: ProjectState, ops: Array<{ pageId: string; title: string; route?: string; afterPageId?: string }>) => applyOperations(s, ops.map((o) => ({ type: 'page.create' as const, ...o }))).state;
+
+  it('lists a page made inside another at the end of that page’s section, not after unrelated pages', () => {
+    const s = create(fresh(), [
+      { pageId: 'pg_hannah01', title: 'Hannah', route: '/about/hannah-wells/' },
+      { pageId: 'pg_marcus01', title: 'Marcus', route: '/about/marcus-lee/' },
+      { pageId: 'pg_sofia001', title: 'Sofia', route: '/about/sofia-alvarez/' }
+    ]);
+    // In the order they were made, under About, ahead of Contact.
+    expect(titles(s)).toEqual(['Home', 'About', 'Hannah', 'Marcus', 'Sofia', 'Contact']);
+    // The Pages list draws each inside About, so none is listed apart from it.
+    const place = outline(s, s.site.pageOrder);
+    for (const id of ['pg_hannah01', 'pg_marcus01', 'pg_sofia001']) expect(place.get(id)).toEqual({ depth: 1, parent: byTitle(s, 'About').id });
+  });
+
+  it('lists it after the pages deeper in that section, under the nearest page above its address', () => {
+    let s = create(fresh(), [
+      { pageId: 'pg_team0001', title: 'Team', route: '/about/team/' },
+      { pageId: 'pg_hannah01', title: 'Hannah', route: '/about/team/hannah/' },
+      { pageId: 'pg_history1', title: 'History', route: '/about/history/' }
+    ]);
+    expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact']);
+    // Into Team's section, which ends before History; a folder with no page of its own falls to the page above it.
+    s = create(s, [
+      { pageId: 'pg_marcus01', title: 'Marcus', route: '/about/team/marcus/' },
+      { pageId: 'pg_board001', title: 'Board', route: '/about/board/chair/' }
+    ]);
+    expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'Marcus', 'History', 'Board', 'Contact']);
+  });
+
+  it('lists a top-level page, or one whose folder has no page, last, and keeps to the page named to follow', () => {
+    const s = fresh();
+    const about = byTitle(s, 'About').id;
+    const after = create(s, [
+      { pageId: 'pg_work0001', title: 'Work', route: '/work/' },
+      { pageId: 'pg_orphan01', title: 'Orphan', route: '/nowhere/orphan/' },
+      { pageId: 'pg_hannah01', title: 'Hannah', route: '/about/hannah-wells/', afterPageId: 'pg_work0001' },
+      { pageId: 'pg_first001', title: 'First', route: '/about/first/', afterPageId: about }
+    ]);
+    expect(titles(after)).toEqual(['Home', 'About', 'First', 'Contact', 'Work', 'Hannah', 'Orphan']);
+  });
+});
+
 describe('where a moved page is listed (#2294)', () => {
   /**
    * Home, About, then Lookbook's section (Kitchens with Spring and Winter inside it, Baths, Gardens), then Contact and
@@ -320,6 +366,8 @@ describe('where a moved page is listed (#2294)', () => {
       { type: 'page.create', pageId: 'pg_guide001', title: 'Guide', route: '/work/kitchens/guide/' },
       { type: 'page.create', pageId: 'pg_tiles001', title: 'Tiles', route: '/lookbook/rooms/tiles/' }
     ]).state;
+    // Tiles, made in Lookbook's section, listed apart from it at the end.
+    s.site.pageOrder = [...s.site.pageOrder.filter((id) => id !== 'pg_tiles001'), 'pg_tiles001'];
     // Into another section: Guide, under Work until now, is inside Kitchens.
     expect(titles(moveTo(s, 'pg_kitchens', '/work/kitchens/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Contact', 'Work', 'Kitchens', 'Spring', 'Winter', 'Guide', 'Tiles']);
     // Renamed in its own section: Tiles, listed apart at the end, joins Baths where Baths is listed.

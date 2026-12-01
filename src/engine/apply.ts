@@ -1441,9 +1441,14 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
   applyArticle(page, { articleDate, byline: op.byline, excerpt: op.excerpt, newsHidden: op.newsHidden });
   state.pages[id] = page;
-  const after = op.afterPageId ? state.site.pageOrder.indexOf(op.afterPageId) : -1;
-  if (after >= 0) state.site.pageOrder.splice(after + 1, 0, id);
-  else state.site.pageOrder.push(id);
+  // Listed after the page named, else at the end of the section of the page it is inside (#2693), so the Pages list
+  // draws it there and not apart from it; a page inside none (or in one not listed) goes last.
+  const order = state.site.pageOrder;
+  const after = op.afterPageId ? order.indexOf(op.afterPageId) : -1;
+  const parent = pageAncestors(state, route)[0];
+  const at = after >= 0 ? after + 1 : parent ? sectionEndIn(state, order, parent) : -1;
+  if (at >= 0) order.splice(at, 0, id);
+  else order.push(id);
   const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
   return { pageId: id, route, ...nav };
 }
@@ -1700,6 +1705,14 @@ function pageAncestors(state: ProjectState, route: string): string[] {
   return out;
 }
 
+/** Where the section of the page `id` ends in `order`: past the pages listed straight after it inside it; -1 when it is not listed. */
+function sectionEndIn(state: ProjectState, order: readonly string[], id: string): number {
+  let end = order.indexOf(id) + 1;
+  if (!end) return -1;
+  while (end < order.length && routeWithin(state.pages[order[end]]?.route ?? '', state.pages[id].route)) end++;
+  return end;
+}
+
 /**
  * A page that moved into another page's folder is listed with that page's section, and the pages inside it follow
  * it there in their order: listed where it was, it would sit inside a section it is no longer in, and the Pages list
@@ -1721,13 +1734,7 @@ function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[
   const ids = order.filter((id) => moving.has(id));
   const block = pageRows(Object.fromEntries(ids.map((id) => [id, state.pages[id]])), ids).map((r) => r.id);
   const rest = order.filter((id) => !moving.has(id));
-  /** Where the section of the page `id` ends in the rest of the order: past the pages listed straight after it inside it. */
-  const sectionEnd = (id: string) => {
-    let end = rest.indexOf(id) + 1;
-    if (!end) return -1;
-    while (end < rest.length && routeWithin(state.pages[rest[end]]?.route ?? '', state.pages[id].route)) end++;
-    return end;
-  };
+  const sectionEnd = (id: string) => sectionEndIn(state, rest, id);
   let at: number;
   if (stays) at = order.slice(0, order.indexOf(pageId)).filter((id) => !moving.has(id)).length;
   else {
