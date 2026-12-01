@@ -1598,7 +1598,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || hosting.choosing} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(resume)} />
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (

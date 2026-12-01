@@ -1142,7 +1142,7 @@ function registerIpc() {
   handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
   handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
   handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
-  handle('project:hostingBinding', () => controller.hostingBinding());
+  handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
   handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));

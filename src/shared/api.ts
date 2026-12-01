@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2450,9 +2450,15 @@ export interface BuilderApi {
      * chooses it.
      */
     hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind): Promise<HostingSiteResult>;
-    /** The open project's deployment target and its last receipt, or null when it has none here. */
-    hostingBinding(): Promise<HostingBindingResult>;
-    /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
+    /**
+     * The open project's deployment target for publishing the way `mode` says (left out: Site settings › Deployment's),
+     * and its last receipt, or null when it has none for that way here. A static site's and a full site's are kept apart.
+     */
+    hostingBinding(mode?: HostingPublishMode): Promise<HostingBindingResult>;
+    /**
+     * Choose the site the open project publishes to the way the target names (a static or a full site), leaving the
+     * other way's target as it is; or none for either way (null).
+     */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
     /**
      * The address visitors reach the open project's target at, read from the host without publishing (#2640): null when
