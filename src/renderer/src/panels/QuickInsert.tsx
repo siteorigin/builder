@@ -5,6 +5,7 @@ import type { QuickItem } from '../lib/inline-insert';
 import { searchItems } from '../lib/insert-search';
 import { openInsertSearchFor } from '../lib/insert-focus';
 import { openMenus } from '../components/ui';
+import { Tooltip, quietFocus } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { SectionSketch } from './InsertPanel';
 import { LucideIcon } from '../components/InsertIcon';
@@ -190,7 +191,7 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
       const at = stops.indexOf(e.target as HTMLElement);
       if (at >= 0 && at + (e.shiftKey ? -1 : 1) >= 0 && at + (e.shiftKey ? -1 : 1) < stops.length) return;
       e.stopPropagation();
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      if (trigger?.isConnected) quietFocus(trigger, { preventScroll: true });
       else e.preventDefault();
       onClose(!trigger?.isConnected);
     }
@@ -268,19 +269,20 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
                 onChange={(e) => setQ(e.target.value)}
               />
               {q && (
-                <button
-                  type="button"
-                  className="qi-clear icon-btn"
-                  aria-label="Clear search"
-                  title="Clear search"
-                  tabIndex={-1}
-                  onClick={() => {
-                    setQ('');
-                    inputRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  <X aria-hidden="true" />
-                </button>
+                <Tooltip label="Clear search">
+                  <button
+                    type="button"
+                    className="qi-clear icon-btn"
+                    aria-label="Clear search"
+                    tabIndex={-1}
+                    onClick={() => {
+                      setQ('');
+                      inputRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </Tooltip>
               )}
             </div>
             <div className="qi-list" role="listbox" id={`${id}-list`} aria-label={search} onScroll={(e) => markStuck(e.currentTarget)}>

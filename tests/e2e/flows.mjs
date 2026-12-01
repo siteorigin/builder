@@ -601,7 +601,7 @@ await win.locator('.rail [aria-label="Assets"]').click();
 await win.locator('[data-asset="a_reading"]').click();
 // Its Gallery use names the row and selects the Gallery on Home with that row open at its image (#228): the copy
 // goes right after the Gallery, in a section of its own.
-await win.locator('button.asset-use[title="Show Gallery · Image 3: Reading room, Old Mill on Home"]').click();
+await win.locator('button.asset-use', { has: win.locator('.what', { hasText: 'Gallery · Image 3: Reading room, Old Mill' }) }).click();
 // The row's ID is the one the placed Gallery gave it, not the starter's.
 const readingRow = await win.evaluate(async () => {
   const snap = await window.builder.project.snapshot();

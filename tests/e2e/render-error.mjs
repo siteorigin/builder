@@ -76,7 +76,8 @@ await eventually(async () => assert.deepEqual(await buttons(), ['Project health'
 assert.ok(await sectionsShown(), 'the sections before and after it are still on the page');
 assert.match(await inFrame(() => document.querySelector('[data-so-render-error]')?.textContent ?? ''), /Nested value couldn’t be shown/);
 await win.locator('.status-bar .preview-status.error', { hasText: 'Preview problem' }).waitFor({ timeout: 10000 });
-assert.equal(await detail.getAttribute('title'), await detail.innerText(), 'the whole of the error on hover');
+assert.equal(await detail.getAttribute('title'), null, 'no native tooltip');
+assert.ok(await detail.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'the whole of the error is in view, not cut short');
 
 step('Open source opens the component that threw');
 await issue.getByRole('button', { name: 'Open source' }).click();

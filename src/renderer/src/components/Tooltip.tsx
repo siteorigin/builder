@@ -43,7 +43,7 @@ export function dismissTooltip(): boolean {
   return true;
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   // Escape closes the tooltip and does nothing else (WCAG 1.4.13): not the selection, a workspace or a dialog behind it.
   // Listened for from when the module loads, ahead of every listener the editor adds as it mounts.
   window.addEventListener(
@@ -71,6 +71,34 @@ if (typeof window !== 'undefined') {
  */
 export function untruncated(el: HTMLElement): boolean {
   return ![el, ...el.querySelectorAll<HTMLElement>('*')].some((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+}
+
+/** The control's own menu or popover is open: it has one to open (a menu, a list) and says so. A plain disclosure (a folded row) has none. */
+const popupOpen = (el: Element | null | undefined) => !!el && el.getAttribute('aria-expanded') === 'true' && !!el.getAttribute('aria-haspopup') && el.getAttribute('aria-haspopup') !== 'false';
+
+/** Whether a closed picker has to cut the option it shows: measured, since a select never reports its overflow. */
+const pickerCut = (el: HTMLSelectElement) => {
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return false;
+  const css = getComputedStyle(el);
+  ctx.font = css.font;
+  // Its padding, which holds the arrow, takes the rest of the box.
+  return ctx.measureText(el.selectedOptions[0]?.text ?? '').width > el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+};
+
+/** Whether the control, or text inside it, is cut short (an ellipsis) or wraps out of its box. */
+const isClipped = (el: Element) => (el instanceof HTMLSelectElement ? pickerCut(el) : [el, ...el.querySelectorAll('*')].some((e) => e instanceof HTMLElement && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1) && getComputedStyle(e).overflow !== 'visible'));
+
+/** A pointer button is down somewhere: a press or a drag in progress, which no tooltip opens over. */
+let held = false;
+/** When it went down: a release the window never heard (inside the preview's frame, a native menu) lapses on its own. */
+let heldAt = 0;
+const HELD_LAPSE = 10_000;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pointerdown', () => ((held = true), (heldAt = performance.now())), true);
+  for (const type of ['pointerup', 'pointercancel', 'dragend']) window.addEventListener(type, () => (held = false), true);
+  // The window itself losing focus (not a control in it) ends a press whose release it never heard.
+  window.addEventListener('blur', (e) => e.target === window && (held = false), true);
 }
 
 /** Set while the app, not the person, puts focus back on a control (a menu returning to its button). */
@@ -126,6 +154,7 @@ export function Tooltip({
   offset = 6,
   skip,
   silent,
+  clipped = false,
   children
 }: {
   label?: string;
@@ -139,11 +168,13 @@ export function Tooltip({
   skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
   silent?: boolean;
+  /** For a name the control cuts short: the label shows only while it is cut, and never repeats it whole. */
+  clipped?: boolean;
   children: ReactElement<ControlProps>;
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} offset={offset} skip={skip} silent={silent}>
+      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} offset={offset} skip={skip} silent={silent} clipped={clipped}>
         {children}
       </Shown>
     </TooltipProvider>
@@ -159,6 +190,7 @@ function Shown({
   offset,
   skip,
   silent,
+  clipped,
   children
 }: {
   label?: string;
@@ -169,9 +201,12 @@ function Shown({
   offset: number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
+  clipped: boolean;
   children: ReactElement<ControlProps>;
 }) {
   const [shownNow, setShown] = useState(false);
+  /** Whether the name is cut short as the tooltip opens: a `clipped` control's name shows only then. */
+  const [cut, setCut] = useState(false);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
   // Radix types its trigger as a button; the control can be any element that takes focus.
@@ -209,20 +244,30 @@ function Shown({
     open.add(me);
     // The control's own menu or popover opening (a combobox keeps focus as its list opens) closes it.
     const el = trigger.current;
-    const watch = el ? new MutationObserver(() => el.getAttribute('aria-expanded') === 'true' && me.close()) : null;
-    if (el) watch?.observe(el, { attributes: true, attributeFilter: ['aria-expanded'] });
+    const watch = el ? new MutationObserver(() => popupOpen(el) && me.close()) : null;
+    if (el) watch?.observe(el, { attributes: true, attributeFilter: ['aria-expanded', 'aria-haspopup'] });
     return () => {
       open.delete(me);
       watch?.disconnect();
     };
   }, [shownNow, empty, me]);
 
-  // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close.
+  // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close. So does having
+  // nothing left to say, which would otherwise bring it back, unasked, when there is something again.
   useEffect(() => {
-    if (silent && shownRef.current) me.close();
-  }, [silent, me]);
+    if ((silent || empty) && shownRef.current) me.close();
+  }, [silent, empty, me]);
   // Silent or with nothing to say: the control is not Radix's to open.
   const muted = !!silent || empty;
+
+  // What it names changed while it is up (a picker's choice): whether that is cut short is measured again.
+  useEffect(() => {
+    if (!shownNow || !clipped || !trigger.current) return;
+    const now = isClipped(trigger.current);
+    setCut(now);
+    // It fits now and there is nothing else to say: nothing is left to show.
+    if (!now && !state && !shortcut) me.close();
+  }, [label, state, shortcut, shownNow, clipped, me]);
 
   // Its last words went while it was open (a seam collapsed under the keyboard's focus): it stays closed when words come back.
   // Radix already holds it shut (its open is `shownNow && !empty`), so this ends the app's own open state directly.
@@ -235,9 +280,15 @@ function Shown({
     focusing.current = false;
     const el = trigger.current;
     if (next) {
-      // Not over a press, nor while the control's own menu or popover is open.
-      if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
       if (vetoed(el)) return;
+      // Not while a button is held down elsewhere: a drag out of a tile passes over controls, and Escape is its own.
+      if (held && !byFocus && performance.now() - heldAt < HELD_LAPSE) return;
+      const isCut = !!el && isClipped(el);
+      // A name that fits is not repeated: with nothing else to say, nothing shows.
+      if (clipped && !isCut && !state && !keys) return;
+      setCut(isCut);
+      // Not over a press, nor while the control's own menu or popover is open.
+      if ((pressed.current && !byFocus) || popupOpen(el)) return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
       for (const other of [...open]) if (other !== me) other.close();
       setShown(true);
@@ -263,7 +314,8 @@ function Shown({
       onClick: (e: SyntheticEvent) => e.preventDefault()
     }),
     ...(keys?.aria && { 'aria-keyshortcuts': keys.aria }),
-    ...(state && { 'aria-description': state })
+    // A control's own description (the eye's, which says what pressing it does) is kept, as its own describedby is.
+    ...(state && !(own as Record<string, unknown>)['aria-description'] && { 'aria-description': state })
   } as Partial<ControlProps>);
 
   return (
@@ -281,7 +333,11 @@ function Shown({
           if (!shownRef.current && vetoed(e.currentTarget)) e.preventDefault();
         }}
         onBlur={() => (focusing.current = false)}
-        onPointerDown={() => (pressed.current = true)}
+        // A press closes it, whether or not the control lets Radix hear it (a drag handle prevents the default).
+        onPointerDown={() => {
+          pressed.current = true;
+          if (shownRef.current) me.close();
+        }}
         onPointerLeave={() => (pressed.current = false)}
         // A press (Enter, Space, or the pointer) closes it on purpose, keyboard focus or not: for the close Radix makes in
         // this same handler, and no later one.
@@ -318,12 +374,17 @@ function Shown({
           sideOffset={offset}
           collisionPadding={8}
           aria-hidden
-          // React sends a click in a portal on to the control's ancestors: a tooltip over a row's text must not press the row.
-          onClick={(e) => e.stopPropagation()}
+          // The bubble stands in a portal but React still bubbles to the control's owner: a press on it is not one on a row.
+          onClick={stop}
+          onDoubleClick={stop}
+          onContextMenu={stop}
+          onPointerDown={stop}
+          onMouseDown={stop}
+          onKeyDown={stop}
         >
-          {(label || keys) && (
+          {(label || keys) && (!clipped || cut || keys) && (
             <span className="tip-main">
-              {label && <span className="tip-name">{label}</span>}
+              {label && (!clipped || cut) && <span className="tip-name">{label}</span>}
               {keys && (
                 <span className="tip-keys">
                   {keys.keys.map((k, i) => (
@@ -344,6 +405,8 @@ function Shown({
 }
 
 type Handler = (...args: unknown[]) => void;
+
+const stop = (e: SyntheticEvent) => e.stopPropagation();
 
 /**
  * Radix's trigger props on the control itself. Radix also describes the control by the open tooltip, which would read

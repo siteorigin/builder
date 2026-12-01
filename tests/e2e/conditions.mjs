@@ -121,7 +121,10 @@ await showValue.press('Enter');
 await eventually(async () => assert.deepEqual((await grid()).nodes['card-icon'].when, { ref: { $item: 'title' }, eq: 'Materials & color' }, 'the typed value is saved'));
 await eventually(async () => assert.deepEqual(await shownFor('card-icon'), [materials], 'only the Materials & color card shows its icon'));
 await eventually(async () => assert.deepEqual(await shownFor('card-icon-wrap'), everyCard, 'the other cards keep an empty icon badge'));
-await eventually(async () => assert.match((await row('card-icon').locator('.layer-cond').getAttribute('title')) ?? '', /Show when Card title is “Materials & color”/, 'Layers marks the icon with its rule'));
+await row('card-icon').locator('.layer-cond').hover();
+await eventually(async () => assert.match(await win.locator('.tip').innerText(), /Show when Card title is “Materials & color”/, 'Layers marks the icon with its rule'));
+await win.mouse.move(5, 500, { steps: 6 });
+await win.locator('.tip').waitFor({ state: 'detached' });
 assert.match((await row('card-icon').getAttribute('aria-description')) ?? '', /Show when Card title is “Materials & color”/, 'and the row says it to assistive technology');
 
 step('hide the empty badges, and show them again');
@@ -171,7 +174,10 @@ await inspector.getByLabel('Hide when test').selectOption('ne');
 await eventually(async () => assert.deepEqual((await grid()).nodes['card-text'].unless, { ref: { $prop: 'eyebrow' }, ne: 'Services' }, 'is not keeps the typed value'));
 await eventually(async () => assert.deepEqual(await shownFor('card-text'), everyCard, 'the eyebrow is Services, so the descriptions show'));
 await eventually(async () => assert.equal(await inspector.getByLabel('Hide when value').inputValue(), 'Services'));
-await eventually(async () => assert.match((await row('card-text').locator('.layer-cond').getAttribute('title')) ?? '', /Hide when Eyebrow is not “Services”/));
+await row('card-text').locator('.layer-cond').hover();
+await eventually(async () => assert.match(await win.locator('.tip').innerText(), /Hide when Eyebrow is not “Services”/));
+await win.mouse.move(5, 500, { steps: 6 });
+await win.locator('.tip').waitFor({ state: 'detached' });
 
 step('clear a rule, and undo that');
 await selectRow('card-icon');

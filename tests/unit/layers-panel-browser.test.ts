@@ -196,7 +196,26 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await expect.poll(() => subject().innerText()).toBe('About');
     // The Headings view keeps the same head.
     await page.locator('.layers-views [role="tab"]', { hasText: 'Headings' }).click();
-    await expect.poll(() => subject().getAttribute('title')).toBe('Headings of About: switch page');
+    await expect.poll(() => page.locator('.panel-head h3').innerText()).toBe('About');
+    // It has no native title, and its short name needs no tooltip.
+    expect(await subject().getAttribute('title')).toBeNull();
+    await subject().hover();
+    await page.waitForTimeout(700);
+    expect(await page.locator('.tip').count()).toBe(0);
+  });
+
+  it('names the row controls with the app tooltip, and no native title (#2970)', async () => {
+    expect(await page.locator('.side-panel-view [title]').count()).toBe(0);
+    const row = sections().nth(0);
+    await row.hover();
+    const options = row.locator('.actions button');
+    await options.hover();
+    await expect.poll(() => page.locator('.tip').count()).toBe(1);
+    // Named, not described: the button has its own name.
+    expect(await page.locator('.tip .tip-name').innerText()).toBe('Layer options');
+    // The button keeps its own name, and the tooltip adds no description of its own.
+    expect(await options.getAttribute('aria-label')).toMatch(/ options$/);
+    expect(await options.getAttribute('aria-describedby')).toBeNull();
   });
 
   /** Stands for the Inspector, which this bundle leaves out: a section with a field, drawn while the panel shows it. */

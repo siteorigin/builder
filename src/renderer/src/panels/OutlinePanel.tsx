@@ -6,6 +6,7 @@ import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
 import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '../lib/outline';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
+import { Tooltip } from '../components/Tooltip';
 
 const WHERE: Record<string, string> = { header: 'Shared header', footer: 'Shared footer' };
 
@@ -328,6 +329,7 @@ export function OutlinePanel({
                   </span>
                 )}
                 <div className="outline-item">
+                  <Tooltip side="right" label={words} state={why && !held ? why : undefined} clipped>
                   <button
                     className={`outline-row${flag ? ' warn' : ''}`}
                     data-heading={r.key}
@@ -337,8 +339,7 @@ export function OutlinePanel({
                     aria-current={isCurrent ? 'true' : undefined}
                     aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}`}
                     aria-describedby={hintId}
-                    // The full words, which a long heading's row clamps; why its level is set elsewhere only where it can be changed.
-                    title={why && !held ? `${words}\n${why}` : words}
+                    // The full words, which a long heading's row clamps, in its tooltip; why its level is set elsewhere only where it can be changed.
                     onFocus={() => setFocused(r.key)}
                     onClick={() => select(r)}
                   >
@@ -355,6 +356,7 @@ export function OutlinePanel({
                       )}
                     </span>
                   </button>
+                  </Tooltip>
                   {!held && (r.fix || hint) && (
                     <div className="outline-next">
                       {hint && (
@@ -363,9 +365,11 @@ export function OutlinePanel({
                         </span>
                       )}
                       {r.fix && (
-                        <button className="btn btn-sm" tabIndex={fixTab} aria-label={`Make Heading ${r.fix}: ${words}`} title={h.rich ? 'Changes the subheading in its text, which takes that level’s look' : 'Changes the heading’s level in the page outline; it looks the same'} onClick={() => setLevel(r, r.fix!)}>
-                          Make Heading {r.fix}
-                        </button>
+                        <Tooltip side="right" state={h.rich ? 'Changes the subheading in its text, which takes that level’s look' : 'Changes the heading’s level in the page outline. It looks the same.'}>
+                          <button className="btn btn-sm" tabIndex={fixTab} aria-label={`Make Heading ${r.fix}: ${words}`} onClick={() => setLevel(r, r.fix!)}>
+                            Make Heading {r.fix}
+                          </button>
+                        </Tooltip>
                       )}
                       {editable(state, r) && (
                         <button className="btn btn-sm" tabIndex={fixTab} aria-label={`Open its level in the Inspector: ${words}`} onClick={() => editLevel(r)}>

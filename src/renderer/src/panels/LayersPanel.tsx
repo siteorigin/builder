@@ -11,6 +11,7 @@ import { scopeForWidth } from '@shared/styles';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
 import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
@@ -426,7 +427,7 @@ export function LayersPanel() {
       const r = row.getBoundingClientRect();
       if (r.bottom < box.top || r.top > box.bottom) return setPeek(null);
       const above = r.bottom > box.top + box.height * 0.62;
-      const lines = (label.title || label.textContent || '').split('\n').slice(0, 2);
+      const lines = (label.dataset.peek || label.textContent || '').split('\n').slice(0, 2);
       setPeek({ lines, x: box.left + 6, w: el.clientWidth - 12, top: r.top, bottom: r.bottom, above });
     };
     const show = (e: FocusEvent) => place((e.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]'));
@@ -852,16 +853,12 @@ export function LayersPanel() {
           its kind so it is never taken for a page. It is also a page switcher, a closer way in than the toolbar's. */}
       <div className="panel-head">
         <h3 className="layers-subject-head">
-          <button
-            className="layers-subject"
-            {...menu.triggerProps('subject')}
-            aria-label={`${subject}, switch page`}
-            title={`${outline ? 'Headings' : 'Layers'} of ${subject}: switch page`}
-            onClick={(e) => menu.openAt(e.currentTarget, subjectRows, 'Pages')}
-          >
-            <span className="ellipsis">{subject}</span>
-            <ChevronDown aria-hidden="true" />
-          </button>
+          <Tooltip side="right" label={subject} clipped>
+            <button className="layers-subject" {...menu.triggerProps('subject')} aria-label={`${subject}, switch page`} onClick={(e) => menu.openAt(e.currentTarget, subjectRows, 'Pages')}>
+              <span className="ellipsis">{subject}</span>
+              <ChevronDown aria-hidden="true" />
+            </button>
+          </Tooltip>
         </h3>
       </div>
       {!defOwner && (
@@ -874,7 +871,7 @@ export function LayersPanel() {
             onChange={(v) => setState({ layersView: v })}
             options={[
               { value: 'layers', label: 'Layers', controls: 'layers-view-tree' },
-              { value: 'outline', label: 'Headings', title: `The headings ${layout ? 'this layout' : 'this page'} shows, in the order screen readers list them`, controls: 'layers-view-outline' }
+              { value: 'outline', label: 'Headings', controls: 'layers-view-outline' }
             ]}
           />
         </div>
@@ -890,26 +887,29 @@ export function LayersPanel() {
             <span className="layers-picked-word"> selected</span>
           </span>
           {structure && (
-            <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
+            <Tooltip side="right" state={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'}>
+            <button className="layers-picked-actions" {...menu.triggerProps('picked')} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
               Actions
               <ChevronDown aria-hidden="true" />
             </button>
+          </Tooltip>
           )}
           {(() => {
             const tree = treeFor(st, picked.owner);
             const keep = selection && tree?.nodes[selection.nodeId] ? layerLabel(st, tree.nodes[selection.nodeId]).label : 'one';
             return (
-              <button
-                className="icon-btn sm layers-picked-clear"
-                aria-label={`Keep only ${keep}`}
-                title={`Keep only ${keep} (Esc)`}
-                onClick={() => {
-                  setState({ layerSet: null });
-                  focusSelectedRow();
-                }}
-              >
-                <X />
-              </button>
+              <Tooltip side="right" label={`Keep only ${keep}`} shortcut="stepOut">
+                <button
+                  className="icon-btn sm layers-picked-clear"
+                  aria-label={`Keep only ${keep}`}
+                  onClick={() => {
+                    setState({ layerSet: null });
+                    focusSelectedRow();
+                  }}
+                >
+                  <X />
+                </button>
+              </Tooltip>
             );
           })()}
         </div>
@@ -1424,11 +1424,11 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         }}
       >
         {expandable ? (
+          <Tooltip label={isOpen ? 'Collapse' : 'Expand'} side="right">
           <button
             className={`tree-toggle${isOpen ? ' open' : ''}`}
             tabIndex={-1}
             aria-hidden="true"
-            title={isOpen ? 'Collapse' : 'Expand'}
             onDoubleClick={(e) => e.stopPropagation()}
             // Opening or closing a branch leaves focus (and so the target of ⌘D, ⌫ and the move keys) where it was.
             onMouseDown={(e) => e.preventDefault()}
@@ -1445,6 +1445,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           >
             {GLYPH.open}
           </button>
+          </Tooltip>
         ) : (
           <span className="tree-spacer" />
         )}
@@ -1490,7 +1491,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             }}
           />
         ) : (
-          <span className="grow ellipsis layer-name" title={title}>
+          <Tooltip side="right" label={label.full} state={path.length ? `In ${path.join(' › ')}` : undefined} clipped={!label.excerpt?.endsWith('…')}>
+          <span className="grow ellipsis layer-name" data-peek={title}>
             {words ? (
               // An unnamed text or button reads as its words; a heading keeps its level ahead of them.
               <>
@@ -1505,67 +1507,78 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
               name
             )}
           </span>
+          </Tooltip>
         )}
         {/* Hidden only at some sizes: which ones, while the preview shows another size. While it shows one of them,
             the sizes are the face of the pressed eye instead, so one closed eye says it. */}
         {sizesTag && !renaming && !eyeTag && (
-          <span className={`layer-sizes${hidden ? ' here' : ''}`} aria-hidden="true" title={sentence(`hidden ${sizesText(vis.own.hiddenAt)}`)}>
-            <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} />
-          </span>
+          <Tooltip side="right" label={sentence(`hidden ${sizesText(vis.own.hiddenAt)}`)}>
+            <span className={`layer-sizes${hidden ? ' here' : ''}`} aria-hidden="true">
+              <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} />
+            </span>
+          </Tooltip>
         )}
         {n.locked === true && !renaming && (
           // Locked (#2404): its menu has Unlock.
-          <span className="layer-flag layer-lock" role="img" aria-label="Locked" title="Locked against changes: choose Unlock in its menu to change it">
-            <Lock aria-hidden="true" />
-          </span>
+          <Tooltip side="right" label="Locked" state="Choose Unlock in its menu to change it">
+            <span className="layer-flag layer-lock" role="img" aria-label="Locked">
+              <Lock aria-hidden="true" />
+            </span>
+          </Tooltip>
         )}
         {conditions.length > 0 && !renaming && (
-          <span className="layer-flag layer-cond" title={`${conditions.join('.\n')}.`}>
-            <Split aria-hidden="true" />
-          </span>
+          <Tooltip side="right" label="Conditions" state={`${conditions.join('.\n')}.`}>
+            <span className="layer-flag layer-cond">
+              <Split aria-hidden="true" />
+            </span>
+          </Tooltip>
         )}
         {custom && !renaming && (
-          <span className="badge layer-badge" title="A component made in this project">
-            Custom
-          </span>
+          <Tooltip side="right" state="A component made in this project">
+            <span className="badge layer-badge">Custom</span>
+          </Tooltip>
         )}
         {/* One place says whether the layer shows in this preview. A layer above hides it: a quiet button with the
             menu's "Select Grid" arrow, which selects that layer to show it again there (the row is dimmed, and its
             branch's top says why). */}
         {vis.hiddenBy && !renaming && (
-          <button
-            className="icon-btn sm layer-eye layer-hider"
-            tabIndex={-1}
-            aria-label={vis.hiddenBy.target === vis.hiddenBy.name ? `Select ${vis.hiddenBy.name}, which hides this on ${size}` : `Select ${vis.hiddenBy.target}: ${vis.hiddenBy.name} hides this on ${size}`}
-            title={`${sentence(`hidden on ${size} by ${vis.hiddenBy.name}, which is hidden ${sizesText(vis.hiddenBy.sizes)}`)} Click to select ${vis.hiddenBy.target}.`}
-            onClick={(e) => (e.stopPropagation(), selectHider(owner, vis.hiddenBy!))}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            {GLYPH.hider}
-          </button>
+          <Tooltip side="right" label={`Select ${vis.hiddenBy.target}`} state={sentence(`hidden on ${size} by ${vis.hiddenBy.name}, which is hidden ${sizesText(vis.hiddenBy.sizes)}`)}>
+            <button
+              className="icon-btn sm layer-eye layer-hider"
+              tabIndex={-1}
+              aria-label={vis.hiddenBy.target === vis.hiddenBy.name ? `Select ${vis.hiddenBy.name}, which hides this on ${size}` : `Select ${vis.hiddenBy.target}: ${vis.hiddenBy.name} hides this on ${size}`}
+              onClick={(e) => (e.stopPropagation(), selectHider(owner, vis.hiddenBy!))}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {GLYPH.hider}
+            </button>
+          </Tooltip>
         )}
         {hidden && !renaming && !canToggleHidden && (
-          <span className="layer-flag" title={sentence(vis.note)}>
-            <EyeOff aria-hidden="true" />
-          </span>
+          <Tooltip side="right" label={sentence(vis.note)}>
+            <span className="layer-flag">
+              <EyeOff aria-hidden="true" />
+            </span>
+          </Tooltip>
         )}
         {/* The layer's own eye: pressed (and always shown) when it hides itself in the preview being shown; otherwise
             shown on the row being pointed at, focused, or the selection. A click shows it there again (on this size
             alone when only this size hides it), or hides it at every size. Like the row's other actions it is for the
             pointer: the row's menu (Shift+F10) has each of these for the keyboard. */}
         {eye && !vis.hiddenBy && !renaming && (
-          <button
-            className={`icon-btn sm layer-eye${eye.pressed ? ' on' : ''}${eyeTag ? ' with-sizes' : ''}`}
-            tabIndex={-1}
-            aria-label={`Hide ${name}`}
-            aria-pressed={eye.pressed}
-            aria-description={eye.pressed ? `${sentence(vis.note)} ${eye.action}.${alsoNote}` : `${eye.action}.`}
-            title={eye.pressed ? `${sentence(vis.note)} Click to ${eye.action.toLowerCase()}.${alsoNote}` : eye.action}
-            onClick={(e) => (e.stopPropagation(), applyVisibility(owner, n.id, eyeAction(state, n, size).edits, eye.action.replace(/^(Show|Hide)/, (verb) => `${verb} ${name} ${placeWords(state, owner)}`)))}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            {eyeTag ? <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} /> : eye.pressed ? GLYPH.eyeOff : GLYPH.eye}
-          </button>
+          <Tooltip side="right" label={eye.action} state={eye.pressed ? `${sentence(vis.note)}${alsoNote}` : undefined}>
+            <button
+              className={`icon-btn sm layer-eye${eye.pressed ? ' on' : ''}${eyeTag ? ' with-sizes' : ''}`}
+              tabIndex={-1}
+              aria-label={`Hide ${name}`}
+              aria-pressed={eye.pressed}
+              aria-description={eye.pressed ? `${sentence(vis.note)} ${eye.action}.${alsoNote}` : `${eye.action}.`}
+              onClick={(e) => (e.stopPropagation(), applyVisibility(owner, n.id, eyeAction(state, n, size).edits, eye.action.replace(/^(Show|Hide)/, (verb) => `${verb} ${name} ${placeWords(state, owner)}`)))}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {eyeTag ? <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} /> : eye.pressed ? GLYPH.eyeOff : GLYPH.eye}
+            </button>
+          </Tooltip>
         )}
         {drop?.where === 'inside' && (
           <span className="layer-drop-tag" aria-hidden="true">
@@ -1573,18 +1586,19 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           </span>
         )}
         <span className="actions" style={renaming ? { display: 'none' } : undefined}>
-          <button
-            className="icon-btn sm"
-            tabIndex={-1}
-            {...trigger(triggerKey)}
-            // One of several selected together: its menu is theirs.
-            aria-label={member && picked && structure ? `Actions for ${groupCount(picked)}` : `${name} options`}
-            title={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget, ref, true, startRename))}
-          >
-            {GLYPH.more}
-          </button>
+          <Tooltip side="right" label={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}>
+            <button
+              className="icon-btn sm"
+              tabIndex={-1}
+              {...trigger(triggerKey)}
+              // One of several selected together: its menu is theirs.
+              aria-label={member && picked && structure ? `Actions for ${groupCount(picked)}` : `${name} options`}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget, ref, true, startRename))}
+            >
+              {GLYPH.more}
+            </button>
+          </Tooltip>
         </span>
       </div>
       {isOpen && (
@@ -1636,18 +1650,24 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
               >
                 <span className="tree-spacer" />
                 <span className="layer-kind part">{partNode ? kindIcon(partNode) : GLYPH.other}</span>
-                <span className="grow ellipsis layer-name" title={[p.label, `Part of ${[...path, name].join(' › ')}`, sentence(pvis.note)].filter(Boolean).join('\n')}>
-                  {p.label}
-                </span>
-                {ptag && (
-                  <span className={`layer-sizes${pvis.hiddenHere ? ' here' : ''}`} aria-hidden="true" title={sentence(`hidden ${sizesText(pvis.own.hiddenAt)}`)}>
-                    <SizesTag text={ptag} sizes={pvis.own.hiddenAt} />
+                <Tooltip side="right" label={p.label} state={`Part of ${[...path, name].join(' › ')}`} clipped>
+                  <span className="grow ellipsis layer-name" data-peek={[p.label, `Part of ${[...path, name].join(' › ')}`, sentence(pvis.note)].filter(Boolean).join('\n')}>
+                    {p.label}
                   </span>
+                </Tooltip>
+                {ptag && (
+                  <Tooltip side="right" label={sentence(`hidden ${sizesText(pvis.own.hiddenAt)}`)}>
+                    <span className={`layer-sizes${pvis.hiddenHere ? ' here' : ''}`} aria-hidden="true">
+                      <SizesTag text={ptag} sizes={pvis.own.hiddenAt} />
+                    </span>
+                  </Tooltip>
                 )}
                 <span className="actions">
-                  <button className="icon-btn sm" tabIndex={-1} {...trigger(`${triggerKey}:${pid}`)} aria-label={`${p.label} options`} title="Part options" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget, pref, false))}>
-                    {GLYPH.more}
-                  </button>
+                  <Tooltip side="right" label="Part options">
+                    <button className="icon-btn sm" tabIndex={-1} {...trigger(`${triggerKey}:${pid}`)} aria-label={`${p.label} options`} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget, pref, false))}>
+                      {GLYPH.more}
+                    </button>
+                  </Tooltip>
                 </span>
               </div>
             );
@@ -1766,9 +1786,11 @@ function SlotRow({ state, owner, tree, placementId, placementName, slot, label, 
       <span className="layer-kind slot">
         <SquareDashed />
       </span>
-      <span className="grow ellipsis layer-name" title={`${label}: a slot of ${placementName}${empty ? '. Empty: pick it, then a tile in Insert, or drop layers here' : ''}`}>
-        {label}
-      </span>
+      <Tooltip side="right" label={label} state={`A slot of ${placementName}${empty ? '. Empty: pick it, then a tile in Insert, or drop layers here' : ''}`} clipped>
+        <span className="grow ellipsis layer-name" data-peek={`${label}: a slot of ${placementName}${empty ? '. Empty: pick it, then a tile in Insert, or drop layers here' : ''}`}>
+          {label}
+        </span>
+      </Tooltip>
       {empty && !drop && <span className="layer-slot-empty">Empty</span>}
       {drop && (
         <span className="layer-drop-tag" aria-hidden="true">
@@ -1782,9 +1804,11 @@ function SlotRow({ state, owner, tree, placementId, placementName, slot, label, 
 /** Heads a component's parts, and the content placed in its slot when a branch shows both. */
 function SubLabel({ depth, label, icon }: { depth: number; label: string; icon?: React.ReactNode }) {
   return (
-    <div className={`layers-sublabel${icon ? ' with-icon' : ''}`} aria-hidden="true" title={icon ? label : undefined} style={depthVar(depth)}>
-      {icon}
-      <span className="ellipsis">{label}</span>
-    </div>
+    <Tooltip side="right" label={icon ? label : undefined} clipped>
+      <div className={`layers-sublabel${icon ? ' with-icon' : ''}`} aria-hidden="true" style={depthVar(depth)}>
+        {icon}
+        <span className="ellipsis">{label}</span>
+      </div>
+    </Tooltip>
   );
 }

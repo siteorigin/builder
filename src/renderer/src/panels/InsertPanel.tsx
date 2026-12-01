@@ -24,6 +24,7 @@ import { documentOrder, whereIn } from '../lib/removal-review';
 import { ownerLabel, treeFor } from '../lib/model';
 import { narrowLayout } from '../lib/layout';
 import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { pageShowing, partName } from '@shared/page-shell';
 import { usePackPreview, usePreviewExtent } from '../components/PackPreview';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
@@ -410,7 +411,7 @@ function treeMarks(rootIds: string[], nodes: Record<string, GraphNode>, st: Proj
         return [<i key={id} className="slot" />];
       case 'instance':
         budget--;
-        return [<i key={id} className="nest" title={st.components[n.definitionId]?.name} />];
+        return [<i key={id} className="nest" />];
       case 'repeat': {
         const kids = n.children.flatMap((c) => walk(c, depth + 1));
         return [
@@ -1617,13 +1618,13 @@ export function InsertPanel() {
   });
   const descId = (it: Item) => `${id}-d-${it.key}`;
   // Components, saved ones and slots each say where they go; other items share their group's line.
-  const describedBy = (it: Item) => `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
+  const describedBy = (it: Item) => `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage || refusalOf(it) ? ` ${descId(it)}` : ''}`;
   // A saved component's description also says, in full, where it is used: the row shows only the start of it.
   const usageText = (u?: Usage) => (!u ? '' : u.status === 'used' ? `${u.short}: ${u.places.join(', ')}.` : u.status === 'needed' ? 'Not placed, but needed by code.' : 'Not used anywhere.');
   const description = (it: Item) =>
-    it.description || it.usage ? (
+    it.description || it.usage || refusalOf(it) ? (
       <span hidden id={descId(it)}>
-        {[it.description, it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)].filter(Boolean).join(' ')}
+        {[refusalOf(it) && `Can’t go there. ${refusalOf(it)}`, it.description, it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)].filter(Boolean).join(' ')}
       </span>
     ) : null;
   // A tile or result pressed and moved a few pixels is dragged onto the canvas, which shows where it would land; the
@@ -1673,13 +1674,19 @@ export function InsertPanel() {
   const tileProps = (it: Item) => ({
     'data-kind': it.kind,
     'data-key': it.key,
-    ...(refusalOf(it) ? { 'data-refused': '', title: refusalOf(it)! } : {}),
+    ...(refusalOf(it) ? { 'data-refused': '' } : {}),
     'aria-describedby': describedBy(it),
     onClick: (e: React.MouseEvent<HTMLElement>) => clickAdds(it, e) && void add(it, e.currentTarget),
     // A saved component isn't in this project until it is inserted, so it is clicked in rather than dragged.
     ...(it.saved ? {} : dragFrom(it)),
     ...hover(it.key, peekable(it.kind))
   });
+  /** A tile's tooltip: why it can't go where the strip says, else what it adds to the tile's own words. */
+  const tileTip = (it: Item, tile: React.ReactElement<React.ComponentProps<'button'>>, extra: { label?: string; state?: string; clipped?: boolean } = {}) => (
+    <Tooltip side="right" label={extra.label} state={refusalOf(it) ?? extra.state} clipped={extra.clipped}>
+      {tile}
+    </Tooltip>
+  );
   const justAdded = (it: Item) => added?.key === it.key;
   const badge = (it: Item) => (
     <span className="insert-add" aria-hidden="true">
@@ -1941,12 +1948,16 @@ export function InsertPanel() {
         labelledBy={`${id}-${group}`}
         className={`compact${narrow || group === 'columns' ? ' list' : ''}`}
         cols={narrow || group === 'columns' ? 1 : 2}
-        render={(it) => (
-          <button className={`insert-tile basic${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
-            {iconFor(it)}
-            <strong>{it.name}</strong>
-          </button>
-        )}
+        render={(it) =>
+          tileTip(
+            it,
+            <button className={`insert-tile basic${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
+              {iconFor(it)}
+              <strong>{it.name}</strong>
+              {description(it)}
+            </button>
+          )
+        }
       />
     </section>
   );
@@ -1975,10 +1986,11 @@ export function InsertPanel() {
         className="compact list managed"
         cols={1}
         extra={[showAll, newComponent, newCode, importTile].filter(Boolean) as ReactNode[]}
-        render={(it) => (
+        render={(it) =>
+          tileTip(
+            it,
           <button
             className={`insert-tile project${it.depth ? ' sub' : ''}${it.variant ? ' option' : ''}${justAdded(it) ? ' just-added' : ''}`}
-            title={it.variant ? `${it.name}: ${it.variant.option}` : [it.name, it.copyOf ? `copy of ${it.copyOf}` : it.themeCopy ? `copy of the theme's ${it.themeCopy}` : '', it.description].filter(Boolean).join(' — ')}
             {...tileProps(it)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -1995,13 +2007,17 @@ export function InsertPanel() {
             </span>
             {badge(it)}
             {description(it)}
-          </button>
-        )}
+          </button>,
+          { label: it.variant ? `${it.name}: ${it.variant.option}` : it.name, clipped: !it.variant, state: it.variant ? undefined : [it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? `Copy of the theme's ${it.themeCopy}` : '', it.description].filter(Boolean).join(' — ') || undefined }
+          )
+        }
         aside={(it) =>
           it.variant ? null : (
-            <button className="icon-btn insert-manage" {...menu.triggerProps(`manage-${it.key}`)} aria-label={`Manage ${it.name}`} title="Rename, edit, see where it is used, or delete" onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage ${it.name}`)}>
-              <Ellipsis />
-            </button>
+            <Tooltip side="right" label="Manage" state="Rename, edit, see where it is used, or delete">
+              <button className="icon-btn insert-manage" {...menu.triggerProps(`manage-${it.key}`)} aria-label={`Manage ${it.name}`} onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage ${it.name}`)}>
+                <Ellipsis />
+              </button>
+            </Tooltip>
           )
         }
       />
@@ -2051,10 +2067,11 @@ export function InsertPanel() {
         labelledBy={`${id}-saved`}
         className="compact list managed"
         cols={1}
-        render={(it) => (
+        render={(it) =>
+          tileTip(
+            it,
           <button
             className={`insert-tile project saved${justAdded(it) ? ' just-added' : ''}`}
-            title={[it.name, it.saved?.from ? `saved from ${it.saved.from}` : '', it.description].filter(Boolean).join(' — ')}
             {...tileProps(it)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -2072,12 +2089,16 @@ export function InsertPanel() {
             </span>
             {badge(it)}
             {description(it)}
-          </button>
-        )}
+          </button>,
+          { label: it.name, clipped: true, state: it.description || undefined }
+          )
+        }
         aside={(it) => (
-          <button className="icon-btn insert-manage" {...menu.triggerProps(`saved-${it.key}`)} aria-label={`Manage saved ${it.name}`} title="Rename, update, export, or remove from your library" onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}>
-            <Ellipsis />
-          </button>
+          <Tooltip side="right" label="Manage" state="Rename, update, export, or remove from your library">
+            <button className="icon-btn insert-manage" {...menu.triggerProps(`saved-${it.key}`)} aria-label={`Manage saved ${it.name}`} onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}>
+              <Ellipsis />
+            </button>
+          </Tooltip>
         )}
       />
     </section>
@@ -2088,15 +2109,19 @@ export function InsertPanel() {
       {menu.node}
       <div className="panel-head">
         <h3>Insert</h3>
-        <button className="btn btn-sm btn-ghost insert-variants" aria-pressed={showVariants} aria-label={narrow ? 'Variants' : undefined} title="List each section's and component's variants (tone, layout) as their own items" onClick={toggleVariants}>
-          <SwatchBook aria-hidden="true" />
-          <span className="lbl">Variants</span>
-        </button>
-        {!query && (
-          <button className="btn btn-sm btn-ghost insert-jump" title="Jump to the basic elements" onClick={jumpToElements}>
-            <ArrowDown aria-hidden="true" />
-            <span className="lbl">Elements</span>
+        <Tooltip side="right" label={narrow ? 'Variants' : undefined} state="Lists each section's and component's variants (tone, layout) as their own items">
+          <button className="btn btn-sm btn-ghost insert-variants" aria-pressed={showVariants} aria-label={narrow ? 'Variants' : undefined} onClick={toggleVariants}>
+            <SwatchBook aria-hidden="true" />
+            <span className="lbl">Variants</span>
           </button>
+        </Tooltip>
+        {!query && (
+          <Tooltip side="right" label="Jump to the basic elements">
+            <button className="btn btn-sm btn-ghost insert-jump" onClick={jumpToElements}>
+              <ArrowDown aria-hidden="true" />
+              <span className="lbl">Elements</span>
+            </button>
+          </Tooltip>
         )}
       </div>
       <div className="search insert-search">
@@ -2125,9 +2150,11 @@ export function InsertPanel() {
           }}
         />
         {q && (
-          <button className="icon-btn sm insert-clear" aria-label="Clear search" title="Clear search (Esc)" onClick={clear}>
-            <X />
-          </button>
+          <Tooltip side="right" label="Clear search" shortcut="clearSearch">
+            <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
+              <X />
+            </button>
+          </Tooltip>
         )}
       </div>
       <div
@@ -2141,35 +2168,40 @@ export function InsertPanel() {
         {added && (
           <div className="insert-where-done" key={added.n}>
             <Check aria-hidden="true" />
-            <span className="txt" title={confirmed}>
-              Added <b>{added.name}</b>
-            </span>
+            <Tooltip side="right" label={confirmed} clipped>
+              <span className="txt">
+                Added <b>{added.name}</b>
+              </span>
+            </Tooltip>
             {undo && (
-              <button
-                className="btn btn-sm btn-ghost insert-undo"
-                aria-label={`Undo adding ${added.name}`}
-                title={`Undo adding ${added.name} (${undoKeys})`}
-                onClick={() => {
-                  undo.run();
-                  setAdded(null);
-                  searchRef.current?.focus({ preventScroll: true });
-                }}
-              >
-                <Undo2 aria-hidden="true" />
-                <span className="lbl">Undo</span>
-              </button>
+              <Tooltip side="right" label={`Undo adding ${added.name}`} shortcut="undo">
+                <button
+                  className="btn btn-sm btn-ghost insert-undo"
+                  aria-label={`Undo adding ${added.name}`}
+                  onClick={() => {
+                    undo.run();
+                    setAdded(null);
+                    searchRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <Undo2 aria-hidden="true" />
+                  <span className="lbl">Undo</span>
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
-        <div className="insert-where-next" title={lineText(line) || undefined}>
+        <div className="insert-where-next">
           <CornerDownRight aria-hidden="true" />
-          <span className={`txt${next || line.name ? ' split' : ''}`}>
-            <LineText line={line} row={next} />
-          </span>
+          <Tooltip side="right" label={lineText(line) || undefined} clipped>
+            <span className={`txt${next || line.name ? ' split' : ''}`}>
+              <LineText line={line} row={next} />
+            </span>
+          </Tooltip>
           {query && current && typing && (
-            <kbd className="kbd" title="Enter adds it">
-              ↵
-            </kbd>
+            <Tooltip side="right" label="Enter adds it">
+              <kbd className="kbd">↵</kbd>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -2198,8 +2230,8 @@ export function InsertPanel() {
           results.length ? (
             <div className="insert-results" role="listbox" id={`${id}-results`} aria-label="Results" onMouseLeave={(e) => document.activeElement !== searchRef.current && hidePeek(undefined, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200)}>
               {results.map((it, i) => (
+                <Tooltip side="right" key={it.key} state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}>
                 <div
-                  key={it.key}
                   id={`${id}-r${i}`}
                   role="option"
                   data-kind={it.kind}
@@ -2208,7 +2240,6 @@ export function InsertPanel() {
                   aria-selected={it === current}
                   aria-describedby={describedBy(it)}
                   className={`insert-result${it === current ? ' active' : ''}`}
-                  title={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}
                   onMouseDown={(e) => e.preventDefault()}
                   onContextMenu={
                     it.kind === 'component' || it.kind === 'saved'
@@ -2261,6 +2292,7 @@ export function InsertPanel() {
                   </span>
                   {description(it)}
                 </div>
+                </Tooltip>
               ))}
             </div>
           ) : (
@@ -2289,7 +2321,7 @@ export function InsertPanel() {
                   labelledBy={`${id}-g${gi}`}
                   className={showVariants ? 'banded' : ''}
                   render={(it) => (
-                    <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)}>
+                    tileTip(it, <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)}>
                       <SectionThumb it={it} />
                       <span className="insert-label">
                         <strong>{showVariants ? optionLabel(it) : it.name}</strong>
@@ -2297,7 +2329,7 @@ export function InsertPanel() {
                       </span>
                       {showVariants && it.defaults && <small className="insert-defaults">{it.defaults}</small>}
                       {description(it)}
-                    </button>
+                    </button>)
                   )}
                 />
               </section>

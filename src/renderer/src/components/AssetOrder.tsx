@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
+import { Tooltip } from './Tooltip';
 
 /**
  * A name shortened to at most `room` characters for a thumbnail caption. Versions, sizes and numbers live at the end
@@ -83,15 +84,9 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
           <label className="asset-order-label" htmlFor={`${id}-series`}>
             Series
           </label>
-          <select
-            id={`${id}-series`}
-            ref={seriesRef}
-            className={`select sm asset-series${chosen ? ' active' : ''}`}
-            // The whole name when the closed menu has to cut it.
-            title={chosen ? `${chosen.label} · ${countWords(chosen.count)}` : undefined}
-            value={value}
-            onChange={(e) => onSeries(e.target.value)}
-          >
+          {/* The whole name when the closed menu has to cut it. */}
+          <Tooltip side="right" label={chosen ? `${chosen.label} · ${countWords(chosen.count)}` : undefined} clipped>
+          <select id={`${id}-series`} ref={seriesRef} className={`select sm asset-series${chosen ? ' active' : ''}`} value={value} onChange={(e) => onSeries(e.target.value)}>
             {/* No series chosen shows every image, series or not. */}
             <option value="">All images</option>
             <optgroup label="Named alike apart from a number">
@@ -103,19 +98,21 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
               ))}
             </optgroup>
           </select>
+          </Tooltip>
           {chosen && (
-            <button
-              type="button"
-              className="icon-btn sm asset-series-clear"
-              aria-label="Clear series"
-              title="Clear series"
-              onClick={() => {
-                onSeries('');
-                seriesRef.current?.focus();
-              }}
-            >
-              <X />
-            </button>
+            <Tooltip side="right" label="Clear series">
+              <button
+                type="button"
+                className="icon-btn sm asset-series-clear"
+                aria-label="Clear series"
+                onClick={() => {
+                  onSeries('');
+                  seriesRef.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            </Tooltip>
           )}
         </>
       )}

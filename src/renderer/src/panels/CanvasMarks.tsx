@@ -79,8 +79,8 @@ export function PeerMarks({ marks, boxes, toBox, width, height }: { marks: Canva
         const point = !b.width && !b.height;
         // A new edit or spotlight is drawn afresh, so its pulse plays from the start.
         const key = `${m.key}#${m.seq}`;
-        if (m.kind === 'spotlight' && point) return <div key={key} className="ov-spot-dot" style={{ left: b.left, top: b.top, '--peer': peerColor(m.color) } as CSSProperties} title={m.label} data-peer={m.peer} />;
-        return <div key={key} className={`ov-peer ${m.kind}${m.editing ? ' editing' : ''}`} style={{ ...b, '--peer': peerColor(m.color) } as CSSProperties} title={m.label} data-peer={m.peer} />;
+        if (m.kind === 'spotlight' && point) return <div key={key} className="ov-spot-dot" style={{ left: b.left, top: b.top, '--peer': peerColor(m.color) } as CSSProperties} data-peer={m.peer} />;
+        return <div key={key} className={`ov-peer ${m.kind}${m.editing ? ' editing' : ''}`} style={{ ...b, '--peer': peerColor(m.color) } as CSSProperties} data-peer={m.peer} />;
       })}
       {[...rows.entries()].map(([at, { edge, items }]) => {
         const { b } = items[0];

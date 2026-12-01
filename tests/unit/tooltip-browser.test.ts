@@ -42,6 +42,12 @@ const ENTRY = [
   '  const [shown, setShown] = useState(true);',
   '  return h(Tooltip, { state: shown ? "Drag to resize." : undefined }, h("div", { id: "seam", role: "separator", tabIndex: 0, style: { width: "6px", height: "30px", background: "gray" }, onKeyDown: (e) => { if (e.key === "Enter") setShown(false); } }));',
   '}',
+  // A picker whose choice changes under keyboard focus: the long one is cut short, the next one fits.
+  'function Swap() {',
+  '  const [long, setLong] = useState(true);',
+  '  const text = long ? "A long choice that is cut" : "Fits";',
+  '  return h(Tooltip, { label: text, clipped: true }, h("span", { id: "swap", tabIndex: 0, onKeyDown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); setLong(false); } }, style: { display: "inline-block", width: "40px", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, text));',
+  '}',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
@@ -69,6 +75,19 @@ const ENTRY = [
   '      h(Tooltip, { label: "A name much longer than its box, in a wrapper", skip: untruncated }, h("div", { id: "nested", style: { width: "80px" } }, h("span", { style: cut }, "A name much longer than its box, in a wrapper"))),',
   '      h(Tooltip, { label: "A name much longer than its box", skip: untruncated }, h("span", { id: "cut", style: cut }, "A name much longer than its box")),',
   '      h(Tooltip, { label: "Short", skip: untruncated }, h("span", { id: "whole", style: cut }, "Short"))),',
+  // The controls of the #2970 cases, in a row of their own above the others.
+  '    h("div", { style: { position: "absolute", top: "78px", left: "20px", display: "flex", gap: "6px", alignItems: "flex-start" } },',
+  '      h(Swap),',
+  // A disclosure that is open (a folded row) has no popup, so its tooltip stays.
+  '      h(Tooltip, { label: "Hide subpages" }, button("fold", "Fold", { "aria-expanded": true })),',
+  // A name the control cuts short shows whole; one that fits is not said again.
+  '      h(Tooltip, { label: "A long name that is cut", clipped: true }, h("span", { id: "cutclip", tabIndex: 0, style: { display: "inline-block", width: "40px", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, "A long name that is cut")),',
+  '      h(Tooltip, { label: "Fits", clipped: true }, h("span", { id: "fits", tabIndex: 0, style: { display: "inline-block", width: "120px", flexShrink: 0, overflow: "hidden", whiteSpace: "nowrap" } }, "Fits")),',
+  '      h(Tooltip, { label: "Fits too", clipped: true, state: "Switch page" }, h("span", { id: "fits-state", tabIndex: 0, style: { display: "inline-block", width: "120px", flexShrink: 0, overflow: "hidden", whiteSpace: "nowrap" } }, "Fits too")),',
+  // A row that acts on a press, with a control inside it; a handle that keeps the press from Radix; a control with its own description.
+  '      h("div", { id: "owner", onClick: () => window.clicks.push("owner"), style: { padding: "4px" } }, h(Tooltip, { label: "Inside a row" }, button("inrow", "Inside a row"))),',
+  '      h(Tooltip, { label: "Drag", state: "Drag, or use the arrow keys" }, button("grip", "Drag", { onPointerDown: (e) => e.preventDefault() })),',
+  '      h(Tooltip, { label: "Eye", state: "Hidden on tablet" }, button("eye", "Eye", { "aria-description": "Hidden on tablet. Show it." }))),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
   '    menu.node);',
@@ -704,6 +723,88 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('nested');
     await wait(times.delay + 50);
     expect(await tipText()).toBe('A name much longer than its box, in a wrapper');
+  });
+
+  it('keeps its tooltip on a disclosure that is open, and shows a cut name only while it is cut', async () => {
+    await hover('fold');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Hide subpages');
+    await rest();
+    await hover('cutclip');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('A long name that is cut');
+    await rest();
+    // It fits: the name is not repeated.
+    await hover('fits');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    // With a state line of its own, only that shows.
+    await rest();
+    await hover('fits-state');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Switch page');
+    await rest();
+    // Nothing to say, nothing shown, and the control is left alone.
+    await hover('quiet');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    expect(await page.locator('#quiet').getAttribute('aria-description')).toBeNull();
+  });
+
+  it('takes the bubble down when what is cut short is changed, under focus, to something that fits', async () => {
+    await page.locator('#swap').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    expect(await tipText()).toBe('A long choice that is cut');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => tip().count()).toBe(0);
+  });
+
+  it('is not a press on the row it stands over: clicking the bubble reaches nothing behind it', async () => {
+    await hover('inrow');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Inside a row');
+    const b = (await tip().boundingBox())!;
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    // Still up, and under the pointer, when it is pressed.
+    expect(await tip().count()).toBe(1);
+    expect(await page.evaluate<boolean>(`!!document.elementFromPoint(${at.x}, ${at.y})?.closest('.tip')`)).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    expect(await page.evaluate(() => (globalThis as never as Win).clicks)).toEqual([]);
+  });
+
+  it('opens over nothing while a button is held down elsewhere, as in a drag', async () => {
+    await hover('plain');
+    await page.mouse.down();
+    await hover('alpha');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    await page.mouse.up();
+    await rest();
+    await hover('alpha');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Alpha');
+  });
+
+  it('closes on a press even where the control keeps the press from Radix, so Escape then reaches the editor', async () => {
+    await hover('grip');
+    await wait(times.delay + 50);
+    expect(await tipText()).toContain('Drag');
+    await page.mouse.down();
+    expect(await tip().count()).toBe(0);
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    // Heard by both of the editor's stand-in listeners.
+    expect(await page.evaluate(() => (globalThis as never as Win).escapes)).toBe(2);
+  });
+
+  it('keeps a control’s own description rather than writing its state over it', async () => {
+    await hover('eye');
+    await wait(times.delay + 50);
+    expect(await page.locator('.tip .tip-state').innerText()).toBe('Hidden on tablet');
+    expect(await page.locator('#eye').getAttribute('aria-description')).toBe('Hidden on tablet. Show it.');
   });
 
   it('keeps a later keyboard-held tooltip after the control was pressed from the keyboard', async () => {
