@@ -116,6 +116,18 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(input[4]).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"revision":0}' });
   });
 
+  it('sends the instructions as developer messages, their own part apart from what they say about the project now (#2072)', async () => {
+    const { fetch, bodies } = scripted([openaiTurn([message('Done.')], { text: 'Done.' }), openaiTurn([message('Done.')], { text: 'Done.' })]);
+    const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
+    const send = (fonts: string) => collect(adapter.streamTurn(request({ system: `You edit websites.\n\nFonts: ${fonts}.`, stableSystem: 'You edit websites.'.length }), new AbortController().signal));
+    await send('Inter');
+    await send('Inter, Work Sans');
+    for (const body of bodies) expect(body).not.toHaveProperty('instructions');
+    const lead = (i: number) => (bodies[i].input as unknown[]).slice(0, 3);
+    expect(lead(0)).toEqual([{ role: 'developer', content: 'You edit websites.' }, { role: 'developer', content: '\n\nFonts: Inter.' }, { role: 'user', content: 'Add a page' }]);
+    expect(lead(1)).toEqual([{ role: 'developer', content: 'You edit websites.' }, { role: 'developer', content: '\n\nFonts: Inter, Work Sans.' }, { role: 'user', content: 'Add a page' }]);
+  });
+
   it('reports the input tokens OpenAI served from its cache (#977)', async () => {
     const { fetch } = scripted([sse([{ event: 'response.completed', data: { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output: [message('Done.')], usage: { input_tokens: 52_000, input_tokens_details: { cached_tokens: 49_152 }, output_tokens: 12, total_tokens: 52_012 } } } }])]);
     expect(doneOf(await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)))?.usage).toEqual({ inputTokens: 52_000, outputTokens: 12, cachedInputTokens: 49_152 });
@@ -417,7 +429,10 @@ describe('Anthropic adapter (Messages API wire format)', () => {
     // A new component and a new font change only what follows each part that stays.
     expect(JSON.stringify((bodies[1].tools as unknown[]).slice(0, 2))).toBe(JSON.stringify((bodies[0].tools as unknown[]).slice(0, 2)));
     expect((bodies[1].system as unknown[])[0]).toEqual((bodies[0].system as unknown[])[0]);
-    expect((bodies[1].system as Array<{ text: string }>)[1].text).toBe('\n\nFonts: Inter, Work Sans.');
+    expect((bodies[0].system as Array<{ text: string }>).map((b) => b.text)).toEqual(['You edit websites.', '\n\nFonts: Inter.']);
+    expect((bodies[1].system as Array<{ text: string }>).map((b) => b.text)).toEqual(['You edit websites.', '\n\nFonts: Inter, Work Sans.']);
+    const enumOf = (body: Record<string, unknown>) => ((body.tools as Array<{ input_schema: { properties: { componentId: { enum: string[] } } } }>)[2].input_schema.properties.componentId.enum);
+    expect([enumOf(bodies[0]), enumOf(bodies[1])]).toEqual([['hero'], ['hero', 'promo']]);
   });
 
   it('sends a tool’s repeated shapes once, under $defs, to both cloud providers (#2072)', async () => {

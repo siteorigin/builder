@@ -25,7 +25,25 @@ describe('a tool schema as the cloud providers are sent it (#2072)', () => {
     expect(expandRepeats(shared)).toEqual(expandRepeats(schema));
   });
 
+  it('shares shapes repeated across allOf and anyOf too, beside a definition already named like its own', () => {
+    const schema = { type: 'object', properties: { a: { allOf: [owner, { type: 'object' }] }, b: { anyOf: [owner, { type: 'null' }] }, c: { $ref: '#/$defs/s0' } }, $defs: { s0: { type: 'string', description: 'Taken' } } };
+    const shared = shareRepeats(schema);
+    expect(JSON.stringify(shared).match(/A page, the shared shell/g)).toHaveLength(1);
+    expect((shared.$defs as Record<string, unknown>).s0).toEqual({ type: 'string', description: 'Taken' });
+    expect(expandRepeats(shared)).toEqual(expandRepeats(schema));
+  });
+
+  it('keeps a boolean definition as it is: false still allows nothing', () => {
+    const schema = { type: 'object', properties: { never: { $ref: '#/$defs/denied' }, list: { type: 'array', items: { oneOf: ['x', 'y', 'z'].map(variant) } } }, $defs: { denied: false } };
+    const shared = shareRepeats(schema);
+    expect(size(shared)).toBeLessThan(size(schema));
+    expect((shared.$defs as Record<string, unknown>).denied).toBe(false);
+    expect((expandRepeats(shared).properties as Record<string, unknown>).never).toBe(false);
+  });
+
   it('sends a schema it cannot follow, or with nothing worth sharing, as it is', () => {
+    const escaped = { type: 'object', properties: { a: { $ref: '#/$defs/a~1b' }, b: owner, c: owner, d: owner }, $defs: { 'a/b': owner } };
+    expect(shareRepeats(escaped)).toBe(escaped);
     const elsewhere = { type: 'object', properties: { a: { $ref: '#/properties/b' }, b: owner, c: owner, d: owner } };
     expect(shareRepeats(elsewhere)).toBe(elsewhere);
     const based = { $id: 'https://example.com/s', type: 'object', properties: { b: owner, c: owner, d: owner } };
@@ -47,7 +65,10 @@ describe('a tool schema as the cloud providers are sent it (#2072)', () => {
 
   it('remembers a schema it has shared, so every turn of a run sends the same bytes without the work', () => {
     const schema = { type: 'object', properties: { operations: { type: 'array', items: { oneOf: ['a', 'b', 'c'].map(variant) } } } };
-    const first = wireSchema(schema);
+    const sent = structuredClone(schema);
+    const first = wireSchema(schema) as Record<string, unknown>;
+    expect(size(first)).toBeLessThan(size(schema));
+    expect(expandRepeats(first)).toEqual(sent);
     expect(wireSchema(structuredClone(schema))).toBe(first);
     expect(wireSchema('not a schema')).toBe('not a schema');
   });

@@ -1128,22 +1128,34 @@ describe('update_site_brand', () => {
       // The page tool, which types each component and collection the site has, and the brand tool, which lists its
       // fonts, come after the tools that stay as they are.
       const names = first.tools.map((t) => t.name);
-      expect(first.stableTools).toBeGreaterThan(5);
-      expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
-      expect(names.slice(0, first.stableTools)).toEqual(expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry']));
-      for (const r of requests.slice(1)) {
-        expect(r.stableTools).toBe(first.stableTools);
-        expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
-        expect(r.system.slice(0, r.stableSystem)).toBe(first.system.slice(0, first.stableSystem));
+      if (caps.contextWindowTokens) {
+        // A small model's tools keep their own order, the page tool first: it reaches for what comes first.
+        for (const r of requests) expect(r.stableTools).toBeUndefined();
+        expect(names[0]).toBe('upsert_page_with_sections');
+      } else {
+        expect(first.stableTools).toBeGreaterThan(5);
+        expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
+        expect(names.slice(0, first.stableTools)).toEqual(expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry']));
+        for (const r of requests.slice(1)) {
+          expect(r.stableTools).toBe(first.stableTools);
+          expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
+        }
       }
+      for (const r of requests.slice(1)) expect(r.system.slice(0, r.stableSystem)).toBe(first.system.slice(0, first.stableSystem));
       // What changed did change, after those parts: the page tool can place the new component, and the instructions
       // name the font the run added.
       const page = (r: (typeof requests)[number]) => JSON.stringify(r.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters);
       const id = Object.values(session.state.components).find((d) => d.name === 'Promo band')!.id;
       expect(page(first)).not.toContain(id);
       expect(page(requests[3])).toContain(id);
+      expect(first.stableSystem).toBeGreaterThan(2000);
+      // The first collection brings its order and term tools, which the instructions name after their own part.
+      expect(first.system).not.toContain('reorder_collection_entries puts entries first');
+      expect(requests[1].system.slice(requests[1].stableSystem)).toContain('reorder_collection_entries puts entries first');
+      expect(requests[1].system.slice(requests[1].stableSystem)).toContain('update_archive_seo sets a collection index');
       // A large model's instructions name the fonts, after their own part; a small model's name none.
-      if (!caps.contextWindowTokens) {
+      if (caps.contextWindowTokens) for (const r of requests) expect(r.system).not.toMatch(/these font families are installed/);
+      else {
         expect(first.system.slice(first.stableSystem)).not.toContain('Work Sans imported into Assets');
         expect(requests[3].system.slice(requests[3].stableSystem)).toMatch(/these font families are installed: [^.]*Work Sans \(Work Sans imported into Assets/);
         expect(first.system.slice(0, first.stableSystem)).not.toMatch(/these font families are installed/);

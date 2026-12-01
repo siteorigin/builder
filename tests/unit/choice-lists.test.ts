@@ -27,6 +27,25 @@ describe('field problems that name the same choices (#2072)', () => {
     expect(text.length).toBeLessThan(JSON.stringify(issues).length * 2);
   });
 
+  it('shares a list of fields or items too, and says the rest of the problem as it was', () => {
+    const fields = 'heading, subheading, body, image, imageAlt, primaryLink, secondaryLink, tone, layout';
+    const issues = [
+      { field: 'sections[0].props.titel', message: `Hero has no field "titel". Fields: ${fields}` },
+      { field: 'sections[1].props.titel', message: `Hero has no field "titel". Fields: ${fields}` }
+    ];
+    const error = fieldError(issues, 'Nothing was applied.').content as { error: { message: string; details: { fields: Array<{ field: string; message: string }> } } };
+    expect(error.error.details.fields).toEqual([issues[0], { field: 'sections[1].props.titel', message: 'Hero has no field "titel". Fields: the choices listed for sections[0].props.titel' }]);
+    expect(error.error.message.endsWith('Nothing was applied.')).toBe(true);
+  });
+
+  it('never shares two lists that only begin alike, whatever full stops their choices have', () => {
+    const issues = [
+      { field: 'a', message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Gold.' },
+      { field: 'b', message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Platinum.' }
+    ];
+    expect(shareChoiceLists(issues)).toEqual(issues);
+  });
+
   it('keeps two different lists, and short ones, as they are', () => {
     const issues = [
       { field: 'a', message: `Tone: must be one of ${tones}.` },

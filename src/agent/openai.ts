@@ -37,7 +37,7 @@ export class OpenAIAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('openai', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
   }
 
   private buildInput(req: CanonicalModelRequest): unknown[] {

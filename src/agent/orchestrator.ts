@@ -1002,9 +1002,10 @@ function systemSplit(state: ProjectState, run: RunTools, constrained = false, br
  */
 function projectNow(state: ProjectState, run: RunTools): string {
   if (run.mode === 'ask' || run.mode === 'source' || run.mode === 'entry') return '';
-  const fonts = run.focused ? '' : `\n\n${fontGuidance(state)}`;
+  const fonts = run.focused ? '' : `\n- ${fontGuidance(state)}`;
   const archives = run.tools.some((t) => t.name === 'update_archive_seo') ? ARCHIVE_SEO_NOTE : '';
-  return fonts + archives + (run.mode === 'layout' ? '' : postsGuidance(state, run));
+  const now = fonts + archives + (run.mode === 'layout' ? '' : postsGuidance(state, run));
+  return now ? `\n\nWhat the project has now (this can change as you work):${now}` : '';
 }
 
 /** The fonts the site can use now: the theme's, those imported into Assets, and the font library's to add. */
@@ -1163,7 +1164,7 @@ Working rules:
 
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
-- Fonts: use a family the Fonts line at the end of these instructions lists (installed, or added from the font library). System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
+- Fonts: use a family that "What the project has now", at the end of these instructions, lists (installed, or added from the font library). System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
 - Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
@@ -2533,6 +2534,11 @@ export class Orchestrator {
     const capabilities = ad.adapter.capabilities();
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
+    /**
+     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
+     * keep their own order, which puts the tools it should reach for first.
+     */
+    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => (run.focused ? { tools: run.tools } : wireOrder(run.tools));
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
@@ -3720,7 +3726,7 @@ export class Orchestrator {
       const caps = ad.adapter.capabilities();
       const windowTokens = caps.contextWindowKnown ? caps.contextWindowTokens : reported?.windowTokens;
       // A refusal of the adapter's own correction says nothing about the request the run sent.
-      const v = contextVerdict({ system, tools, items, current: requestItem, windowTokens, maxOutputTokens: caps.maxOutputTokens, reported, rejected: !!reported && !reported.retried, constrained: constrainedJson });
+      const v = contextVerdict({ system, tools, items, current: requestItem, windowTokens, maxOutputTokens: caps.maxOutputTokens, reported, rejected: !!reported && !reported.retried, constrained: constrainedJson, shared: !!caps.sharedSchemas });
       const n = (t: number) => t.toLocaleString('en-US');
       const size = windowTokens ? `${n(windowTokens)}-token context` : 'context';
       const help = ad.adapter.contextHelp?.(v.recommendedTokens) ?? `Load the model with a context of ${n(v.recommendedTokens)} tokens or more.`;
@@ -3744,7 +3750,7 @@ export class Orchestrator {
      */
     const narrowTools = () => {
       if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), run.tools, [], constrainedJson);
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
       const before = size(runTools());
       onlyFocused = true;
       if (size(runTools()) < before) return true;
@@ -3782,7 +3788,7 @@ export class Orchestrator {
      * conversation when it gave no count. True only when the request did get smaller, so the same request is never sent again.
      */
     const foldForRefusal = (system: string, tools: ToolDefinition[], reported?: ContextOverflow): boolean => {
-      const size = () => estimateRequestTokens(system, tools, items, constrainedJson);
+      const size = () => estimateRequestTokens(system, tools, items, constrainedJson, !!capabilities.sharedSchemas);
       const start = size();
       // The first refusal's earlier conversation, which the small tools get back if they are tried after it.
       if (turns === 1) beforeRefusals ??= { replayFrom, summary };
@@ -3821,7 +3827,9 @@ export class Orchestrator {
           return;
         }
         current = runTools();
-        let tools = current.tools;
+        // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
+        // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
+        let { tools, stableTools } = wireTools(current);
         let { text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
@@ -3889,7 +3897,7 @@ export class Orchestrator {
         // first call, so no call in the history names a tool that is no longer offered.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown && !current.focused && narrowTools()) {
           current = runTools();
-          tools = current.tools;
+          ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
           ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
@@ -3928,7 +3936,7 @@ export class Orchestrator {
             let turnText = '';
             let err: Extract<ModelEvent, { type: 'error' }> | null = null;
             // Reasoning models spend part of the output budget thinking, so the adapter's full budget is used.
-            const request: CanonicalModelRequest = { model: ad.model, system, stableSystem, items, ...wireOrder(tools), maxOutputTokens: budget.maxOutputTokens };
+            const request: CanonicalModelRequest = { model: ad.model, system, stableSystem, items, tools, stableTools, maxOutputTokens: budget.maxOutputTokens };
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, (note) => ad.adapter.streamTurn(request, turn.signal, note)) : ad.adapter.streamTurn(request, turn.signal)) {
               // Anything but an error is the model answering, so it has this turn's request.

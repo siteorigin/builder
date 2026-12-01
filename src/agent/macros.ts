@@ -179,10 +179,11 @@ export interface FieldIssue {
 }
 
 /**
- * A list of choices a field problem names ("must be one of …", "Use one of: …", "Fields: …"), long enough to be worth
- * naming once. A token ID has a dot in it, so the list ends only at a full stop that ends a sentence, a bracket or ";".
+ * A list of choices that ends a field problem ("must be one of …", "Use one of: …", "Fields: …"), long enough to be
+ * worth naming once. It runs to the end of the message, so only two whole lists that are the same are ever shared: a
+ * choice can have a full stop in it, and a token ID always has a dot.
  */
-const CHOICE_LIST = /((?:one of:?|Use one of:|Fields:|Items:) )([^;()]{60,}?)(?=\.(?:\s|$)|\)|;|$)/g;
+const CHOICE_LIST = /((?:one of:?|Use one of:|Fields:|Items:) )([^;]{60,}?)(\.?)$/;
 
 /**
  * The problems with each list of choices written out once (#2072): a later problem with the same list names the field
@@ -191,13 +192,13 @@ const CHOICE_LIST = /((?:one of:?|Use one of:|Fields:|Items:) )([^;()]{60,}?)(?=
 export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
   const first = new Map<string, string>();
   return issues.map((i) => {
-    const message = i.message.replace(CHOICE_LIST, (whole, lead: string, list: string) => {
+    const message = i.message.replace(CHOICE_LIST, (whole, lead: string, list: string, stop: string) => {
       const at = first.get(list);
       if (at === undefined) {
         first.set(list, i.field);
         return whole;
       }
-      return `${lead}the choices listed for ${at}`;
+      return `${lead}the choices listed for ${at}${stop}`;
     });
     return message === i.message ? i : { ...i, message };
   });

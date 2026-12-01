@@ -10,6 +10,8 @@ export interface ModelCapabilities {
   maxOutputTokens: number;
   /** The window was reported by the server or set by the author, rather than assumed from the model's profile. */
   contextWindowKnown?: boolean;
+  /** Tool schemas go out with their repeated shapes written once (wire-schema.ts), so they are measured that way. */
+  sharedSchemas?: boolean;
 }
 
 export interface ToolDefinition {

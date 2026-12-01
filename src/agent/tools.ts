@@ -785,7 +785,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
  * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
  * collection ID, and a run offered none of them cannot make a collection.
  */
-const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'connect_external_source', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
+const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
 
 /**
  * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the

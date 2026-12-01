@@ -47,7 +47,8 @@ function followable(node: unknown): boolean {
   if (Array.isArray(node)) return node.every(followable);
   if (!isRecord(node)) return true;
   if ('$id' in node || 'definitions' in node || '$dynamicRef' in node || '$recursiveRef' in node) return false;
-  if ('$ref' in node && (typeof node.$ref !== 'string' || !node.$ref.startsWith(PREFIX) || node.$ref.slice(PREFIX.length).includes('/'))) return false;
+  // A definition named with an escape (`~1`, `%20`) is left alone: references here are matched by plain name.
+  if ('$ref' in node && (typeof node.$ref !== 'string' || !node.$ref.startsWith(PREFIX) || /[/~%]/.test(node.$ref.slice(PREFIX.length)))) return false;
   return Object.values(node).every(followable);
 }
 
@@ -58,7 +59,8 @@ const MIN_SAVING = 48;
 
 export function shareRepeats(schema: Json): Json {
   if (!followable(schema)) return schema;
-  const defs: Record<string, Json> = isRecord(schema[DEFS]) ? { ...(schema[DEFS] as Record<string, Json>) } : {};
+  // A definition may be a boolean schema (false: nothing is valid there), kept exactly as it is.
+  const defs: Record<string, Json | boolean> = isRecord(schema[DEFS]) ? { ...(schema[DEFS] as Record<string, Json | boolean>) } : {};
   let root: Json = { ...schema };
   delete root[DEFS];
   let next = 0;
@@ -75,7 +77,7 @@ export function shareRepeats(schema: Json): Json {
     };
     // The root itself is never a definition; what repeats in a definition's body counts as in the root.
     children(root).forEach(count);
-    for (const def of Object.values(defs)) children(def).forEach(count);
+    for (const def of Object.values(defs)) if (isRecord(def)) children(def).forEach(count);
     let best: { key: string; saving: number } | null = null;
     for (const [key, uses] of seen) {
       if (uses < 2) continue;
@@ -86,7 +88,7 @@ export function shareRepeats(schema: Json): Json {
     if (!best) break;
     const key = best.key;
     const replace = (node: Json): Json => (JSON.stringify(node) === key ? { $ref: `${PREFIX}${name}` } : mapChildren(node, replace));
-    for (const [k, def] of Object.entries(defs)) defs[k] = mapChildren(def, replace);
+    for (const [k, def] of Object.entries(defs)) if (isRecord(def)) defs[k] = mapChildren(def, replace);
     defs[name] = JSON.parse(key) as Json;
     root = mapChildren(root, replace);
   }
@@ -97,12 +99,14 @@ export function shareRepeats(schema: Json): Json {
 
 /** The schema with every `#/$defs/` reference written out in place again, and no `$defs`: what `shareRepeats` keeps. */
 export function expandRepeats(schema: Json): Json {
-  const defs = isRecord(schema[DEFS]) ? (schema[DEFS] as Record<string, Json>) : {};
+  const defs = isRecord(schema[DEFS]) ? (schema[DEFS] as Record<string, Json | boolean>) : {};
   const expand = (node: Json, path: string[]): Json => {
     const name = refName(node);
     if (name === null) return mapChildren(node, (c) => expand(c, path));
     if (!Object.hasOwn(defs, name) || path.includes(name)) throw new Error(`Cannot expand ${PREFIX}${name}`);
-    return expand(defs[name], [...path, name]);
+    const def = defs[name];
+    // A boolean schema stands as it is; mapChildren only ever passes objects, so the caller's slot takes it.
+    return isRecord(def) ? expand(def, [...path, name]) : (def as unknown as Json);
   };
   const { [DEFS]: _defs, ...rest } = schema;
   return expand(rest, []);

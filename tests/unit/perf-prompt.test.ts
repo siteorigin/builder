@@ -41,6 +41,15 @@ describe('prompt bench: requests as a provider reads them', () => {
     expect([r.systemAt, r.messagesAt]).toEqual([1, 2]);
   });
 
+  it('reads only the developer messages that lead the input as instructions', () => {
+    const r = renderResponses({ model: 'gpt-6.2-sol', instructions: 'Late.', tools: [], input: [{ role: 'developer', content: 'Own.' }, { role: 'developer', content: 'Now.' }, { role: 'user', content: 'Hi' }, { role: 'developer', content: 'A note.' }] });
+    expect(r.blocks).toEqual([JSON.stringify(['input', { role: 'developer', content: 'Own.' }]), JSON.stringify(['input', { role: 'developer', content: 'Now.' }]), JSON.stringify(['input', { role: 'user', content: 'Hi' }]), JSON.stringify(['input', { role: 'developer', content: 'A note.' }]), JSON.stringify(['instructions', 'Late.'])]);
+    expect([r.systemAt, r.messagesAt, r.trailingAt]).toEqual([0, 2, 4]);
+    // What follows the instructions' own part is reused no further once it changes.
+    const next = renderResponses({ model: 'gpt-6.2-sol', instructions: 'Late.', tools: [], input: [{ role: 'developer', content: 'Own.' }, { role: 'developer', content: 'Then.' }, { role: 'user', content: 'Hi' }] });
+    expect(commonPrefix(r, next)).toBe(r.bytes[0]);
+  });
+
   it('reads top-level instructions after the input, as GPT-6.2 takes them, so no common prefix holds them', () => {
     const turn = (input: unknown[]) => renderResponses({ model: 'gpt-6.2-sol', instructions: 'Edit.', tools: [{ type: 'function', name: 'a' }], input });
     const a = turn([{ role: 'user', content: 'Hi' }]);

@@ -31,7 +31,7 @@ export class AnthropicAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('anthropic', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
   }
 
   private buildMessages(req: CanonicalModelRequest) {
