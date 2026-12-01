@@ -14,6 +14,7 @@
  */
 import type { HostingAccount, HostingCapabilities, HostingDomain, HostingErrorCode, HostingLiveDeployment, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
+import type { HostingAuth, HostingRenewal } from './credentials';
 
 /** A file of the built website, as it is uploaded. */
 export interface DeployFile {
@@ -176,6 +177,14 @@ export interface HostingProviderAdapter {
    * upload says what it finds.
    */
   checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
+  /**
+   * Renew a sign-in's access token with its refresh token (#2629): throws HostingRenewalRefused (credentials.ts) when
+   * the host refuses it outright (`invalid_grant`, a 400 or 401), and anything else when it could not be asked or
+   * answered (a 429, a 5xx, the network). The provider's sign-in brings it; a pasted token is never renewed.
+   */
+  renew?(refreshToken: string, signal: AbortSignal): Promise<HostingRenewal>;
+  /** Revoke a sign-in at the host as the author signs out: the connection is already forgotten here, whatever it answers. */
+  revoke?(auth: HostingAuth, signal: AbortSignal): Promise<void>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */

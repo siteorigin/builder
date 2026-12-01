@@ -242,11 +242,27 @@ export interface HostingSite {
   url: string | null;
 }
 
-/** Whether a provider can be used here (the app has its adapter), whether a token is saved for it, and what it can take. */
+/** How a host was connected: an API token the author pasted, or a sign-in through the browser. */
+export type HostingConnectionMethod = 'token' | 'oauth';
+
+/** A connection's ID in the user's credential file, which a project's binding names: random, and nothing else. */
+export const HOSTING_CONNECTION_ID_RE = /^hc_[0-9a-f]{24}$/;
+
+/** Whether a binding's connection is the one a site was listed with (a site listed with none named is taken as its). */
+export const sameConnection = (bound: string, listed: string | undefined): boolean => listed === undefined || bound === listed;
+
+/** The connection a target chosen from a listing publishes with: the listing's, when it named one. */
+export const withConnection = (connectionId: string | undefined): { connectionId?: string } => (connectionId ? { connectionId } : {});
+
+/**
+ * Whether a provider can be used here (the app has its adapter), whether it is connected and how (its latest
+ * connection's way: null when it has none), and what it can take. Never a secret.
+ */
 export interface HostingConnection {
   provider: HostingProviderId;
   available: boolean;
   connected: boolean;
+  method: HostingConnectionMethod | null;
   capabilities: HostingCapabilities;
 }
 
@@ -314,12 +330,16 @@ export interface HostingTarget {
   siteId: string;
   siteName: string;
   mode: HostingPublishMode;
+  /** The connection to publish with, as the sites were listed with it: left out, the provider's latest. */
+  connectionId?: string;
 }
 
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
   id: string;
+  /** The connection it publishes with (HOSTING_CONNECTION_ID_RE): its ID alone, never a secret. */
+  connectionId: string;
   receipt: HostingReceipt | null;
   /**
    * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
@@ -399,10 +419,11 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-/** `user`: who the token belongs to, as the provider names them, where its adapter says. */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
-export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
-export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
+/** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
+export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
+export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
 /**
  * A target serving a deployment this project did not put there, as the author is asked about it (#2656):
  * `live-elsewhere` as it is chosen, `live-changed` as it is published to, changed at the host since the last publish
