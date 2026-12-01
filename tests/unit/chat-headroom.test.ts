@@ -83,7 +83,7 @@ describe('composer headroom for a local model', () => {
     expect(messageRoom(32_768, 'auto')).toBe(16_384);
     expect(messageRoom(32_768, 'constrained-json')).toBe(16_384);
     expect(messageRoom(8192, 'auto')).toBe(8192 - 4096 - 1024);
-    // Native tools: the small set below 64,000 tokens, the full set from there.
+    // Native tools: the small set below FOCUSED_WINDOW_TOKENS, the full set from there.
     expect(messageRoom(12_288, 'native')).toBe(12_288 - 11_264 - 1024);
     expect(messageRoom(65_536, 'native')).toBe(32_768);
     expect(messageRoom(8192, 'native')).toBe(0);

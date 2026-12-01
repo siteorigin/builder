@@ -232,8 +232,11 @@ describe('connecting to a hosting provider', () => {
   it('has Vercel’s own adapter, available to connect to', async () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
+    // The app builds a full site with the host's own adapter (#2524): Vercel takes it and its variables (#2527).
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
+    // No builder for a full site: static only, and no variables.
+    c.hostingServerBuilder = null;
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
-    // A full site and its variables, once the app can build one (#2527).
     c.hostingServerBuilder = fixtureServerBuilder();
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
   });
@@ -494,9 +497,9 @@ describe('publishing straight to a host', () => {
 describe('publishing to Cloudflare Pages through the controller (#2494)', () => {
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
-  /** What the app offers at Cloudflare with no full-site builder yet (#2524): static sites in Pages projects alone. */
+  /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
   const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false } } };
-  /** With one: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
+  /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
   const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
@@ -509,6 +512,8 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
       const c = new Controller(() => null);
       controllers.push(c);
       expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, capabilities: CF_FULL_CAPABILITIES }]) });
+      c.hostingServerBuilder = null;
       expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, capabilities: CF_CAPABILITIES }]) });
       expect(requests).toEqual([]);
     } finally {

@@ -28,7 +28,7 @@
   .ep-editor .code-status { flex-wrap: wrap; gap: 2px 8px; height: auto; padding-block: 3px 4px; }
   .ep-editor .code-status > :first-child, .ep-editor .code-status-hint { flex-basis: 100%; height: 22px; }
   .ep-editor .code-status-hint { order: -1; padding-left: 6px; }
-  .ep-editor .code-status:has(> .code-status-hint) > :first-child { display: none; }
+  .ep-editor .code-status:has(> .code-status-hint) > .code-status-item:first-child { display: none; }
   .ep-tester, .ep-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .ep-method { flex: none; width: auto; }
   .ep-path { flex: 1 1 160px; min-width: 0; font-family: var(--mono); font-size: 12px; }

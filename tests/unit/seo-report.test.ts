@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { executeTool, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type ToolHost } from '@agent/tools';
+import { executeTool, FOCUSED_WINDOW_TOKENS, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type ToolHost } from '@agent/tools';
 import { projectSummary } from '@agent/context';
 import { FINDINGS_PER_PART } from '@agent/seo-report';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -272,7 +272,7 @@ describe('audit_seo', () => {
       expect(names(toolsForRun({ ...base, definition: true })), label).toContain('audit_seo');
       expect(names(toolsForRun({ ...base, codeEnabled: true, ask: true })), label).toContain('audit_seo');
       // A small model's own sets stay small: one element, one design, one new component.
-      if (capabilities.contextWindowTokens < 64000) {
+      if (capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS) {
         expect(names(toolsForRun({ ...base, selection })), label).not.toContain('audit_seo');
         expect(names(toolsForRun({ ...base, definitionTarget: { definitionId: def.id } })), label).not.toContain('audit_seo');
         expect(names(toolsForRun({ ...base, task: 'component' })), label).not.toContain('audit_seo');
