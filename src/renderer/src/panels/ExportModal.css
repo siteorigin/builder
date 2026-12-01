@@ -317,12 +317,34 @@
   .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
   .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
   .publish-target-head > .publish-go { flex: none; }
+  /* A full site's variables on its host (#2526): each with where it is set, and setting it there. */
+  .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-env h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .publish-env-intro, .publish-env-changed { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  .publish-env-problem, .publish-env-failure { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--red); overflow-wrap: anywhere; }
+  .publish-env-problem > svg, .publish-env-failure > svg { flex: none; margin-top: 2px; }
+  .publish-env-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .publish-env-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .publish-env-row:first-child { border-top: 0; padding-top: 0; }
+  .publish-env-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .publish-env-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-env-place { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .publish-env-place.is-host > svg { color: var(--green); }
+  .publish-env-place.is-none { color: var(--red); }
+  .publish-env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-env-form { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
   .publish-hosts { display: flex; flex-direction: column; gap: 8px; }
   .publish-hosts-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .publish-hosts-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
+  /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
+  .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .publish-mode-control > .field { margin: 0; }
+  .publish-mode .field-hint { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; }
+  .publish-mode-reason { color: var(--text-2); }
   /* A host's own controls (#2499): its mark and connection, then its account and sites. The mark is drawn in the
      text's colour, so it follows the appearance. */
   .host-mark { flex: none; display: block; }
@@ -351,11 +373,9 @@
   .host-panel-problem > svg { flex: none; margin-top: 2px; }
   .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
   .host-panel-status:empty { display: none; }
-  .publish-node { align-items: flex-start; }
   /* Netlify's controls (#2500): who is connected, the token, the site chosen and a new one. */
   .publish-netlify { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); }
   .publish-netlify-head { display: flex; align-items: center; gap: 10px; color: var(--text); }
-  .publish-netlify-head > svg { flex: none; }
   .publish-netlify-who { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .publish-netlify-who h4 { margin: 0; font-size: 13px; font-weight: 600; }
   .publish-netlify-who span { font-size: 12px; color: var(--text-2); }
@@ -382,4 +402,11 @@
   .publish-receipt-line { font-size: 12px; color: var(--text-2); }
   .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
   .publish-receipt-copied { font-size: 12px; }
+  /* What the publish says about the website, bulleted as an export's notes are, and a first publish's next steps. */
+  .publish-notes { display: flex; flex-direction: column; gap: 2px; }
+  .publish-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
+  .publish-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+  .publish-next { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--text-2); }
+  .publish-next > strong, .publish-next li strong { color: var(--text); }
+  .publish-next ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 }

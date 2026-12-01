@@ -9,7 +9,7 @@ import { collectionHasBody, collectionKind, entryNoun, hasArchivePages, hasDetai
 import { hasDarkPalette } from '@shared/color-scheme';
 import { articleProblem, richTextToPlain } from '@shared/richtext';
 import { agentDiscovery } from '@shared/llms';
-import { siteNoindex } from '@shared/seo';
+import { SITE_VISIBILITY_LABELS, siteVisibility, visibilityNoindex } from '@shared/site-visibility';
 import { webMcpOn } from '@shared/webmcp';
 import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
@@ -212,13 +212,18 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'sameAs':
       return details('Publisher', 'Profiles', identity.sameAs ?? []);
     case 'noindex':
-      return { path: ['Site visibility', 'Hide from search engines'], value: siteNoindex(site) };
+      return { path: ['Site visibility', 'Hide from search engines'], value: visibilityNoindex(site) };
+    case 'visibility':
+      return { path: ['Site visibility', 'Who can see the site'], value: SITE_VISIBILITY_LABELS[siteVisibility(site)] };
     case 'llmsTxt':
       return { path: ['AI agents', 'Page index for AI tools'], value: agentDiscovery(site).llmsTxt };
     case 'webmcp':
       return { path: ['AI agents', 'Forms and search for browser assistants'], value: webMcpOn(site) };
     case 'crawlerPolicy':
       return { path: ['Crawlers', 'Crawler policy'], value: CRAWLER_PRESET_LABELS[crawlerRules(site).preset] };
+    case 'notFound':
+      // Its wording, links and search box are each their own setting, so none stands for the page.
+      return { path: ['Not-found page'], value: null };
     case 'redirects':
       // The list holds the redirects the site keeps for addresses its pages had too, so no count is given here.
       return { path: ['Redirects'], value: null };
@@ -251,7 +256,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   structuredData: ['Structured data', 'Page type'],
   translationReview: ['Translation review', 'Mark up to date']
 };
-export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification', 'noindex'];
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification', 'noindex', 'visibility'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
 export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 

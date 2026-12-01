@@ -12,7 +12,7 @@ import { appMenuTemplate } from '../../src/main/app-menu';
 
 const read = (p: string) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), 'utf8') : null);
 /** Scripts that are helpers, or capture screens only, rather than prove behaviour. */
-const NOT_PROOFS = new Set(['harness.mjs', 'design-capture.mjs']);
+const NOT_PROOFS = new Set(['harness.mjs', 'design-capture.mjs', 'live-hosts.mjs']);
 const e2e = readdirSync(join(ROOT, 'tests/e2e'))
   .filter((f) => f.endsWith('.mjs') && !NOT_PROOFS.has(f))
   .map((f) => `tests/e2e/${f}`);

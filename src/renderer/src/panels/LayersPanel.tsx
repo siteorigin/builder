@@ -13,7 +13,7 @@ import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot
 import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
+import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { withSeparator, wrapItems } from './WrapItems';
@@ -510,8 +510,11 @@ export function LayersPanel() {
     const count = groupCount(g);
     const anchorOf = anchorFor(el);
     const primary = plan.selection?.nodeId ?? g.ids[0];
-    const destinations = moveDestinations(st, tree, g.owner, g.ids);
-    const pages = g.owner.kind === 'page' && g.parentId === null ? otherPages(st, g.owner.id) : [];
+    // A locked layer among them (#2404), one inside a locked layer or one holding one: they are not moved or deleted
+    // together, as that one alone is not.
+    const fixed = heldByLock(st, null, g);
+    const destinations = fixed ? [] : moveDestinations(st, tree, g.owner, g.ids);
+    const pages = !fixed && g.owner.kind === 'page' && g.parentId === null ? otherPages(st, g.owner.id) : [];
     const moveTo = (anchor: { x: number; y: number }) =>
       destinationMenu(
         anchor,
@@ -529,7 +532,7 @@ export function LayersPanel() {
       );
     // Every place in their own list they can be put together, as a drag there would: before each other layer, or at
     // the end. The keyboard's way to gather layers picked apart (A and C before D), which Move up and down cannot.
-    const places = [...g.list.filter((id) => !g.ids.includes(id)), null]
+    const places = (fixed ? [] : [...g.list.filter((id) => !g.ids.includes(id)), null])
       .map((before) => ({ before, ops: placeOps(tree, g.owner, g.ids, { parentId: g.parentId, slot: g.slot, before }) }))
       .filter((p): p is { before: string | null; ops: EditOperation[] } => !!p.ops);
     const where = listName(st, layerRef(g.owner, g.ids[0])) ?? 'this list';
@@ -569,9 +572,13 @@ export function LayersPanel() {
       // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
       ...(g.owner.kind === 'template' || g.owner.kind === 'archive'
         ? []
-        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, { separator: true }]),
-      { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: g.indexes[0] === 0, onSelect: () => reported(moveLayers(-1, plan), `Moved ${count} up`) },
-      { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: g.indexes[g.indexes.length - 1] >= g.list.length - 1, onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`) },
+        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, ...(fixed ? [] : [{ separator: true }])]),
+      ...(fixed
+        ? []
+        : [
+            { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: g.indexes[0] === 0, onSelect: () => reported(moveLayers(-1, plan), `Moved ${count} up`) },
+            { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: g.indexes[g.indexes.length - 1] >= g.list.length - 1, onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`) }
+          ]),
       ...(places.length ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }] : []),
       ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
       ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, count, openerOf(el, primary)), 0) }] : []),
@@ -581,19 +588,23 @@ export function LayersPanel() {
       { separator: true },
       ...copyPasteItems({ copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null, paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true)) }),
       { label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => reported(duplicateLayers(plan, true), `Duplicated ${count}`) },
-      { separator: true },
-      { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => {
-        const first = rowFor(g.ids[0]);
-        const at = first ? treeRows(first).indexOf(first) : -1;
-        recoverAt.current = at >= 0 ? at : null;
-        reported(
-          deleteLayers(plan).then(() => {
-            focusTree(at);
-            setTimeout(() => (recoverAt.current = null), 400);
-          }),
-          `Deleted ${count}`
-        );
-      } }
+      ...(fixed
+        ? []
+        : [
+            { separator: true },
+            { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => {
+              const first = rowFor(g.ids[0]);
+              const at = first ? treeRows(first).indexOf(first) : -1;
+              recoverAt.current = at >= 0 ? at : null;
+              reported(
+                deleteLayers(plan).then(() => {
+                  focusTree(at);
+                  setTimeout(() => (recoverAt.current = null), 400);
+                }),
+                `Deleted ${count}`
+              );
+            } }
+          ])
     ];
     const label = `Actions for ${count}`;
     if (el instanceof HTMLElement && el.getAttribute('role') === 'treeitem') {
@@ -866,7 +877,7 @@ export function LayersPanel() {
             {groupCount(picked)}
             <span className="layers-picked-word"> selected</span>
           </span>
-          <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
+          <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
             Actions
             <ChevronDown aria-hidden="true" />
           </button>

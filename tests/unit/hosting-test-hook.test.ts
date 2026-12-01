@@ -8,7 +8,7 @@ import { HostingError, type HostingProviderAdapter, type HostingProviders } from
 
 const adapter = (id: HostingProviderAdapter['id']): HostingProviderAdapter => ({
   id,
-  capabilities: { targets: { site: { modes: ['static'], env: false } } },
+  capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
   verifyToken: async () => ({ accounts: [] }),
   listSites: async () => ({ accounts: [], sites: [] }),
   createSite: async () => ({ id: 's', name: 's', accountId: 'a', kind: 'site', url: null }),
@@ -54,7 +54,7 @@ describe('the hosting test hook', () => {
 
   it('keeps a class adapter whole, its methods on the prototype', async () => {
     class Fake {
-      capabilities = { targets: { site: { modes: ['static' as const], env: false } } };
+      capabilities = { targets: { site: { modes: ['static' as const], env: false, domains: false } } };
       async verifyToken() { return { accounts: [{ id: 'a', name: 'A' }] }; }
       async listSites() { return { accounts: [], sites: [] }; }
       async createSite() { return { id: 's', name: 's', accountId: 'a', kind: 'site' as const, url: null }; }
@@ -71,5 +71,25 @@ describe('the hosting test hook', () => {
     const { id: _, ...fake } = adapter('vercel');
     expect(() => hook.use('github', fake)).toThrow('not a hosting provider');
     expect(() => hook.use('vercel', { ...fake, deployFiles: undefined } as never)).toThrow('deployFiles');
+  });
+
+  it('answers a full site’s check at the host with the test’s own fetch, and asks the network again once done (#2525)', async () => {
+    const smoke: { fetch?: typeof fetch } = {};
+    const hook = installHostingTestHook({}, {}, smoke);
+    // Installing it changes nothing on its own.
+    expect(smoke).toEqual({});
+    const answer: typeof fetch = async () => new Response('ok');
+    hook.smokeFetch(answer);
+    expect(smoke.fetch).toBe(answer);
+    hook.smokeFetch(null);
+    expect(Object.hasOwn(smoke, 'fetch')).toBe(false);
+    // One the controller had of its own comes back.
+    const own: typeof fetch = async () => new Response('own');
+    const kept = { fetch: own };
+    const again = installHostingTestHook({}, {}, kept);
+    again.smokeFetch(answer);
+    again.smokeFetch(null);
+    expect(kept.fetch).toBe(own);
+    expect(() => again.smokeFetch('nope' as never)).toThrow('a function, or null');
   });
 });

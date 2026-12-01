@@ -6,10 +6,10 @@ import { richTextToPlain, type RichText } from './richtext';
  * first. Each step is ticked by what the project actually has, measured against the site as the starter made it,
  * never by the author ticking it: a list that can be ticked without doing the thing says nothing.
  */
-export type FirstStepId = 'style' | 'heading' | 'page' | 'preview' | 'export';
+export type FirstStepId = 'style' | 'heading' | 'page' | 'preview' | 'publish';
 
 /** The order the list shows them in: a quick win on the page first, then the site, then seeing and shipping it. */
-export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'preview', 'export'];
+export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'preview', 'publish'];
 
 /** The site as its starter made it: what each step is measured against. */
 export interface FirstStepsStart {
@@ -30,8 +30,8 @@ export interface FirstStepsRecord {
   start: FirstStepsStart;
   /** The author has seen the site in Preview, ready. */
   previewed?: boolean;
-  /** A website export (not the editable project) finished. */
-  exported?: boolean;
+  /** The site was put online: a publish to a host or a Git repository, or a website export (not the editable project). */
+  online?: boolean;
   /** Folded to its heading; the list comes back with its toggle. */
   folded?: boolean;
   /** Hidden for good: the list never shows in this project again. */
@@ -116,7 +116,7 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord): R
     style: state.site.name !== start.name || state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     preview: !!record.previewed,
-    export: !!record.exported
+    publish: !!record.online
   };
 }
 
@@ -136,7 +136,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
   return {
     start: { name: s.name, themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
     previewed: v.previewed === true,
-    exported: v.exported === true,
+    online: v.online === true,
     folded: v.folded === true,
     hidden: v.hidden === true
   };

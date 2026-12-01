@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -486,6 +486,11 @@ export interface ProjectSnapshot {
    * where that export went. Absent before the website's first export; null while nothing has changed since.
    */
   unexported?: UnexportedChanges | null;
+  /**
+   * Whether the live site is up to date with the project, and when and where it was last published (#2649): of the host
+   * and the Git repository the project is bound to. Null with neither; absent while not yet read, or open read-only.
+   */
+  publishStatus?: PublishStatus | null;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -748,7 +753,8 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' }
+  // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
    * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
@@ -900,6 +906,23 @@ export interface RecentExport {
 
 /** A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or collection's own settings. */
 export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string };
+
+/** The project's bound publishing target and how the project stands against its last publish there (#2649). */
+export interface PublishStatus {
+  /** Up to date, changes since the last publish (or one that may not have arrived), or nothing published to it yet. */
+  state: 'live' | 'changes' | 'never';
+  by: 'host' | 'git';
+  /** The host as the editor names it, or `Git`. */
+  host: string;
+  /** Where, in short: the site's address, or the repository's. */
+  site: string;
+  /** The whole address; before a host's first publish, the name of its site. */
+  address: string;
+  /** The Git branch it goes to. */
+  branch?: string;
+  /** When it was last published there (ISO 8601): absent before the first. */
+  publishedAt?: string;
+}
 
 /**
  * What changed in the website since it was last exported from this computer (#2137): the published pages and entries,
@@ -2426,6 +2449,13 @@ export interface BuilderApi {
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    /**
+     * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
+     * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).
+     */
+    publishingFormer(): Promise<FormerPublishingResult>;
+    /** Keep publishing to the former targets the author was shown, for the project in this folder (#2654). */
+    publishingAdopt(request: AdoptPublishingRequest): Promise<AdoptPublishingResult>;
     /**
      * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
      * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,

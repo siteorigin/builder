@@ -39,6 +39,22 @@ cpSync(join(FIXTURES, 'markdown'), md, { recursive: true });
 await picture(join(md, 'images/oven.png'), 900, 600, 'png');
 await picture(join(md, 'winter-hours/snow.jpg'), 700, 500, 'jpg');
 
+step('Pages’ options menu reviews the same export, and Cancel brings nothing');
+// A new project opens on Pages, where choosing its rail button again would hide the sidebar.
+const pagesTab = win.locator('.rail [aria-label="Pages"]');
+if ((await pagesTab.getAttribute('aria-pressed')) !== 'true') await pagesTab.click();
+const untouched = (await snapshot()).revision;
+await answerChoosers(app, [{ dialog: 'open', paths: [join(wp, 'export.xml')] }]);
+const pageOptions = win.getByRole('button', { name: 'Pages options' });
+await pageOptions.click();
+await win.getByRole('menuitem', { name: /Import from WordPress/ }).click();
+await win.locator('.modal').getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
+await win.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+await win.locator('.modal').waitFor({ state: 'detached' });
+await eventually(async () => assert.ok(await pageOptions.evaluate((el) => el === document.activeElement), 'focus returns to the options button'));
+assert.equal((await snapshot()).revision, untouched, 'a cancelled review changes nothing');
+assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was made');
+
 await win.locator('.rail [aria-label="Content"]').click();
 const panel = win.locator('.posts-panel');
 const modal = win.locator('.modal');

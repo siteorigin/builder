@@ -18,7 +18,8 @@
  * short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, HostingUnreachable, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { redactSecrets } from '../sources/redact';
@@ -53,6 +54,8 @@ export interface NetlifyAdapterOptions {
   concurrency?: number;
   /** Netlify's function runtime, put in each function's bundle: the one the app ships, unless a test gives another. */
   bootstrap?: () => Promise<NetlifyBootstrap>;
+  /** Whether a custom domain answers over HTTPS (production-address.ts). */
+  probe?: HttpsProbe;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -95,7 +98,11 @@ class NetlifyHttpError extends Error {
 
 /** Netlify could not be reached, or did not answer in time: what it did with the request is not known. */
 class NetlifyTransportError extends Error {
-  constructor(readonly timedOut: boolean) {
+  /** `answered`: Netlify answered, but the answer was cut off on the way, so it was reached. */
+  constructor(
+    readonly timedOut: boolean,
+    readonly answered = false
+  ) {
     super(timedOut ? 'Netlify did not answer in time' : 'Netlify could not be reached');
   }
 }
@@ -167,6 +174,7 @@ const MESSAGES = {
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
+  noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.'
 };
 
@@ -229,6 +237,14 @@ const deployOf = (v: unknown): Deploy | null => {
   };
 };
 
+/** Whether Netlify's certificate for a site names `host`, itself or by a wildcard, and has not expired. */
+function certificateCovers(v: unknown, host: string): boolean {
+  if (!isRecord(v) || !Array.isArray(v.domains)) return false;
+  if (typeof v.expires_at === 'string' && Date.parse(v.expires_at) <= Date.now()) return false;
+  const parent = host.slice(host.indexOf('.') + 1);
+  return v.domains.some((d) => typeof d === 'string' && (d.toLowerCase() === host || d.toLowerCase() === `*.${parent}`));
+}
+
 /** States in which Netlify has said which contents it needs. */
 const DIFFED = new Set(['prepared', 'uploading']);
 /** States past uploading: Netlify needs nothing more. */
@@ -254,6 +270,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const cleanupMs = options.cleanupMs ?? 5_000;
   const retryWaitMs = options.retryWaitMs ?? 30_000;
   const concurrency = Math.max(1, options.concurrency ?? 4);
+  const probe = options.probe ?? httpsProbe();
   const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
 
   /**
@@ -311,7 +328,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           // Any other answer cut off is no answer: tried again as one that never came.
           const by = stopped();
           if (by) throw by;
-          if (attempt >= opts.attempts || method !== 'GET') throw new NetlifyTransportError(timeout.aborted);
+          if (attempt >= opts.attempts || method !== 'GET') throw new NetlifyTransportError(timeout.aborted, true);
           continue;
         }
       }
@@ -374,7 +391,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   return {
     id: 'netlify',
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
 
     async verifyToken(token, signal) {
       try {
@@ -412,6 +429,35 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
     },
 
+    async readProductionUrl(token, target, signal) {
+      let fallback: string | null = null;
+      try {
+        const path = `/sites/${encodeURIComponent(target.siteId)}`;
+        const site = await api(token, path, signal);
+        if (!isRecord(site) || !str(site.name)) throw new HostingError('failed', MESSAGES.noAddress);
+        // The site's own address as Netlify names it (a team may have its own form of it), else the one its name makes.
+        const given = hostName(site.default_domain);
+        const named = given?.endsWith('.netlify.app') ? given : NETLIFY_SITE_NAME_RE.test(site.name as string) ? `${site.name as string}.netlify.app` : null;
+        fallback = named && `https://${named}/`;
+        // The primary domain alone: an alias may only redirect elsewhere, which Netlify does not say.
+        const own = hostName(site.custom_domain);
+        if (!own || own.endsWith('.netlify.app')) return fallback;
+        // `ssl_url` names the domain from the moment it is added: only a certificate naming it says it serves HTTPS,
+        // and Netlify issues one only once the domain's DNS leads to it.
+        let certificate: unknown;
+        try {
+          certificate = await api(token, `${path}/ssl`, signal);
+        } catch (e) {
+          if (e instanceof NetlifyHttpError && e.status === 404) return fallback;
+          throw e;
+        }
+        // The certificate stays when the domain's DNS is taken away, so the name is asked too.
+        return certificateCovers(certificate, own) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
+      } catch (e) {
+        throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e), fallback);
+      }
+    },
+
     async createSite(token, opts, signal) {
       // Lower-cased only once it is plain letters, so no other character lower-cases into one.
       const given = typeof opts.name === 'string' ? opts.name.trim() : '';
@@ -442,6 +488,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       } catch (e) {
         throw failure(e, 'This Netlify token cannot reach that team. Choose another team, or connect with a token that can.');
       }
+    },
+
+    async checkTarget(token, target, signal) {
+      let site: unknown;
+      try {
+        site = await call(token, `/sites/${encodeURIComponent(target.siteId)}`, { signal, timeoutMs: requestMs, attempts: 1 });
+      } catch (e) {
+        if (e instanceof NetlifyTransportError && !e.timedOut && !e.answered) throw new HostingUnreachable(MESSAGES.unreachable);
+        throw failure(e);
+      }
+      // Another site than the one asked for is not the target. Its team is not compared: a deployment goes to the site
+      // whatever team it is in, and the sites list joins some to their team by its slug alone.
+      if (isRecord(site) && str(site.id) && site.id !== target.siteId) throw new HostingError('not-found', MESSAGES.siteGone);
     },
 
     deployFiles(token, request) {

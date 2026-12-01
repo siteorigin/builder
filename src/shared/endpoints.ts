@@ -171,7 +171,7 @@ export function endpointStarter(route: string, language: EndpointLanguage): stri
   const handler = ts ? `: RequestHandler` : '';
   return `import { json } from '@sveltejs/kit';
 ${ts ? `import type { RequestHandler } from './$types';\n` : ''}
-// ${route}: an API endpoint of the site's own. It runs on the server, so it needs the Node.js server deployment
+// ${route}: an API endpoint of the site's own. It runs on the server, so it needs the Full site deployment
 // (Site settings, Deployment), unless it answers the same every time and says so with \`export const prerender = true\`.
 // Environment variables it reads come from $app/env/private: see https://svelte.dev/docs/kit/routing#server
 

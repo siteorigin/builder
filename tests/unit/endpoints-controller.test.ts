@@ -101,7 +101,7 @@ describe('the Endpoints panel', () => {
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
   });
 
-  it('names the endpoints a static website would stop at, with Developer mode off too, and none for a Node.js server (#2141)', async () => {
+  it('names the endpoints a static website would stop at, with Developer mode off too, and for a full site as well (#2141, #2525)', async () => {
     await updateSettings({ developerMode: false });
     const { c, dir, opening } = await opened();
     mkdirSync(join(dir, 'src/routes/api/search'), { recursive: true });
@@ -109,7 +109,8 @@ describe('the Endpoints panel', () => {
     expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
     expect(await c.staticExportEndpoints('another opening')).toEqual({ ok: false, message: 'No project is open.' });
     expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
-    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: [], complete: true });
+    // Set to run as a server, it still names them: the Publish dialog says why Static site is unavailable.
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
   });
 
   it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {

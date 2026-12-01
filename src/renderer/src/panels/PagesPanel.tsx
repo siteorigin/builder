@@ -1,5 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
@@ -7,12 +8,14 @@ import { defaultArchiveDescription } from '@shared/archives';
 import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
+import { CollectionIndexLayout, confirmReadyMade } from './CollectionIndexLayout';
+import { resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
-import { aiActivity, api, applyOps, commitDraft, commitOps, confirmDialog, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
+import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu } from '../components/ui';
+import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
@@ -182,6 +185,8 @@ export function PagesPanel() {
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
   const [importing, setImporting] = useState(false);
   const importHeld = useRef(false);
+  const optionsShown = useRef<MenuItem[]>([]);
+  const optionsButton = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -811,6 +816,15 @@ export function PagesPanel() {
   const language = st.site.language;
   // The files a site is imported from are the project's own computer's (#1964).
   const canImport = !snap.readOnly && !guest;
+  /**
+   * A menu opened again during the read holds focus until it is gone, so it goes before the review takes focus, and
+   * the review then gives focus back to the options button.
+   */
+  const closeMenuForReview = () => {
+    const inMenu = !!document.activeElement?.closest('[role="menu"]');
+    flushSync(() => menu.close());
+    if (inMenu) optionsButton.current?.focus();
+  };
   /** Review importing a WordPress export, as Content's import does, once the post being written is saved (#2155). */
   const importPages = async () => {
     const opening = snap.workspaceKey;
@@ -819,11 +833,30 @@ export function PagesPanel() {
     setImporting(true);
     try {
       if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
-      await reviewPostImport('wordpress', null, opening);
+      await reviewPostImport('wordpress', null, opening, closeMenuForReview);
     } finally {
       importHeld.current = false;
       setImporting(false);
     }
+  };
+  /** The header's options: actions on the pages as a whole. With none to offer, the head has no options button. */
+  const pageOptions: MenuItem[] = canImport
+    ? [
+        {
+          id: 'import-wordpress',
+          label: importing ? 'Reading the export…' : 'Import from WordPress…',
+          icon: <FileDown />,
+          description: 'Its pages come in as pages of the site, and any posts into Posts',
+          disabled: importing,
+          onSelect: () => void importPages()
+        }
+      ]
+    : [];
+  // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
+  optionsShown.current = pageOptions;
+  const openOptions = (el: HTMLElement) => {
+    setMenuFor(null);
+    menu.openAt(el, () => optionsShown.current, 'Pages options');
   };
   return (
     <div className="pages-panel">
@@ -845,6 +878,11 @@ export function PagesPanel() {
         >
           <Plus aria-hidden="true" /> Add page
         </button>
+        {pageOptions.length > 0 && (
+          <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
+            <MoreHorizontal />
+          </button>
+        )}
       </div>
       {showFind && (
         <div className={`search pages-find${query ? ' has-query' : ''}`}>
@@ -1281,13 +1319,6 @@ export function PagesPanel() {
             </div>
           </div>
         )}
-        {canImport && !finding && (
-          <div className="pages-import">
-            <button className="btn btn-sm btn-ghost" data-testid="pages-import" onClick={() => void importPages()} disabled={importing} title="Its pages come in as pages of the site, and any posts into Posts">
-              <FileDown aria-hidden="true" /> {importing ? 'Reading the export…' : 'Import from WordPress…'}
-            </button>
-          </div>
-        )}
         <CollectionLayouts state={st} />
       </div>
       {menu.node}
@@ -1320,10 +1351,10 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
 }
 
 /**
- * How a collection's index and category archives list its published entries: whether the index shows the ready-made
- * cards or a design of its own (with a way to see it in the preview, as visitors get it, and to design it), how many
- * to a page, whether each category has an archive of its own, and what the index tells search engines and link
- * previews (`fallback` while the collection says nothing of its own). Going back to the ready-made cards asks first.
+ * How a collection's index and category archives list its published entries: which ready-made layout they take, or the
+ * index's own design (with a way to see it in the preview, as visitors get it, and to design it), how many to a page,
+ * whether each category has an archive of its own, and what the index tells search engines and link previews
+ * (`fallback` while the collection says nothing of its own). Giving up a design of its own asks first.
  */
 function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string; settings: CollectionDoc }) {
   const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings } = props;
@@ -1331,24 +1362,12 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
   // The text the field shows, so the fallback is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
-  const update = (patch: { pageSize?: number; termArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
+  const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   const backToReadyMade = async () => {
-    const ok = await confirmDialog({
-      title: 'Use the ready-made cards?',
-      body: `The ${name} index goes back to listing its entries as the ready-made cards.`,
-      confirmLabel: 'Use ready-made cards',
-      cancelLabel: 'Keep design',
-      tone: 'caution',
-      icon: 'revert',
-      subject: `${name} index`,
-      details: [
-        { kind: 'lose', text: 'The index’s own design is removed.' },
-        { kind: 'keep', text: 'Its entries, and the layout of each entry’s page, stay as they are.' },
-        { kind: 'undo', text: 'Undo brings the design back.' }
-      ]
-    });
-    if (!ok) return;
-    if (await update({ archiveTemplate: null }, `Show the ready-made cards on the ${name} index`)) requestAnimationFrame(() => designRef.current?.focus());
+    const confirmed = await confirmReadyMade(collectionId, name, resolveArchivePreset(settings).chosen);
+    if (confirmed === null) return;
+    // Held to the revision the author confirmed, so a design changed since is never the one removed.
+    if (await commitOps([{ type: 'collection.update', collectionId, archiveTemplate: null }], `Show a ready-made layout on the ${name} index`, undefined, confirmed)) requestAnimationFrame(() => designRef.current?.focus());
   };
   return (
     <div className="pages-collection-index" id={id} role="group" aria-label={`${name} index`}>
@@ -1359,7 +1378,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           </>
         ) : (
           <>
-            Shows <strong>the ready-made cards</strong>. Design index starts a design of its own from them.
+            Shows <strong>a ready-made layout</strong>. Design index starts a design of its own.
           </>
         )}
       </p>
@@ -1372,6 +1391,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           {designed ? 'Edit design' : 'Design index'}
         </button>
       </div>
+      <CollectionIndexLayout collectionId={collectionId} name={name} settings={settings} />
       <div className="pages-collection-size">
         <Field label="Entries per page">
           {/* A choice made at once, so no typed value is ever held while the project changes under it. */}
@@ -1422,8 +1442,8 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
       </Field>
       {designed && (
         <div className="pages-collection-reset">
-          <button className="btn btn-sm" onClick={() => void backToReadyMade()} aria-label={`Use ready-made cards on ${name} index`}>
-            Use ready-made cards…
+          <button className="btn btn-sm" onClick={() => void backToReadyMade()} aria-label={`Use ready-made layout on ${name} index`}>
+            Use ready-made layout…
           </button>
         </div>
       )}

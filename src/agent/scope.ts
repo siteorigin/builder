@@ -6,7 +6,7 @@
  * limited to that page's sections and its own settings. A request sent while a post is open in the Posts workspace is
  * limited to that post.
  */
-import type { ChatContext } from '@shared/api';
+import type { ChatContext, ChatMention } from '@shared/api';
 import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
@@ -1064,6 +1064,50 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
 // Says what yes allows, as the note above the choices does: the whole site.
 export const WIDEN_YES = 'Yes, allow changes across the whole site';
 export const WIDEN_NO = 'No, only change the selection';
+
+/** A page the scope question offers alone (#2611): by ID, with the choice that allows it and how a run's limit names it. */
+export interface SinglePageChoice {
+  pageId: string;
+  label: string;
+  choice: string;
+}
+
+const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The one page, other than the page a run is limited to, that its request names (#2611): by an `@` mention, by its
+ * title as whole words, or by its whole address. The scope question then also offers that page alone. Null unless the
+ * run is limited to a page and the request names exactly one live page and it is another: a request naming several
+ * pages (the open one among them), two pages that share a title, or a page no longer in the site, gets no such choice.
+ */
+export function singlePageChoice(state: ProjectState, authority: Authority, request: string, mentions?: ChatMention[] | null): SinglePageChoice | null {
+  if (authority.kind !== 'page') return null;
+  const ids = new Set<string>();
+  for (const m of mentions ?? []) {
+    // A mention of a page that has gone names nothing the run could be limited to; it still names a page, so it counts.
+    // A section is on its page, so naming it names that page too.
+    if ((m?.kind === 'page' || m?.kind === 'section') && typeof m.pageId === 'string') ids.add(m.pageId);
+  }
+  // A mention is written into the message as @[Name](kind:ids): its words name only what the mention does. A title
+  // inside an address (/team/about/) is that address, not the page.
+  const text = request.replace(/@\[[^\]]*\]\([^)]*\)/g, ' ');
+  for (const id of state.site.pageOrder) {
+    const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+    if (!page) continue;
+    const title = typeof page.title === 'string' ? page.title.trim() : '';
+    const byTitle = title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}/])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}/])`, 'iu').test(text);
+    const route = typeof page.route === 'string' ? page.route : '';
+    const bare = route.replace(/\/+$/, '');
+    // The whole address, never the start of a longer one (/about-us/, /about.pdf, /team/about/).
+    const byRoute = bare.length > 1 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_/.-])${escapeRegExp(bare)}/?(?![\\p{L}\\p{N}\\p{M}_/-]|\\.[\\p{L}\\p{N}])`, 'iu').test(text);
+    if (byTitle || byRoute) ids.add(id);
+  }
+  if (ids.size !== 1) return null;
+  const [pageId] = ids;
+  if (pageId === authority.pageId || !Object.hasOwn(state.pages, pageId)) return null;
+  const title = (typeof state.pages[pageId].title === 'string' && state.pages[pageId].title.trim()) || state.pages[pageId].route;
+  return { pageId, label: pageLabel(title), choice: `Just ${title}` };
+}
 
 /** The two answers to a request for more than the authority allows: the first allows it. */
 export function widenChoices(authority: Authority): [string, string] {

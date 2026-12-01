@@ -13,6 +13,7 @@ import { describeOps } from '@agent/report';
 import { followStoredLinks, withStoredFields } from '@agent/macros';
 import { ProjectSession } from '../../src/main/project/session';
 import { withManagedContact } from './fixtures/contact-links-designs';
+import { cpuTime } from './cpu-time';
 
 /** The business starter as it ships, its Contact details and footer the release's code components. */
 const release = () => createStarterState('business', 'Kloof', false);
@@ -437,7 +438,7 @@ describe('contact links in the shipped theme', () => {
     expect((footer(s).props.contact as ListItem[]).find((i) => i.id === mail.id)!.link).toEqual(email('bookings@kloof.example'));
   });
 
-  it('reads the pairs of a project’s own code from the field each link’s text marker names', () => {
+  it('reads the pairs of a project’s own code from the field each link’s text marker names', async () => {
     const list = (fields: string[]): PropSchema =>
       ({
         type: 'list',
@@ -473,8 +474,9 @@ describe('contact links in the shipped theme', () => {
     // One destination shown by two texts belongs to neither.
     expect(itemLinkPairs(code([`{#each ways as way}<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.link}>{way.text}</SoLink><SoLink data-so-text={so_text?.('ways.note', way.id)} link={way.link}>{way.note}</SoLink>{/each}`]), 'ways')).toEqual([]);
     // Markup made to be slow reads in one pass.
-    const started = performance.now();
-    for (const lines of [[`<p title="${'<SoLink '.repeat(7000)}"></p>`], [`${"<SoLink a={'".repeat(5000)}`], [`${'<SoLink a="b">'.repeat(4000)}</SoLink>`], [`<SoLink link={${'{'.repeat(50000)}`]]) itemLinkPairs(code(lines), 'ways');
-    expect(performance.now() - started).toBeLessThan(300);
+    const spent = await cpuTime(() => {
+      for (const lines of [[`<p title="${'<SoLink '.repeat(7000)}"></p>`], [`${"<SoLink a={'".repeat(5000)}`], [`${'<SoLink a="b">'.repeat(4000)}</SoLink>`], [`<SoLink link={${'{'.repeat(50000)}`]]) itemLinkPairs(code(lines), 'ways');
+    });
+    expect(spent).toBeLessThan(300);
   });
 });

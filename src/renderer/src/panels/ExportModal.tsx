@@ -6,7 +6,8 @@ import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPla
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
-import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
+import { api, applyOps, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
+import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
@@ -17,7 +18,8 @@ import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
-import { destinationForDiagnostic, destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
+import { holdingMode, holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
@@ -29,12 +31,16 @@ import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
-import { PublishPanel, hostingStageText, useHostingPublish } from './PublishPanel';
+import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
+import { useHostingEnv } from './PublishEnv';
+import type { HostingPublishMode } from '@shared/hosting';
+import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
 
 type ExportKind = 'static' | 'source';
 
 const NO_EXPORTS: RecentExport[] = [];
+const NO_ROUTES: string[] = [];
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -236,6 +242,8 @@ function PageLists({ published, drafts }: { published: PageDoc[]; drafts: PageDo
 
 /** Where the site's publisher's contact details are set: Site settings, under Published by. */
 const IDENTITY = { kind: 'site', field: 'identity' } as const;
+/** Where the status line of a site that isn't Public leads (#2616): Who can see the site, in Site visibility. */
+const SITE_VISIBILITY = { kind: 'site', field: 'visibility' } as const;
 const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', telephone: 'Telephone', address: 'Address' };
 
 /**
@@ -492,40 +500,6 @@ function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: bool
   );
 }
 
-/** What an export note says once what it describes was put right after the export: the files need exporting again. */
-function fixedSince(note: ExportNote, state: 'fixed' | 'gone'): string {
-  if (note.destination?.kind === 'site' && note.destination.field === 'search') return state === 'gone' ? 'Site search is no longer on the website. Export again to update the files.' : 'Site search set up since this export. Export again so visitors can search.';
-  if (note.destination?.kind === 'site') return 'Public URL set since this export. Export again to publish with the new address.';
-  return state === 'gone' ? 'This form is no longer on the website. Export again to update the files.' : 'Connected since this export. Export again so visitors can send it.';
-}
-
-/**
- * One note about an export. A note about something the author can fix leads to it while it still holds, and once it is
- * fixed says that the files need exporting again: the export itself never changes.
- */
-function NoteLine({ note, project, forms, trees, disabled }: { note: ExportNote; project: ProjectState | undefined; forms: ExportNote[]; trees: ReturnType<typeof websiteTrees>; disabled: boolean }) {
-  const lineId = useId();
-  const now = project ? noteState(project, note, forms, trees) : null;
-  return (
-    <p className="export-note-line">
-      <span id={lineId}>{note.message}</span>
-      {now === 'open' && note.destination && (
-        <>
-          {' '}
-          <button type="button" className="link-btn export-note-go" disabled={disabled} aria-describedby={lineId} onClick={() => openEditorDestination(note.destination!)}>
-            {destinationLabel(note.destination)}
-          </button>
-        </>
-      )}
-      {(now === 'fixed' || now === 'gone') && (
-        <span className="export-note-since">
-          <CircleCheck aria-hidden /> {fixedSince(note, now)}
-        </span>
-      )}
-    </p>
-  );
-}
-
 /** More pages than this a browser check left to do are listed behind a disclosure. */
 const FEW_PAGES = 3;
 
@@ -620,12 +594,6 @@ function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[]):
 }
 
 /** Endpoint routes as the warning names them: all of a short list, the first few and a count of the rest otherwise. */
-function listEndpointRoutes(routes: string[]): string {
-  const shown = routes.slice(0, 3);
-  if (routes.length > shown.length) return `${shown.join(', ')} and ${routes.length - shown.length} more`;
-  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
-}
-
 /** Where a fix leads, said as its button: one in a section Developer mode shows says it turns that on first (#2141). */
 const STATIC_ENDPOINT_FIXES: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
 function fixLabel(d: EditorDestination, s: State): string {
@@ -635,38 +603,47 @@ function fixLabel(d: EditorDestination, s: State): string {
 
 /**
  * The routes of the project's own endpoints a static website's build would stop at (#2141), asked of the main process
- * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Empty for a
- * Node.js server, and until the answer comes.
+ * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Asked for a
+ * site set to run as a server too, as Publish to web says why Static site is unavailable for it (#2525). Empty until
+ * the answer comes.
  */
-function useStaticExportEndpoints(opening: string | undefined, node: boolean): { routes: string[]; check: () => Promise<string[] | null>; show: (routes: string[]) => void } {
+function useStaticExportEndpoints(opening: string | undefined): { routes: string[]; check: (opts?: { strict?: boolean }) => Promise<string[] | null>; show: (routes: string[]) => void } {
   const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
   // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
   const asked = useRef(0);
-  const live = useRef({ opening, node });
-  live.current = { opening, node };
-  /** Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted. */
-  const check = useCallback(async (): Promise<string[] | null> => {
-    const at = live.current.opening;
-    if (!at || live.current.node) return [];
+  const live = useRef(opening);
+  live.current = opening;
+  /**
+   * Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted.
+   * `strict`: null too for an answer that could not look everywhere, or that a later scan has overtaken (one choosing
+   * Static site goes only on a whole, current answer).
+   */
+  const check = useCallback(async ({ strict = false }: { strict?: boolean } = {}): Promise<string[] | null> => {
+    const at = live.current;
+    if (!at) return [];
     const n = ++asked.current;
     const r = await Promise.resolve()
       .then(() => api.project.staticExportEndpoints(at))
       .catch(() => null);
-    if (live.current.opening !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
+    if (live.current !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
     const routes = r.routes.filter((x): x is string => typeof x === 'string');
+    if (strict && (r.complete !== true || n !== asked.current)) {
+      if (n === asked.current) setFound({ opening: at, routes });
+      return null;
+    }
     // Shown only when no later scan was asked for since; the answer still goes to whoever asked (an export waiting on it).
     if (n === asked.current) setFound({ opening: at, routes });
     return routes;
   }, []);
   /** Show `routes` now, as the warning that stopped an export, over any scan still on its way. */
   const show = useCallback((routes: string[]) => {
-    const at = live.current.opening;
+    const at = live.current;
     if (!at) return;
     asked.current++;
     setFound({ opening: at, routes });
   }, []);
   useEffect(() => {
-    if (!opening || node) return;
+    if (!opening) return;
     const ask = () => void check();
     ask();
     window.addEventListener('focus', ask);
@@ -675,8 +652,8 @@ function useStaticExportEndpoints(opening: string | undefined, node: boolean): {
       asked.current++;
       window.removeEventListener('focus', ask);
     };
-  }, [opening, node, check]);
-  return { routes: !node && found && found.opening === opening ? found.routes : [], check, show };
+  }, [opening, check]);
+  return { routes: found && found.opening === opening ? found.routes : [], check, show };
 }
 
 export function ExportModal() {
@@ -708,6 +685,9 @@ export function ExportModal() {
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
   const holdsTasks = !!state && projectTasks(state).length > 0;
   const draftLinks = plan?.draftLinks ?? [];
+  // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
+  const held = state ? holdingMode(state.site) : null;
+  const draftsStopWebsite = !held && draftLinks.length > 0;
   const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
   const keptValues = useStore((s) => s.keptSamples);
@@ -755,8 +735,14 @@ export function ExportModal() {
   const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // Publishing straight to a host (#2497): the hosts, the project's target, and the publish under way.
-  const hosting = useHostingPublish(workspaceKey);
-  const { routes: serverEndpoints, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
+  // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
+  const mode: HostingPublishMode = node ? 'full' : 'static';
+  const hosting = useHostingPublish(workspaceKey, mode);
+  // A full site's variables on its host (#2526), reviewed and set before it is published.
+  const env = useHostingEnv(workspaceKey, hosting, mode);
+  const { routes: staticRoutes, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
+  // The export's warning is a static website's alone: a Node.js server answers the endpoints.
+  const serverEndpoints = node ? NO_ROUTES : staticRoutes;
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
@@ -789,9 +775,13 @@ export function ExportModal() {
   const shortWindow = useShortWindow();
   const longLinks = draftLinks.length > LONG_LINK_LIST || shortWindow;
   // Anything that would close or replace the dialog, or change what an export makes, waits for either kind of work.
-  const locked = !!busy || sideBusy || hosting.busy;
+  // A variable being set on the host holds the rest too: no publish starts, and the dialog stays, until the host answers.
+  const locked = !!busy || sideBusy || hosting.busy || !!env.saving;
   const close = () => !locked && setState({ modal: null });
   const blocked = readOnly || aiBusy || heldBack;
+  // A change of the way it publishes being saved from Publish to web, and Content mode, which keeps it as it is (#2525).
+  const [modeSaving, setModeSaving] = useState(false);
+  const contentOn = useStore((s) => contentMode(s.snapshot));
   // The last report stays until a new one replaces it, so cancelling the save picker on a retry keeps it to copy.
   const shown = !busy && result?.message ? result : null;
   const succeeded = !!shown?.ok;
@@ -856,18 +846,11 @@ export function ExportModal() {
   // Asked once: Client review mounted again later (after an export's result, say) keeps the fold the author left it in.
   const asked = useStore.getState().modal;
   const reviewFirst = useRef(asked?.kind === 'export' && asked.section === 'review');
-  // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web for a
-  // static website and Export files for a Node.js server, which no host here can run. It stays for this opening.
-  const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : node ? 'files' : 'publish'));
+  // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web, for a
+  // static site and a full site alike (#2525). It stays for this opening.
+  const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'));
   const tabsId = useId();
   const chooseTab = (next: PublishTab) => void (!locked && setTab(next));
-  // From a control inside a tab (Go to Export files): the tab it shows takes focus, as a tab chosen by key does. A tab
-  // clicked has it already, and keeps whatever the author moves it to next.
-  const showTab = (next: PublishTab) => {
-    if (locked) return;
-    setTab(next);
-    requestAnimationFrame(() => document.getElementById(`${tabsId}-tab-${next}`)?.focus());
-  };
   useEffect(() => {
     const review = reviewFirst.current;
     reviewFirst.current = false;
@@ -879,7 +862,9 @@ export function ExportModal() {
   // Said once when it changes: a note that simply appears or disappears is not reliably announced.
   // With something else also in the way, the AI's note can't promise an export once it finishes: it says the export
   // waits, and the other note says what else to do.
-  const otherBlocker = heldBack || draftLinks.length > 0 || toolsSettingUp;
+  // Links to drafts stop the website (unless it is held) and the editable project with published content only.
+  const draftsShown = draftsStopWebsite || (publishedOnly && draftLinks.length > 0);
+  const otherBlocker = heldBack || draftsShown || toolsSettingUp;
   const aiNote = otherBlocker
     ? awaiting
       ? 'The AI is waiting for your answer in the AI panel. Exporting waits until you answer and it finishes.'
@@ -887,7 +872,7 @@ export function ExportModal() {
     : awaiting
       ? aiAwaiting('export')
       : aiChanging('export');
-  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
+  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftsStopWebsite ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : draftsShown ? 'The published content cannot be exported until the links to drafts are changed. The website can still be exported.' : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -921,7 +906,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
+    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftsStopWebsite || toolsSettingUp || modeSaving)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -947,7 +932,10 @@ export function ExportModal() {
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
           // folder is chosen, the warning now naming it, so the author starts it again knowing.
-          const now = await checkServerEndpoints();
+          // A site set to run as a server exports as one, which answers them.
+          // Read again once it answers: set to run as a server meanwhile, it exports as one, which answers them too.
+          const scanned = publishModeOf(getState().snapshot) === 'full' ? [] : await checkServerEndpoints();
+          const now = publishModeOf(getState().snapshot) === 'full' ? [] : scanned;
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // The project, or the dialog, gone while it was checked: nothing is exported.
           if (getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
@@ -1030,7 +1018,8 @@ export function ExportModal() {
   };
   const said = busy === 'static' ? exportStageText(stage, format === 'zip', stopping) : null;
   // Once the host has it (its finalize stage, or a Cancel publish answered too late), it is being recorded.
-  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
+  // A full site's check at the host (its smoke stage) says itself: the host has it then too.
+  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(false);
   const backToOptions = (contacts = false) => {
@@ -1041,8 +1030,9 @@ export function ExportModal() {
     setCancelled('');
   };
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
-  const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
-  const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp;
+  const websiteBlockedBy = [...blockedBy, ...(draftsStopWebsite ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
+  // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
+  const websiteUnavailable = blocked || draftsStopWebsite || toolsSettingUp || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -1052,16 +1042,46 @@ export function ExportModal() {
   const publishRef = useRef<HTMLButtonElement>(null);
   const publishOutcomeRef = useRef<HTMLDivElement>(null);
   const publishSettle = useRef(false);
+  // The way it publishes, changed here as Site settings › Deployment changes it: an edit like any other, undone and kept
+  // in versions as one (#2525). Not while the project can't be edited, or its design is protected (Content mode).
+  const modeOff = readOnly || aiBusy || contentOn;
+  const changeMode = async (next: HostingPublishMode) => {
+    const snap = getState().snapshot;
+    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return;
+    // Static site stays unavailable while an endpoint of the site's own needs a server: asked afresh before it is
+    // chosen, so a scan still on its way (or one that failed) never lets it through.
+    if (next === 'static' && staticRoutes.length) return;
+    // The dialog it was chosen in: one closed (or closed and opened again) while its scan ran changes nothing.
+    const dialog = getState().modal;
+    setModeSaving(true);
+    try {
+      if (next === 'static') {
+        const now = await checkServerEndpoints({ strict: true });
+        if (now === null || now.length) return;
+      }
+      const at = getState().snapshot;
+      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
+      // Applied only to the project as the author saw it when choosing: an undo, or another window's change, since refuses it.
+      await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site', undefined, snap.revision);
+    } finally {
+      setModeSaving(false);
+    }
+  };
   const publishNow = () => {
-    if (locked || websiteUnavailable || !hosting.binding) return;
+    if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
+    if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
-    const warned = serverEndpoints;
+    const asked = mode;
+    const bindingId = hosting.binding.id;
     void hosting.publish({
       published: () => (plan ? publicationIds(plan) : undefined),
-      // Checked again once the edits are saved, as an export does (#2141): an endpoint the warning did not name stops it.
+      // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
+      // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.
       ready: async () => {
+        // A full site's variables are read again once its edits are saved: one the host lacks asks first (#2526).
+        if (asked === 'full') return env.confirmMissing(bindingId);
         const now = await checkServerEndpoints();
-        if (!now?.some((r) => !warned.includes(r))) return true;
+        if (!now?.length) return true;
         showServerEndpoints(now);
         return false;
       }
@@ -1070,7 +1090,8 @@ export function ExportModal() {
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="export-server-endpoints"] button') ?? publishRef.current)?.focus();
+    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is unavailable.
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1146,7 +1167,7 @@ export function ExportModal() {
                   {/* Not a list: the history's list items are its exports, one each. */}
                   <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
                     {rowNotes.map((note, n) => (
-                      <NoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
+                      <ExportNoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
                     ))}
                   </div>
                 </div>
@@ -1189,7 +1210,11 @@ export function ExportModal() {
             <strong>{node ? 'Node.js server, ready to run' : 'Website files, ready to upload'}</strong>
             {cardEnd('static', websiteUnavailable)}
           </span>
-          {pagesText ? (
+          {held ? (
+            <span className="export-card-line" data-testid="export-pages">
+              The holding page alone, at every address, while {SITE_VISIBILITY_LABELS[held]} is on.
+            </span>
+          ) : pagesText ? (
             <>
               <span className="export-card-line" data-testid="export-pages">
                 {pagesText.published.lead}
@@ -1377,7 +1402,7 @@ export function ExportModal() {
     <Modal
       title="Publish your website"
       icon={<Upload />}
-      describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
+      describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftsShown ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
       busy={locked}
       onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
@@ -1442,6 +1467,16 @@ export function ExportModal() {
             website export's success lists what is left to fix itself, in its own place. */}
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
+          {/* Who can see the site, while it is anything but Public (#2616): one line, leading back to Site visibility. */}
+          {held && (
+            <p className="export-health" data-testid="export-site-visibility">
+              <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
+              <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
+                Change
+                <ChevronRight size={13} aria-hidden />
+              </button>
+            </p>
+          )}
           {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
           {readOnly ? (
             <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />
@@ -1470,7 +1505,7 @@ export function ExportModal() {
               <Info aria-hidden />
               <span className="export-note-body export-blocker-text" id="export-blocked-tools">
                 {/* With something else in the way too, its own note says what else waits. */}
-                {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
+                {blocked || draftsShown ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
               </span>
             </div>
           )}
@@ -1481,7 +1516,7 @@ export function ExportModal() {
                 <span className="export-blocker-text" id="export-server-endpoints-summary">
                   <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
                   <span>
-                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Full site under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
                   </span>
                 </span>
                 <span className="export-blocker-actions">
@@ -1494,15 +1529,15 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {state && draftLinks.length > 0 && (
+          {state && draftsShown && (
             <div className="scope-note danger export-blocker" data-testid="export-draft-links">
               <CircleAlert />
               <div className="export-note-body">
                 <div className="export-blocker-head">
                   <span className="export-blocker-text" id="export-draft-links-summary">
-                    <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
+                    <strong>{draftLinks.length === 1 ? `A link to a draft stops the ${held ? 'editable project with published content only' : 'website export'}.` : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the ${held ? 'editable project with published content only' : 'website export'}.`}</strong>{' '}
                     <span>
-                      Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
+                      Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && !held && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
                     </span>
                   </span>
                   {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}
@@ -1550,7 +1585,7 @@ export function ExportModal() {
             </p>
           )}
           {health && <HealthSummary notes={health} disabled={locked} />}
-          {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
+          {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
           </div>
         )}
         <Tabs<PublishTab>
@@ -1569,8 +1604,8 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} node={node} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} onShowFiles={() => showTab('files')} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
-                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )
             },

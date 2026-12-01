@@ -1,4 +1,5 @@
 import type { EditOperation } from '@shared/ops';
+import { visibilityNoindex } from '@shared/site-visibility';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
@@ -79,7 +80,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   // Turning an article back into a page clears all of it: any change to the article meanwhile is a conflict.
   article: ['article']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
+const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'visibility', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {
@@ -258,6 +259,10 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
     case 'site.update': {
       const keys = SITE_FIELDS.filter((k) => (op as Record<string, unknown>)[k] !== undefined);
       const fields: Record<string, unknown> = Object.fromEntries(keys.map((k) => [k, (state.site as unknown as Record<string, unknown>)[k]]));
+      // Hide from search engines is the setting of the mode the site is in; the holding page's text piece by piece (#2616).
+      if (op.noindex !== undefined) fields.noindex = visibilityNoindex(state.site);
+      if (op.holdingTitle !== undefined) fields.holdingTitle = state.site.holdingPage?.title;
+      if (op.holdingMessage !== undefined) fields.holdingMessage = state.site.holdingPage?.message;
       // Visitor text is read piece by piece, so wording typed for one piece never waits on a change to another.
       if (op.visitorText) fields.visitorText = visitorTextRead(state, op.visitorText.language, Object.keys(op.visitorText.text));
       // So is who publishes it: a held name waits on no change to the profiles. A field belongs to the publisher it was

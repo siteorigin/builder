@@ -38,6 +38,7 @@ import { parse as parseModule } from 'acorn';
 import { HOSTING_CANCELLED, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
+import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
   assetKey,
@@ -58,6 +59,7 @@ import {
   siteUrl,
   SKIPPED_RE,
   Stopped,
+  targetCheckError,
   TOKEN_REFUSED,
   tokenRefused,
   UPLOAD_MS,
@@ -426,7 +428,7 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
   return { compatibilityDate, flags, binding, assetConfig };
 }
 
-export function cloudflareWorkers(api: CloudflareClient) {
+export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   const { call, retried, accountPath, sleep, now } = api;
 
   const scriptPath = (accountId: string, name: string) => {
@@ -741,7 +743,7 @@ export function cloudflareWorkers(api: CloudflareClient) {
     // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the value landed.
     if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it set ${name}, so the Worker may or may not have the new value.`);
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
-      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`);
+      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`, { remedy: setting });
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
     if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? 'set the Worker’s secrets' : 'read the Worker’s secrets'));
     if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
@@ -775,5 +777,53 @@ export function cloudflareWorkers(api: CloudflareClient) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, listEnv, setEnv };
+  /**
+   * Where a Worker is served: a custom domain of it that answers over HTTPS (Cloudflare lists one as soon as it is added,
+   * while its certificate is still being issued, and says nothing of that), else its workers.dev address while that route
+   * is on; null when it has neither.
+   */
+  async function productionAddress(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
+    const name = target.siteId;
+    const path = scriptPath(target.accountId, name);
+    const unreadable = 'Cloudflare’s reply about the Worker’s address could not be read. Try again.';
+    try {
+      const domains = (await retried<unknown>(`${accountPath(target.accountId)}/workers/domains?service=${name}`, { auth: token, signal })).result;
+      if (!Array.isArray(domains)) throw new HostingError('failed', unreadable);
+      const own = domains.flatMap((d) => {
+        if (!isObject(d) || d.service !== name || d.enabled === false || (typeof d.environment === 'string' && d.environment !== 'production')) return [];
+        const host = hostName(d.hostname);
+        return host && !host.endsWith('.workers.dev') ? [host] : [];
+      });
+      const custom = await firstServing(byLength(own), probe, signal);
+      if (custom) return siteUrl(custom);
+      const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
+      if (!isObject(route) || typeof route.enabled !== 'boolean') throw new HostingError('failed', unreadable);
+      if (!route.enabled) return null;
+      let sub: unknown;
+      try {
+        sub = (await retried<unknown>(`${accountPath(target.accountId)}/workers/subdomain`, { auth: token, signal })).result;
+      } catch (e) {
+        // An account that has registered no workers.dev subdomain.
+        if (e instanceof CloudflareRefused && e.status === 404 && !signal?.aborted) return null;
+        throw e;
+      }
+      const label = isObject(sub) ? sub.subdomain : null;
+      if (typeof label !== 'string' || !SUBDOMAIN_RE.test(label)) throw new HostingError('failed', unreadable);
+      return siteUrl(`${name}.${label}.workers.dev`);
+    } catch (e) {
+      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      throw hostingErrorOf(e, 'read the Worker’s address', goneMessage(name), NEEDS_WORKERS);
+    }
+  }
+
+  /** Whether `token` reaches Worker `target.siteId` (provider.ts checkTarget): its route, read as a deployment reads it. */
+  async function checkWorker(token: string, target: EnvTarget, signal: AbortSignal): Promise<void> {
+    try {
+      await call<unknown>(`${scriptPath(target.accountId, target.siteId)}/subdomain`, { auth: token, signal });
+    } catch (e) {
+      throw targetCheckError(e, NEEDS_WORKERS('publish to this Worker'), goneMessage(target.siteId), (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING));
+    }
+  }
+
+  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker };
 }

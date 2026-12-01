@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ENDPOINT_METHODS, newEndpointProblem, newEndpointRoute, parseHeaderLines, shownBody, type EndpointFile, type EndpointLanguage, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
 import { envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { runsOnNode } from '@shared/deploy-target';
-import { api, confirmDialog, markDraft, useStore } from '../store';
+import { api, confirmDialog, markDraft, setState, useStore } from '../store';
 import { CodeEditor } from '../components/CodeEditor';
 import { Field, openSection } from '../components/ui';
 import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
@@ -173,9 +173,9 @@ export function EndpointsPanel() {
         <p className="ep-note" role="note">
           This site is exported as a static website, which can’t run endpoints.{' '}
           <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
-            Choose Node.js server
+            Choose Full site
           </button>{' '}
-          under Deployment to export them, or add <code>export const prerender = true</code> to one that answers the same every time.
+          under Deployment to publish or export them, or add <code>export const prerender = true</code> to one that answers the same every time.
         </p>
       )}
       {listError ? (
@@ -422,7 +422,11 @@ function EndpointVariables({ opening, readOnly }: { opening: string; readOnly: b
       </div>
       <p className="ep-intro">
         Read in an endpoint with <code>import {'{ NAME }'} from '$app/env/private'</code>. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never exported or
-        saved in versions. Set them on your host where the site runs.
+        saved in versions. A full site reads them on its host: check and set them there in{' '}
+        <button type="button" className="link-btn" data-testid="ep-env-publish" onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
+          Publish to web
+        </button>
+        .
       </p>
       {env?.declarations === 'own' && (
         <p className="ep-note" role="note">

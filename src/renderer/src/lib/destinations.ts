@@ -6,10 +6,12 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
+import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
+import { collectionRouteOwner } from '@shared/collections';
 import { findEntry, hasArchivePages } from '@shared/collections';
-import { publishedState } from '@generator/index';
+import { liveRedirects, publishedState } from '@generator/index';
 import { showsSiteSearch } from '@generator/webmcp';
-import { HEADER_NOTICE_EXPIRED } from '@generator/checks';
+import { HEADER_NOTICE_EXPIRED, netlifyFormClashes } from '@generator/checks';
 import { treeFor } from './model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
@@ -255,7 +257,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', noindex: 'Go to Site visibility', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
+      return { notFound: 'Go to Not-found page', name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', noindex: 'Go to Site visibility', visibility: 'Go to Site visibility', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
     case 'siteSection':
       return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
     case 'pageSeo':
@@ -284,6 +286,16 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
   const dest = note.destination;
   if (!dest) return null;
   if (dest.kind === 'site') {
+    // The project's own server hook is what leaves the not-found page's addresses relative: only a new build can say.
+    if (dest.field === 'notFound') return 'open';
+    if (dest.field === 'redirects') {
+      const live = publishedState(state);
+      // A rule too long for its host (overlongRuleMessage), else an old address nothing answers at.
+      if (dest.from === undefined) return overlongHostRules(live).some((from) => overlongRuleMessage(from) === note.message) ? 'open' : 'fixed';
+      const at = (route: string) => route.toLowerCase() === dest.from!.toLowerCase();
+      const answered = Object.values(live.pages).some((p) => at(p.route)) || liveRedirects(live).some((r) => at(r.from)) || !!collectionRouteOwner(live, dest.from);
+      return answered ? 'fixed' : 'open';
+    }
     // Gone once the website shows no Site search; fixed by an address that works, or by the site's own index.
     if (dest.field === 'search') return !showsSiteSearch(state) ? 'gone' : searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
     return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
@@ -294,5 +306,12 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
   // Off the website first: a form on a page made a draft since is not one visitors can send, connected or not.
   const shown = (trees ?? websiteTrees(publishedState(state))).find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id);
   if (!shown || !Object.hasOwn(shown.tree?.nodes ?? {}, nodeId)) return 'gone';
+  // A shared Netlify form name (formNameNotes): open while this form shares a name, the note's or one it was renamed
+  // to. Other forms still sharing the note's name once this one has left them says neither: no button, nothing fixed.
+  if (dest.setting === 'formName') {
+    const clashes = netlifyFormClashes(publishedState(state));
+    if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId))) return 'open';
+    return clashes.some((c) => note.message.includes(`“${c.name}”`)) ? null : 'fixed';
+  }
   return forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
 }

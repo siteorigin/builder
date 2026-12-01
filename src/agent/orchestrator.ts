@@ -51,7 +51,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -160,7 +160,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
-  const deploy = node ? 'The site is built as a Node.js server, which runs them for visitors.' : 'The site is built as a static website: an endpoint that answers each request differently needs the Node.js server deployment (deployTarget "node"), or the export stops.';
+  const deploy = node ? 'The site is built as a full site (a server), which runs them for visitors.' : 'The site is built as a static site: an endpoint that answers each request differently needs the Full site deployment (deployTarget "node"), or the export stops.';
   if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
 }
@@ -872,7 +872,7 @@ function layoutGuidance(run: RunTools): string {
   const entry = run.tools.some((t) => JSON.stringify(t.parameters).includes('"$entry"'));
   return `\n- This request changes only the collection layout in currentLayout: every operation names its owner (currentLayout.owner), and read_layout reads it again after a change.${
     entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s terms as links to their archive pages with "terms.<grouping>.links".' : ''
-  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, say), ask first with request_clarification (widenScope: true), and once the author allows it the run's tools change the rest.`;
+  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, new entries or posts, a change to a page), ask first with request_clarification (widenScope: true). Once the author allows it the run is offered tools it does not have now (define_collection for fields, upsert_collection_entry to write entries, page tools), so widening does help with these (except a collection synced from an external source, whose entries are written there): never answer that you cannot, or tell the author to do it by hand. Posts, blog posts and news items are entries of the "posts" collection: to add some, ask to widen, then write each one with upsert_collection_entry.`;
 }
 
 /**
@@ -906,7 +906,9 @@ function postsGuidance(state: ProjectState, run: RunTools): string {
  */
 function collectionLayoutGuidance(run: RunTools): string {
   if (!run.tools.some((t) => t.name === 'edit_collection_layout')) return '';
-  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.`;
+  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.${
+    run.tools.some((t) => t.name === 'define_collection') ? " How a ready-made index lays out its entries (a grid, picture left, text only, which details show) is define_collection's archivePreset, not a layout of its own: start one only for a design no archivePreset gives." : ''
+  }`;
 }
 
 /**
@@ -2707,6 +2709,8 @@ export class Orchestrator {
     let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
+    /** The room the page's first look has now: shrunk on the first turn when the request does not fit, and kept so. */
+    let glanceRoom = glanceChars;
     let glance = !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
     let slotDetails = true;
@@ -2761,7 +2765,7 @@ export class Orchestrator {
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
                   { seoView: seoViewGlance(readState(), ctx.seo) }
-                : { currentPage: glance ?? (ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
+                : { currentPage: glance ?? (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title } : ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
@@ -2968,6 +2972,9 @@ export class Orchestrator {
         const widen = !ask && !!widenScope && authority.kind !== 'site';
         const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' || authority.kind === 'template' ? authority.label : 'the selection';
         const [yes, no] = widenChoices(authority);
+        // A request that names exactly one other page may be allowed that page alone (#2611), by its ID as it was offered.
+        const single = widen ? singlePageChoice(readState(), authority, requestText, ctx?.mentions) : null;
+        const offered = widen ? (single ? [yes, single.choice, no] : [yes, no]) : choices;
         const id = newId('q');
         run.pendingQuestion = {
           id,
@@ -2986,13 +2993,22 @@ export class Orchestrator {
               // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
               requestItem.text = requestMessage();
               resolve(`${a}. You may now change anything needed for this request.`);
+            } else if (widen && single && a === single.choice) {
+              // That page alone, for this request: the conversation's scope stays as it was, and nothing else may change.
+              const page = Object.hasOwn(session.state.pages, single.pageId) ? session.state.pages[single.pageId] : undefined;
+              if (!page) return resolve(`${a}. That page is no longer in the site, so nothing more is allowed. Keep changes within ${limit}.`);
+              authority = { kind: 'page', pageId: single.pageId, label: pageLabel(page.title) };
+              // The run goes on from that page's sections, in the room the first look had once the request fitted.
+              if (glance) glance = pageGlance(readState(), single.pageId, glanceRoom, indent, slotDetails);
+              requestItem.text = requestMessage();
+              resolve(`${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, not the page this request was sent from. Keep changes within it.`);
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);
           }
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -3791,7 +3807,8 @@ export class Orchestrator {
         // first, then sections from the end), then none, before any tool is given up.
         for (const share of [2, 4, 0]) {
           if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !glance || ask || !ctx) break;
-          glance = share ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, Math.floor(glanceChars / share), indent, false) : null;
+          glanceRoom = share ? Math.floor(glanceChars / share) : 0;
+          glance = share ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceRoom, indent, false) : null;
           requestItem.text = requestMessage();
           budget = fit();
         }

@@ -19,7 +19,7 @@ import { asksForCollection, executeTool, toolsForRun, type ToolHost } from '@age
 import { checkAuthority, requestAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
-import { layoutGlance, projectSummary } from '@agent/context';
+import { collectionsSummary, layoutGlance, projectSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -1202,6 +1202,34 @@ describe('in an AI turn', () => {
     expect(env.session.state.pages).toEqual(before.pages);
   });
 
+  it('asks to widen a Posts layout chat for new posts, never saying it cannot, and writes them once allowed (#2607)', async () => {
+    const blog = applyOperations(studio(), [
+      { type: 'collection.create', collectionId: 'posts', name: 'Posts', singularName: 'Post', kind: 'structured', pages: { detail: true, archive: true }, route: '/blog/', fields: {} }
+    ] as EditOperation[]).state;
+    const env = await setup(blog, [
+      (req) => {
+        // Limited to the layout: no entry tool, but the guidance says widening brings it, and posts are entries.
+        expect(req.tools.map((t) => t.name)).not.toContain('upsert_collection_entry');
+        expect(req.system).toMatch(/widening does help[^\n]*never answer that you cannot/);
+        expect(req.system).toMatch(/Posts, blog posts and news items are entries of the "posts" collection[^\n]*widen[^\n]*upsert_collection_entry/);
+        expect(JSON.stringify(req.tools.find((t) => t.name === 'request_clarification')!.parameters)).toMatch(/entries and posts too/);
+        return [call('w1', 'request_clarification', { question: 'Writing posts changes the Posts collection, beyond this layout. Allow it?', widenScope: true })];
+      },
+      (req) => {
+        expect(req.tools.map((t) => t.name)).toContain('upsert_collection_entry');
+        return [call('c1', 'upsert_collection_entry', { collectionId: 'posts', title: 'Hello world', draft: true })];
+      },
+      (req) => (ok(req), finish('Added a draft post.'))
+    ]);
+    const r = await env.orch.send('Add some example posts so we can check the editing posts screen.', { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, template: { collectionId: 'posts', name: 'Posts' } });
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
+    expect(q.widen).toBe(true);
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[0])).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(Object.values(env.session.state.collections.posts.entries).map((e) => e.title)).toEqual(['Hello world']);
+  });
+
   it('keeps to the open layout when the author says no, and says so to the run (#1961)', async () => {
     const env = await setup(team(), [
       () => [call('w1', 'request_clarification', { question: 'Adding a Client field changes the Team collection. Allow it?', widenScope: true })],
@@ -1294,5 +1322,40 @@ describe('in an AI turn', () => {
     expect(env.session.historyInfo().entries.slice(groups).map((e) => e.runId)).toEqual([runId]);
     expect((await env.session.undoGroup(runId)).ok).toBe(true);
     expect(env.session.state.collections).toEqual(before.collections);
+  });
+});
+
+describe('define_collection archivePreset (#2621)', () => {
+  const made = async () => {
+    const run = host(studio());
+    expect((await tool(run.h, 'define_collection', { action: 'create', collectionId: 'posts' })).ok).toBe(true);
+    return run;
+  };
+
+  it('chooses the index’s ready-made layout, says it in read_project, and goes back with null', async () => {
+    const { h, now } = await made();
+    const chosen = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: { layout: 'grid', columns: 4, show: { author: false } } });
+    expect(chosen.content).toMatchObject({ ok: true, archivePreset: { layout: 'grid', columns: 4, show: { author: false } } });
+    expect(now().collections.posts.settings.archivePreset).toEqual({ layout: 'grid', columns: 4, show: { author: false } });
+    expect(collectionsSummary(now())).toMatchObject([{ id: 'posts', archivePreset: { layout: 'grid', columns: 4 } }]);
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: null })).ok).toBe(true);
+    expect(now().collections.posts.settings.archivePreset).toBeUndefined();
+  });
+
+  it('never replaces a design of the index’s own, which only the author gives up', async () => {
+    const { h, now } = await made();
+    const designed = applyOperations(now(), [{ type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation]).state;
+    const run = host(designed);
+    const refused = await tool(run.h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: { layout: 'grid' } });
+    expect(refused.content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/only the author|Only the author/) } });
+    expect(run.now().collections.posts.settings).toEqual(designed.collections.posts.settings);
+  });
+
+  it('is offered to a request that names only the index layout', async () => {
+    const state = (await made()).now();
+    for (const text of ['Set the index layout to Masonry', 'Change the layout of the index to a grid', 'Change the layout on the index to a grid', 'Use Masonry on the index', 'Make the index text only']) expect(asksForCollection(text, state), text).toBe(true);
+    for (const text of ['Change the layout of this section', 'Give the grid a higher z-index', 'Make these cards a grid']) expect(asksForCollection(text, state), text).toBe(false);
+    // Nothing to lay out in a project with no collection.
+    expect(asksForCollection('Use Masonry on the index', studio())).toBe(false);
   });
 });

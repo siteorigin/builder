@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
+import { HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -37,8 +38,14 @@ const ENTRY = [
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
   // Opened on Export files unless a test asks for the dialog another way (#2497).
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ExportModal), h(ConfirmHost))));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], firstSteps: window.__steps ?? null, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
+  "const root = createRoot(document.getElementById('root'));",
+  "const draw = (open) => flushSync(() => root.render(h('div', null, open ? h(ExportModal) : null, h(ConfirmHost))));",
+  'draw(true);',
+  // The dialog closed and opened again, as a button that leads to a setting and Publish do.
+  'window.__reopen = () => { draw(false); flushSync(() => useStore.setState({ modal: { kind: "export" } })); draw(true); };',
+  // Whether Get started has ticked its last step, for a test that gives the project a list.
+  'window.__online = () => !!useStore.getState().firstSteps?.online;',
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
@@ -49,6 +56,9 @@ const ENTRY = [
   // The project changed meanwhile (by a collaborator, say), for a test to send.
   "window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));",
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
+  'window.__getProject = () => useStore.getState().snapshot.state;',
+  // The project opened read-only (another window has it, say), for a test to send.
+  'window.__setReadOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
   // The recent exports the main process lists after an export, or a later check of its pages, for a bridge to send.
   'window.__setRecent = (recentExports) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, recentExports } })));'
 
@@ -271,7 +281,9 @@ const GIT_BRIDGE = `
  * The bridge for Publish to web (#2497): Netlify connected, the project publishing to its site test-studio, and each
  * publish held until the test settles it (window.__settlePublish). Every publish asked for, every Cancel publish, and
  * every address opened are kept on window.__publishes and window.__calls; what is copied, on window.__copied. What the
- * main process sends (a publish's stages) is sent by the test with window.__emit.
+ * main process sends (a publish's stages) is sent by the test with window.__emit. An edit (Static site or Full site,
+ * #2525) is kept on window.__applied and lands on the project as the main process would send it back; the endpoints a
+ * static site would stop at are window.__routes.
  */
 const HOSTING_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -283,6 +295,7 @@ const HOSTING_BRIDGE = `
   window.__teams = [{ id: 'acc-1', name: 'Test team' }];
   window.__sites = [{ id: 'site-1', name: 'test-studio', accountId: 'acc-1', kind: 'site', url: 'https://test-studio.netlify.app/' }, { id: 'site-2', name: 'other-site', accountId: 'acc-1', kind: 'site', url: 'https://other-site.netlify.app/' }];
   window.__publishes = [];
+  window.__env = [];
   window.__calls = [];
   window.__cancelAnswer = 'requested';
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.__copied = text) } });
@@ -303,7 +316,7 @@ const HOSTING_BRIDGE = `
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
       if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
       window.__cf.token = token;
-      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
+      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, accounts: window.__cf.accounts };
     },
     hostingDisconnect: async (provider) => {
       window.__calls.push(['disconnect', provider]);
@@ -332,7 +345,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
@@ -341,9 +354,37 @@ const HOSTING_BRIDGE = `
     : key === 'hostingSetBinding' ? (target) => new Promise((resolve) => { window.__calls.push(['bind', target]); window.__settleBind = () => resolve({ ok: true, binding: (window.__binding = { id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
-    : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
+    // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
+    // waits for window.__envReads.shift()(); a set held by window.__setHold for window.__settleSet(answer?).
+    : key === 'hostingEnv' ? async (bindingId) => {
+        window.__calls.push(['env', bindingId]);
+        if (window.__envHold) await new Promise((r) => (window.__envReads = [...(window.__envReads ?? []), r]));
+        return window.__envAnswer ?? { ok: true, variables: window.__env.map((v) => ({ ...v })) };
+      }
+    : key === 'hostingSetEnv' ? async (request) => {
+        window.__calls.push(['setEnv', { ...request }]);
+        const held = window.__setHold ? await new Promise((r) => (window.__settleSet = r)) : undefined;
+        if (held) return held;
+        const v = window.__env.find((x) => x.name === request.name);
+        v.host = true;
+        return { ok: true, variable: { ...v } };
+      }
+    : key === 'staticExportEndpoints' ? async () => {
+        // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
+        if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
+        return { ok: true, routes: window.__routes ?? [], complete: window.__complete ?? true };
+      }
+    : key === 'apply' ? async (batch, opts) => {
+        window.__applied.push({ operations: batch.operations, opening: opts?.opening, label: opts?.label });
+        const site = { ...window.__getProject().site };
+        for (const op of batch.operations) if (op.type === 'site.update' && 'deployTarget' in op) op.deployTarget === 'node' ? (site.deployTarget = 'node') : delete site.deployTarget;
+        window.__setProject({ ...window.__getProject(), site });
+        return { ok: true, revision: 2, results: batch.operations.map(() => ({})) };
+      }
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
+  window.__applied = [];
+  window.__releaseScans = () => ((window.__scanHeld = false), (window.__scansHeld ?? []).splice(0).forEach((r) => r()));
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
   window.__cf = {
     accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
@@ -652,6 +693,37 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+  });
+
+  it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
+    const state = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state, bridge: EXPORT_BRIDGE });
+    const line = page.getByTestId('export-site-visibility');
+    expect(await line.locator('span').first().innerText()).toBe('Coming soon is on: visitors see one page.');
+    expect(await page.getByTestId('export-pages').innerText()).toBe('The holding page alone, at every address, while Coming soon is on.');
+    // The holding page is all the website holds, so links to drafts on the whole site's pages stop nothing.
+    expect(await page.getByTestId('export-draft-links').count()).toBe(0);
+    expect(await inReach()).toEqual([true, true]);
+    const site = page.locator('.export-card:not(.secondary)');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    expect(await site.getAttribute('aria-describedby')).toBeNull();
+    // They still stop the editable project with published content only, which carries the whole site.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await page.locator('#export-draft-links-summary').innerText()).toMatch(/^2 links to a draft stop the editable project with published content only\./);
+    expect(await page.locator('.export-card.secondary').getAttribute('aria-disabled')).toBe('true');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    // The website export starts.
+    await site.click();
+    await page.waitForFunction('window.__exports === 1');
+    await page.getByRole('tab', { name: /Export files/ }).waitFor();
+    await page.getByTestId('export-site-visibility').getByRole('button', { name: 'Change' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
+  it('says nothing of Site visibility while the site is Public (#2616)', async () => {
+    await open(1480, 920, { quiet: true });
+    expect(await page.getByTestId('export-site-visibility').count()).toBe(0);
   });
 
   const withNotes = (base: 'blank' | 'business'): ProjectState => ({ ...createStarterState(base, 'Test Studio', false), brief: { schemaVersion: 1, notes: 'The hall key is with Ana.' }, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } });
@@ -1469,7 +1541,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('connects a Git repository to a chosen branch, says what the branch holds, and publishes after the edits land (#2289)', async () => {
     // Publishing to a Git repository sits on Publish to web, with the hosts (#2497).
-    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
+    // With a Get started list, whose last step a publish ticks (#2664).
+    await open(1100, 900, { quiet: true, bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`, ask: { kind: 'export' } });
     await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
     const section = page.getByTestId('git-publish');
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status']]);
@@ -1507,6 +1580,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.keyboard.press('Escape');
     // Free again at once, though the edits are still being saved.
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
+    expect(await page.evaluate('window.__online()'), 'a stopped publish ticks nothing').toBe(false);
     // The other tab, and the exports on it, can be chosen again (#2497).
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
     // Published again before those edits land: only this publish is asked for, never the one stopped.
@@ -1525,6 +1599,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBe('true');
     await release.evaluate((f: () => void) => f());
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main” (c0ffee1).');
+    expect(await page.evaluate('window.__online()'), 'a Git publish ticks the Get started step').toBe(true);
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]]);
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
 
@@ -1585,6 +1660,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.goto(`${SITE}/`);
     await page.getByRole('tablist', { name: 'Publish your website' }).waitFor();
   };
+  const STEPS = `window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`;
   const tab = (name: string) => page.getByRole('tab', { name });
   const banner = () => page.locator('.export-progress').innerText();
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
@@ -1622,7 +1698,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const asked = await lastPublish();
     expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
-    // A static site, the only way the shell publishes (#2521 brings the full site's choice).
+    // A static site, as the project is set (#2525).
     expect(asked.mode).toBe('static');
     expect(asked.published).toEqual(expect.arrayContaining([expect.any(String)]));
     expect(await banner()).toContain('Preparing your website…');
@@ -1663,7 +1739,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} }`);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
@@ -1676,6 +1752,59 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await outcome.getByRole('button', { name: 'Copy URL' }).click();
     await expect.poll(() => page.evaluate('window.__copied')).toBe(RECEIPT.url);
     expect(await outcome.innerText()).toContain('Copied to the clipboard.');
+  });
+
+  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [], ...extra });
+  const settle = async (result: string) => {
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__settlePublish(${result})`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+  };
+
+  it('leads each fixable note of a receipt to its setting, keeping the receipt for the next opening (#2664)', async () => {
+    const notes = [
+      { message: 'No public site URL is set.', destination: { kind: 'site', field: 'baseUrl' } },
+      { message: 'The not-found page uses relative addresses.', destination: { kind: 'site', field: 'notFound' } },
+      { message: 'One image has not been chosen yet and shows a placeholder.' }
+    ];
+    await open({ setup: STEPS });
+    expect(await page.evaluate('window.__online()')).toBe(false);
+    await settle(live({ notes, warnings: notes.map((n) => n.message) }));
+    expect(await page.evaluate('window.__online()'), 'a host publish ticks the Get started step').toBe(true);
+    const said = page.getByTestId('publish-notes');
+    expect(await said.locator('.export-note-line').count()).toBe(3);
+    expect(await said.getByRole('button').allInnerTexts()).toEqual(['Go to Public URL', 'Go to Not-found page']);
+    // Not a first publish: no next steps.
+    expect(await page.getByTestId('publish-next').count()).toBe(0);
+    await said.getByRole('button', { name: 'Go to Public URL' }).click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => page.getByTestId('publish-notes').locator('.export-note-line').count()).toBe(3);
+    // Kept for that one opening: closed any other way, the dialog opens without it.
+    await page.evaluate('window.__reopen()');
+    await page.getByTestId('publish-target').waitFor();
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+  });
+
+  it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
+    await open();
+    await settle(live({ firstPublish: true, form: 'contact' }));
+    const next = page.getByTestId('publish-next');
+    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
+      expect.stringContaining('Open the live site'),
+      expect.stringContaining('Send a test inquiry'),
+      expect.stringContaining('Use your own domain'),
+      expect.stringContaining('Share the address')
+    ]);
+    await next.getByRole('button', { name: 'Go to Public URL' }).click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null }));
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
   it('shows the last receipt kept with the target when the dialog opens', async () => {
@@ -1703,7 +1832,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(banner).toContain('Recording the new version…');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'finalize' })`);
     await expect.poll(banner).toContain('Recording the new version…');
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
   });
 
@@ -1716,7 +1845,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
     await expect.poll(banner).toBe('');
     // Its answer, when it comes, is for a project no longer open here.
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
@@ -1733,17 +1862,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('says a publish that went live but failed its check at the host is live, with its receipt and why', async () => {
-    await open();
+    await open({ setup: STEPS });
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const message = 'The new version is live at the host, but it does not answer as it should: /about/ answered HTTP 500 instead of the page. Check the site at the host, then publish again.';
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
     expect(await outcome.getAttribute('role')).toBe('alert');
     expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
+    expect(await page.evaluate('window.__online()'), 'live at the host, so online').toBe(true);
   });
 
   it('holds Publish back while a link to a draft stops the website, saying why', async () => {
@@ -1764,18 +1894,342 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
   });
 
-  it('opens a Node.js server on Export files, and Publish to web says to export it', async () => {
+  const radio = (name: string) => page.getByTestId('publish-mode').getByRole('radio', { name });
+  const full = () => {
     const start = blank();
-    await open({ state: { ...start, site: { ...start.site, deployTarget: 'node' } } });
-    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+    return { ...start, site: { ...start.site, deployTarget: 'node' as const } };
+  };
+
+  it('opens a full site on Publish to web, and publishes it as a full site to a target chosen for one (#2525)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('false');
+    expect(await page.getByTestId('publish-mode').innerText()).toContain('server code');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const asked = await lastPublish();
+    expect(asked.mode).toBe('full');
+    expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
+    // Once its check at the host begins, the host has it: it says so, and can no longer be called off.
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'smoke' })`);
+    await expect.poll(banner).toContain('Checking the live website…');
+    expect(await page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' }).getAttribute('aria-disabled')).toBe('true');
+    const receipt = { ...RECEIPT, mode: 'full', smoke: { status: 'passed', checks: [] } };
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    // Export files still builds it as a Node.js server to run by hand.
+    await tab('Export files').click();
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
-    await tab('Publish to web').click();
-    const note = page.getByTestId('publish-node');
-    expect(await note.innerText()).toContain('This website runs as a Node.js server.');
-    expect(await page.getByTestId('publish-target').count()).toBe(0);
-    await note.getByRole('button', { name: 'Go to Export files' }).click();
-    await expect.poll(() => tab('Export files').getAttribute('aria-selected')).toBe('true');
-    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Export files');
+  });
+
+  describe('a full site’s variables on its host (#2526)', () => {
+    const ENV = "window.__binding = { ...window.__binding, mode: 'full' }; window.__env = [{ name: 'HOST_KEY', host: true, local: true }, { name: 'LOCAL_KEY', host: false, local: true }, { name: 'MISSING_A', host: false, local: false }, { name: 'MISSING_B', host: false, local: false }];";
+    const row = (name: string) => page.getByTestId('publish-env').locator(`[data-name="${name}"]`);
+    const place = (name: string) => row(name).getAttribute('data-place');
+    const envCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'setEnv')");
+
+    it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_B')).toBe('none');
+      expect(await place('HOST_KEY')).toBe('host');
+      expect(await place('LOCAL_KEY')).toBe('local');
+      expect(await row('HOST_KEY').innerText()).toContain('Set on Netlify');
+      expect(await row('LOCAL_KEY').innerText()).toContain('Set only on this computer');
+      expect(await row('MISSING_A').innerText()).toContain('Not set anywhere');
+      // Asked only which are set: nothing is sent to the host until the author says so.
+      expect(await envCalls()).toEqual([]);
+      expect(await row('MISSING_A').getByRole('button', { name: /from this computer/ }).count()).toBe(0);
+
+      await row('MISSING_A').getByRole('button', { name: 'Set the value of MISSING_A' }).click();
+      const field = row('MISSING_A').getByLabel('Value for MISSING_A on Netlify');
+      expect(await field.getAttribute('type')).toBe('password');
+      await field.fill('typed-secret-1');
+      await page.evaluate('window.__setHold = true');
+      await row('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
+      // Off the screen as soon as it is sent, and Publish waits for the host's answer.
+      expect(await field.inputValue()).toBe('');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      // The dialog stays until the host answers.
+      expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).isDisabled()).toBe(true);
+      await page.evaluate("window.__env[2].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MISSING_A', host: true, local: false } })");
+      await expect.poll(() => place('MISSING_A')).toBe('host');
+      expect(await field.count()).toBe(0);
+
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      expect(await envCalls()).toEqual([
+        ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'MISSING_A', source: 'entered', value: 'typed-secret-1' }],
+        ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'LOCAL_KEY', source: 'local' }]
+      ]);
+      expect(await page.getByTestId('publish-env-changed').innerText()).toBe('MISSING_A and LOCAL_KEY were set on Netlify from this dialog, and stay as set.');
+      expect(await page.locator('body').innerText()).not.toContain('typed-secret-1');
+    });
+
+    it('warns before publishing with a variable the host lacks, read again once the edits are saved, and goes ahead only when asked', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // Set at the host meanwhile: the warning names only what it lacks as the publish starts.
+      await page.evaluate('window.__env[1].host = true; window.__env[2].host = true');
+      await publishButton().click();
+      const question = page.getByRole('dialog', { name: 'MISSING_B isn’t set on Netlify' });
+      await question.waitFor();
+      expect(await place('MISSING_A')).toBe('host');
+      expect(await place('LOCAL_KEY')).toBe('host');
+      await question.getByRole('button', { name: 'Review variables' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+
+      await page.evaluate('window.__env[2].host = false');
+      await publishButton().click();
+      const both = page.getByRole('dialog', { name: '2 variables aren’t set on Netlify' });
+      await both.waitFor();
+      expect(await both.innerText()).toContain('MISSING_A, MISSING_B');
+      await both.getByRole('button', { name: 'Publish anyway' }).click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect((await lastPublish()).mode).toBe('full');
+    });
+
+    it('says which variables it set once a publish fails or is canceled, which stay set', async () => {
+      await open({ state: full(), setup: ENV.replace("{ name: 'MISSING_A', host: false, local: false }, { name: 'MISSING_B', host: false, local: false }", '') });
+      await expect.poll(() => place('LOCAL_KEY')).toBe('local');
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'build-failed', message: 'The website did not build.', warnings: [] })");
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('build-failed');
+      expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables set from this dialog aren’t undone: LOCAL_KEY stays as set on Netlify.');
+    });
+
+    it('shows the host’s own remedy when a variable can’t be set, and keeps a read asked before a set from undoing it', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('LOCAL_KEY')).toBe('local');
+      const remedy = 'Cloudflare could not set LOCAL_KEY: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.';
+      await page.evaluate(`window.__setHold = true`);
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await page.evaluate(`window.__setHold = false; window.__settleSet({ ok: false, code: 'failed', message: ${JSON.stringify(remedy)} })`);
+      await expect.poll(() => row('LOCAL_KEY').getByTestId('publish-env-failure').innerText()).toBe(remedy);
+      expect(await place('LOCAL_KEY')).toBe('local');
+
+      // A read on its way when the variable is set brings it as it was: it is dropped.
+      await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
+      const stale = await page.evaluateHandle('window.__envReads.shift()');
+      await page.evaluate('window.__envHold = false');
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      await page.evaluate('window.__env[1].host = false');
+      await stale.evaluate((f: () => void) => f());
+      await page.waitForTimeout(100);
+      expect(await place('LOCAL_KEY')).toBe('host');
+      expect(await row('LOCAL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
+    });
+
+    it('shows no variables for a static site, or at a host that can’t read them', async () => {
+      await open({ state: full(), setup: `${ENV} window.__connected = ['netlify'];` });
+      await page.getByTestId('publish-env').waitFor();
+      await radio('Static site').click();
+      await expect.poll(() => page.getByTestId('publish-env').count()).toBe(0);
+      await page.context().close();
+      // A full site's target at a host that can't read them, and a static site's target while Full site is chosen: never asked.
+      for (const setup of [ENV.replace("mode: 'full' }", "mode: 'full' }; window.__noEnv = true"), ENV.replace("mode: 'full' }", "mode: 'static' }")]) {
+        await open({ state: full(), setup });
+        await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+        await page.waitForTimeout(200);
+        expect(await page.getByTestId('publish-env').count()).toBe(0);
+        expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBe(0);
+        await page.context().close();
+      }
+      await open({ state: full(), setup: ENV });
+    });
+
+    it('chooses a Netlify site for the full site, holding the way it goes out until the target is chosen', async () => {
+      await open({ state: full(), setup: ENV.replace("mode: 'full' }", "mode: 'static' }") });
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Choose a site for the full site below to publish it.');
+      const netlify = page.getByTestId('publish-netlify');
+      // The static site's site is not in use for the full site: it is chosen again, here the same one.
+      await expect.poll(() => netlify.getByLabel('Site', { exact: true }).innerText()).toContain('test-studio');
+      await netlify.getByLabel('Site', { exact: true }).selectOption('site-1');
+      await netlify.getByRole('button', { name: 'Use this site' }).click();
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'bind').length")).toBe(1);
+      expect(await page.evaluate("window.__calls.find((c) => c[0] === 'bind')[1]")).toMatchObject({ provider: 'netlify', siteId: 'site-1', mode: 'full' });
+      // While it is chosen, the way it goes out can't change under it.
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
+      await radio('Static site').click({ force: true });
+      expect(await page.evaluate('window.__applied.length')).toBe(0);
+      await page.evaluate('window.__settleBind()');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(false);
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+    });
+
+    it('asks nothing when a publish is called off while its variables are read', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+      await page.evaluate('window.__envHold = true');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
+      await page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' }).click();
+      await page.evaluate('window.__envHold = false; window.__envReads.shift()()');
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('cancelled');
+      expect(await page.getByRole('dialog', { name: /isn’t set on Netlify|aren’t set on Netlify/ }).count()).toBe(0);
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    });
+  });
+
+  it('switches between Static site and Full site as an edit, and asks for a target of the right kind (#2525)', async () => {
+    await open();
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await radio('Full site').click();
+    // The same edit Site settings › Deployment makes, for the project the dialog was opened on.
+    await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish as a full site' }]);
+    await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // The site chosen for the static site is never published to as a full site: another is asked for.
+    // Netlify's own controls choose one for the full site (#2526).
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('This site was chosen for a static site. Choose a site for the full site below to publish it.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Back to Static site from the dialog: the reverse edit, checked for endpoints first.
+    await radio('Static site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
+    expect(await page.evaluate('window.__applied[1]')).toEqual({ operations: [{ type: 'site.update', deployTarget: 'static' }], opening: 'w1', label: 'Publish as a static site' });
+    await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    // Changed elsewhere (an undo, or Site settings): the choice follows the project.
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+    await page.evaluate('window.__setProject({ ...window.__getProject(), site: (({ deployTarget, ...site }) => site)(window.__getProject().site) })');
+    await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
+    // Full site again with the keyboard, as a radio group goes.
+    await radio('Static site').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(3);
+    expect(await page.evaluate('window.__applied[2].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
+  });
+
+  it('shows Full site unavailable at a host that takes static sites only, saying why (#2525)', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    const hosts = page.getByTestId('publish-hosts');
+    await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
+    // Its adapter here declares a Pages project, for a static site, alone.
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Full site isn’t available at Cloudflare: it takes a static site only from SiteOrigin Builder for now.');
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
+    // Netlify takes one.
+    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-full-unavailable').count()).toBe(0);
+  });
+
+  it('makes Static site unavailable while an endpoint needs a server, naming it (#2525)', async () => {
+    await open({ state: full(), setup: "window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    const why = page.getByTestId('publish-static-blocked');
+    expect(await why.innerText()).toContain('Static site isn’t available: the API endpoint /api/hello isn’t set to prerender, so it needs a server.');
+    await radio('Static site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    // The full site still publishes.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('never lets Static site be chosen before the endpoints are known, nor Full site before the host’s capabilities are (#2525)', async () => {
+    await open({ state: full(), setup: "window.__scanHeld = true; window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    // The opening scan is still on its way: choosing Static site asks again, and waits for the answer.
+    await radio('Static site').click();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    await page.evaluate('window.__releaseScans()');
+    await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps Full site when the endpoints could not all be read (#2525)', async () => {
+    await open({ state: full(), setup: "window.__complete = false; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await radio('Static site').click();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // Read whole, it changes.
+    await page.evaluate('window.__complete = true');
+    await radio('Static site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+  });
+
+  it('changes nothing when the dialog closed while Static site was checked (#2525)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate('window.__scanHeld = true');
+    await radio('Static site').click();
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+    await page.evaluate('window.__releaseScans()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+  });
+
+  it('says it is checking a host before offering Full site there (#2525)', async () => {
+    const held = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' ? async () => (await new Promise((r) => (window.__releaseStatus = r)), 0) ||");
+    expect(held).not.toBe(HOSTING_BRIDGE);
+    await open({ bridge: held });
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Checking whether Vercel takes a full site…');
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    await page.evaluate('window.__releaseStatus()');
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('never publishes a static site while an endpoint needs a server, even one found as it starts (#2525)', async () => {
+    await open({ setup: "window.__routes = ['/api/hello'];" });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    const described = (await publishButton().getAttribute('aria-describedby'))!.split(' ');
+    expect(await page.evaluate<string[]>(`${JSON.stringify(described)}.map((id) => document.getElementById(id)?.textContent ?? '')`)).toEqual(expect.arrayContaining([expect.stringContaining('/api/hello isn’t set to prerender')]));
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // One that arrives once Publish is asked for (its edits saved) stops it before the host is asked.
+    await page.evaluate('window.__routes = []; window.dispatchEvent(new Event("focus"))');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    await page.evaluate("window.__routes = ['/api/late']");
+    await release.evaluate((r: () => void) => r());
+    await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
+    expect(await page.getByTestId('publish-static-blocked').innerText()).toContain('/api/late');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Focus goes to why: Static site is unavailable.
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('publish-static-blocked');
+  });
+
+  it('publishes nothing when the way it goes out changed while its edits were saved (#2525)', async () => {
+    await open();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    // An undo in another window, say, sets it to run as a server before the publish is asked for.
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await release.evaluate((r: () => void) => r());
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('unsupported-target');
+    expect(await outcome.innerText()).toContain('How the website is published changed before publishing started');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
+  it('keeps the way it goes out as it is while the project is read-only (#2525)', async () => {
+    await open();
+    await page.evaluate("window.__setReadOnly('Another window has this project open.')");
+    await expect.poll(() => page.evaluate('document.querySelector(".publish-mode-control").disabled')).toBe(true);
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
   });
 
   it('opens on Export files when asked for Client review pages, or for the files', async () => {
@@ -1806,6 +2260,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+
+  it('draws every host’s mark from the one table, in its panel and its switcher option alike', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    const hosts = page.getByTestId('publish-hosts');
+    for (const provider of HOSTING_PROVIDERS) {
+      const option = hosts.getByRole('radio', { name: HOSTING_PROVIDER_LABELS[provider] });
+      await option.click();
+      await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe(provider);
+      // The switcher's mark: beside the name, so hidden from assistive technology, and the same size for every host.
+      const icon = option.locator(`svg[data-host-mark="${provider}"]`);
+      expect(await icon.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
+      expect(await icon.getAttribute('aria-hidden')).toBe('true');
+      const box = (await icon.boundingBox())!;
+      expect([box.width, box.height]).toEqual([14, 14]);
+      // The panel's own mark, drawn from the same path.
+      const mark = page.getByTestId('publish-host').locator(`svg[data-host-mark="${provider}"]`);
+      expect(await mark.count()).toBe(1);
+      expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
+    }
   });
   describe('Cloudflare (#2499)', () => {
     const host = () => page.getByTestId('host-panel-cloudflare');
@@ -1896,6 +2370,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The other account's project of the same name is not the one chosen.
       await host().getByLabel('Account').selectOption({ label: 'Studio' });
       expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).count()).toBe(1);
+    });
+
+    it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.', warnings: [] })");
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
     it('holds Publish while another project of the account is being chosen', async () => {
@@ -2090,14 +2578,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('shows the Netlify mark in the text’s colour in light and dark', async () => {
     await open();
-    const mark = netlify().locator('svg.netlify-mark');
+    const mark = netlify().locator('svg[data-host-mark="netlify"]');
     expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(await mark.getAttribute('aria-hidden')).toBe('true');
+    expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.netlify);
     expect(await netlify().getByRole('heading', { name: 'Netlify' }).count()).toBe(1);
     const colours: string[] = [];
     for (const appearance of ['light', 'dark']) {
       await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
-      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('svg.netlify-mark'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
+      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('[data-testid="publish-netlify"] svg[data-host-mark="netlify"]'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
       expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(15);
       expect(fill).toBe(text);
       colours.push(fill);
