@@ -76,3 +76,35 @@ export function holdingStatus(site: Partial<VisibilityFields> | undefined): stri
   const mode = holdingMode(site);
   return mode ? `${SITE_VISIBILITY_LABELS[mode]} is on: visitors see one page.` : null;
 }
+
+/**
+ * Where a held website is answered (#2617): a Node.js server (an export, `node`), a full site on a host's own server
+ * code (`vercel`, `netlify` or `cloudflare`, a Worker there), or plain files (`static`, any static host).
+ */
+export type HoldingServer = 'static' | 'node' | 'vercel' | 'netlify' | 'cloudflare';
+
+/** How long a site in Maintenance asks search engines to wait before they come back (Retry-After, in seconds). */
+export const MAINTENANCE_RETRY_AFTER = 3600;
+
+/**
+ * Whether the website, answered by `server`, tells search engines it is coming back (HTTP 503 with Retry-After, #2617):
+ * only in Maintenance, and only where code runs in front of the site's files: a Node.js server, and a full site on a
+ * Cloudflare Worker, which runs before its assets. Static hosts and Cloudflare Pages serve files as they are, Vercel's
+ * and Netlify's full sites serve their files before any function runs, and Netlify's redirect rules are not shown to
+ * send a 503: there visitors see the holding page, and search engines a page like any other.
+ */
+export function answersUnavailable(site: Partial<VisibilityFields> | undefined, server: HoldingServer): boolean {
+  return holdingMode(site) === 'maintenance' && (server === 'node' || server === 'cloudflare');
+}
+
+/**
+ * What Site visibility says about search engines in Maintenance (#2617), by how the site is built
+ * (SiteDoc.deployTarget, `node` for a full site): whether its host can tell them the site is coming back. Null while
+ * the site is not in Maintenance.
+ */
+export function maintenanceSignalNote(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
+  if (holdingMode(site) !== 'maintenance') return null;
+  if (site?.deployTarget !== 'node')
+    return 'Visitors see the holding page, but search engines get no “come back later” signal: a static site can’t answer HTTP 503, so they see the holding page as the site. Choose Full site under Deployment and export it as a Node.js server, or publish it to Cloudflare Workers, to send one.';
+  return 'Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later rather than drop the site’s listings. Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.';
+}

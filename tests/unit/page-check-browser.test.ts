@@ -133,7 +133,7 @@ async function session(): Promise<{ cdp: CdpPage; close: () => Promise<void> }> 
   };
 }
 
-async function check(route: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<PageCheck> {
+async function check(route: string, opts: { timeoutMs?: number; signal?: AbortSignal; status?: number } = {}): Promise<PageCheck> {
   const { cdp, close } = await session();
   try {
     return await checkBuiltPage(cdp, new URL(`${route}/`, server).href, opts);
@@ -149,6 +149,14 @@ describe.skipIf(!browserInstalled)('opening a built page in a browser', () => {
     if (r.status !== 'error-page') return;
     expect(r.cause?.split('\n')[0]).toBe(`Error: ${LOOP}`);
     expect(r.logged).toHaveLength(1);
+  });
+
+  it('opens a page answered with the status it is expected to answer with, and no other (#2617)', async () => {
+    // An address the preview does not have answers 404: unchecked as a page, working where that answer is expected.
+    expect(await check('nowhere')).toEqual({ status: 'unchecked', detail: 'The website’s preview answered 404 for this page.' });
+    expect(await check('nowhere', { status: 404 })).toEqual({ status: 'working' });
+    // A page answered 200 where another answer is expected is not the page it should be.
+    expect(await check('working', { status: 503 })).toEqual({ status: 'unchecked', detail: 'The website’s preview answered 200 for this page.' });
   });
 
   it('takes a page that still shows what was built once it started as working', async () => {
