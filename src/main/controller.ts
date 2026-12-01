@@ -1057,6 +1057,9 @@ const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font
 /** What an adapter has to have for a target to take the author's own domains (hosting/provider.ts). */
 const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
 
+/** A binding without the name of its account. */
+const withoutAccountName = ({ accountName: _name, ...rest }: HostingBinding): HostingBinding => (void _name, rest);
+
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -8517,7 +8520,7 @@ export class Controller {
       const b = first ?? second;
       if (!b) return null;
       // The address a publish of the same site left, whichever way it went out.
-      const url = (first?.receipt ?? null)?.url ?? [first, second].find((x) => x && x.provider === b.provider && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt?.url;
+      const url = (first?.receipt ?? null)?.url ?? [first, second].find((x) => x && x.provider === b.provider && x.kind === b.kind && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt?.url;
       if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
       return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}) };
     } catch {
@@ -8973,7 +8976,7 @@ export class Controller {
         // A receipt edited by hand to name a token is not kept, nor sent.
         const receipt = same?.receipt && holdsSecretValue(`${same.receipt.url}\n${same.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
         next = same
-          ? { ...same, siteName: t.siteName!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), receipt, replaces: same.replaces !== null && holdsSecretValue(same.replaces, tokens) ? null : same.replaces }
+          ? { ...withoutAccountName(same), siteName: t.siteName!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : same.accountName && !holdsSecretValue(same.accountName, tokens) ? { accountName: same.accountName } : {}), receipt, replaces: same.replaces !== null && holdsSecretValue(same.replaces, tokens) ? null : same.replaces }
           : { id: `hb_${randomBytes(12).toString('hex')}`, connectionId: connectionId!, provider: t.provider!, accountId: t.accountId!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null, replaces };
       }
       await writeDeployBindings(s.dir, owner, t && all ? { ...all, [t.mode!]: next } : { static: null, full: null });
