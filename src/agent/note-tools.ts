@@ -155,7 +155,7 @@ export class NoteStage {
  */
 export function noteOutside(state: ProjectState, authority: Authority, note: Pick<LiveNote, 'pageId' | 'collectionId' | 'entryId' | 'target'>, request: { pageId?: string; selection?: ElementRef | null } = {}): string | null {
   if (authority.kind === 'site') return null;
-  const outside = `It is outside ${authority.label}, which is all this request may change. To change it, ask the author to allow changes to the whole site (request_clarification with widenScope, or request_wider_scope, whichever you have); or they can change it under Notes in the toolbar.`;
+  const outside = `It is outside ${authority.label}, which is all this request may change. To change it, ask the author to allow changes to the whole site (request_clarification with widenScope, or request_wider_scope, whichever you have); or they can change it under Notes in the status bar.`;
   if (authority.kind === 'page') return note.pageId === authority.pageId ? null : outside;
   // An entry's request reaches the notes left on that entry's page (#2186), and no other.
   if (authority.kind === 'entry') return note.entryId !== undefined && note.collectionId === authority.collectionId && note.entryId === authority.entryId ? null : outside;
@@ -272,7 +272,7 @@ const LIST_CHARS = 14_000;
 
 export async function executeNoteTool(name: NoteToolName, args: unknown, host: NoteHost, findPage: (state: ProjectState, ref: string) => { ok: true; pageId: string } | { ok: false; message: string }): Promise<ToolOutcome> {
   const notes = host.notes;
-  if (!notes) return toolError('SCOPE_MISMATCH', 'Pinned notes cannot be read from this request. The author can see them under Notes in the toolbar.', { recoverable: false });
+  if (!notes) return toolError('SCOPE_MISMATCH', 'Pinned notes cannot be read from this request. The author can see them under Notes in the status bar.', { recoverable: false });
   const state = host.state();
   switch (name) {
     case 'list_notes': {
@@ -309,7 +309,7 @@ export async function executeNoteTool(name: NoteToolName, args: unknown, host: N
     }
     case 'pin_note': {
       const a = args as z.infer<(typeof NOTE_TOOL_ARGS)['pin_note']>;
-      if (!notes.pin) return toolError('SCOPE_MISMATCH', 'This request does not ask to pin a note, so none is pinned. The author can pin one under Notes in the toolbar.', { recoverable: false });
+      if (!notes.pin) return toolError('SCOPE_MISMATCH', 'This request does not ask to pin a note, so none is pinned. The author can pin one under Notes in the status bar.', { recoverable: false });
       const page = findPage(state, a.page);
       if (!page.ok) return toolError('INVALID_ARGUMENT', page.message);
       let target: ElementRef | null = null;
@@ -328,7 +328,7 @@ export async function executeNoteTool(name: NoteToolName, args: unknown, host: N
     }
     case 'resolve_notes': {
       const a = args as z.infer<(typeof NOTE_TOOL_ARGS)['resolve_notes']>;
-      if (!notes.resolve) return toolError('SCOPE_MISMATCH', 'This request does not ask to resolve notes, so none is resolved. The author can resolve them under Notes in the toolbar.', { recoverable: false });
+      if (!notes.resolve) return toolError('SCOPE_MISMATCH', 'This request does not ask to resolve notes, so none is resolved. The author can resolve them under Notes in the status bar.', { recoverable: false });
       const r = await notes.resolve(a.ids);
       if (!r.ok) return toolError(r.outside ? 'SCOPE_MISMATCH' : 'INVALID_ARGUMENT', r.message, r.outside ? { recoverable: true } : {});
       return {

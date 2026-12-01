@@ -235,7 +235,7 @@ try {
   });
   assert.equal(pinned.authorName, 'Robin');
   assert.equal(pinned.resolved, false);
-  await gw.locator('.toolbar .notes-btn').click();
+  await gw.locator('.status-bar .notes-btn').click();
   const open = gw.getByRole('list', { name: 'Open notes' });
   const noteRow = open.locator('.notes-row', { hasText: noteText });
   await noteRow.waitFor({ timeout: 10000 });
@@ -248,7 +248,7 @@ try {
   await gw.locator('.notes-done > summary').click();
   await gw.getByRole('list', { name: 'Resolved notes' }).locator('.notes-row', { hasText: noteText }).waitFor();
   await gw.keyboard.press('Escape');
-  await eventually(async () => assert.equal(await gw.locator('.toolbar .notes-btn').getAttribute('aria-expanded'), 'false'));
+  await eventually(async () => assert.equal(await gw.locator('.status-bar .notes-btn').getAttribute('aria-expanded'), 'false'));
 
   step('the host refuses the collaborator’s code edit, and the remote shell blocks Export');
   const untouched = await hostSnap();

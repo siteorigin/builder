@@ -94,7 +94,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   // A website with a dark palette too: the toolbar also shows Preview colors.
   const dual = { ...single, tokens: { ...single.tokens, colorSchemeMode: 'toggle' } };
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-  // Open notes, so Notes carries its count.
+  // Open notes: the toolbar leaves them to the status bar (#2962).
   const note = (id: string, text: string) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: NOW - 60_000, pageId: single.site.homePageId, target: null, resolved: false });
   const notes = [note('n1', 'Swap this hero photo'), note('n2', 'Fix the price')];
   // Two hours: the pills read "2h 00m left".
@@ -162,8 +162,9 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     });
     await page.goto(`${SITE}/`);
     await page.locator(session.remote ? '.remote-leave' : '.export-btn').waitFor();
-    // Each fixture shows what it says it does: Notes' count, the session's own pill, and Preview colors with a dark palette.
-    expect(await page.locator('.notes-btn').innerText()).toContain('2');
+    // Each fixture shows what it says it does: the session's own pill, and Preview colors with a dark palette.
+    // Notes & tasks lives in the status bar (#2962): the toolbar never carries it.
+    expect(await page.locator('.notes-btn').count()).toBe(0);
     // The overflow toolbar keeps Preview colors in its More menu.
     const inMore = (await page.locator('.toolbar').getAttribute('data-tier')) === 'overflow';
     expect(await page.locator('.scheme-btn').count()).toBe(palettes === 'dual' && !inMore ? 1 : 0);
@@ -288,7 +289,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(await page!.getByRole('menuitemradio', { name: 'Dark colors' }).count()).toBe(1);
   });
 
-  it('gives a project with no session the full toolbar from its first width, Notes counting open notes', async () => {
+  it('gives a project with no session the full toolbar from its first width, without Notes', async () => {
     for (const palettes of ['single', 'dual'] as const) {
       for (const width of widths(TOOLBAR_FULL_MIN.local)) await fitsAt(width, TOOLBAR_FULL_MIN.local, {}, palettes);
     }

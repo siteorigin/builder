@@ -1,6 +1,6 @@
 import './ProjectTasks.css';
 /**
- * The project's to-do list (#1927, moved into the toolbar's Notes & tasks popover in #2890): the follow-up work the
+ * The project's to-do list (#1927, moved into the Notes & tasks popover in #2890): the follow-up work the
  * author keeps track of while building the site, each task optionally leading to the page, section, entry or site
  * setting it is about. It is the project's own, edited like everything else (undo, History) and never reaching
  * visitors, an export or a collaborator. The author's own AI requests read its open tasks, and change it when asked

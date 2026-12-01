@@ -2,7 +2,7 @@ import type { LiveNotes } from '@shared/live/notes';
 import { api, getState, setState, useStore } from '../store';
 
 /**
- * The shown project's pinned notes (#770), kept read for the toolbar's Notes (lib/notes.ts has what it does with
+ * The shown project's pinned notes (#770), kept read for the status bar's Notes (lib/notes.ts has what it does with
  * them). Apart from it so the app's first screen loads without the editor's code.
  */
 

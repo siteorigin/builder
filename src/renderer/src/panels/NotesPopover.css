@@ -1,11 +1,7 @@
 @layer components {
-  /* The Notes & tasks button (#770, #2890): quiet like Share while idle, with the count of open notes and tasks on its corner. */
-  .toolbar .notes-btn { position: relative; height: 28px; padding: 0 8px; gap: 5px; background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
-  .toolbar .notes-btn:hover { background: var(--hover); color: var(--text); }
-  .toolbar .notes-btn[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-control); }
-  .toolbar .notes-btn:has(.notes-badge) { padding-right: 14px; }
-  .toolbar .notes-btn:has(.notes-badge[data-wide]) { padding-right: 24px; }
-  .notes-btn .notes-badge { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-fill); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--panel); font-variant-numeric: tabular-nums; }
+  /* The Notes & tasks button (#770, #2890, #2962): a status bar item like Project health, quiet until something is open. */
+  .status-bar > .notes-btn[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+  .notes-popover { max-height: calc(100vh - var(--toolbar-bottom, 52px) - 44px); }
 
   /* The popover takes the Share popover's frame (SharePopover.css); only its checklist is its own. */
   .notes-popover .notes-form { display: flex; flex-direction: column; gap: 6px; flex: none; }
