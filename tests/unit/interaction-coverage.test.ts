@@ -17,7 +17,7 @@ const e2e = readdirSync(join(ROOT, 'tests/e2e'))
   .filter((f) => f.endsWith('.mjs') && !NOT_PROOFS.has(f))
   .map((f) => `tests/e2e/${f}`);
 const areas = Object.keys(AREAS) as Area[];
-const MENU_ACTIONS = { command: () => undefined, history: () => () => undefined, pastePlain: () => undefined, openLink: () => undefined, about: () => undefined, copyBuildDetails: () => undefined, showLog: () => undefined, openNotices: () => undefined };
+const MENU_ACTIONS = { command: () => undefined, history: () => () => undefined, view: () => () => undefined, pastePlain: () => undefined, openLink: () => undefined, about: () => undefined, copyBuildDetails: () => undefined, showLog: () => undefined, openNotices: () => undefined };
 
 describe('the interaction inventory (issue #498)', () => {
   it('covers every discoverable action, links every e2e script, and names only tests and steps that exist', () => {
@@ -41,6 +41,9 @@ describe('what the readers find in the app', () => {
     expect(menu.get('menu:SiteOrigin Builder > Settings…')).toEqual(['darwin']);
     expect(menu.get('menu:File > Settings…')).toEqual(['win32', 'linux']);
     expect(menu.get('menu:Help > SiteOrigin Website')).toEqual(['darwin', 'win32', 'linux']);
+    for (const label of ['Sidebar', 'Right Panel', 'AI Assistant', 'Edit', 'Preview']) {
+      expect(menu.get(`menu:View > ${label}`), label).toEqual(['darwin', 'win32', 'linux']);
+    }
     expect(menu.get('role:reload')).toEqual(['darwin', 'win32', 'linux']);
     expect(menu.get('role:help')).toEqual(['darwin', 'win32', 'linux']);
     // In the app menu on macOS, in File elsewhere.

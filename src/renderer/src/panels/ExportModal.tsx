@@ -9,7 +9,7 @@ import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
-import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
+import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import { contentChoiceCount, goToShellPart, noteContentChoice, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -1763,6 +1763,56 @@ export function ExportModal() {
     </div>
   );
 
+  // On Publish to web the task leads (#2866): the address question and what is worth checking follow the target card, or
+  // the destination being set up, instead of standing above the tabs before it. Blockers stay above: they stop Publish.
+  const targetFirst = tab === 'publish';
+  const afterTarget = (
+    <>
+          {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || domainRemoving} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
+          {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
+            <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
+              <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
+                {checks.reach ? <TriangleAlert className="publish-checks-mark" aria-hidden /> : <ListChecks className="publish-checks-mark" aria-hidden />}
+                <span className="publish-checks-text">
+                  <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
+                  <span id="publish-checks-line" hidden={checksShown}>
+                    <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
+                    {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
+                        author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
+                    {checks.lead && (
+                      <span className="publish-checks-also" data-testid="publish-checks-optional">
+                        {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="publish-checks-go" id="publish-checks-go">
+                  {checksShown ? 'Hide' : 'Review'}
+                  <ChevronRight size={14} aria-hidden />
+                </span>
+              </button>
+              <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
+                {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
+                <EndedNotices notes={noticeNotes} disabled={locked} flat />
+                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
+                {openTasks > 0 && (
+                  <p className="export-health" data-testid="export-tasks-summary">
+                    <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
+                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}>
+                      View tasks
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </p>
+                )}
+                {health && <HealthSummary notes={health} disabled={locked} />}
+                {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+              </div>
+            </section>
+          ) : null}
+    </>
+  );
+
   return (
     <Modal
       title="Publish your website"
@@ -1929,53 +1979,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || domainRemoving} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
-          {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
-            <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
-              <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
-                {checks.reach ? <TriangleAlert className="publish-checks-mark" aria-hidden /> : <ListChecks className="publish-checks-mark" aria-hidden />}
-                <span className="publish-checks-text">
-                  <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
-                  <span id="publish-checks-line" hidden={checksShown}>
-                    <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
-                    {checks.also.length > 0 && (
-                      <span className="publish-checks-also">
-                        <span className="sr-only">Also </span>
-                        {checks.also.map((a, i) => (
-                          <span key={a}>
-                            {i > 0 && <span aria-hidden> · </span>}
-                            {i > 0 && <span className="sr-only">, </span>}
-                            {a}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span className="publish-checks-go" id="publish-checks-go">
-                  {checksShown ? 'Hide' : 'Review'}
-                  <ChevronRight size={14} aria-hidden />
-                </span>
-              </button>
-              <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
-                {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
-                <EndedNotices notes={noticeNotes} disabled={locked} flat />
-                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
-                {openTasks > 0 && (
-                  <p className="export-health" data-testid="export-tasks-summary">
-                    <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
-                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
-                      View tasks
-                      <ChevronRight size={13} aria-hidden />
-                    </button>
-                  </p>
-                )}
-                {health && <HealthSummary notes={health} disabled={locked} />}
-                {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
-              </div>
-            </section>
-          ) : null}
+          {!targetFirst && afterTarget}
           </div>
         )}
         <Tabs<PublishTab>
@@ -1998,7 +2002,7 @@ export function ExportModal() {
                     hosting={hosting}
                     env={env}
                     envDisabled={readOnly || modeSaving}
-                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain }}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain, ...(publicAddress.live ? { askedAddress: publicAddress.live } : {}) }}
                     choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: developerMode, code: serverCode && wantedTarget ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
                     unavailable={websiteUnavailable || domainRemoving}
                     describedBy={websiteBlockedBy}
@@ -2008,6 +2012,7 @@ export function ExportModal() {
                     publishRef={publishRef}
                     outcomeRef={publishOutcomeRef}
                     gitBusy={!!gitBusy}
+                    afterTarget={targetFirst ? afterTarget : null}
                     git={state ? (shown, onConnected) => <GitPublish key={`git-${workspaceKey}`} shown={shown} onConnected={onConnected} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} /> : undefined}
                   />
                 </>

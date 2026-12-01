@@ -429,14 +429,19 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    routes: ['command:tasks', 'command:add-task', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
     outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'unit fixtures · browser harness',
+    scenario: 'Business starter · toolbar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
-    ],
-    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
+      { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'toolbar Notes & tasks opens with both Pinned notes and Project tasks sections' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel' }
+    ]
   },
   // ---- pages ----
   {
@@ -711,13 +716,16 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Move between editing and previewing from the toolbar, with the canvas’s controls only while the canvas shows',
     start: 'Business site with a blog post, a section of Home selected, Layers showing',
-    routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview'],
-    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, and the command menu offers no mode switch; they come back with the canvas, an entry previewed in the site included',
+    routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview', 'menu:View > Edit', 'menu:View > Preview'],
+    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, the command menu offers no mode switch, and View disables Edit and Preview; they come back with the canvas, an entry previewed in the site included',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)' },
-      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' }
-    ]
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'View > Edit and View > Preview are covered by unit tests over the template and renderer dispatch, not yet chosen through the installed application menu in an e2e script', owner: 'pages' }]
   },
   {
     id: 'pages.seo-health',
@@ -2415,7 +2423,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'menu:View > AI Assistant', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -2423,9 +2431,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
-      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' }
+      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu, View > AI Assistant in the installed menu, and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
   },
   {
     id: 'assistant.commands',
@@ -3033,7 +3043,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Show or hide the sidebar and the right panel, and switch their views',
     start: 'A project open',
-    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'panel:rail buttons', 'panel:right panel tabs'],
+    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right panel tabs'],
     outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the AI, its arrow keys move through the views, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
@@ -3044,9 +3054,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the AI, the first of its views' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the views in that order' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
-      { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' }
+      { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, and Hide the right panel from the command menu, are never used by a test', owner: 'settings' }]
+    gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, Hide the right panel from the command menu, and View > Sidebar / Right Panel through the installed menu are never used by an e2e script', owner: 'settings' }]
   },
   {
     id: 'settings.keyboard',
@@ -3174,7 +3186,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [{ test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'stays out of a text field: the toolbar’s width field keeps its own paste' }],
     gaps: [
       { missing: 'Cut, Copy, Paste, Delete and Select All in the Edit menu are Electron roles no test chooses', owner: 'desktop' },
-      { missing: 'The View and Window menus are Electron roles; no test chooses their items', owner: 'desktop' }
+      { missing: 'The View app-zoom/full-screen roles (Reset App Zoom, Increase App Zoom, Decrease App Zoom, Toggle Full Screen) and Window menu roles are Electron roles; no test chooses them', owner: 'desktop' }
     ]
   },
   {

@@ -32,7 +32,7 @@ export function followNotes(): () => void {
     if (key === opening) return;
     opening = key;
     asked++;
-    setState({ notes: null, ...(key ? {} : { notesOpen: false }) });
+    setState({ notes: null, notesOpen: false, notesFocusRequest: null });
     if (key) load(key);
   };
   const offChanged = api.on('notes:changed', (notes: LiveNotes) => {
