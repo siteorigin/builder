@@ -1,6 +1,6 @@
 import './StatusBar.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
-import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Image as ImageIcon, Info, Link2, Lock, Network, Package, PanelBottom, PanelTop, Pencil, RefreshCw, Settings, Share2, SquarePen, Stethoscope, TriangleAlert, Type, Wrench, X } from 'lucide-react';
+import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Image as ImageIcon, Info, Link2, Lock, Network, Newspaper, Package, PanelBottom, PanelTop, Pencil, RefreshCw, Settings, Share2, SquarePen, Stethoscope, TriangleAlert, Type, Wrench, X } from 'lucide-react';
 import type { ConflictChoice, Diagnostic, EditorDestination, FileText as FileContent, PackageChange, ProjectPackages, ProjectSnapshot, RuntimeState, SavedCopy } from '@shared/api';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
@@ -9,6 +9,7 @@ import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
 import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
+import { findEntry } from '@shared/collections';
 import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { focusInspector } from '../lib/inspector-focus';
@@ -386,12 +387,29 @@ const keptReason = (reason: string) => (reason === 'Its stored definition was ch
 
 const capitalise = (s: string) => s.replace(/^\p{Ll}/u, (ch) => ch.toUpperCase());
 
-/** The page or component a diagnostic is about, when its message opens with that name ("About: …"): such rows are listed under it. */
-function diagnosticPlace(state: ProjectState, d: Diagnostic): { kind: 'page' | 'component'; id: string; name: string; rest: string } | null {
+type PlaceKind = 'page' | 'component' | 'entry';
+
+/**
+ * The page, component or collection entry a diagnostic is about, when its message opens with that name ("About: …"):
+ * such rows are listed under it. An entry is named either way its checks name it, “Title (Collection): …” or
+ * “Collection: “Title”: …”, and headed “Title · Collection” (#2821), so a post's findings never read as the page's above.
+ */
+function diagnosticPlace(state: ProjectState, d: Diagnostic): { kind: PlaceKind; id: string; name: string; rest: string } | null {
   const { kind, id } = d.owner ?? {};
-  if (!id || (kind !== 'page' && kind !== 'component')) return null;
+  if (!id) return null;
+  const rest = (prefix: string) => (d.message.startsWith(`${prefix}: `) ? capitalise(d.message.slice(prefix.length + 2)) : null);
+  if (kind === 'entry') {
+    const found = findEntry(state, id);
+    const title = found?.entry.title;
+    const collection = found?.collection.settings?.name;
+    if (typeof title !== 'string' || !title || typeof collection !== 'string' || !collection) return null;
+    const left = rest(`${title} (${collection})`) ?? rest(`${collection}: “${title}”`);
+    return left ? { kind, id, name: `${title} · ${collection}`, rest: left } : null;
+  }
+  if (kind !== 'page' && kind !== 'component') return null;
   const name = kind === 'page' ? (Object.hasOwn(state.pages, id) ? state.pages[id].title : null) : Object.hasOwn(state.components, id) ? state.components[id].name : null;
-  return name && d.message.startsWith(`${name}: `) ? { kind, id, name, rest: capitalise(d.message.slice(name.length + 2)) } : null;
+  const left = name ? rest(name) : null;
+  return name && left ? { kind, id, name, rest: left } : null;
 }
 
 /** An image diagnostic's opening words (the image's name), set apart so a long list can be scanned by them. */
@@ -1604,9 +1622,9 @@ export function HealthModal() {
       return [places.length > 1 ? repeatedRow(places, g[0].rest) : diagnosticRow(g[0].d, g[0].i, g[0].rest)];
     });
   };
-  /** A severity's items, with those about one page or component listed together under its name. */
+  /** A severity's items, with those about one page, component or entry listed together under its name. */
   const diagnosticRows = (list: Diagnostic[], keyPrefix: string) => {
-    const places = new Map<string, { kind: 'page' | 'component'; name: string; entries: { d: Diagnostic; i: number; rest?: string }[] }>();
+    const places = new Map<string, { kind: PlaceKind; name: string; entries: { d: Diagnostic; i: number; rest?: string }[] }>();
     const out: Array<{ d: Diagnostic; i: number } | string> = [];
     list.forEach((d, i) => {
       const place = diagnosticPlace(st, d);
@@ -1637,8 +1655,8 @@ export function HealthModal() {
       return (
         <li key={`${keyPrefix}:${item}`} className="health-place">
           <h4>
-            {p.kind === 'page' ? <FileText aria-hidden="true" /> : <Component aria-hidden="true" />}
-            {p.kind === 'page' ? `${p.name} page` : `${p.name} component`}
+            {p.kind === 'page' ? <FileText aria-hidden="true" /> : p.kind === 'entry' ? <Newspaper aria-hidden="true" /> : <Component aria-hidden="true" />}
+            {p.kind === 'page' ? `${p.name} page` : p.kind === 'entry' ? p.name : `${p.name} component`}
           </h4>
           <ul>{collected(p.entries)}</ul>
         </li>
