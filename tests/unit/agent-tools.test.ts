@@ -1087,7 +1087,7 @@ describe('update_site_brand', () => {
       await run('Use Cormorant Garamond for headings and Work Sans for body text');
       const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[] }> };
       expect(schema.properties.headingFont.enum).toEqual(expect.arrayContaining(FONT_LIBRARY.map((f) => f.name)));
-      expect(adapter.requests[0].system).toContain(`Choosing one the font library ships adds it with its licence: ${FONT_LIBRARY.map((f) => f.name).join(', ')}.`);
+      expect(adapter.requests[0].system).toContain(`Choosing one the font library ships adds it with its license: ${FONT_LIBRARY.map((f) => f.name).join(', ')}.`);
       expect(added).toEqual(['cormorant-garamond', 'work-sans']);
       expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['Cormorant Garamond', 'Work Sans'] });
       const s = session.state;
@@ -1095,8 +1095,8 @@ describe('update_site_brand', () => {
       expect(s.tokens.overrides['font.body']).toBe("'Work Sans', system-ui, sans-serif");
       expect(s.assets.assets.font_cormorant_garamond.fontSource?.package).toBe('@fontsource-variable/cormorant-garamond@5.3.0');
       // Once added, a family is the project's own and no longer offered to add.
-      expect(adapter.requests[1].system).toMatch(/font library ships adds it with its licence: [^.]*Sora/);
-      expect(adapter.requests[1].system).not.toMatch(/font library ships adds it with its licence: [^.]*Work Sans/);
+      expect(adapter.requests[1].system).toMatch(/font library ships adds it with its license: [^.]*Sora/);
+      expect(adapter.requests[1].system).not.toMatch(/font library ships adds it with its license: [^.]*Work Sans/);
       await session.undo();
       expect(session.state.tokens.overrides).toEqual({});
       expect(session.state.assets.assets.font_cormorant_garamond).toBeUndefined();

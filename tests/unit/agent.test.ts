@@ -2541,7 +2541,7 @@ describe('page scope (#513)', () => {
   it.each([
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
-    // Under the focused tools' 64,000-token window, with room for the theme catalogue's property signatures and the site
+    // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
     // and page settings the focused macro tools carry (#1950).
     ['a native model with a small window', { contextWindowTokens: 27_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']

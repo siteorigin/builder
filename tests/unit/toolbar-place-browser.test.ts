@@ -196,11 +196,17 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await page.keyboard.press('ArrowRight');
     expect(await leftTab()).toMatchObject({ leftTab: 'seo' });
     expect(await focused()).toBe('SEO');
-    // A guest in a live session has no SEO view, so no SEO option.
-    await set({
-      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: 'collaborator', projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
-      snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false } }
-    });
+    // A live session's collaborator and copy editor write search text in the SEO view (#2187); a viewer has no SEO view, so no SEO option.
+    const guest = (role: 'collaborator' | 'copy-editor' | 'viewer') =>
+      set({
+        remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
+        snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false } }
+      });
+    await guest('collaborator');
+    expect(await names()).toEqual(['Edit', 'Preview', 'SEO']);
+    await guest('copy-editor');
+    expect(await names()).toEqual(['Edit', 'Preview', 'SEO']);
+    await guest('viewer');
     expect(await names()).toEqual(['Edit', 'Preview']);
   });
 
