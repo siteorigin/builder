@@ -20,6 +20,7 @@ function rowFlag(r: OutlineRow): string | null {
 function fixedWhy(h: OutlineHeading): string {
   if (h.rich) return 'A subheading inside rich text: its level is set in the text.';
   if (h.levelSource) return '';
+  if (h.levelFromSection) return 'Its level is one below its section’s heading: change the section’s Heading level in the Inspector to change it.';
   return h.owner.kind === 'shell' ? 'Its level is part of the shared header’s or footer’s design.' : 'Its level is part of the component’s design. Edit the component everywhere to change it.';
 }
 
@@ -43,6 +44,8 @@ function flagHint(r: OutlineRow, titled = false): string | null {
     // Text can't reach Heading 2 itself: a Heading 2 above it settles the skip, with this one made 3 if it is deeper.
     return h.level > 3 ? `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above it, then make it Heading 3.` : `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above this one instead.`;
   }
+  // An item's title follows its section's level, which has no row here while the section's heading is empty.
+  if (h.levelFromSection && !h.levelSource) return `Its level is one below its section’s heading: set the section’s Heading level to Heading ${Math.max(n - 1, 1)} in the Inspector.`;
   if (!h.levelSource) return fixedWhy(h);
   if (!offered(r)) return `Its design doesn’t offer Heading ${n} here. Edit the component everywhere to allow it.`;
   return r.sharedLevel
