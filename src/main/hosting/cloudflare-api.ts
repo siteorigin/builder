@@ -16,6 +16,7 @@ import { AUDIO_FORMATS } from '@shared/audio-files';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, HostingUnreachable, type DeployFile } from './provider';
 import type { HttpsProbe } from './production-address';
+import type { CloudflareOAuthConfig } from './cloudflare-oauth';
 import { DeployListError } from './publish';
 
 export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
@@ -190,6 +191,8 @@ export interface CloudflareOptions {
    * or null when DNS did not say: asked only of a custom domain whose zone is not on the account (cloudflare-domains.ts).
    */
   dnsApex?(name: string, signal?: AbortSignal): Promise<boolean | null>;
+  /** The app's Cloudflare sign-in (cloudflare-oauth.ts): CLOUDFLARE_OAUTH unless a test gives its own. */
+  oauth?: CloudflareOAuthConfig;
 }
 
 const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>

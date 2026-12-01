@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2447,6 +2447,14 @@ export interface BuilderApi {
     hostingConnect(provider: HostingProviderId, token: string): Promise<HostingConnectResult>;
     /** Forget the token kept for `provider`. Projects keep the sites they publish to. */
     hostingDisconnect(provider: HostingProviderId): Promise<HostingConnectResult>;
+    /**
+     * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
+     * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off
+     * (hostingSignInCancel), or no answer came in a few minutes.
+     */
+    hostingSignIn(provider: HostingProviderId): Promise<HostingSignInResult>;
+    /** Call off the sign-in through the browser under way: `too-late` once it is being kept, `not-found` when there is none. */
+    hostingSignInCancel(): Promise<HostingCancelResult>;
     /** The accounts the saved token for `provider` reaches, every one of them, and their sites of every kind. */
     hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
     /**

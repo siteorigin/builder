@@ -1140,6 +1140,8 @@ function registerIpc() {
   handle('project:hostingStatus', () => controller.hostingStatus());
   handle('project:hostingConnect', (provider: unknown, token: unknown) => controller.hostingConnect(provider, token));
   handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
+  handle('project:hostingSignIn', (provider: unknown) => controller.hostingSignIn(provider));
+  handle('project:hostingSignInCancel', () => controller.hostingSignInCancel());
   handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
   handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
@@ -2064,6 +2066,8 @@ app.on('window-all-closed', () => {
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
   perf.stop();
+  // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
+  void controller.hostingSignInCancel();
   pastedImages.removeAll();
   controller.remote.dispose();
   stopMediaWorker();
