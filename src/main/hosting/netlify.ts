@@ -425,7 +425,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           if (!site) return waitingForTxt(siteId, name, apex);
           // The site has the name now, so it is reported as added even when how far it is cannot be read, or the
           // caller stopped meanwhile: asking after it reads that again.
-          return domainOn(token, siteId, site, name, apex, signal).catch(() => attachedDomain(name, apex, site.address, 'none'));
+          return domainOn(token, siteId, site, name, apex, signal).catch(() => describe(site, null, name, apex));
         })
       );
     },

@@ -480,11 +480,14 @@ describe('Netlify: changing domains safely', () => {
     const net = fakeNetlify();
     const stop = new AbortController();
     net.intercept = (r) => {
-      if (r.path.endsWith('/ssl')) stop.abort();
-      return undefined;
+      if (!r.path.endsWith('/ssl')) return undefined;
+      stop.abort();
+      return { status: 503 };
     };
-    expect(await adapter(net).addDomain(TOKEN, TARGET, 'example.com', stop.signal)).toEqual(waiting('example.com', apexRecord('example.com')));
-    expect(net.site.custom_domain).toBe('example.com');
+    // A subdomain with a zone of its own is still given records that can go there.
+    const a = adapter(net, { ownsZone: async () => true });
+    expect(await a.addDomain(TOKEN, TARGET, 'team.example.com', stop.signal)).toEqual(waiting('team.example.com', apexRecord('team.example.com')));
+    expect(net.site.custom_domain).toBe('team.example.com');
   });
 
   it('reads the site again when the caller stops while a change is under way', async () => {
