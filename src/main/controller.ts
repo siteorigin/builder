@@ -10,7 +10,7 @@ import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, read
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
@@ -25,13 +25,14 @@ import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
+import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { holdingState, HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
-import { PUBLISH_HISTORY_FILE, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishTargets } from './publish-status';
+import { PUBLISH_HISTORY_FILE, publishSlot, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishSlot, type PublishTargets } from './publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -62,10 +63,11 @@ import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from
 import { gitClient, remoteGitClient } from './git/process';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type Oid } from './git/protocol';
 import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
-import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
+import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_BRANCH, EMPTY_REPOSITORY_BRANCH, publishBranchProblem, publishBranchRef, type GitPublicationAuthor, type GitPublicationAuthorResult, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult, type GitSetPublicationAuthorResult } from '@shared/git-publish';
+import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
-import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readFormerDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
+import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
@@ -96,11 +98,13 @@ import {
   isHostingProvider,
   type HostingAccount,
   type HostingBinding,
+  type HostingBindings,
   type HostingBindingResult,
   type HostingProductionUrlResult,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
+  HOSTING_RECEIPT_FORMS,
   type HostingCancelResult,
   type HostingConnection,
   type HostingConnectResult,
@@ -173,7 +177,7 @@ import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
-import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
+import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, publicationAuthor, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, setPublicationAuthor, usableProjectParent, renameRecent, trust, untrust } from './settings';
 import { MAX_COPY_NAME, exportBaseName, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
@@ -990,7 +994,16 @@ function decodeURIComponentSafe(v: string): string {
   try {
     return decodeURIComponent(v);
   } catch {
-    return v;
+    // A malformed escape anywhere stops the whole decode: each well-formed one is read on its own, so one bad escape
+    // never hides a token spelled with the others.
+    return v.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        // Bytes that are not all UTF-8: each sequence that is still reads as its character.
+        return Buffer.from(run.match(/%[0-9a-f]{2}/gi)!.map((h) => parseInt(h.slice(1), 16))).toString('utf8');
+      }
+    });
   }
 }
 
@@ -7861,7 +7874,14 @@ export class Controller {
   preparePublication(): Promise<PreparedPublication> {
     // The project asked for is the one prepared: one opened meanwhile, while an earlier publication finished, is not it.
     const s = this.session;
-    return this.onePublication(() => timed('controller.preparePublication', () => this.preparePublicationNow(s), (r) => ({ ok: r?.ok ?? false }))());
+    return this.onePublication(() =>
+      timed(
+        'controller.preparePublication',
+        // By the person publishing when they said who they are (#2662), and by the app otherwise.
+        async () => this.preparePublicationNow(s, undefined, undefined, await this.publicationAuthors.saved().catch(() => null)),
+        (r) => ({ ok: r?.ok ?? false })
+      )()
+    );
   }
 
   /** The user's secrets and keys, to search the publication for and to keep out of what it says, or why they cannot be read. */
@@ -7875,9 +7895,10 @@ export class Controller {
 
   /**
    * `signal`: the publish it is prepared for (gitRemotePublish), stopped with it. `follows`: the publication the host
-   * holds, which this one follows in place of the last prepared here (commitPublication's `after`).
+   * holds, which this one follows in place of the last prepared here (commitPublication's `after`). `author`: who it
+   * is by (#2662; null: the app).
    */
-  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
+  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -7908,7 +7929,7 @@ export class Controller {
       if (this.session !== s) return closed;
       let prepared: Awaited<ReturnType<typeof commitPublication>>;
       try {
-        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}) });
+        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}), ...(author ? { author } : {}) });
       } catch (e) {
         return told(publicationFailed(e));
       }
@@ -7963,6 +7984,17 @@ export class Controller {
 
   /** How publications are pushed to hosts: HTTPS Git, through the push worker. Tests give one of their own. */
   remoteTransport: RemotePushTransport = httpsGitTransport(remoteGitClient);
+
+  /**
+   * Who publications are by (#2662): the author the user saved, kept in the app's settings for every project, and what
+   * to suggest before they have, from their own Git settings. Tests give their own.
+   */
+  publicationAuthors: { saved(): Promise<GitPublicationAuthor | null>; save(author: unknown): Promise<GitPublicationAuthor>; suggested(): Promise<Partial<GitPublicationAuthor>> } = {
+    // Read when called, not when the controller is made, so settings mocked without them (in tests) still load.
+    saved: () => publicationAuthor(),
+    save: (author) => setPublicationAuthor(author),
+    suggested: () => gitConfigAuthor()
+  };
 
   /** The credentials pushes sign in with: the user's own file in the app's data folder, never the project. */
   remoteCredentials: RemoteCredentialStore = createRemoteCredentialStore(() => join(app.getPath('userData'), REMOTE_CREDENTIALS_FILE));
@@ -8019,8 +8051,12 @@ export class Controller {
    * (`siteorigin-publish` when none is named; #2289), signed in to with `username` and `token`, which are kept in the
    * user's own credential file under a new binding, never in the project. A binding it had goes, with its credential
    * and what was known of it. The editor sends the token only here (gitRemoteConnect), and is never sent it back.
+   *
+   * `branch` null has the host asked which (#2662): for an empty repository, the branch its HEAD names (`main` when
+   * it names none), so the publication lands where hosts deploy from; for one with history, `siteorigin-publish`, so
+   * nothing of its own is in the way. The host is told nothing but the request for its branches.
    */
-  bindRemote(opts: { url: string; username: string; token: string; branch?: string; site?: string | null }): Promise<RemoteResult> {
+  bindRemote(opts: { url: string; username: string; token: string; branch?: string | null; site?: string | null }): Promise<RemoteResult> {
     const s = this.session;
     return this.onePublication(async (): Promise<RemoteResult> => {
       const blocked = await this.remoteBlocked(s);
@@ -8033,13 +8069,33 @@ export class Controller {
       }
       const site = opts.site ?? null;
       if (site !== null && !opaqueOk(site)) return { ok: false, code: 'invalid', message: 'That is not a site name the app can keep.' };
-      const branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
-      const problem = publishBranchProblem(branch);
-      if (problem) return { ok: false, code: 'invalid', message: problem };
       // The project keeps the address, the branch and the site's name: none may carry the token, as it is or as an address spells it.
       const token = typeof opts.token === 'string' ? opts.token.trim() : '';
-      if (token.length >= MIN_REMOTE_TOKEN && [url, branch, site ?? ''].some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token)))
-        return { ok: false, code: 'invalid', message: 'The repository address, branch or site name holds the token. Give the token on its own.' };
+      const holdsToken = (values: string[]) => token.length >= MIN_REMOTE_TOKEN && values.some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token));
+      const tokenMessage = 'The repository address, branch or site name holds the token. Give the token on its own.';
+      if (opts.branch !== null) {
+        const problem = publishBranchProblem(opts.branch ?? DEFAULT_PUBLISH_BRANCH);
+        if (problem) return { ok: false, code: 'invalid', message: problem };
+      }
+      // Checked before the host is asked anything, so a token in the address is never sent there.
+      if (holdsToken([url, opts.branch ?? '', site ?? ''])) return { ok: false, code: 'invalid', message: tokenMessage };
+      let branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
+      if (opts.branch === null) {
+        // The credential as it is kept (trimmed, as the credential store keeps it), so the host is asked with what publishes.
+        const credential = { username: typeof opts.username === 'string' ? opts.username.trim() : '', token };
+        try {
+          const head = await this.remoteTransport.head({ endpoint: url, binding: '', credentials: async (u) => (u === url ? credential : null) });
+          branch = head.empty ? (head.head ?? EMPTY_REPOSITORY_BRANCH) : DEFAULT_PUBLISH_BRANCH;
+        } catch (e) {
+          return remoteFailed(e, [token, opts.token]);
+        }
+        // The project closed or was taken over while the host was asked: nothing is connected.
+        const after = await this.remoteBlocked(s);
+        if (after) return after;
+        const problem = publishBranchProblem(branch);
+        if (problem) return { ok: false, code: 'invalid', message: problem };
+        if (holdsToken([branch])) return { ok: false, code: 'invalid', message: tokenMessage };
+      }
       const state: RemoteState = { binding: { id: `rb_${randomBytes(12).toString('hex')}`, provider: 'https-git', url, branch, site }, content: null, acknowledged: null, receipt: null };
       const owner = this.credentialOwner(s, state.binding);
       try {
@@ -8209,14 +8265,38 @@ export class Controller {
 
   /**
    * Connect the open project to the Git repository the editor names (bindRemote): `url`, `branch` there, and the
-   * `username` and `token` to sign in with. Nothing is sent to the host until the project is checked or published.
+   * `username` and `token` to sign in with. With a branch named, nothing is sent to the host until the project is
+   * checked or published; with none (#2662), the host is asked for its branches, to choose one.
    */
   async gitRemoteConnect(request: unknown): Promise<GitRemoteResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
-    if (typeof r.url !== 'string' || typeof r.username !== 'string' || typeof r.token !== 'string' || typeof r.branch !== 'string')
-      return { ok: false, code: 'invalid', message: 'Give the repository’s address, the branch, a username and an access token.' };
-    const bound = await this.bindRemote({ url: r.url, username: r.username, token: r.token, branch: r.branch });
+    if (typeof r.url !== 'string' || typeof r.username !== 'string' || typeof r.token !== 'string' || (r.branch !== undefined && typeof r.branch !== 'string'))
+      return { ok: false, code: 'invalid', message: 'Give the repository’s address, a username and an access token.' };
+    const bound = await this.bindRemote({ url: r.url, username: r.username, token: r.token, branch: r.branch === undefined ? null : r.branch });
     return bound.ok ? { ok: true, remote: shownRemote(bound.state) } : shownRemoteFailure(bound);
+  }
+
+  /**
+   * Who the user's publications are by (#2662): the author saved for every project (null: not asked yet), and what to
+   * suggest, from their own Git settings. Reads nothing of the project, so it answers with none open.
+   */
+  async gitPublicationAuthor(): Promise<GitPublicationAuthorResult> {
+    const [saved, suggested] = await Promise.all([this.publicationAuthors.saved().catch(() => null), this.publicationAuthors.suggested().catch(() => ({}))]);
+    return { ok: true, saved, suggested };
+  }
+
+  /** Keep who the user's publications are by, for every project (checkedAuthor): each one prepared from now on names them as its author. */
+  async gitSetPublicationAuthor(author: unknown): Promise<GitSetPublicationAuthorResult> {
+    const checked = checkedAuthor(author);
+    if (!checked) {
+      const a = (author && typeof author === 'object' ? author : {}) as Record<string, unknown>;
+      return { ok: false, code: 'invalid', message: authorNameProblem(a.name) ?? authorEmailProblem(a.email) ?? 'Give a name and one email address to publish as.' };
+    }
+    try {
+      return { ok: true, author: await this.publicationAuthors.save(checked) };
+    } catch (e) {
+      return (e as { code?: string })?.code === 'invalid' ? { ok: false, code: 'invalid', message: (e as Error).message } : { ok: false, code: 'failed', message: 'Who you publish as could not be saved.' };
+    }
   }
 
   /** Disconnect the open project from its Git repository (unbindRemote), forgetting the credential kept for it. */
@@ -8290,6 +8370,9 @@ export class Controller {
       }
       if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
       if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+      // Who it is by (#2662): the person publishing, asked once before the first publish, read once for this one.
+      const author = await this.publicationAuthors.saved().catch(() => null);
+      if (!author) return { ok: false, code: 'no-author', message: 'Say who you publish as (your name and email) first, so the host credits the publication to you.' };
       // What the host's branch holds first: a branch with history of its own stops it before anything is prepared, and
       // the publication follows the one the host holds, so one prepared here and never sent is never sent with it.
       const { binding } = state;
@@ -8307,7 +8390,7 @@ export class Controller {
         return shownRemoteFailure(remoteFailed(e, credential ? [credential.token] : []));
       }
       if (run.signal.aborted) return stopped();
-      const prepared = await this.preparePublicationNow(s, run.signal, after, publishing);
+      const prepared = await this.preparePublicationNow(s, run.signal, after, author, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
       let notSent: (() => Promise<void>) | null = null;
@@ -8377,14 +8460,15 @@ export class Controller {
     return run;
   }
 
-  /** Who the open project's deployment target is kept for: the project, in its folder as it is now. */
   /**
    * Where the project publishes its website, as a handover note names it (#2655): the host, the account's and the site's
    * names, and the live address. Null without a target, or when the file holds a token, which is never handed on.
    */
   private async handoverPublication(s: ProjectSession): Promise<HandoverPublication | null> {
     try {
-      const b = await readDeployBinding(s.dir, this.deployOwner(s));
+      // The way the site goes out now, else the other way's target.
+      const all = await readDeployBindings(s.dir, this.deployOwner(s));
+      const b = all[runsOnNode(s.state.site) ? 'full' : 'static'] ?? all[runsOnNode(s.state.site) ? 'static' : 'full'];
       if (!b) return null;
       const url = b.receipt?.url;
       if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
@@ -8394,13 +8478,15 @@ export class Controller {
     }
   }
 
+  /** Who the open project's deployment target is kept for: the project, in its folder as it is now. */
   private deployOwner(s: ProjectSession): DeployOwner {
     return { projectId: s.state.manifest.projectId, dir: canonicalDir(s.dir) };
   }
 
   /** The host the project publishes to, which an editable export's handover names (#2642): none when it has none, or it can't be read. */
   private async handoverHost(s: ProjectSession): Promise<HandoverHost | null> {
-    const bound = await readDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
+    // The target of the way Site settings › Deployment publishes the website: a static site's or a full site's.
+    const bound = await readDeployBinding(s.dir, this.deployOwner(s), runsOnNode(s.state.site) ? 'full' : 'static').catch(() => null);
     if (!bound) return null;
     // The file can be edited by hand: a site name that is a token, or one that can't be checked, never goes into the
     // README (hostingBinding); the host is still named.
@@ -8444,10 +8530,18 @@ export class Controller {
     return { targets };
   }
 
-  /** A provider's accounts and sites as the editor is sent them: only those it can show, and never with a secret in them. */
-  private shownAccounts(accounts: unknown, secrets: readonly string[]): HostingAccount[] {
+  /**
+   * A provider's accounts as the editor is sent them: only those it can show, never with a secret in them, and with
+   * the kinds of target the token may not use there (#2530), only kinds the provider has.
+   */
+  private shownAccounts(provider: HostingProviderId, accounts: unknown, secrets: readonly string[]): HostingAccount[] {
     const clean = (v: unknown) => opaqueOk(v) && !holdsSecretValue(v, secrets);
-    return (Array.isArray(accounts) ? accounts : []).filter((a): a is HostingAccount => !!a && clean(a.id) && clean(a.name)).map((a) => ({ id: a.id, name: a.name }));
+    return (Array.isArray(accounts) ? accounts : [])
+      .filter((a): a is HostingAccount => !!a && clean(a.id) && clean(a.name))
+      .map((a) => {
+        const denied = HOSTING_PROVIDER_KINDS[provider].filter((k) => Array.isArray(a.denied) && a.denied.includes(k));
+        return { id: a.id, name: a.name, ...(denied.length ? { denied } : {}) };
+      });
   }
 
   /** Who a token belongs to as the editor is sent it: nothing when the provider's adapter does not say, or it holds a secret. */
@@ -8487,7 +8581,7 @@ export class Controller {
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
       try {
         const checked = await adapter.verifyToken(typed);
-        const accounts = this.shownAccounts(checked.accounts, [typed]);
+        const accounts = this.shownAccounts(provider, checked.accounts, [typed]);
         // A publish to this provider that began while the token was checked keeps the token it started with.
         if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
         await this.hostingCredentials.set(provider, typed);
@@ -8534,7 +8628,7 @@ export class Controller {
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, [access.token])).filter((site): site is HostingSite => !!site);
-      return { ok: true, accounts: this.shownAccounts(listed?.accounts, [access.token]), sites, ...this.shownUser(listed?.user, [access.token]) };
+      return { ok: true, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, [access.token]), sites, ...this.shownUser(listed?.user, [access.token]) };
     } catch (e) {
       return this.hostingFailed(e, [access.token]);
     }
@@ -8565,12 +8659,17 @@ export class Controller {
     }
   }
 
-  /** Where the open project publishes to straight to a host, and the last receipt: null when it has no target here. */
-  async hostingBinding(): Promise<HostingBindingResult> {
+  /**
+   * Where the open project publishes its website straight to a host the way `mode` says (left out: the way Site
+   * settings › Deployment has it), and the last receipt there: null when it has no target for that way here. A static
+   * site's target and a full site's are kept apart (#2530).
+   */
+  async hostingBinding(mode?: unknown): Promise<HostingBindingResult> {
     const s = this.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a full site.' };
     try {
-      const binding = await readDeployBinding(s.dir, this.deployOwner(s));
+      const binding = await readDeployBinding(s.dir, this.deployOwner(s), mode ?? (runsOnNode(s.state.site) ? 'full' : 'static'));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
       if (binding && holdsSecretValue([binding.accountId, binding.accountName ?? '', binding.siteId, binding.siteName, binding.receipt?.url ?? '', binding.receipt?.deployId ?? ''].join('\n'), await this.hostingCredentials.values()))
         return { ok: false, code: 'failed', message: 'Where this project publishes to holds an API token, so it was not used. Choose its site again.' };
@@ -8630,10 +8729,12 @@ export class Controller {
   }
 
   /**
-   * Choose the site the open project publishes to, and how (null: none). The same site again, the same kind and way,
-   * keeps what is known of it, its name refreshed; another, or the same site for the other way of publishing, starts
-   * afresh, under a new binding, so a publish under way never records onto it and a full site never goes to a target
-   * the author chose for a static one.
+   * Choose the site the open project publishes to the way it names (null: none, for either way). Only that way's target
+   * changes: the other way's is kept as it is (#2530), so a Cloudflare Pages project chosen for the static site and a
+   * Worker chosen for the full site are both there when the author switches between them. The same site again, the same
+   * kind and way, keeps what is known of it, its name refreshed; another, or the same site for the other way of
+   * publishing, starts afresh, under a new binding, so a publish under way never records onto it and a full site never
+   * goes to a target the author chose for a static one.
    */
   async hostingSetBinding(target: unknown): Promise<HostingBindingResult> {
     const s = this.session;
@@ -8661,14 +8762,16 @@ export class Controller {
     const wrote = await this.writeFence(s)(async () => {
       // A publish that began meanwhile keeps the target it was started for, and a variable being set the target it is set on.
       if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
-      const old = await readDeployBinding(s.dir, owner).catch(() => null);
+      // Read once, and written back with only this way's target changed: the other way's stays as it is.
+      const all = t ? await readDeployBindingsToReplace(s.dir, owner) : null;
+      const old = t && all ? all[t.mode!] : null;
       if (t) {
         const same = old && old.provider === t.provider && old.accountId === t.accountId && old.kind === t.kind && old.siteId === t.siteId && old.mode === t.mode;
         // A receipt edited by hand to name a token is not kept, nor sent.
         const receipt = same && old.receipt && holdsSecretValue(`${old.receipt.url}\n${old.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
         next = same ? { ...old, siteName: t.siteName!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
       }
-      await writeDeployBinding(s.dir, owner, next);
+      await writeDeployBindings(s.dir, owner, t && all ? { ...all, [t.mode!]: next } : { static: null, full: null });
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
@@ -8681,15 +8784,20 @@ export class Controller {
    * repository's credential, kept for the folder it was in. `copy` when either folder is still there (or can't be
    * told to be gone): the original still publishes there. Null when there are none, or the project is open read-only.
    */
-  private async formerPublishing(s: ProjectSession): Promise<{ copy: boolean; host: { binding: HostingBinding; dir: string } | null; git: { state: RemoteState; dir: string } | null } | null> {
+  private async formerPublishing(s: ProjectSession): Promise<{ copy: boolean; host: { bindings: HostingBindings; binding: HostingBinding; dir: string } | null; git: { state: RemoteState; dir: string } | null } | null> {
     if (s.readOnly) return null;
     const owner = this.deployOwner(s);
-    let host = await readFormerDeployBinding(s.dir, owner).catch(() => null);
-    // A target edited by hand to name a token is never offered, as hostingBinding never shows one.
-    if (host) {
-      const b = host.binding;
+    const kept = await readFormerDeployBindings(s.dir, owner).catch(() => null);
+    let host: { bindings: HostingBindings; binding: HostingBinding; dir: string } | null = null;
+    // A target edited by hand to name a token is never offered, as hostingBinding never shows one. Each way of
+    // publishing's target is kept (#2530); the one named to the author is Site settings › Deployment's, else the other.
+    if (kept) {
       const tokens = await this.hostingCredentials.values().catch(() => null);
-      if (!tokens || holdsSecretValue([b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens)) host = null;
+      const clean = (b: HostingBinding | null) => (b && tokens && !holdsSecretValue([b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens) ? b : null);
+      const bindings: HostingBindings = { static: clean(kept.bindings.static), full: clean(kept.bindings.full) };
+      const mode: HostingPublishMode = runsOnNode(s.state.site) ? 'full' : 'static';
+      const binding = bindings[mode] ?? bindings[mode === 'full' ? 'static' : 'full'];
+      if (binding) host = { bindings, binding, dir: kept.dir };
     }
     let git: { state: RemoteState; dir: string } | null = null;
     const state = await readRemoteState(s.dir).catch(() => null);
@@ -8722,7 +8830,7 @@ export class Controller {
 
   /** Everything an offer of former targets rests on: whether it is a copy, the targets, and the folders they were kept for. */
   private static formerSeen(f: NonNullable<Awaited<ReturnType<Controller['formerPublishing']>>>): string {
-    return JSON.stringify({ copy: f.copy, host: f.host && { dir: f.host.dir, binding: f.host.binding }, git: f.git && { dir: f.git.dir, binding: f.git.state.binding } });
+    return JSON.stringify({ copy: f.copy, host: f.host && { dir: f.host.dir, bindings: f.host.bindings }, git: f.git && { dir: f.git.dir, binding: f.git.state.binding } });
   }
 
   /** Where the open project published to from the folder it was in before, for its author to confirm (#2654), or null. */
@@ -8812,16 +8920,21 @@ export class Controller {
         }
         let host = false;
         if (former.host) {
+          // Only the target the author was shown (the way Site settings › Deployment publishes, else the other): the
+          // other way's is chosen again here, never kept unseen. A copy gets its own, under a new binding with nothing
+          // known of it yet.
           const was = former.host.binding;
-          const next: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
-          // Read again just before it is written, so a target changed meanwhile (a sync of the folder, say) is never undone.
-          const now = await readFormerDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
-          if (!now || now.dir !== former.host.dir || JSON.stringify(now.binding) !== JSON.stringify(was)) {
+          const kept: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
+          const next: HostingBindings = { static: null, full: null, [kept.mode]: kept };
+          // Read again just before it is written, so a target changed or added meanwhile (a sync of the folder, say) is
+          // never undone: anything other than what was offered keeps nothing.
+          const now = await readFormerDeployBindings(s.dir, this.deployOwner(s)).catch(() => null);
+          if (!now || now.dir !== former.host.dir || JSON.stringify(now.bindings) !== JSON.stringify(former.host.bindings)) {
             out = git ? { ok: false, code: 'failed', message: 'This project now publishes to its Git repository here, but the site it published to changed meanwhile. Choose its site again.' } : changed;
             return;
           }
           try {
-            await writeDeployBinding(s.dir, this.deployOwner(s), next);
+            await writeDeployBindings(s.dir, this.deployOwner(s), next);
             host = true;
           } catch {
             out = { ok: false, code: 'failed', message: git ? 'This project now publishes to its Git repository here, but the site it publishes to could not be saved. Choose its site again.' : 'Where the project publishes to could not be saved.' };
@@ -8886,11 +8999,11 @@ export class Controller {
       const owner = this.deployOwner(s);
       let binding: HostingBinding | null;
       try {
-        binding = await readDeployBinding(s.dir, owner);
+        binding = await readDeployBinding(s.dir, owner, mode);
       } catch (e) {
         return fail('failed', (e as Error).message);
       }
-      if (!binding) return fail('not-bound', 'Choose the site this project publishes to first.');
+      if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
@@ -8944,9 +9057,9 @@ export class Controller {
             const gone = () => this.session !== s || this.closing;
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             // Marked before the checks below, which are the last things waited for before anything is sent.
-            notSent = await this.publishSending(s, 'host', bound.id);
+            notSent = await this.publishSending(s, publishSlot('host', bound.mode), bound.id);
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
-            if (!sameTarget(await readDeployBinding(s.dir, owner).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            if (!sameTarget(await readDeployBinding(s.dir, owner, bound.mode).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
@@ -8960,7 +9073,12 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
+        // The forms that went live, each by a fingerprint of its settings: those new or changed since the last publish
+        // there (all of them on the first) are the ones to send a test inquiry from (#2657).
+        const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+        const forms = websiteForms(live).map((form) => ({ form: { ...form, key: digest(form.key) }, print: digest(formPrint(form)) }));
+        const formTests = formTestPages(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode, forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
@@ -8985,7 +9103,7 @@ export class Controller {
         }
         // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it and the
         // address visitors use (#2649).
-        await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn);
+        await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn, publishSlot('host', bound.mode));
         await this.refreshPublishing(s);
         let receipt = confirmed;
         if (built) {
@@ -9002,7 +9120,7 @@ export class Controller {
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
         if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
-        const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
@@ -9038,15 +9156,25 @@ export class Controller {
     }
   }
 
-  /** Keep `receipt` as the open project's last publish, only while it is still bound to the target `same` names. Says whether it was written. */
+  /**
+   * Keep `receipt` as the open project's last publish to the target of its way of publishing, only while that is still
+   * the target `same` names: the other way's target is left as it is. Says whether it was written.
+   */
   private async recordHostingReceipt(s: ProjectSession, owner: DeployOwner, same: (b: HostingBinding | null) => boolean, receipt: HostingReceipt): Promise<boolean> {
     if (s.readOnly) return false;
     let wrote = false;
     try {
       await this.writeFence(s)(async () => {
-        const now = await readDeployBinding(s.dir, owner);
+        // Read once, and written back with only this target's receipt changed. The other way's target is written back
+        // as it is (left out if it is damaged: it is chosen again anyway), less its receipt when it is the same site (a
+        // Netlify site chosen both ways), which no longer serves what that receipt says.
+        const all = await readDeployBindingsToReplace(s.dir, owner);
+        const now = all[receipt.mode];
         if (!now || !same(now)) return;
-        await writeDeployBinding(s.dir, owner, { ...now, receipt });
+        const otherMode: HostingPublishMode = receipt.mode === 'full' ? 'static' : 'full';
+        const other = all[otherMode];
+        const replaced = other?.receipt && other.provider === now.provider && other.accountId === now.accountId && other.kind === now.kind && other.siteId === now.siteId ? { ...other, receipt: null } : other;
+        await writeDeployBindings(s.dir, owner, { ...all, [receipt.mode]: { ...now, receipt }, [otherMode]: replaced });
         wrote = true;
       });
     } catch {
@@ -9065,11 +9193,12 @@ export class Controller {
     if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
     let binding: HostingBinding | null;
     try {
-      binding = await readDeployBinding(s.dir, this.deployOwner(s));
+      // Variables are a full site's: only its target is read, never the static site's.
+      binding = await readDeployBinding(s.dir, this.deployOwner(s), 'full');
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a full site only: this project publishes a static site there.' };
     const access = await this.hostingAccess(binding.provider);
@@ -9188,7 +9317,7 @@ export class Controller {
         let refused = null as HostingFailure | null;
         const fenced = await this.writeFence(at.s)(async () => {
           if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then set the variable.' });
-          const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s)).catch(() => null);
+          const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
           if (!now || now.id !== at.binding.id || now.provider !== at.binding.provider || now.accountId !== at.binding.accountId || now.kind !== at.binding.kind || now.siteId !== at.binding.siteId || now.mode !== at.binding.mode)
             refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
         }).catch(() => false);
@@ -9775,7 +9904,7 @@ export class Controller {
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
     // Held, the website has neither (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
-    notes.unshift(...(holding ? [] : websiteFormNotes(state)), ...(searchFails ? [searchFails] : []));
+    notes.unshift(...(holding ? [] : withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, opts.deploy?.provider))), ...(searchFails ? [searchFails] : []));
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
@@ -10295,7 +10424,7 @@ export class Controller {
     await this.publishingWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
-    const authored = records.host || records.git ? await s.authoredDigest(this.authoredHashes) : null;
+    const authored = records.host || records.hostFull || records.git ? await s.authoredDigest(this.authoredHashes) : null;
     if (this.session !== s) return;
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored };
@@ -10305,7 +10434,7 @@ export class Controller {
   /** Files of the open project may have changed: look at its publishing state once they have settled. */
   private publishingSoon() {
     const s = this.session;
-    if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.git)) return;
+    if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.hostFull || this.publishState.records.git)) return;
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
     this.publishingTimer = setTimeout(() => void this.refreshPublishing(s), 500);
     this.publishingTimer.unref?.();
@@ -10333,16 +10462,16 @@ export class Controller {
    * of it in Versions named for where it went. A publication the target already held adds no version and keeps its
    * time. The publish is done whatever happens here: what could not be kept is said among its warnings.
    */
-  private async recordPublished(s: ProjectSession, by: PublishBy, label: string, delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>, sent: PublishCapture, warn: (...messages: string[]) => void): Promise<void> {
+  private async recordPublished(s: ProjectSession, by: PublishBy, label: string, delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>, sent: PublishCapture, warn: (...messages: string[]) => void, slot: PublishSlot = by): Promise<void> {
     const name = publishVersionName(label, delivered.url, by);
     // A delivery already recorded, with its version listed, is nothing new.
     let listed = false;
     const kept = await this.changePublishRecords(s, (records) => {
-      const old = records[by];
+      const old = records[slot];
       const again = !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
       listed = again && !old!.unlisted;
       const record: PublishRecord = { ...delivered, ...(again ? { publishedAt: old!.publishedAt } : {}), dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored, ...(listed ? {} : { unlisted: true as const }) };
-      return { ...records, [by]: record };
+      return { ...records, [slot]: record };
     });
     if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');
     if (listed || !sent.milestone) return;
@@ -10353,9 +10482,9 @@ export class Controller {
       return;
     }
     await this.changePublishRecords(s, (records) => {
-      if (records[by]?.delivery !== delivered.delivery) return null;
-      const { unlisted: _unlisted, ...record } = records[by]!;
-      return { ...records, [by]: record };
+      if (records[slot]?.delivery !== delivered.delivery) return null;
+      const { unlisted: _unlisted, ...record } = records[slot]!;
+      return { ...records, [slot]: record };
     });
   }
 
@@ -10363,7 +10492,7 @@ export class Controller {
    * A publish to `by` is about to send: until it is heard from, the target may no longer hold what was last recorded.
    * Gives back what takes that back, for a publish the target is known not to have taken.
    */
-  private async publishSending(s: ProjectSession, by: PublishBy, bindingId: string): Promise<() => Promise<void>> {
+  private async publishSending(s: ProjectSession, by: PublishSlot, bindingId: string): Promise<() => Promise<void>> {
     let marked = false;
     await this.changePublishRecords(s, (records) => {
       const record = records[by];

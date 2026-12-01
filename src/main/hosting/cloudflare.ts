@@ -2,7 +2,8 @@
  * Cloudflare through its API (#2494, #2529): the hosting adapter (provider.ts) that checks an API token, lists the
  * accounts it reaches with their Pages projects and Workers, and makes either. A static site goes to a Pages project
  * (below); a full site goes to a Worker with static assets, and its endpoints' variables become the Worker's secrets
- * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts).
+ * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts). Both also take the author's
+ * own domains: a Pages project's (cloudflare-domains.ts), a Worker's (cloudflare-worker-domains.ts).
  *
  * A static site is published by Direct Upload, the way `wrangler pages deploy` does it:
  *
@@ -55,6 +56,7 @@ import {
   type CallOptions,
   type CloudflareOptions
 } from './cloudflare-api';
+import { cloudflareDomains } from './cloudflare-domains';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
@@ -145,6 +147,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!PAGES_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
     return `${accountPath(accountId)}/pages/projects/${name}`;
   };
+  const domains = cloudflareDomains(api, projectPath, opts);
+  /** The domain methods for `target`: a Worker's (cloudflare-worker-domains.ts) or a Pages project's (cloudflare-domains.ts). */
+  const domainsOf = (target: EnvTarget) => (target.kind === 'worker' ? workers : domains);
 
   /**
    * Each account's Pages projects, or null where the token may not use them. When `probe`, only the first project is
@@ -264,7 +269,12 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       ...(r.projects ?? []).filter((p) => fresh(`${r.account.id}/pages/${p.name}`)).map((p) => siteOf(r.account.id, p)),
       ...(r.scripts ?? []).filter((s) => fresh(`${r.account.id}/worker/${s.name}`)).map((s) => workers.siteOf(r.account.id, s))
     ]);
-    return { accounts: reached.map((r) => r.account), sites };
+    // The kinds the token may not use in an account it reaches, so the author is told which permission to add (#2530).
+    const accountOf = (r: (typeof reached)[number]): HostingAccount => {
+      const denied: HostingTargetKind[] = [...(r.projects ? [] : (['pages'] as const)), ...(r.scripts ? [] : (['worker'] as const))];
+      return denied.length ? { ...r.account, denied } : r.account;
+    };
+    return { accounts: reached.map(accountOf), sites };
   }
 
   async function createSite(token: string, o: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite> {
@@ -500,7 +510,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+    // Custom domains on both: a Pages project's attached to it (cloudflare-domains.ts, #2646); a Worker's as Workers
+    // custom domains (cloudflare-worker-domains.ts, #2647).
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } },
     verifyToken,
     listSites,
     createSite,
@@ -509,6 +521,11 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv,
-    checkTarget
+    checkTarget,
+    // Each by the kind of target: a Worker's domains are its own, a Pages project's its own.
+    addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
+    listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
+    getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
+    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal)
   };
 }

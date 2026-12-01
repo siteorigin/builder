@@ -10,7 +10,8 @@ import type { ExportBrowserCheck, ExportNote } from './api';
 
 /** The hosting providers a static website can be published to directly. */
 export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare';
-export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['vercel', 'netlify', 'cloudflare'];
+/** In the order the editor lists them, the recommended one first: it is shown when the project has no host yet. */
+export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
 export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
 
 /** Each provider as the editor names it. */
@@ -18,6 +19,31 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   vercel: 'Vercel',
   netlify: 'Netlify',
   cloudflare: 'Cloudflare'
+};
+
+/** The host the editor recommends, for a static site. */
+export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
+
+/**
+ * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
+ * change, so the line is never the last word) and where a free account is made.
+ */
+export const HOSTING_FREE_PLANS: Record<HostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
+  cloudflare: {
+    line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
+    plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
+    signUpUrl: 'https://dash.cloudflare.com/sign-up'
+  },
+  netlify: {
+    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
+    plansUrl: 'https://www.netlify.com/pricing/',
+    signUpUrl: 'https://app.netlify.com/signup'
+  },
+  vercel: {
+    line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.',
+    plansUrl: 'https://vercel.com/pricing',
+    signUpUrl: 'https://vercel.com/signup'
+  }
 };
 
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
@@ -32,6 +58,21 @@ export function pagesProjectName(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 58)
+    .replace(/-+$/, '');
+}
+
+/** A Cloudflare Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
+export const WORKER_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A Worker's name made of `name`: what Cloudflare and workers.dev accept, or '' when nothing of it is left. */
+export function workerName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
     .replace(/-+$/, '');
 }
 
@@ -183,6 +224,11 @@ export function hostingDomainName(input: unknown): string | null {
 export interface HostingAccount {
   id: string;
   name: string;
+  /**
+   * The kinds of target the token may not use in this account, where the provider says (a Cloudflare token without
+   * Workers permission there): listed so the author is told which permission to add. Left out when it may use every kind.
+   */
+  denied?: HostingTargetKind[];
 }
 
 /** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */
@@ -219,7 +265,16 @@ export interface HostingReceipt {
   mode: HostingPublishMode;
   /** A full site's check at the host once it went live (#2524); a static site has none. */
   smoke?: HostingSmoke;
+  /**
+   * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
+   * place on the website (both 16 hex digits, so the file stays small however the place is named), so the next publish knows which forms are new or changed and asks for a test from them. At most
+   * HOSTING_RECEIPT_FORMS of them.
+   */
+  forms: Record<string, string>;
 }
+
+/** The most forms a receipt keeps the fingerprints of. */
+export const HOSTING_RECEIPT_FORMS = 500;
 
 /** What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint. */
 export type HostingSmokeKind = 'page' | 'not-found' | 'redirect' | 'endpoint';
@@ -269,6 +324,12 @@ export interface HostingBinding extends HostingTarget {
   id: string;
   receipt: HostingReceipt | null;
 }
+
+/**
+ * A project's targets, one for each way of publishing (#2530): its static site's and its full site's, each chosen and
+ * kept on its own, so switching between them never publishes to the other's target. Null where it has none.
+ */
+export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
 export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'smoke' | 'finalize';
@@ -368,6 +429,8 @@ export type HostingPublishResult =
       browserCheck?: ExportBrowserCheck;
       /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
       laterEdits?: true;
+      /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
+      formTests: string[];
     }
   | {
       /**
@@ -384,6 +447,7 @@ export type HostingPublishResult =
       warnings: string[];
       notes: ExportNote[];
       laterEdits?: true;
+      formTests: string[];
     }
   | (HostingFailure & { warnings: string[]; details?: string });
 

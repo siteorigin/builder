@@ -85,12 +85,15 @@ function readmeAt(h: GitHost, ref: string) {
   return commit;
 }
 
-/** A publication of `files` after `parent`, the branch moved to it. */
-async function publish(files: Record<string, string>, parent: string | null) {
+/** Who publishes now (#2662): the author is the person publishing, the committer the app's publication marker. */
+const PERSON: Identity = { name: 'Jane Citizen', email: 'jane@example.com', timestamp: 1_790_000_100, timezoneOffset: -600 };
+
+/** A publication of `files` after `parent`, the branch moved to it, authored by `author` (the app, as one made before #2662 was) and committed by `committer`. */
+async function publish(files: Record<string, string>, parent: string | null, author: Identity = APP, committer: Identity = APP) {
   const repo = openRepo(root);
   await repo.init();
   const tree = await repo.writeFiles(Object.entries(files).map(([path, body]): FileInput => ({ path, bytes: text(body) })));
-  const commit = await repo.writeCommit({ tree, parents: parent ? [parent] : [], author: APP, committer: APP, message: 'Publish the website\n' });
+  const commit = await repo.writeCommit({ tree, parents: parent ? [parent] : [], author, committer, message: 'Publish the website\n' });
   await repo.advanceRef(PUBLISH_BRANCH, commit, parent);
   return commit;
 }
@@ -265,6 +268,74 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const second = await publish({ 'index.html': 'two' }, first);
     await expect(git.push(root, target(h), first)).rejects.toMatchObject({ code: 'conflict', actual: second });
     expect(h.requests, 'refused before anything was sent').toEqual([]);
+  });
+
+  it('takes a publication authored by the person publishing after earlier ones by the app, and only the committer marks one (#2662)', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const old = await publish({ 'index.html': 'one' }, null);
+    expect(await git.push(root, target(h), old)).toEqual({ previous: null, uploaded: true });
+    // A new publication on top of an old one, and a history all of new ones, both go.
+    const next = await publish({ 'index.html': 'two' }, old, PERSON);
+    expect(await git.push(root, target(h), next)).toEqual({ previous: old, uploaded: true });
+    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
+    const third = await publish({ 'index.html': 'three' }, next, PERSON);
+    expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
+    // The whole mixed history, old and new, goes to a host that has none of it in one push.
+    const fresh = await host();
+    // A short saved secret that happens to be part of the app's own name on the earlier publications holds nothing up.
+    expect(await git.push(root, target(fresh), third, ['Builder'])).toEqual({ previous: null, uploaded: true });
+    // A secret saved by the user, however short, never goes out in an author's name.
+    const named = await publish({ 'index.html': 'secret' }, third, { ...PERSON, name: 'Jane pw4x9q' });
+    await expect(git.push(root, target(h), named, ['pw4x9q'])).rejects.toMatchObject({ code: 'invalid' });
+    await openRepo(root).advanceRef(PUBLISH_BRANCH, third, named);
+    // A commit the app did not commit as a publication is refused whoever it names as its author: a saved version's,
+    // with the marker given as its author, sends nothing.
+    const forged = await publish({ 'index.html': 'four' }, third, APP, SAVED);
+    const posts = pushes(h).length;
+    await expect(git.push(root, target(h), forged)).rejects.toMatchObject({ code: 'invalid' });
+    // Nor anything built on it: the whole history is checked, not only its newest commit.
+    const above = await publish({ 'index.html': 'five' }, forged, PERSON);
+    await expect(git.push(root, target(h), above)).rejects.toMatchObject({ code: 'invalid' });
+    expect(pushes(h)).toHaveLength(posts);
+    expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(third);
+  });
+
+  it('tells an empty repository, and the branch its HEAD names, from one with history (#2662)', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const repository = (auth: RemoteTarget['auth'] = { username: USER, password: TOKEN }) => ({ url: h.url, auth });
+    // An empty repository whose HEAD names a branch of its own: told through protocol version 2's unborn HEAD.
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/release/docs']);
+    expect(await git.remoteHead(repository())).toEqual({ empty: true, head: 'release/docs' });
+    expect(h.requests.filter((r) => r.method === 'POST').map((r) => r.path), 'a look, never a push').toEqual(['/site.git/git-upload-pack']);
+    // A refused credential connects nothing.
+    await expect(git.remoteHead(repository({ username: USER, password: `${TOKEN}-wrong` }))).rejects.toMatchObject({ code: 'auth-rejected' });
+    // A tag alone is history: the repository is not empty.
+    const readme = readmeAt(h, 'refs/tags/v1');
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    h.git(['update-ref', '-d', 'refs/tags/v1']);
+    readmeAt(h, 'refs/heads/main');
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    expect(readme).toMatch(/^[0-9a-f]{40}$/);
+    // A host that takes pushes but will not be read is not known to be empty: kept to a branch of its own.
+    h.git(['update-ref', '-d', 'refs/heads/main']);
+    h.git(['config', 'http.uploadpack', 'false']);
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    h.git(['config', '--unset', 'http.uploadpack']);
+    readmeAt(h, 'refs/heads/main');
+    expect(h.git(['for-each-ref', '--format=%(refname)']).trim(), 'nothing at the host was changed').toBe('refs/heads/main');
+  });
+
+  it('reads an empty repository’s default branch from a host that speaks only version 0, or none when it does not say (#2662)', async () => {
+    const h = await startGitHost({ username: USER, password: TOKEN, protocolV0: true });
+    hosts.push(h);
+    const git = client(h.ca);
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    const head = await git.remoteHead({ url: h.url, auth: { username: USER, password: TOKEN } });
+    // Stock Git's version 0 names no unborn HEAD: a host that does not say leaves the choice to the app.
+    expect(head).toEqual({ empty: true, head: null });
+    expect(h.requests.filter((r) => r.method === 'POST'), 'no version 2 request is sent to a host that did not offer it').toEqual([]);
   });
 
   it('refuses an address that is not plain HTTPS, or carries a credential, before anything is sent', async () => {
@@ -502,7 +573,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const git: RemoteGit = {
       push: async () => Promise.reject(new GitError('outcome-unknown', 'lost')),
       remoteTip: async (target, opts) => (looks.push({ target, opts }), tip()),
-      compareRemote: async () => Promise.reject(new Error('not asked'))
+      compareRemote: async () => Promise.reject(new Error('not asked')),
+      remoteHead: async () => Promise.reject(new Error('not asked'))
     };
     return { git, looks };
   };
@@ -530,7 +602,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
         controller.abort();
         return PINNED;
       },
-      compareRemote: async () => Promise.reject(new Error('not asked'))
+      compareRemote: async () => Promise.reject(new Error('not asked')),
+      remoteHead: async () => Promise.reject(new Error('not asked'))
     };
     await expect(httpsGitTransport(git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(calls).toEqual([
@@ -546,14 +619,14 @@ describe('settling a push whose reply was lost (#1157)', () => {
     await expect(httpsGitTransport(stopped.git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(stopped.looks).toEqual([]);
     const looks: unknown[] = [];
-    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')) };
+    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')), remoteHead: async () => Promise.reject(new Error('not asked')) };
     await expect(httpsGitTransport(refused).push(root, request())).rejects.toMatchObject({ code: 'auth-rejected' });
     expect(looks).toEqual([]);
   });
 
   it('asks for the credential only for the approved address, and refuses any other branch or address first', async () => {
     const asked: string[] = [];
-    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }) };
+    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }), remoteHead: async () => Promise.reject(new Error('not asked')) };
     const t = httpsGitTransport(git);
     await t.push(root, request({ credentials: async (url) => (asked.push(url), null) }));
     expect(asked).toEqual(['https://git.example/site.git']);

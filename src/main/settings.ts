@@ -14,6 +14,7 @@ import { checkLocalBaseURL, DEFAULT_LOCAL_SETTINGS, localContextWindow, localKey
 import { checkRelayUrl } from '@shared/live/relay-url';
 import type { ExternalEditor } from '@shared/code-workspace';
 import { storedEditor } from './external-editor';
+import { checkedAuthor, type GitPublicationAuthor } from '@shared/git-publish';
 
 interface SettingsFile {
   settings: AppSettings;
@@ -23,6 +24,8 @@ interface SettingsFile {
   lastProjectParent?: string;
   /** The author hid Get started (shared/first-steps) in a project: new Business sites open without it. */
   getStartedHidden?: boolean;
+  /** Who publications to a Git repository are by (#2662): asked once, kept for every project. */
+  publicationAuthor?: GitPublicationAuthor;
 }
 
 const DEFAULTS: SettingsFile = {
@@ -119,7 +122,9 @@ export async function loadSettings(): Promise<SettingsFile> {
       recents: raw.recents ?? [],
       trusted: raw.trusted ?? {},
       ...(typeof raw.lastProjectParent === 'string' && raw.lastProjectParent ? { lastProjectParent: raw.lastProjectParent } : {}),
-      ...(raw.getStartedHidden === true ? { getStartedHidden: true } : {})
+      ...(raw.getStartedHidden === true ? { getStartedHidden: true } : {}),
+      // A hand-edited author that is not one a commit can name is none: the Git card asks again.
+      ...(checkedAuthor(raw.publicationAuthor) ? { publicationAuthor: checkedAuthor(raw.publicationAuthor)! } : {})
     };
     savedShortcuts = cache.settings.shortcuts;
     // A hand-edited file can hold any value; one that is not a usable size means automatic.
@@ -400,6 +405,30 @@ export async function rememberGetStartedHidden(hidden: boolean) {
   if (hidden) s.getStartedHidden = true;
   else delete s.getStartedHidden;
   await saveSettings();
+}
+
+/** Who publications to a Git repository are by (#2662), or null when the user has not said yet. */
+export async function publicationAuthor(): Promise<GitPublicationAuthor | null> {
+  const a = (await loadSettings()).publicationAuthor;
+  return a ? { ...a } : null;
+}
+
+/** Keep who publications to a Git repository are by (checkedAuthor), for every project; throws `invalid` for one a commit cannot name. */
+export async function setPublicationAuthor(author: unknown): Promise<GitPublicationAuthor> {
+  const checked = checkedAuthor(author);
+  if (!checked) throw Object.assign(new Error('Give a name and one email address to publish as.'), { code: 'invalid' });
+  const s = await loadSettings();
+  const before = s.publicationAuthor;
+  s.publicationAuthor = checked;
+  try {
+    await saveSettings();
+  } catch (e) {
+    // Not saved, so not kept either: the card asks again.
+    if (before) s.publicationAuthor = before;
+    else delete s.publicationAuthor;
+    throw e;
+  }
+  return { ...checked };
 }
 
 /** The folder the last new project was created in, when it is still a folder. */

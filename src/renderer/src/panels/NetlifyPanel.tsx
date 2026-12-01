@@ -9,6 +9,7 @@ import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/host
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
+import { HostSignUp } from '../components/HostPlan';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 
@@ -319,9 +320,12 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
             </span>
           </div>
           {tokenProblem && <Alert id={`${ids}-token-problem`}>{tokenProblem}</Alert>}
-          <button type="button" className="link-btn publish-netlify-link" onClick={() => void api.app.openExternal(NETLIFY_TOKEN_URL)}>
-            Create a token in Netlify’s settings <ExternalLink size={12} aria-hidden />
-          </button>
+          <div className="host-connect-links">
+            <button type="button" className="link-btn publish-netlify-link" onClick={() => void api.app.openExternal(NETLIFY_TOKEN_URL)}>
+              Create a token in Netlify’s settings <ExternalLink size={12} aria-hidden />
+            </button>
+            <HostSignUp provider="netlify" />
+          </div>
         </form>
       )}
 

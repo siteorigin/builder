@@ -15,6 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { SCHEMA_VERSION } from '@shared/types';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
+import { websiteForms } from '@engine/website-forms';
+import { publishedState } from '@generator/index';
+import { installComponent, makeInstance } from '@engine/install';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
@@ -100,14 +103,21 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
 
 /**
  * A business site, open in a controller with the fake host; the hosting events it sends are kept. `base` publishes it
- * under a sub-path, and `redirect` keeps an old address working (/old/ to /contact/).
+ * under a sub-path, `redirect` keeps an old address working (/old/ to /contact/), and `form` puts a contact form on
+ * Contact, posting to an endpoint.
  */
-async function site(opts: { node?: boolean; base?: string; redirect?: boolean } = {}) {
+async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
   if (opts.redirect) state = applyOperations(state, [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
+  if (opts.form) {
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    const node = makeInstance(state.components[installComponent(state, 'contact.form')], { provider: 'endpoint', endpoint: 'https://forms.example.com/f/one' });
+    contact.nodes[node.id] = node;
+    contact.rootIds.push(node.id);
+  }
   await (await ProjectSession.create(dir, state)).close();
   return open(dir);
 }
@@ -143,7 +153,7 @@ async function publish(c: InstanceType<typeof Controller>, id: string, mode?: Ho
 const netlifySite = (siteId: string, siteName: string, mode: HostingPublishMode = 'static') => ({ provider: 'netlify' as const, accountId: 'team_books', kind: 'site' as const, siteId, siteName, mode });
 
 /** Connected to the fake host, with a site made and chosen as the project's target: a full site's for a server site. */
-async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean } = {}) {
+async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean; form?: boolean } = {}) {
   const at = await site(opts);
   expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
   const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
@@ -167,9 +177,9 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingStatus()).toEqual({
       ok: true,
       connections: [
-        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } },
+        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } },
         { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
-        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } }
+        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.
@@ -216,7 +226,11 @@ describe('connecting to a hosting provider', () => {
     expect(binding).toMatchObject({ id: expect.stringMatching(/^hb_[0-9a-f]{24}$/), provider: 'netlify', accountId: 'team_books', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null });
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
     const kept = JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
-    expect(kept).toMatchObject({ ...binding, owner: { projectId: c.snapshot()!.state.manifest.projectId } });
+    expect(kept).toMatchObject({ owner: { projectId: c.snapshot()!.state.manifest.projectId }, bindings: { static: binding } });
+    // Asked for a way of publishing, the target of that way alone: a static site's is no full site's.
+    expect(await c.hostingBinding('static')).toEqual({ ok: true, binding });
+    expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: null });
+    expect(await c.hostingBinding('server')).toMatchObject({ ok: false, code: 'invalid' });
     const published = await publish(c, 'p1');
     if (!published.ok) throw new Error(published.message);
     // Renamed at the host: the same binding, its receipt kept.
@@ -249,12 +263,12 @@ describe('connecting to a hosting provider', () => {
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
     // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true } } });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
   });
 });
 
@@ -296,6 +310,30 @@ describe('publishing straight to a host', () => {
     expect(stagingLeft()).toEqual([]);
     // Published again to the same target, it is no longer the first publish (#2664).
     expect(await publish(c, 'run-2')).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it('asks for a test inquiry from a form’s page on the first publish, and again only once a form changed (#2657)', async () => {
+    const { c } = await bound({ form: true });
+    const [form] = websiteForms(publishedState(c.snapshot()!.state));
+    expect(form.page).toBe('Contact (/contact/)');
+    const edit = async (endpoint: string) =>
+      expect((await c.apply({ expectedRevision: c.snapshot()!.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'instance.setProp', owner: form.owner, nodeId: form.nodeId, prop: 'endpoint', value: endpoint }] } as never)).ok).toBe(true);
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.formTests).toEqual([form.page]);
+    // The receipt keeps what each form went live with, each by a fingerprint of its place, read back for the next publish.
+    expect(Object.entries(first.receipt.forms)).toEqual([[expect.stringMatching(/^[0-9a-f]{16}$/), expect.stringMatching(/^[0-9a-f]{16}$/)]]);
+    const kept = await c.hostingBinding();
+    expect(kept.ok && kept.binding?.receipt?.forms).toEqual(first.receipt.forms);
+    const same = await publish(c, 'p2');
+    expect(same.ok && same.formTests).toEqual([]);
+    await edit('https://forms.example.com/f/two');
+    const changed = await publish(c, 'p3');
+    expect(changed.ok && changed.formTests).toEqual([form.page]);
+    // The changed form's settings are the next publish's to compare with.
+    expect(changed.ok && changed.receipt.forms).not.toEqual(first.receipt.forms);
+    const again = await publish(c, 'p4');
+    expect(again.ok && again.formTests).toEqual([]);
   });
 
   it('never carries the target or the token into a duplicate, an editable ZIP file, or a copy of the folder made elsewhere', async () => {
@@ -909,9 +947,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
   /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
-  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false } } };
-  /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
-  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } };
+  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true } } };
+  /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets, and whose own domains are Workers custom domains (#2647). */
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -977,6 +1015,38 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the kinds of target a token may not use (#2530)', () => {
+  it('are passed on with each account, only kinds the host has, so the editor can say which permission to add', async () => {
+    const { c } = await site();
+    const host = fakeHost({ provider: 'cloudflare' });
+    c.hostingProviders = {
+      cloudflare: {
+        ...host.adapter,
+        listSites: async () => ({
+          accounts: [
+            { id: 'acc-1', name: 'Studio', denied: ['worker'] },
+            { id: 'acc-2', name: 'Agency', denied: ['pages', 'site', 'bucket'] },
+            { id: 'acc-3', name: 'Shop', denied: [] },
+            { id: 'acc-4', name: 'Odd', denied: 'worker' }
+          ] as never,
+          sites: []
+        })
+      }
+    };
+    expect(await c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    expect(await c.hostingListSites('cloudflare')).toEqual({
+      ok: true,
+      accounts: [
+        { id: 'acc-1', name: 'Studio', denied: ['worker'] },
+        { id: 'acc-2', name: 'Agency', denied: ['pages'] },
+        { id: 'acc-3', name: 'Shop' },
+        { id: 'acc-4', name: 'Odd' }
+      ],
+      sites: []
+    });
   });
 });
 
@@ -1211,7 +1281,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     await publish(c, 'p', 'full');
     await closing;
     expect(asked[0]).toContain('https://visitors.example/');
-    expect((await readDeployBinding(dir, owner))?.receipt).toMatchObject({ url: 'https://visitors.example/', smoke: { status: 'interrupted' } });
+    expect((await readDeployBinding(dir, owner, 'full'))?.receipt).toMatchObject({ url: 'https://visitors.example/', smoke: { status: 'interrupted' } });
   });
 
   it('settles with the check interrupted when the project closes while the live site is checked', async () => {
@@ -1325,19 +1395,35 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect([targets.pages?.domains, targets.worker?.domains]).toEqual([true, false]);
   });
 
+  it('drops the other way’s receipt when both ways publish to the same site, which no longer serves it (#2530)', async () => {
+    const node = await bound({ node: true, mode: 'static' });
+    const owner = { projectId: node.c.snapshot()!.state.manifest.projectId, dir: node.dir };
+    const staticReceipt = { url: 'https://bookshop.netlify.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_static', kind: 'site' as const, mode: 'static' as const, forms: {} };
+    await writeDeployBinding(node.dir, owner, { ...node.binding, receipt: staticReceipt });
+    const fullBound = await node.c.hostingSetBinding(netlifySite(node.binding.siteId, 'bookshop', 'full'));
+    if (!fullBound.ok || !fullBound.binding) throw new Error('not bound');
+    const full = await publish(node.c, 'p-full', 'full');
+    if (!full.ok) throw new Error(full.message);
+    expect(await node.c.hostingBinding('full')).toEqual({ ok: true, binding: { ...fullBound.binding, receipt: full.receipt } });
+    expect(await node.c.hostingBinding('static')).toEqual({ ok: true, binding: { ...node.binding, receipt: null } });
+  });
+
   it('refuses a full site the website, the target or the host cannot take, with a clear message, before anything is built', async () => {
     // A static website is published as a static site.
     const flat = await bound({ mode: 'full' });
     expect(await publish(flat.c, 'p', 'full')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('set to be a static website'), warnings: [] });
     await flat.c.close();
 
-    // A target chosen for a static site is never sent a full site: the author chooses one for it again.
+    // A target chosen for a static site is never sent a full site, even by its ID: the full site has none until chosen.
     const node = await bound({ node: true, mode: 'static' });
-    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'unsupported-target', message: 'The site this project publishes to was chosen for a static site. Choose a site for the full site, then publish again.', warnings: [] });
-    // Chosen again for a full site, the same Netlify site is a new target, with nothing known of it.
+    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.', warnings: [] });
+    // Chosen again for a full site, the same Netlify site is a new target, with nothing known of it, beside the static site's.
     const again = await node.c.hostingSetBinding(netlifySite('site-1', 'bookshop', 'full'));
     expect(again).toMatchObject({ ok: true, binding: { siteId: 'site-1', mode: 'full', receipt: null } });
     expect((again as { binding: { id: string } }).binding.id).not.toBe(node.binding.id);
+    expect(await node.c.hostingBinding('static')).toEqual({ ok: true, binding: node.binding });
+    // The static site's target, by its ID, is still not the full site's.
+    expect(await node.c.hostingPublish({ bindingId: node.binding.id, mode: 'full', id: 'p2' })).toMatchObject({ ok: false, code: 'not-bound' });
 
     // A host whose adapter takes static sites only.
     node.c.hostingProviders = { netlify: { ...node.host.adapter, capabilities: STATIC_ONLY_CAPABILITIES } };
@@ -1468,13 +1554,50 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(cf.deploys).toEqual([]);
   });
 
-  it('uploads nothing when the target is changed to the other way of publishing while the server is built', async () => {
+  it('uploads nothing when the full site’s target is replaced while the server is built', async () => {
     const { c, dir, host, binding } = await bound({ node: true });
     const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
-    // The same binding ID and site, chosen by hand for a static site: not the target the full site was confirmed for.
-    c.hostingServerBuilder = fixtureServerBuilder({ during: async () => writeDeployBinding(dir, owner, { ...binding, mode: 'static' }) });
+    // Another site, chosen by hand for the full site under the same ID: not the target the full site was confirmed for.
+    c.hostingServerBuilder = fixtureServerBuilder({ during: async () => writeDeployBinding(dir, owner, { ...binding, siteId: 'site-9', siteName: 'other' }) });
     expect(await publish(c, 'p', 'full')).toMatchObject({ ok: false, code: 'not-bound', message: expect.stringContaining('nothing was uploaded') });
     expect(host.servers).toEqual([]);
+  });
+
+  it('keeps a Cloudflare Pages project and a Worker bound apart, each publish recorded on its own target (#2530)', async () => {
+    const { c, dir, host, binding: worker } = await boundAt('cloudflare');
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    expect(worker).toMatchObject({ kind: 'worker', mode: 'full' });
+    const pagesSite = await c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', 'pages');
+    if (!pagesSite.ok) throw new Error(pagesSite.message);
+    const pages = await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pagesSite.site.id, siteName: 'bookshop', mode: 'static' });
+    if (!pages.ok || !pages.binding) throw new Error('not bound');
+    // Choosing the static site's Pages project leaves the full site's Worker as it was.
+    expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: worker });
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: worker });
+
+    // The static site's Pages project chosen again (another, by hand) while the full site is built: the Worker still gets it.
+    const other = { ...pages.binding, id: 'hb_eeeeeeeeeeeeeeeeeeeeeeee', siteName: 'bookshop-renamed' };
+    c.hostingServerBuilder = fixtureServerBuilder({ during: async () => writeDeployBinding(dir, owner, other) });
+    const r = await publish(c, 'cf-full');
+    if (!r.ok) throw new Error(r.message);
+    expect(host.servers).toHaveLength(1);
+    expect(host.servers[0]).toMatchObject({ kind: 'worker', siteId: worker.siteId });
+    expect(host.deploys).toEqual([]);
+    expect(r.receipt).toMatchObject({ kind: 'worker', mode: 'full' });
+    // The receipt is the Worker's alone; the Pages project chosen meanwhile is kept, with none.
+    expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: { ...worker, receipt: r.receipt } });
+    expect(await c.hostingBinding('static')).toEqual({ ok: true, binding: other });
+    // What went out is recorded for the Worker's own slot: the Pages project's record is not written over (#2649).
+    const history = JSON.parse(readFileSync(join(dir, '.siteorigin', 'publish-history.json'), 'utf8'));
+    expect(history.hostFull).toMatchObject({ bindingId: worker.id, delivery: r.receipt.deployId });
+    expect(history.host).toBeUndefined();
+
+    // A full site never goes to the Pages project, even by its ID.
+    expect(await c.hostingPublish({ bindingId: other.id, mode: 'full', id: 'cf-2' })).toMatchObject({ ok: false, code: 'not-bound' });
+    // Forgetting where the project publishes forgets both.
+    expect(await c.hostingSetBinding(null)).toEqual({ ok: true, binding: null });
+    expect(await c.hostingBinding('static')).toEqual({ ok: true, binding: null });
+    expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: null });
   });
 
   it('is called off while the server is built, and during its upload', async () => {
@@ -1673,8 +1796,9 @@ describe('a full site’s variables on its host (#2522)', () => {
   });
 
   it('reads and sets variables only on a full site’s target, at a host that can, and not while a publish is under way', async () => {
+    // A static site's target has no variables: the full site has no target yet.
     const flat = await bound({ node: true, mode: 'static' });
-    expect(await flat.c.hostingEnv(flat.binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(await flat.c.hostingEnv(flat.binding.id)).toMatchObject({ ok: false, code: 'not-bound' });
     await flat.c.close();
 
     const { c, host, binding } = await withVariables();

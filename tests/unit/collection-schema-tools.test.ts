@@ -1157,6 +1157,10 @@ describe('in an AI turn', () => {
     expect(env.session.state.collections.team.settings.template.nodes[nodeId]).toMatchObject({ text: { $entry: 'field.role' } });
     expect(env.session.state.pages).toEqual(before.pages);
     expect(env.session.state.collections.team.entries).toEqual(before.collections.team.entries);
+    // The finished card says the Team's entry pages went unchecked, never "posts" (#2695).
+    const unverified = (env.events.filter((e) => e.kind === 'message' && e.message?.result).at(-1)!.message!.result!.checks ?? []).filter((c) => c.status === 'unverified').map((c) => c.text);
+    expect(unverified).toContain("Didn't check the Team entry pages that show the changed entry layout in the preview.");
+    expect(unverified.join(' ')).not.toMatch(/post/);
   });
 
   it('asks to change more than the open layout, and once allowed adds the field, sets it on an entry and shows it there (#1961)', async () => {

@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { TokenUsage } from '@shared/api';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolCall } from './types';
-import { classifyHttpError, withoutEnv } from './types';
+import { classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
+import { wireSchema } from './wire-schema';
 import { modelInfo } from './models';
 
 /** A prompt cache breakpoint, kept for five minutes from its last read: a run's turns are seconds apart. */
@@ -30,7 +31,7 @@ export class AnthropicAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('anthropic', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
   }
 
   private buildMessages(req: CanonicalModelRequest) {
@@ -71,16 +72,19 @@ export class AnthropicAdapter implements AgentModelAdapter {
           {
             model: req.model,
             max_tokens: maxTokens,
-            // Anthropic caches only at a breakpoint (#977), where the next request can read back everything before it.
-            // Three: the tools, which every turn of a run sends unchanged (and still do when only the instructions
-            // change, the brief dropped to fit the window, say); the tools and instructions, at the end of the system
-            // prompt; and the conversation so far, at its last block, by the top-level marker, which the next turn
-            // reads back before the step it adds.
-            ...(req.system ? { system: [{ type: 'text' as const, text: req.system, ...CACHED }] } : {}),
+            // Anthropic caches only at a breakpoint (#977), where the next request can read back everything before it,
+            // and takes four at most. The tools the run keeps as they are, when some others are made from the project
+            // as it is now (#2072): a new component or collection changes those, and the first ones are still read
+            // back. All the tools, which every turn sends unchanged (and still do when only the instructions change,
+            // the brief dropped to fit the window, say). The instructions' own part, before what they say about the
+            // project now (its fonts, its collections), which a change to the project leaves cached. And the
+            // conversation so far, at its last block, by the top-level marker, which the next turn reads back before
+            // the step it adds.
+            ...(req.system ? { system: systemParts(req).map((text, i) => ({ type: 'text' as const, text, ...(i === 0 ? CACHED : {}) })) } : {}),
             ...(req.once ? {} : CACHED),
             messages: this.buildMessages(req) as never,
             // Tool options are only sent with tools (the code fixer sends none).
-            ...(req.tools.length ? { tools: req.tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: t.parameters as never, ...(i === req.tools.length - 1 ? CACHED : {}) })) } : {})
+            ...(req.tools.length ? { tools: req.tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: wireSchema(t.parameters) as never, ...(i === req.tools.length - 1 || i === stableToolCount(req) - 1 ? CACHED : {}) })) } : {})
           },
           { signal }
         );

@@ -11,6 +11,7 @@ import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
+import { HostSignUp } from '../components/HostPlan';
 import type { HostPanelProps } from './PublishPanel';
 import './VercelHost.css';
 
@@ -211,9 +212,12 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
               Make one in your Vercel account settings, with a scope that includes the team you publish for. It is kept on this computer, outside the project, and is never shown again.
             </span>
           </div>
-          <button type="button" className="link-btn vercel-tokens" onClick={() => void api.app.openExternal(VERCEL_TOKENS_URL)}>
-            <ExternalLink size={12} aria-hidden /> Open Vercel’s token settings
-          </button>
+          <div className="host-connect-links">
+            <button type="button" className="link-btn vercel-tokens" onClick={() => void api.app.openExternal(VERCEL_TOKENS_URL)}>
+              <ExternalLink size={12} aria-hidden /> Open Vercel’s token settings
+            </button>
+            <HostSignUp provider="vercel" />
+          </div>
           {said('connect', 'disconnect')}
         </form>
       ) : (

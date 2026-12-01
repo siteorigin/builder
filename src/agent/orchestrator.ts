@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -160,7 +160,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
-  const deploy = node ? 'The site is built as a full site (a server), which runs them for visitors.' : 'The site is built as a static site: an endpoint that answers each request differently needs the Full site deployment (deployTarget "node"), or the export stops.';
+  const deploy = node ? 'The site is set to Full site (a server), which runs them for visitors once published or exported as a Node.js server.' : 'The site is set to Static site: an endpoint that answers each request differently needs Full site (deployTarget "node"), which can be published to a host or exported as a Node.js server, or the publish or export stops.';
   if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
 }
@@ -624,7 +624,8 @@ const newComponentAsk = (code: boolean): string =>
  */
 const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
 /** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
-const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a term's archive: its description (a term's also whether search engines may list it) and the name its search title shows" : '');
+/** What the instructions say about update_archive_seo, offered once the site has a collection (with what it has now). */
+const ARCHIVE_SEO_NOTE = "\n- update_archive_seo sets a collection index's or a term's archive: its description (a term's also whether search engines may list it) and the name its search title shows.";
 const noCodeNote = (code: boolean): string => (code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.');
 
 /** `component`: the run has upsert_managed_component, which a small site run is given for a component request. */
@@ -672,7 +673,7 @@ ${rules} The result card lists each layout and image check with its latest resul
 ${themeGuidance(theme)}`;
     return `You build and edit websites made of ready-made section components.
 - Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home; manage_redirects keeps an old address working, or stops one.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
@@ -731,7 +732,7 @@ ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
 - update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
@@ -980,8 +981,38 @@ export const CONTENT_MODE_GUIDANCE =
   '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is. A link can point somewhere else but not be taken away, words and pictures can be replaced but not cleared, and a post takes only categories and tags the site already has. Any tool named above that you are not offered now is unavailable in Content mode: change words, pictures and links with apply_operations (node.setContent, instance.setProp with itemId and field for one item of a list, page.update for a page’s title and search details) or update_selected_props where it is offered, and posts with upsert_collection_entry where it is offered.';
 
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
-  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '') + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
-  return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
+  return systemSplit(state, run, constrained, brief, mentioned).text;
+}
+
+/**
+ * The instructions, and how much of them (`stable`, in characters from the start) stays as it is while the run works
+ * (#2072). What they say about the project as it is now comes last: its fonts, its collections, Content mode, the brief
+ * and the to-do list, which a step of the run can change. A provider's cache keeps the first part apart, so a font or a
+ * collection the run adds leaves it cached.
+ */
+function systemSplit(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
+  const stable = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+  const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
+  return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };
+}
+
+/**
+ * The part of a run's instructions made from the project as it is now: its fonts (in the general instructions, which a
+ * small model's are not), and its posts and collections (for every run that edits pages or the site).
+ */
+function projectNow(state: ProjectState, run: RunTools): string {
+  if (run.mode === 'ask' || run.mode === 'source' || run.mode === 'entry') return '';
+  const fonts = run.focused ? '' : `\n- ${fontGuidance(state)}`;
+  const archives = run.tools.some((t) => t.name === 'update_archive_seo') ? ARCHIVE_SEO_NOTE : '';
+  const now = fonts + archives + (run.mode === 'layout' ? '' : postsGuidance(state, run));
+  return now ? `\n\nWhat the project has now (this can change as you work):${now}` : '';
+}
+
+/** The fonts the site can use now: the theme's, those imported into Assets, and the font library's to add. */
+function fontGuidance(state: ProjectState): string {
+  const imported = projectFontFamilies(state).map((f) => f.family);
+  const toAdd = libraryFamiliesToAdd(state).map((f) => f.name);
+  return `Fonts: these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...imported])].join(', ')}${imported.length ? ` (${imported.join(', ')} imported into Assets: read_project lists their files and where they are used)` : ''}.${toAdd.length ? ` Choosing one the font library ships adds it with its license: ${toAdd.join(', ')}.` : ''}`;
 }
 
 /** Why a call of the to-do list's own read (tasksReadTool, offered for its one section) asks for more, or null. */
@@ -1079,7 +1110,8 @@ function modeInstructions(state: ProjectState, run: RunTools, constrained: boole
   if (run.mode === 'source') return sourcePrompt(!!run.code, constrained);
   if (run.mode === 'entry') return entryPrompt(constrained);
   if (run.mode === 'layout') return (run.focused ? layoutPrompt(constrained) : basePrompt(state, run, constrained)) + layoutGuidance(run);
-  return basePrompt(state, run, constrained) + postsGuidance(state, run);
+  // The posts and collections the site has now come last, with its fonts (projectNow).
+  return basePrompt(state, run, constrained);
 }
 
 function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): string {
@@ -1132,7 +1164,7 @@ Working rules:
 
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
-- Fonts: these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} imported into Assets: read_project lists their files and where they are used)` : ''}. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine.${libraryFamiliesToAdd(state).length ? ` Choosing one the font library ships adds it with its license: ${libraryFamiliesToAdd(state).map((f) => f.name).join(', ')}.` : ''} Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
+- Fonts: use a family that "What the project has now", at the end of these instructions, lists (installed, or added from the font library). System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
 - Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
@@ -2502,6 +2534,11 @@ export class Orchestrator {
     const capabilities = ad.adapter.capabilities();
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
+    /**
+     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
+     * keep their own order, which puts the tools it should reach for first.
+     */
+    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => (run.focused ? { tools: run.tools } : wireOrder(run.tools));
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
@@ -3689,7 +3726,7 @@ export class Orchestrator {
       const caps = ad.adapter.capabilities();
       const windowTokens = caps.contextWindowKnown ? caps.contextWindowTokens : reported?.windowTokens;
       // A refusal of the adapter's own correction says nothing about the request the run sent.
-      const v = contextVerdict({ system, tools, items, current: requestItem, windowTokens, maxOutputTokens: caps.maxOutputTokens, reported, rejected: !!reported && !reported.retried, constrained: constrainedJson });
+      const v = contextVerdict({ system, tools, items, current: requestItem, windowTokens, maxOutputTokens: caps.maxOutputTokens, reported, rejected: !!reported && !reported.retried, constrained: constrainedJson, shared: !!caps.sharedSchemas });
       const n = (t: number) => t.toLocaleString('en-US');
       const size = windowTokens ? `${n(windowTokens)}-token context` : 'context';
       const help = ad.adapter.contextHelp?.(v.recommendedTokens) ?? `Load the model with a context of ${n(v.recommendedTokens)} tokens or more.`;
@@ -3713,7 +3750,7 @@ export class Orchestrator {
      */
     const narrowTools = () => {
       if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), run.tools, [], constrainedJson);
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
       const before = size(runTools());
       onlyFocused = true;
       if (size(runTools()) < before) return true;
@@ -3751,7 +3788,7 @@ export class Orchestrator {
      * conversation when it gave no count. True only when the request did get smaller, so the same request is never sent again.
      */
     const foldForRefusal = (system: string, tools: ToolDefinition[], reported?: ContextOverflow): boolean => {
-      const size = () => estimateRequestTokens(system, tools, items, constrainedJson);
+      const size = () => estimateRequestTokens(system, tools, items, constrainedJson, !!capabilities.sharedSchemas);
       const start = size();
       // The first refusal's earlier conversation, which the small tools get back if they are tried after it.
       if (turns === 1) beforeRefusals ??= { replayFrom, summary };
@@ -3790,8 +3827,10 @@ export class Orchestrator {
           return;
         }
         current = runTools();
-        let tools = current.tools;
-        let system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+        // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
+        // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
+        let { tools, stableTools } = wireTools(current);
+        let { text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
@@ -3839,7 +3878,7 @@ export class Orchestrator {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
-          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -3858,10 +3897,10 @@ export class Orchestrator {
         // first call, so no call in the history names a tool that is no longer offered.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown && !current.focused && narrowTools()) {
           current = runTools();
-          tools = current.tools;
+          ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
@@ -3897,7 +3936,7 @@ export class Orchestrator {
             let turnText = '';
             let err: Extract<ModelEvent, { type: 'error' }> | null = null;
             // Reasoning models spend part of the output budget thinking, so the adapter's full budget is used.
-            const request: CanonicalModelRequest = { model: ad.model, system, items, tools, maxOutputTokens: budget.maxOutputTokens };
+            const request: CanonicalModelRequest = { model: ad.model, system, stableSystem, items, tools, stableTools, maxOutputTokens: budget.maxOutputTokens };
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, (note) => ad.adapter.streamTurn(request, turn.signal, note)) : ad.adapter.streamTurn(request, turn.signal)) {
               // Anything but an error is the model answering, so it has this turn's request.
