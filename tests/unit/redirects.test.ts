@@ -212,6 +212,11 @@ describe('following redirects', () => {
     const unarchived = structuredClone(s);
     unarchived.collections.posts.settings.pages = { detail: true, archive: false };
     expect(awaits(unarchived, 'posts', '/blog/category/internal/')).toBeUndefined();
+    // A hand-edited term value that is no term ID files a published post under nothing, and never stops the work.
+    const damaged = structuredClone(s);
+    (damaged.collections.posts.entries.en_winter as unknown as { terms: unknown }).terms = { tags: [{ toString: null }], categories: [['internal']] };
+    expect(awaits(damaged, 'posts', '/blog/category/internal/')).toEqual({ taxonomy: 'categories', id: 'internal' });
+    expect(resolveRedirects(damaged, 'website').problems.map((p) => p.kind)).toEqual(['pending', 'pending']);
     // A published post filed there: its archive is due now, so whatever keeps it away is a fault, not a wait.
     expect(awaits(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', terms: { categories: ['internal'] } }), 'posts', '/blog/category/internal/')).toBeUndefined();
     // Published, the post's category and tag archives are there, and the old addresses lead to them.

@@ -181,7 +181,8 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
     terms = new Set<string>();
     for (const e of Object.values(collection.entries)) {
       if (!e || typeof e !== 'object' || isDraftEntry(e) || !e.terms || typeof e.terms !== 'object') continue;
-      for (const [taxonomy, ids] of Object.entries(e.terms)) if (Array.isArray(ids)) for (const id of ids) terms.add(`${taxonomy}\n${id}`);
+      // Only a term ID as hasTerm matches it: a hand-edited value of any other kind files the entry under nothing.
+      for (const [taxonomy, ids] of Object.entries(e.terms)) if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') terms.add(`${taxonomy}\n${id}`);
     }
     published.set(collection.settings.id, terms);
     return terms;
