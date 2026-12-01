@@ -3279,7 +3279,7 @@ let changeOpening = 0;
 /**
  * Show a change: its page, a collection's layout on the canvas or a component in Component Studio (each at the
  * element when it is still there), an entry in the post writer, a collection's entries in Content, or a section of
- * Site styles, Assets or the Project brief.
+ * Site styles, Assets or Site settings' Project group.
  */
 export function openChange(c: ChatChange) {
   const snap = getState().snapshot;

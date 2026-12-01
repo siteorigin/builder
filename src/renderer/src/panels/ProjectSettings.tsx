@@ -1,56 +1,59 @@
-import './ProjectBrief.css';
+import './ProjectSettings.css';
 /**
- * The Project tab (#518): the project's private brief, a description and working notes that say what the site is
- * for, and its to-do list (#1927, ProjectTasks). They belong to the project, are kept in its folder and edited like everything else (undo, History), and
- * never reach visitors: the website leaves them out, as the editable project does unless its author asks for them (#2194). The AI reads them as background on every request
- * (agent/brief.ts), the description whole and only the start of long notes. Site details' description is the
+ * Site settings' Project group (#2897), once the right panel's Project tab (#518): what is the project's alone and never
+ * reaches visitors. Its private brief, a summary and working notes that say what the site is for, is kept in its folder
+ * and edited like everything else (undo, History); the website leaves it out, as the editable project does unless its
+ * author asks for it (#2194). The AI reads it as background on every request (agent/brief.ts), the summary whole and
+ * only the start of long notes. The handover note goes with the project to whoever it is handed to (#2406), and the
+ * design lock (Content mode, #2403) protects the design before it is. Site details' default search description is the
  * visitor-facing one, and stays where it is.
  */
 import { useRef } from 'react';
-import { ArchiveRestore, NotebookPen } from 'lucide-react';
+import { ArchiveRestore } from 'lucide-react';
 import { briefText } from '@shared/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ContentModeSetting } from './ContentModeSetting';
+import { CONTENT_MODE_HINT } from '../lib/content-mode';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
 
-/** One line under each field: where the description shows, and the one rule for notes worth knowing before writing them. */
+/** One line under each field: where the summary shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
-  description: 'Shown in Recent projects',
-  notes: 'The AI reads only the start of long notes.'
+  description: 'Shown in Recent projects. The AI reads it on every request.',
+  notes: 'The AI reads these on every request, only the start of long notes.'
 };
 /** What to write, as each empty field's placeholder. */
 const PLACEHOLDERS = {
   description: 'What the site is and who it’s for',
   notes: 'Client, audience and goals'
 };
-const LOCKED_HINTS = HINTS;
 const HELD_NOTE = 'brief-held';
 
-export function ProjectBrief() {
+export function ProjectSettingsFields() {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   if (opening === undefined) return null;
   // Keyed by the project's opening: text typed in one project never shows in the next.
-  return <BriefFields key={opening} />;
+  return <ProjectFields key={opening} />;
 }
 
-/** The way back (#2405): to the project as it was handed over when there is that, otherwise to its saved versions. */
+/** The way back to the project as it was handed over (#2405), while a saved version of that is kept. */
 function Recovery() {
   const handover = useStore((s) => s.snapshot?.versions?.list.find((v) => v.handover)?.id);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  if (!handover) return null;
   return (
     <div className="brief-recovery">
-      <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'history', tab: 'versions', ...(handover ? { versionId: handover, opening } : {}) } })}>
-        <ArchiveRestore aria-hidden="true" /> {handover ? 'Restore original handover…' : 'Saved versions…'}
+      <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: handover, opening } })}>
+        <ArchiveRestore aria-hidden="true" /> Restore original handover…
       </button>
     </div>
   );
 }
 
-function BriefFields() {
+function ProjectFields() {
   const brief = useStore((s) => s.snapshot?.state.brief);
   const readOnly = useStore((s) => s.snapshot?.readOnly ?? null);
   // A project opened read-only shows its brief read-only. Fields that were editable stay so if the project becomes
@@ -62,55 +65,42 @@ function BriefFields() {
   const block = readOnlyBlock({ readOnly });
   const description = briefText(brief, 'description');
   const notes = briefText(brief, 'notes');
-  // While the project is read-only each field is described by the note that says why, as a held button is, and its
-  // hint says only what the field is for: a field still being typed after a takeover is not coached on writing more.
+  // While the project is read-only each field is described by the note that says why, as a held button is.
   const held = block ? HELD_NOTE : undefined;
-  const hints = block ? LOCKED_HINTS : HINTS;
   return (
-    <div className="panel-body brief">
-      <div className="brief-head">
-        <div className="insp-id">
-          <span className="insp-kind" aria-hidden="true">
-            <NotebookPen />
-          </span>
-          <div className="insp-name">
-            <h3>Project brief</h3>
-            <span className="insp-kind-label">Guides every AI request · private, not in website</span>
-          </div>
-        </div>
-        <BlockedStatus block={block} lifted="You can edit the brief again." />
-        {/* Said before anything is typed, so nothing typed here is lost to a save that cannot happen. */}
-        {block && <BlockedNote block={block} id={HELD_NOTE} live={false} />}
-      </div>
-      {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
-      <div className="brief-content-mode">
-        <ContentModeSetting />
-      </div>
-      <Recovery />
+    <div className="brief">
+      <BlockedStatus block={block} lifted="You can edit the project’s settings again." />
+      {/* Said before anything is typed, so nothing typed here is lost to a save that cannot happen. */}
+      {block && <BlockedNote block={block} id={HELD_NOTE} live={false} />}
       <div className="brief-fields">
         {locked ? (
           // Read-only fields stay focusable, so the brief can still be read, selected and copied.
           <>
-            <Field label="Description" hint={LOCKED_HINTS.description}>
-              <textarea className="textarea" readOnly rows={3} value={description} aria-describedby={held} />
+            <Field label="Project summary" hint={HINTS.description}>
+              <textarea id="project-summary" className="textarea" readOnly rows={3} value={description} aria-describedby={held} />
             </Field>
-            <Field label="Working notes" hint={LOCKED_HINTS.notes}>
-              <textarea className="textarea brief-notes" readOnly value={notes} aria-describedby={held} />
+            <Field label="AI working notes" hint={HINTS.notes}>
+              <textarea id="project-notes" className="textarea brief-notes" readOnly value={notes} aria-describedby={held} />
             </Field>
           </>
         ) : (
           <>
-            <Field label="Description" hint={hints.description}>
-              <DraftInput multiline rows={3} placeholder={PLACEHOLDERS.description} limit={TEXT_LIMITS.projectDescription} keep="brief:description" value={description} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', description: v }], 'Edit project description')} />
+            <Field label="Project summary" hint={HINTS.description}>
+              <DraftInput id="project-summary" multiline rows={3} placeholder={PLACEHOLDERS.description} limit={TEXT_LIMITS.projectDescription} keep="brief:description" value={description} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', description: v }], 'Edit project summary')} />
             </Field>
-            <Field label="Working notes" hint={hints.notes}>
-              <DraftInput multiline quietCount placeholder={PLACEHOLDERS.notes} className="textarea brief-notes" limit={TEXT_LIMITS.projectNotes} keep="brief:notes" value={notes} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', notes: v }], 'Edit project notes')} />
+            <Field label="AI working notes" hint={HINTS.notes}>
+              <DraftInput id="project-notes" multiline quietCount placeholder={PLACEHOLDERS.notes} className="textarea brief-notes" limit={TEXT_LIMITS.projectNotes} keep="brief:notes" value={notes} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', notes: v }], 'Edit project notes')} />
             </Field>
           </>
         )}
       </div>
       {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
       <HandoverField locked={locked} held={held} />
+      <Recovery />
+      {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
+      <div className="brief-content-mode">
+        <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
+      </div>
     </div>
   );
 }
@@ -129,9 +119,10 @@ function HandoverField({ locked, held }: { locked: boolean; held: string | undef
     <div className="brief-fields brief-handover">
       <Field label="Handover note" hint={HANDOVER_HINT}>
         {locked ? (
-          <textarea className="textarea" readOnly rows={4} value={note} aria-describedby={held} />
+          <textarea id="project-handover" className="textarea" readOnly rows={4} value={note} aria-describedby={held} />
         ) : (
           <DraftInput
+            id="project-handover"
             multiline
             rows={4}
             quietCount

@@ -22,7 +22,8 @@ export const LEFT_TABS = [
 
 /**
  * The views offered here, in the rail's order: for a live session's guest, those their role opens (`guest`, from
- * lib/remote-session); in Content mode (#2403), all but Insert and Site settings, whose changes it refuses.
+ * lib/remote-session); in Content mode (#2403), all but Insert, whose changes it refuses. Site settings stays, with only
+ * its Project group (#2897).
  */
 export const offeredTabs = (guest: ReadonlySet<string> | null, contentOn: boolean) =>
-  guest ? LEFT_TABS.filter((t) => guest.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert' && t.id !== 'site') : LEFT_TABS;
+  guest ? LEFT_TABS.filter((t) => guest.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert') : LEFT_TABS;

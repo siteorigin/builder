@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -24,7 +24,7 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { aiChatOffered, confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
-import { contentMode } from '../lib/content-mode';
+import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { useAiRunMark } from '../lib/ai-run-mark';
 import { shownLive } from '../lib/live-host';
@@ -443,6 +443,17 @@ export function Toolbar() {
         { separator: true },
         ...appSettings
       ];
+  // The design lock (Content mode, #2403, #2897), with what it means said where it is chosen. Turning it off asks first
+  // (setContentMode). A project open read-only, or held by the AI, can't save the change: it waits, saying why.
+  const designLocked = contentMode(snap);
+  const lockHeld = snap.readOnly ? 'Read-only' : snap.aiBusy ? 'AI working' : undefined;
+  const lockRows: MenuItem[] = canSetContentMode(snap)
+    ? [
+        { separator: true },
+        { id: 'content-mode', label: 'Lock design (Content mode)', icon: <ShieldCheck />, checked: designLocked, toggle: true, description: CONTENT_MODE_HINT, disabled: !!lockHeld, hint: lockHeld, onSelect: () => void setContentMode(!designLocked) },
+        { separator: true }
+      ]
+    : [];
   // This project's own actions, under its full name, which the trigger may have had to shorten.
   projectRows.current = [
     { heading: projectName },
@@ -451,6 +462,7 @@ export function Toolbar() {
     { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
     // Opens Saved versions at its name field, ready to type the version's name and save it.
     { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+    ...lockRows,
     { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
   ];
   // The Page menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is. Add

@@ -70,7 +70,7 @@ export type ChangeTarget =
   | { entry: { collectionId: string; entryId: string } }
   /** A collection's entries, listed in Content. */
   | { collectionId: string }
-  /** A section of Site styles (at a style), Assets (at a file) or the Project brief. */
+  /** A section of Site styles (at a style), Assets (at a file), or Site settings' Project group (at a field). */
   | { view: ChatChangeView; note?: string };
 
 /**

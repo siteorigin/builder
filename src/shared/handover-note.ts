@@ -3,7 +3,7 @@
  * handed to (what to edit, how to connect AI, how to publish). Unlike the private brief it travels with the project:
  * the folder, Duplicate project, saved versions and editable project exports all carry it. It never reaches the
  * website. Its recipient sees it once, as a welcome card when the project first opens on their computer, and it stays
- * in the Project panel. Absent while it is empty.
+ * in Site settings' Project group (#2897). Absent while it is empty.
  */
 import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDER_LABELS, isHostingProvider, isHostingTargetKind, type HostingSite } from './hosting';
 import type { HandoverPublication, ProjectHandoverDoc } from './types';

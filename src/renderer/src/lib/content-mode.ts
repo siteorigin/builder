@@ -35,7 +35,7 @@ export async function setContentMode(on: boolean): Promise<boolean> {
       details: [
         { kind: 'risk', text: 'Site styles, sections and the header and footer can be changed, moved or deleted.' },
         { kind: 'keep', text: 'Unlocking changes nothing on the site by itself.' },
-        { kind: 'undo', text: 'Turn Content mode on again from the Project tab.' }
+        { kind: 'undo', text: 'Lock the design again from the Project menu, or in Site settings › Project.' }
       ],
       confirmLabel: 'Unlock design editing',
       cancelLabel: 'Keep Content mode',

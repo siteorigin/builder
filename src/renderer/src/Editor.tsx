@@ -28,7 +28,6 @@ import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
-import { ProjectBrief } from './panels/ProjectBrief';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
@@ -72,6 +71,7 @@ import { Hideable, ShownOnce } from './lib/hideable';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
+import { openProjectSettings } from './lib/site-settings';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named. */
@@ -540,7 +540,7 @@ export function Editor() {
     if (!contentOn) return;
     const s = getState();
     if (s.leftTab === 'insert') setState({ leftTab: 'pages' });
-    if (s.workspace === 'site') leaveSiteSettings();
+    // Site settings stays: its Project group, the design lock among it, is still the author's (#2897).
     if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
@@ -986,18 +986,6 @@ export function Editor() {
             </Hideable>
           </ShownOnce>
         )
-    },
-    // The project's private brief (#518), apart from Site details' visitor-facing description.
-    project: {
-      label: 'Project',
-      icon: <NotebookPen />,
-      panel: () =>
-        timedPanel(
-          'project',
-          <ShownOnce shown={dockOpen && rightTab === 'project'}>
-            <ProjectBrief />
-          </ShownOnce>
-        )
     }
   };
 
@@ -1145,6 +1133,13 @@ export function Editor() {
                   AI
                 </h2>
                 {aiRun && <span className={`live${aiRun.phase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiRun.label} title={`AI: ${aiRun.label}`} />}
+                {/* The working notes the AI reads on every request (#2897), in Site settings' Project group: this
+                    computer's own project's alone, never a guest's. */}
+                {!remoteShell && (
+                  <button type="button" className="icon-btn sm ai-notes" title="Working notes: what the AI reads about this project on every request" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
+                    <NotebookPen />
+                  </button>
+                )}
                 <button type="button" className="icon-btn sm" title={`Hide AI (${shortcutKeys(askAiHint())})`} aria-label="Hide AI" onClick={() => setState({ aiOpen: false })}>
                   <X />
                 </button>

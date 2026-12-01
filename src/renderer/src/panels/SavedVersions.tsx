@@ -152,7 +152,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     setOpen((o) => (o?.version.id === version.id ? { version, review: got } : o));
   };
 
-  // Opened to review one version (the Project tab's "Restore original handover…", #2405): once, then it is forgotten.
+  // Opened to review one version (Site settings' "Restore original handover…", #2405, #2897): once, then it is forgotten.
   const asking = useStore((s) => (s.modal?.kind === 'history' && s.modal.versionId && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.versionId : undefined));
   useEffect(() => {
     if (!active || !asking) return;
