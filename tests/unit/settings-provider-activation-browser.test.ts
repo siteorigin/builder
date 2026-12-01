@@ -48,7 +48,7 @@ const ENTRY = [
 const BRIDGE = `
   window.bridge = { calls: [], test: { ok: true, message: 'Connected. first-model answered a test chat request.' } };
   const b = window.bridge;
-  const answers = {
+  const answers = (b.answers = {
     'app.setSettings': (patch) => {
       const ai = b.settings.ai;
       b.settings = { ...b.settings, ai: { ...ai, ...(patch.ai ?? {}), models: { ...ai.models, ...(patch.ai?.models ?? {}) }, local: ai.local } };
@@ -59,7 +59,7 @@ const BRIDGE = `
     'ai.setKey': (id, key) => (b.providers = b.providers.map((p) => (p.id === id ? { ...p, configured: !!key, source: key ? 'stored' : null } : p))),
     'ai.testProvider': () => b.test,
     'ai.localModels': () => ({ ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' })
-  };
+  });
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -259,6 +259,27 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
     await page.waitForTimeout(200);
     expect(await provider()).toBeNull();
+    expect(await providerWrites()).toEqual([null]);
+  });
+
+  it('does not turn AI off while a key is still being saved, so the save cannot switch Chat back on (#2906)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'anthropic');
+    await page.evaluate("const set = bridge.answers['ai.setKey']; bridge.answers['ai.setKey'] = (...a) => new Promise((r) => (bridge.release = () => r(set(...a)))); 0");
+    await page.locator('#settings-api-key').fill(KEY);
+    await page.getByRole('button', { name: 'Save key', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.setKey'))).toBe(true);
+    const turnOff = page.getByRole('button', { name: 'Turn off AI', exact: true });
+    await expect.poll(() => turnOff.getAttribute('aria-disabled')).toBe('true');
+    // Pressed anyway (aria-disabled leaves it focusable and clickable), it does nothing.
+    await turnOff.click({ force: true });
+    await page.waitForTimeout(100);
+    expect(await providerWrites()).toEqual([]);
+    await page.evaluate('bridge.release()');
+    await page.locator('#settings-key-replace').waitFor();
+    expect(await provider()).toBe('local');
+
+    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
+    await expect.poll(provider).toBeNull();
     expect(await providerWrites()).toEqual([null]);
   });
 

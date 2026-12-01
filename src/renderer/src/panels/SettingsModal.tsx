@@ -698,8 +698,9 @@ export function SettingsModal() {
     (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
   const instead = canUse ? '' : isLocal && status?.configured ? ` Once ${label} answers, you can use it instead.` : ` Set up ${label} below to use it instead.`;
   // Back to no provider (#2906): Chat stops asking any of them, and every key, server and model stays saved for Use.
-  const turnOff = () => {
-    // A test still running would switch Chat back on when it passes.
+  const turnOff = async () => {
+    // A key still being saved would switch Chat back on once it lands, as would a test still running when it passes.
+    if (keyWrite.current) return;
     testRun.current += 1;
     setTesting(null);
     return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
@@ -725,7 +726,7 @@ export function SettingsModal() {
         </button>
       )}
       {chosen && (
-        <button type="button" className="btn btn-sm" title={`Chat stops using ${nameOf(chosen)}. Keys and server addresses stay saved.`} onClick={() => void turnOff().then(focusActiveLine)}>
+        <button type="button" className="btn btn-sm" title={`Chat stops using ${nameOf(chosen)}. Keys and server addresses stay saved.`} aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
           Turn off AI
         </button>
       )}
