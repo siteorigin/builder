@@ -239,7 +239,7 @@ export function codePartReach(def: ComponentDefinition, part: { partId?: string;
     else itemFields.set(path.prop, (itemFields.get(path.prop) ?? new Set()).add(path.field));
   }
   const own = Object.hasOwn(def.parts, part.partId) ? def.parts[part.partId] : undefined;
-  const parts = new Set(part.itemId === undefined ? (texts.parts ?? []).filter((p) => p !== 'root' && p !== part.partId && Object.hasOwn(def.parts, p)) : []);
+  const parts = new Set(part.itemId === undefined && own ? (texts.parts ?? []).filter((p) => p !== 'root' && p !== part.partId && Object.hasOwn(def.parts, p)) : []);
   return { props, itemFields, nodes: new Set(), repeated: !!own?.list || part.itemId !== undefined, slots: new Set(), parts };
 }
 

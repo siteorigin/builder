@@ -1459,15 +1459,22 @@ function inBinding(n: Node, around: Node[]): boolean {
 }
 
 /** What may sit between a style hook and the class attribute it is in, and still hand the element the hook's class. */
-const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExpression', 'LogicalExpression', 'TemplateLiteral', 'BinaryExpression', 'ChainExpression', 'MemberExpression']);
+const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExpression', 'LogicalExpression', 'TemplateLiteral', 'BinaryExpression', 'ChainExpression']);
+/** What may sit between a part's own hook and its class attribute for the element to be given exactly its class. */
+const CLASS_EXACT = new Set(['ExpressionTag', 'ArrayExpression', 'ChainExpression']);
+
+/** Whether an element's code may move it elsewhere in the page once shown: an action, an attachment or `bind:this`. */
+const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || (a.type === 'BindDirective' && a.name === 'this'));
 
 /**
  * The parts each part of a code component shows inside it (#2739), by part: those every one of whose style hooks
  * (`so_o?.media`, `so_oi?.[row.id]?.media`) gives its class to an element inside that part's own elements, so styling
  * them stays inside the part. A part's own elements are those its hook is given to whatever the code works out (not
- * one of a choice, `flip ? so_o?.tip : so_o?.actions`). Between the two, and on the inner part's element, only the
+ * one of a choice, `flip ? so_o?.tip : so_o?.actions`, nor worked into another class, nor on an element whose spread may
+ * replace its class or whose tag is chosen as it runs). Between the two, and on the inner part's element, only the
  * markup's own elements and the Builder's runtime components that keep what they are given in place count: a snippet,
- * or a component that may render its content or its class anywhere, does not. A hook read anywhere but in an element's
+ * a component that may render its content or its class anywhere, or an element its code may move (an action, an
+ * attachment, `bind:this`) does not. A hook read anywhere but in an element's
  * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
  * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
  * placement also styles through `class`, is never inside another part.
@@ -1475,15 +1482,19 @@ const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExp
 function nestedParts(ast: Node): Map<string, string[]> {
   const none = new Map<string, string[]>();
   let open = false;
+  /** Every name the code takes the hooks by, however many times `$props()` is destructured. */
+  const hooks = new Map<string, 'o' | 'oi'>();
   walkAst(ast.instance, (n) => {
     if (n.type !== 'VariableDeclarator' || (n.init as Node | null)?.type !== 'CallExpression' || ((n.init as Node).callee as Node)?.name !== '$props') return;
     const id = n.id as Node;
-    if (id?.type !== 'ObjectPattern' || ((id.properties as Node[]) ?? []).some((p) => p.type === 'RestElement')) open = true;
+    if (id?.type !== 'ObjectPattern' || ((id.properties as Node[]) ?? []).some((p) => p.type === 'RestElement')) return void (open = true);
+    for (const p of (id.properties as Node[]) ?? []) {
+      const key = p.key as Node;
+      const name = p.computed ? null : key?.type === 'Identifier' ? String(key.name) : key?.type === 'Literal' ? String(key.value) : null;
+      if (p.computed) open = true;
+      if (name === 'so_o' || name === 'so_oi') for (const local of boundNames(p.value as Node)) hooks.set(local, name === 'so_o' ? 'o' : 'oi');
+    }
   });
-  const locals = propsLocals(ast);
-  const hooks = new Map<string, 'o' | 'oi'>();
-  if (locals.has('so_o')) hooks.set(locals.get('so_o')!.local, 'o');
-  if (locals.has('so_oi')) hooks.set(locals.get('so_oi')!.local, 'oi');
   // Taken as one object, or with the rest, the hooks may be read under any name.
   if (open || !hooks.size) return none;
   // A hook's name bound again (a row, a parameter, a {@const}) is something else there.
@@ -1496,6 +1507,10 @@ function nestedParts(ast: Node): Map<string, string[]> {
     });
   if ([...bindings.values()].some((count) => count > 1) || [...markupNames(ast.fragment)].some((name) => hooks.has(name))) return none;
   const runtime = runtimeNames(ast);
+  // A runtime component's name bound again in the script (`const Link = Other`) is something else there.
+  walkAst(ast.instance, (n, around) => {
+    if (n.type === 'Identifier' && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration')) runtime.delete(String(n.name));
+  });
   const keepsClass = (n: Node) => n.type === 'RegularElement' || n.type === 'SvelteElement' || (n.type === 'Component' && CLASS_ONCE.has(runtime.get(String(n.name)) ?? ''));
   const keepsContent = (n: Node) => !ELSEWHERE.has(n.type) || (n.type === 'Component' && CONTENT_ONCE.has(runtime.get(String(n.name)) ?? ''));
   /** Each part's elements its own hook is always given to. */
@@ -1519,9 +1534,11 @@ function nestedParts(ast: Node): Map<string, string[]> {
       const attr = around.findLastIndex((a) => a.type === 'Attribute');
       const host = attr > 0 ? around[attr - 1] : undefined;
       const between = around.slice(attr + 1, around.length - (item ? 2 : 1));
-      if (root !== ast.fragment || !host || String(around[attr].name) !== 'class' || !PART_HOSTS.has(host.type) || !keepsClass(host) || between.some((a) => !CLASS_VALUE.has(a.type))) return void loose.add(part);
+      if (root !== ast.fragment || !host || String(around[attr].name) !== 'class' || !PART_HOSTS.has(host.type) || !keepsClass(host) || movable(host) || between.some((a) => !CLASS_VALUE.has(a.type))) return void loose.add(part);
       uses.set(part, [...(uses.get(part) ?? []), { host, around: around.slice(0, attr - 1) }]);
-      if (!item && !between.some((a) => a.type === 'ConditionalExpression' || a.type === 'LogicalExpression')) own.set(part, (own.get(part) ?? new Set()).add(host));
+      const exact = !Array.isArray(around[attr].value) && between.every((a) => CLASS_EXACT.has(a.type));
+      const spread = ((host.attributes as Node[]) ?? []).some((a) => a.type === 'SpreadAttribute');
+      if (!item && exact && !spread && host.type !== 'SvelteElement') own.set(part, (own.get(part) ?? new Set()).add(host));
     });
   if (whole) return none;
   const out = new Map<string, string[]>();
@@ -1530,7 +1547,7 @@ function nestedParts(ast: Node): Map<string, string[]> {
       .filter(([part, at]) => part !== outer && part !== 'root' && !loose.has(part) && at.every(({ host, around }) => {
         if (hosts.has(host)) return true;
         const from = around.findLastIndex((a) => hosts.has(a));
-        return from >= 0 && keepsContent(around[from]) && around.slice(from + 1).every(keepsContent);
+        return from >= 0 && keepsContent(around[from]) && around.slice(from + 1).every((a) => keepsContent(a) && !movable(a));
       }))
       .map(([part]) => part)
       .sort();

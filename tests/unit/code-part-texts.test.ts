@@ -501,6 +501,12 @@ describe('a selected container part of a code component (#2739)', () => {
     // The hooks taken under another name are read by it.
     const renamed = `<script>\n\tlet { so_o: styles = undefined } = $props();\n</script>\n<div class={styles?.container}><img class={styles?.media} alt="" /></div>\n`;
     expect(await codePartTexts(renamed)).toEqual({ container: { paths: [], keep: [], perItem: [], parts: ['media'] } });
+    // Every name the hooks are taken by is read: one used outside the container keeps the part out.
+    const twice = `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={a?.media} alt="" />\n<div class={b?.container}><img class={b?.media} alt="" /></div>\n`;
+    expect((await codePartTexts(twice))?.container?.parts ?? []).toEqual([]);
+    // A runtime name bound again in the script is not the Builder's own.
+    const shadowed = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\timport Other from './Other.svelte';\n\tlet { so_o } = $props();\n\tconst Link = Other;\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
+    expect((await codePartTexts(shadowed))?.container?.parts ?? []).toEqual([]);
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
     expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media']);
@@ -523,6 +529,14 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={so_o?.container}><img class={String(so_o?.media)} alt="" /></div>`)).toEqual([]);
     // Read as a whole: any part may be anywhere.
     expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<p class={so_o?.[kind]}>x</p>`)).toEqual([]);
+    // Worked into another class, inside another lookup, or on an element its code may move.
+    expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<aside class={'x-' + so_o?.container}><img class={so_o?.media} alt="" /></aside>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><img class={kind[so_o?.media]} alt="" /></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><img use:kind class={so_o?.media} alt="" /></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><p bind:this={kind}><img class={so_o?.media} alt="" /></p></div>`)).toEqual([]);
+    // A container whose spread may replace its class, or whose tag is chosen as it runs.
+    expect(await at(`<div class={so_o?.container} {...{ class: 'x' }}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
+    expect(await at(`<svelte:element this={kind} class={so_o?.container}><img class={so_o?.media} alt="" /></svelte:element>`)).toEqual([]);
     // A container given its class only on a condition holds nothing for certain.
     expect(await at(`<div class={flag ? so_o?.container : ''}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
     // The Builder's own picture keeps its class in place, an item's hook inside the container is inside it, and so is
