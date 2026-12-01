@@ -908,49 +908,66 @@ describe('calling off a full site’s publish', () => {
   });
 });
 
+/** deployBuilt's options for adapter-cloudflare's folders written into a new project, its wrangler.json beside the modules. */
+async function builtOnDisk(adapter: ReturnType<typeof setup>['adapter']): Promise<Parameters<typeof deployBuilt>[0]> {
+  const project = realpathSync(mkdtempSync(join(tmpdir(), 'so-cloudflare-worker-')));
+  dirs.push(project);
+  const root = join(project, '.svelte-kit/cloudflare');
+  const kit = '.svelte-kit/cloudflare';
+  const built = build({ wrangler: { compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], assets: { binding: 'STATIC', directory: '../client' } } });
+  mkdirSync(join(project, '.wrangler/deploy'), { recursive: true });
+  writeFileSync(join(project, '.wrangler/deploy/config.json'), JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
+  for (const [dir, files] of [['client', built.assets.files], ['worker', [...built.server.files, ...built.config.files]]] as const)
+    for (const f of files) {
+      const at = join(root, dir, f.path);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, await f.read());
+    }
+  return {
+    root: project,
+    server: {
+      within: project,
+      kind: 'worker',
+      build: {
+        provider: 'cloudflare',
+        root: project,
+        assets: { dir: `${kit}/client`, files: built.assets.files.map((f) => f.path) },
+        server: { dir: `${kit}/worker`, entries: ['index.js'], files: built.server.files.map((f) => f.path) },
+        // As #2524 hands it over: the config part is the project's own folder, with wrangler's deploy pointer beside it.
+        config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] }
+      }
+    },
+    adapter,
+    token: TOKEN,
+    accountId: ACCOUNT,
+    siteId: 'bookshop',
+    secrets: [],
+    signal: new AbortController().signal,
+    stage: () => undefined
+  };
+}
+
 describe('a full site built on disk', () => {
   it('goes from adapter-cloudflare’s folders to the Worker through deployBuilt, its wrangler.json beside the modules', async () => {
     const { cf, adapter } = await withWorker();
-    const project = realpathSync(mkdtempSync(join(tmpdir(), 'so-cloudflare-worker-')));
-    dirs.push(project);
-    const root = join(project, '.svelte-kit/cloudflare');
-    const kit = '.svelte-kit/cloudflare';
-    const built = build({ wrangler: { compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], assets: { binding: 'STATIC', directory: '../client' } } });
-    mkdirSync(join(project, '.wrangler/deploy'), { recursive: true });
-    writeFileSync(join(project, '.wrangler/deploy/config.json'), JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
-    for (const [dir, files] of [['client', built.assets.files], ['worker', [...built.server.files, ...built.config.files]]] as const)
-      for (const f of files) {
-        const at = join(root, dir, f.path);
-        mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, await f.read());
-      }
-    const result = await deployBuilt({
-      root: project,
-      server: {
-        within: project,
-        kind: 'worker',
-        build: {
-          provider: 'cloudflare',
-          root: project,
-          assets: { dir: `${kit}/client`, files: built.assets.files.map((f) => f.path) },
-          server: { dir: `${kit}/worker`, entries: ['index.js'], files: built.server.files.map((f) => f.path) },
-          // As #2524 hands it over: the config part is the project's own folder, with wrangler's deploy pointer beside it.
-          config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] }
-        }
-      },
-      adapter,
-      token: TOKEN,
-      accountId: ACCOUNT,
-      siteId: 'bookshop',
-      secrets: [],
-      signal: new AbortController().signal,
-      stage: () => undefined
-    });
+    const result = await deployBuilt(await builtOnDisk(adapter));
     expect(result).toMatchObject({ ok: true, outcome: { url: 'https://bookshop.bookshop-team.workers.dev/' } });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     const version = w.versions[w.versions.length - 1];
     expect(version.metadata).toMatchObject({ main_module: 'index.js', compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_compat'], bindings: [{ type: 'assets', name: 'STATIC' }] });
     expect(Object.keys(version.modules)).not.toContain('wrangler.json');
     expect(Object.keys(version.assets ?? {})).toContain('/venue/index.html');
+  });
+
+  it('says a failure after the new version went live as one that may be live, so the publish is not taken as never sent (#2647)', async () => {
+    const { cf, adapter } = await withWorker();
+    attach(cf, 'www.example.com');
+    cf.hook = (r) => (r.path.includes('/workers/domains') ? refusal(400, 10000, 'Cannot list domains') : undefined);
+    expect(await deployBuilt(await builtOnDisk(adapter))).toMatchObject({ ok: false, code: 'failed', mayBeLive: true });
+    // A definite refusal before anything went live is not.
+    cf.hook = (r) => (isScriptPut(r) ? refusal(400, 10027, 'Script too large') : undefined);
+    const refused = await deployBuilt(await builtOnDisk(adapter));
+    expect(refused).toMatchObject({ ok: false, code: 'failed' });
+    expect(refused).not.toHaveProperty('mayBeLive');
   });
 });

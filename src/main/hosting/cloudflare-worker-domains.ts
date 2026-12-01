@@ -13,11 +13,13 @@
 import { hostingDomainName, type HostingDomain } from '@shared/hosting';
 import { HostingError, type EnvTarget } from './provider';
 import type { HttpsProbe } from './production-address';
-import { CloudflareRefused, CloudflareUnreachable, hostingErrorOf, isObject, needsPermission, NEEDS_WORKERS, Stopped, type CloudflareClient } from './cloudflare-api';
+import { CloudflareRefused, CloudflareUnreachable, hostingErrorOf, isObject, needsPermission, NEEDS_WORKERS, Stopped, WORKERS_PERMISSION, type CloudflareClient } from './cloudflare-api';
 
 /** The permission that reads a domain's zone, which a Worker's custom domain must be in. */
 export const ZONE_PERMISSION = 'Zone › Zone › Read';
 const NEEDS_ZONES = needsPermission(ZONE_PERMISSION);
+/** Attaching or detaching a Worker's domain also takes the zone's Workers Routes permission. */
+const NEEDS_ROUTES = needsPermission(`${WORKERS_PERMISSION} and Zone › Workers Routes › Edit`);
 
 /** A Worker's custom domain as Cloudflare lists one. */
 export interface WorkerDomain {
@@ -93,7 +95,8 @@ export function cloudflareWorkerDomains(api: CloudflareClient, probe: HttpsProbe
   const attached = (d: WorkerDomain, signal?: AbortSignal): Promise<HostingDomain> => report(d, signal).catch(() => ({ name: d.hostname, status: 'issuing-certificate', records: [], needsManagedDns: false }));
 
   /** A failure as the author is told it: a cancellation as one, a refused permission as the Workers one. */
-  const fail = (e: unknown, doing: string, name: string, signal?: AbortSignal): HostingError => (signal?.aborted || e instanceof Stopped ? new HostingError('cancelled', 'Canceled.') : hostingErrorOf(e, doing, goneMessage(name), NEEDS_WORKERS));
+  const fail = (e: unknown, doing: string, name: string, signal?: AbortSignal): HostingError =>
+    signal?.aborted || e instanceof Stopped ? new HostingError('cancelled', 'Canceled.') : hostingErrorOf(e, doing, goneMessage(name), doing === 'read the Worker’s domains' ? NEEDS_WORKERS : NEEDS_ROUTES);
 
   /** The most specific zone on the account `hostname` is in, or null when none is: each of its parent names asked for in turn. */
   async function zoneOf(token: string, accountId: string, hostname: string, signal?: AbortSignal): Promise<{ id: string; name: string; active: boolean } | null> {

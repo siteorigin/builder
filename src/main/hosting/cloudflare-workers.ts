@@ -713,7 +713,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         await retried<unknown>(`${path}/subdomain`, { auth: token, method: 'POST', json: { enabled: true, previews_enabled: isObject(now) ? now.previews_enabled === true : route.previews } });
       } catch {
         // Said as a failure, whose words the author is shown: the version is live, so it is no unknown upload.
-        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.');
+        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.', { live: true });
       }
       return url;
     };
@@ -750,7 +750,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       if (on) return url;
       const preferred = siteUrl(own?.[0]?.hostname);
       if (preferred) return preferred;
-      throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.');
+      throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.', { live: true });
     };
 
     // 5. Followed until the new version takes all the Worker's traffic.

@@ -228,6 +228,12 @@ describe('a Cloudflare Worker’s own domains', () => {
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'new.example.com'))).code).toBe('managed-dns-required');
   });
 
+  it('names the Workers Routes permission when Cloudflare refuses the attach', async () => {
+    const { cf, adapter } = await setup();
+    cf.hook = (r) => (r.method === 'PUT' ? refusal(403, 10000, 'Authentication error') : undefined);
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › Workers Routes › Edit') });
+  });
+
   it('says a Worker that is gone, and a token without the Workers permission, as the publish does', async () => {
     const { cf, adapter } = await setup();
     cf.workers.get(ACCOUNT)!.delete('bookshop');
