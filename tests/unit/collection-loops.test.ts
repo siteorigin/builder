@@ -700,5 +700,17 @@ describe('an empty-state message (#2870)', () => {
     const other: EditOperation[] = [{ type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: 'Nobody yet.' } }];
     const r2 = applyOperations(s, other);
     expect(describeOps(other, s, r2.state, r2.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Showed “team” in the people/)]);
+    // In one run, a message set after a new query is compared with that query, not the run's first one.
+    const both: EditOperation[] = [...other, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: '  ' } }];
+    const r3 = applyOperations(s, both);
+    expect(describeOps(both, s, r3.state, r3.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Showed “team” in the people/), expect.stringMatching(/^Removed what the people of .* says when nothing matches$/)]);
+    // A loop's message alone, set and removed.
+    const { s: ls, loop } = withLoop(studio(), NO_CLIENT);
+    const set: EditOperation[] = [
+      { type: 'node.setRepeatSource', owner: home(ls), nodeId: loop, source: { $query: NO_CLIENT, empty: 'None yet.' } },
+      { type: 'node.setRepeatSource', owner: home(ls), nodeId: loop, source: { $query: NO_CLIENT } }
+    ];
+    const r4 = applyOperations(ls, set);
+    expect(describeOps(set, ls, r4.state, r4.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Changed what .* says when nothing matches$/), expect.stringMatching(/^Removed what .* says when nothing matches$/)]);
   });
 });

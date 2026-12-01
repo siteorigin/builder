@@ -243,6 +243,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
 
+  /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
+  const sources = new Map<string, unknown>();
+  const sourceBefore = (key: string, stored: () => unknown) => (sources.has(key) ? sources.get(key) : stored());
   ops.forEach((op, i) => {
     const res = (results[i] ?? {}) as Record<string, string | undefined>;
     switch (op.type) {
@@ -397,15 +400,24 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.setListSource': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
-        const wasNode = nodeIn(before, op.owner, op.nodeId);
-        const wasSource = wasNode?.kind === 'instance' ? wasNode.listSources?.[op.prop] : undefined;
-        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source)) return plain(op, `${op.source.empty ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
+        const key = `list:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`;
+        const wasSource = sourceBefore(key, () => {
+          const wasNode = nodeIn(before, op.owner, op.nodeId);
+          return wasNode?.kind === 'instance' ? wasNode.listSources?.[op.prop] : undefined;
+        });
+        sources.set(key, op.source ?? undefined);
+        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source)) return plain(op, `${listEmptyMessage(op.source.empty) ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
         return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
       }
       case 'node.setRepeatSource': {
-        const wasNode = nodeIn(before, op.owner, op.nodeId);
-        if (wasNode?.kind === 'repeat' && onlyMessageChanged(wasNode.list, op.source)) return plain(op, `${'empty' in op.source && op.source.empty ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
+        const key = `loop:${ownerKey(op.owner)}:${op.nodeId}`;
+        const wasList = sourceBefore(key, () => {
+          const wasNode = nodeIn(before, op.owner, op.nodeId);
+          return wasNode?.kind === 'repeat' ? wasNode.list : undefined;
+        });
+        sources.set(key, op.source);
+        if (onlyMessageChanged(wasList, op.source)) return plain(op, `${listEmptyMessage((op.source as { empty?: unknown }).empty) ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         return plain(op, `Changed which entries ${name(op.owner, op.nodeId)} shows on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'instance.listInsert':

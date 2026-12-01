@@ -739,7 +739,7 @@ describe('connect_collection_list', () => {
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query, fields, browse: true, empty: ' Aucun membre pour le moment. ' })).ok).toBe(true);
     expect(grid().listSources?.items).toEqual({ query, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
     // A new query keeps it, as it keeps browsing; the message alone changes only the message, the whole query kept.
-    const next = { collectionId: 'team', sort: [{ field: 'title', direction: 'desc' }], limit: 4 };
+    const next = { collectionId: 'team', where: [{ field: 'title', op: 'exists' }], sort: [{ field: 'title', direction: 'desc' }], limit: 4 };
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query: next, fields })).ok).toBe(true);
     expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: 'No one yet.' })).ok).toBe(true);
@@ -763,6 +763,8 @@ describe('connect_collection_list', () => {
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, query, browse: true })).ok).toBe(true);
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).ok).toBe(true);
     expect((now().collections.team.settings.archiveTemplate!.nodes[loop] as RepeatNode).list).toEqual({ $query: query, browse: true, empty: 'Nothing here yet.' });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: '' })).ok).toBe(true);
+    expect((now().collections.team.settings.archiveTemplate!.nodes[loop] as RepeatNode).list).toEqual({ $query: query, browse: true });
   });
 
   it("changes which entries a collection loop repeats, and returns an index loop to the index page's own", async () => {
