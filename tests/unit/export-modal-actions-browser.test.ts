@@ -1740,13 +1740,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
 
-  it('lists what to do after a first publish, with a test enquiry only for a site with a contact form (#2664)', async () => {
+  it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact' }));
     const next = page.getByTestId('publish-next');
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Open the live site'),
-      expect.stringContaining('Send a test enquiry'),
+      expect.stringContaining('Send a test inquiry'),
       expect.stringContaining('Use your own domain'),
       expect.stringContaining('Share the address')
     ]);

@@ -485,7 +485,7 @@ function FirstPublishSteps({ host, form, disabled, onLeave }: { host: string; fo
         </li>
         {form && (
           <li>
-            <strong>{form === 'contact' ? 'Send a test enquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
+            <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
           </li>
         )}
         <li>
