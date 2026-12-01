@@ -70,6 +70,7 @@ import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialE
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
+import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
 import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
@@ -92,6 +93,7 @@ import {
   type HostingPublishMode,
   type HostingSetEnvResult,
   type HostingTargetKind,
+  CLOUDFLARE_TOKEN_TEMPLATE_URL,
   HOSTING_CANCELLED,
   HOSTING_CHANGED_SINCE_CHECKS,
   HOSTING_CONNECTION_ID_RE,
@@ -121,6 +123,7 @@ import {
   type HostingReceipt,
   type HostingSmoke,
   type HostingSite,
+  type HostingSignInResult,
   type HostingSiteResult,
   type HostingSitesResult,
   type HostingStage,
@@ -8469,6 +8472,15 @@ export class Controller {
 
   /** How long signing out waits for the host to revoke a sign-in before saying it could not. */
   hostingRevokeTimeoutMs = 5000;
+  /**
+   * How a sign-in's page is opened in the system browser (#2632), never in a window of the app's own: looked up as it
+   * is called, so an automated run's stand-in (headless-desktop.ts) records it instead. Tests give their own.
+   */
+  hostingOpenBrowser: (url: string) => Promise<void> = (url) => shell.openExternal(url);
+  /** How long a sign-in through the browser waits for the browser to come back: tests shorten it. */
+  hostingSignInTimeoutMs = LOOPBACK_TIMEOUT_MS;
+  /** The sign-in through the browser under way, one at a time: how to call it off, and whether it is being kept. */
+  private hostingSigningIn: { provider: HostingProviderId; abort: AbortController; saving: boolean } | null = null;
 
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */
   private hostingRun: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
@@ -8532,7 +8544,8 @@ export class Controller {
   /** `provider` as the editor is told of it: whether, and how, its latest connection was made. Never a secret. */
   private hostingConnection(provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnection {
     const latest = latestConnection(provider, connections);
-    return { provider, available: !!this.hostingProviders[provider], connected: !!latest, method: latest?.method ?? null, capabilities: this.hostingCapabilities(provider) };
+    const adapter = this.hostingProviders[provider];
+    return { provider, available: !!adapter, connected: !!latest, method: latest?.method ?? null, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const } : {}) };
   }
 
   /**
@@ -8609,25 +8622,114 @@ export class Controller {
       if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
-      if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
-      // Kept out of what the host's answer carries: this token, and every one saved before it.
-      let secrets = [typed];
-      try {
-        secrets = [typed, ...(await this.hostingCredentials.values())];
-        const checked = await adapter.verifyToken(typed);
-        const accounts = this.shownAccounts(provider, checked.accounts, secrets);
-        // A publish to this provider that began while the token was checked keeps the token it started with.
-        if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
-        // The connection is for the account the host names: who the token belongs to, or else the first account it reaches.
-        const user = this.shownUser(checked.user, secrets);
-        const accountName = user.user ?? accounts[0]?.name;
-        if (!accountName) return { ok: false, code: 'invalid', message: 'That token reaches no account at the host, so it was not kept.' };
-        await this.hostingCredentials.connect(provider, accountName, { kind: 'token', token: typed });
-        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), accounts, ...user };
-      } catch (e) {
-        return this.hostingFailed(e, secrets);
-      }
+      return this.hostingKeep(provider, adapter, { kind: 'token', token: typed });
     });
+  }
+
+  /**
+   * Check `auth` with `provider` and keep it as a connection for the account the host names, in the hosting queue: the
+   * same for a pasted token and a sign-in through the browser. `beforeKeep`, when given, says at the last moment
+   * whether to keep it after all (a sign-in called off while it was checked): false ends it `cancelled`.
+   */
+  private async hostingKeep(provider: HostingProviderId, adapter: HostingProviderAdapter, auth: HostingAuth, o: { signal?: AbortSignal; beforeKeep?: () => boolean } = {}): Promise<HostingConnectResult> {
+    const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
+    if (this.hostingRun?.provider === provider) return busy;
+    const token = auth.kind === 'token' ? auth.token : auth.accessToken;
+    const own = auth.kind === 'cloudflare-oauth' ? [auth.accessToken, auth.refreshToken] : [token];
+    // Kept out of what the host's answer carries: this connection's secrets, and every one saved before them.
+    let secrets = own;
+    try {
+      secrets = [...own, ...(await this.hostingCredentials.values())];
+      const checked = await adapter.verifyToken(token, o.signal);
+      const accounts = this.shownAccounts(provider, checked.accounts, secrets);
+      // A publish to this provider that began while the token was checked keeps the token it started with.
+      if (this.hostingRun?.provider === provider) return busy;
+      // The connection is for the account the host names: who the token belongs to, or else the first account it reaches.
+      const user = this.shownUser(checked.user, secrets);
+      const accountName = user.user ?? accounts[0]?.name;
+      if (!accountName) return { ok: false, code: 'invalid', message: auth.kind === 'token' ? 'That token reaches no account at the host, so it was not kept.' : `The sign-in reaches no account at ${HOSTING_PROVIDER_LABELS[provider]}, so it was not kept.` };
+      if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
+      await this.hostingCredentials.connect(provider, accountName, auth);
+      return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), accounts, ...user };
+    } catch (e) {
+      if (o.signal?.aborted) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
+      return this.hostingFailed(e, secrets);
+    }
+  }
+
+  /**
+   * Sign in to `provider` through the system browser (#2632): a loopback listener on the first free registered port,
+   * the host's sign-in page opened with it as the redirect, and the code the browser brings back traded for the
+   * sign-in, which is checked and kept as a pasted token is (hostingKeep). One at a time. It ends when the browser
+   * comes back, it is called off (hostingSignInCancel, or the app quitting), or no answer came in time, and leaves
+   * nothing listening either way. Where it cannot be done (switched off, every port taken) the result carries the
+   * host's page for making a token to paste instead. Never a secret in what it returns.
+   */
+  async hostingSignIn(provider: unknown): Promise<HostingSignInResult> {
+    if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
+    const adapter = this.hostingProviders[provider];
+    if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
+    const label = HOSTING_PROVIDER_LABELS[provider];
+    const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : undefined;
+    const fallback = (message: string): HostingSignInResult => ({ ok: false, code: 'unavailable', message, ...(fallbackUrl ? { fallbackUrl } : {}) });
+    const signIn = adapter.signIn;
+    if (!signIn) return fallback(`Signing in to ${label} through the browser isn’t available yet. Connect with an API token instead.`);
+    if (this.hostingSigningIn) return { ok: false, code: 'busy', message: 'A sign-in is already waiting for the browser. Finish or cancel it first.' };
+    if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
+    const attempt = { provider, abort: new AbortController(), saving: false };
+    this.hostingSigningIn = attempt;
+    const signal = attempt.abort.signal;
+    const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
+    let loopback: Loopback | null = null;
+    try {
+      try {
+        loopback = await startLoopback({ ports: signIn.ports, path: signIn.callbackPath, hostLabel: label, timeoutMs: this.hostingSignInTimeoutMs, signal });
+      } catch (e) {
+        if (e instanceof LoopbackError && e.reason === 'ports-busy') return fallback(`Other programs are using every port the ${label} sign-in can come back to. Connect with an API token instead.`);
+        throw e;
+      }
+      const begun = await signIn.begin(loopback.redirectUri, signal);
+      loopback.expectState(begun.state);
+      if (signal.aborted) return cancelled;
+      // The browser may fail to open, or never say: the listener's own timeout still ends the sign-in.
+      const opened = this.hostingOpenBrowser(begun.url).then(
+        () => new Promise<never>(() => undefined),
+        () => Promise.reject(new HostingError('failed', `The browser could not be opened to sign in to ${label}. Connect with an API token instead.`))
+      );
+      const code = await Promise.race([loopback.code, opened]);
+      loopback.close();
+      const auth = await begun.finish(code, signal);
+      if (signal.aborted) return cancelled;
+      // Checked and kept in the hosting queue, as a pasted token is: called off up to the moment it is kept.
+      return await this.hostingOne(() =>
+        signal.aborted
+          ? Promise.resolve(cancelled)
+          : this.hostingKeep(provider, adapter, auth, {
+              signal,
+              beforeKeep: () => {
+                if (signal.aborted) return false;
+                attempt.saving = true;
+                return true;
+              }
+            })
+      );
+    } catch (e) {
+      if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
+      if (e instanceof LoopbackError) return { ok: false, code: e.reason === 'denied' ? 'auth-rejected' : 'failed', message: e.message };
+      return this.hostingFailed(e, []);
+    } finally {
+      loopback?.close();
+      if (this.hostingSigningIn === attempt) this.hostingSigningIn = null;
+    }
+  }
+
+  /** Call off the sign-in through the browser under way, unless it is already being kept. */
+  async hostingSignInCancel(): Promise<HostingCancelResult> {
+    const attempt = this.hostingSigningIn;
+    if (!attempt) return 'not-found';
+    if (attempt.saving) return 'too-late';
+    attempt.abort.abort();
+    return 'requested';
   }
 
   /**
