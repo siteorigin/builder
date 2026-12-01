@@ -4085,6 +4085,8 @@ export interface OutlineHeading {
   levels?: number[];
   /** The field choosing its level also decides whether something on the page shows: changing it may change more. */
   levelConditions?: boolean;
+  /** An item's title in a shipped section, one level below the section's heading: the section's Heading level sets it. */
+  levelFromSection?: boolean;
   /** In a collection's layout, a heading that shows a field of each entry (its title, say): the field, by its label. */
   field?: string;
 }
@@ -4264,7 +4266,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         const level = tag ? levelOf(tag) : 0;
         const label = level ? evaluate(n.label, scope) : undefined;
         if (!level || (typeof label !== 'string' && typeof label !== 'number')) return;
-        add({ level, text: String(label).replace(/\s+/g, ' ').trim(), ...located(owner, n, scope, reportId, inDef, def, true) }, scope);
+        add({ level, text: String(label).replace(/\s+/g, ' ').trim(), ...located(owner, n, scope, reportId, inDef, def, true), levelFromSection: true }, scope);
       },
       text: (n, scope, reportId, inDef, def) => {
         if (hidden) return;
@@ -4290,6 +4292,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         const level = levelOf(shown.tag);
         if (!level) return;
         const heading: OutlineHeading = { level, text: headingText(n, scope), ...where };
+        if (itemHeadingTag(n, scope.props)) heading.levelFromSection = true;
         if (!heading.text && isEntryBinding(n.text)) heading.field = n.text.$entry;
         if (!inDef) {
           if (!isBinding(n.tag)) Object.assign(heading, { levelSource: { kind: 'node' }, levels: [1, 2, 3, 4, 5, 6] });

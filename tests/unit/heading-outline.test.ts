@@ -499,7 +499,8 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     const { s, pageId } = pageWith({ componentId: 'features.grid', props: { heading: 'Shapes', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } });
     const [heading, card] = own(s, pageId);
     // The card's title is selected for that card, but its level is the section's: only the section's heading sets it.
-    expect(card).toMatchObject({ level: 3, text: 'Circle', partId: 'cardTitle', itemPath: ['a'] });
+    expect(card).toMatchObject({ level: 3, text: 'Circle', partId: 'cardTitle', itemPath: ['a'], levelFromSection: true });
+    expect(heading.levelFromSection).toBeUndefined();
     expect(card.levelSource).toBeUndefined();
     expect(headingLevelOps(card, 2)).toBeNull();
     const raised = applyOperations(s, headingLevelOps(heading, 1)!).state;
@@ -507,6 +508,34 @@ describe('a release section’s item titles under its heading (#2884)', () => {
       [1, 'Shapes'],
       [2, 'Circle']
     ]);
+  });
+
+  it('tells an author whose section heading is empty to change the section’s level, which settles the skip', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } }]).state;
+    expect(rows(r, about.id)).toEqual([
+      [1, 'About'],
+      [3, 'Circle']
+    ]);
+    const [skip] = headingWarnings(r);
+    expect(skip.code).toBe('HEADING_LEVEL_SKIP');
+    expect(skip.message).toContain('Its level is one below its section’s heading, so set the section’s Heading level to Heading 1.');
+    const grid = r.pages[about.id].rootIds[1];
+    const settled = applyOperations(r, [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: grid, prop: 'headingLevel', value: 'h1' }]).state;
+    expect(rows(settled, about.id)).toEqual([
+      [1, 'About'],
+      [2, 'Circle']
+    ]);
+    expect(headingWarnings(settled)).toEqual([]);
+  });
+
+  it('reads a team member’s linked name as the heading it is inside', () => {
+    const { s, pageId } = pageWith({ componentId: 'team.grid', props: { heading: 'Team', headingLevel: 'h1', people: [{ id: 'a', name: 'Ada', role: 'Lead', link: { type: 'url', target: 'https://example.com/ada' } }] } });
+    const [, ada] = own(s, pageId);
+    expect(ada).toMatchObject({ level: 2, text: 'Ada', defNodeId: 'md-name-link', partId: 'name', itemPath: ['a'], levelFromSection: true });
+    expect(headingTarget(s, ada)).toMatchObject({ partId: 'name', itemPath: ['a'] });
   });
 
   it('leaves out the step titles a tour shows as buttons, whatever its level', () => {

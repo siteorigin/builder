@@ -9,7 +9,7 @@
  *   through operators on true and false into an `{#if}`, a markup expression or a top-level `$derived(…)`, never where
  *   a function, an effect or another call could run again when it is reworded;
  * - `{prop}`, the words of a text element (or of a `<svelte:element>` whose tag is a property choosing only headings
- *   and paragraphs, or the item heading the script derives from such a property, exactly as ITEM_HEADING writes it);
+ *   and paragraphs, or an item's heading derived as shared/item-heading.ts reads it);
  * - the picture of the runtime's `<SoImage image={prop}>`, or the rich text of its `<SoRichText value={prop}>`, given
  *   nothing else that changes how they show it;
  * - `<SoLink link={…}>{prop}</SoLink>`, the words of the runtime's link, whose destination is another property.
@@ -22,6 +22,7 @@
  */
 import { parse } from 'svelte/compiler';
 import type { PropSchema } from '@shared/types';
+import { itemHeadingNames } from '@shared/item-heading';
 
 /** What a use shows: words, rich text, a picture; or only whether it is set. */
 export type CopyUse = 'presence' | 'text' | 'rich' | 'image';
@@ -36,11 +37,6 @@ const CONTAINERS = new Set([...TEXT_ELEMENTS, 'section', 'header', 'footer', 'fi
 const RUNTIME = { has: '../runtime/util.js', activeItem: '../runtime/util.js', SoImage: '../runtime/Image.svelte', SoRichText: '../runtime/RichText.svelte', SoLink: '../runtime/Link.svelte' };
 /** What else each runtime component may be given beside the property it shows: none of it changes how it shows it. */
 const HELPER_ATTRIBUTES: Record<'image' | 'rich', Set<string>> = { image: new Set(['image', 'eager', 'class', 'sizes', 'fallbackAlt']), rich: new Set(['value', 'class', 'data-so-text']) };
-/**
- * The tag of an item's title one level below its section's heading (#2884), as the release derives it from the section's
- * level: always a heading, `h2` to `h6`, whatever the level holds. Read only exactly as written here.
- */
-const ITEM_HEADING = '`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`';
 /** Keys of the parsed source that hold no code. */
 const SKIP = new Set(['css', 'comments', 'options', 'metadata', 'loc', 'name_loc', 'start', 'end']);
 
@@ -196,24 +192,8 @@ export function copyUses(source: string, prop: string, properties: Record<string
     const schema = Object.hasOwn(properties, name) ? properties[name] : undefined;
     return schema?.type === 'enum' && schema.options.length > 0 && schema.options.every((o) => /^(h[1-6]|p|span|div)$/.test(o.value));
   };
-  /**
-   * Whether a name is the item heading the script derives once at its top (`const name = $derived(ITEM_HEADING)`) from
-   * `headingLevel`, a property choosing headings, and never assigns.
-   */
-  const itemHeading = (name: string): boolean => {
-    if (binds.get(name) !== 1 || assigned(name) || !choosesHeading('headingLevel')) return false;
-    for (const st of body) {
-      if (st.type !== 'VariableDeclaration' || st.kind !== 'const') continue;
-      for (const d of st.declarations as AstNode[]) {
-        const init = d.init as AstNode | null;
-        if ((d.id as AstNode).type !== 'Identifier' || (d.id as AstNode).name !== name || init?.type !== 'CallExpression') continue;
-        const callee = init.callee as AstNode;
-        const [arg, ...more] = init.arguments as AstNode[];
-        if (callee.type === 'Identifier' && callee.name === '$derived' && arg && !more.length && source.slice(arg.start, arg.end as number) === ITEM_HEADING) return true;
-      }
-    }
-    return false;
-  };
+  /** The names the script gives an item's heading, a tag that is always a heading (shared/item-heading.ts). */
+  const itemHeadings = itemHeadingNames(root, source);
   /** Whether a `<svelte:element>`'s tag is a text element, a property choosing only headings and paragraphs, or an item heading derived from one. */
   const headingTag = (el: AstNode): boolean => {
     const tag = el.tag as AstNode | string;
@@ -221,7 +201,7 @@ export function copyUses(source: string, prop: string, properties: Record<string
     if (tag.type === 'Literal') return TEXT_ELEMENTS.has(String(tag.value));
     if (tag.type !== 'Identifier') return false;
     const name = String(tag.name);
-    return choosesHeading(name) || itemHeading(name);
+    return choosesHeading(name) || itemHeadings.has(name);
   };
   /**
    * Whether a presence test (`chain` ends at the `has()` call) is read again with nothing running again: only through

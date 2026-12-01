@@ -208,11 +208,14 @@ describe('reading how a section uses a property', () => {
     // Any other level worked out from the property, which could be a tag that is not a heading.
     expect(problems(shown, 'heading', derived.replace('?? 2', "?? 'a'"))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     expect(problems(shown, 'heading', 'const itemHeading = $derived(`${headingLevel}`);')).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    // Not a $derived, assigned again, or derived from a property that chooses more than headings.
+    // Not a $derived, assigned again, declared beside another name, named anywhere else, or derived with Math or Number
+    // made something else.
     expect(problems(shown, 'heading', derived.replace('$derived(', 'String('))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     expect(problems(shown, 'heading', derived.replace('const', 'let') + " itemHeading = 'a';")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    const level = { ...properties, headingLevel: { ...(properties.headingLevel as Extract<PropSchema, { type: 'enum' }>), options: [{ value: 'h2', label: 'H2' }, { value: 'a', label: 'Link' }] } };
-    expect(copyUses(sample(shown, derived), 'heading', level).problems).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', derived.replace('const ', 'const Math = { min: () => 7 }, '))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', `const Math = { min: () => 'hr' };\n${derived}`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', `${derived}\nNumber.isNaN = () => true;\nMath.min = () => 'hr';`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(`{#if true}{@const itemHeading = 'a'}${shown}{/if}`, 'heading', derived)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
   });
 
   it('refuses a picture or rich text given anything that changes how the runtime shows it', () => {
