@@ -1466,6 +1466,9 @@ const CLASS_EXACT = new Set(['ExpressionTag', 'ArrayExpression', 'ChainExpressio
 /** Whether an element's code may move it, or what is inside it, elsewhere in the page once shown: an action, an attachment (written, or given in a spread) or `bind:this`. */
 const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || a.type === 'SpreadAttribute' || (a.type === 'BindDirective' && a.name === 'this'));
 
+/** Whether an element's own event handlers may move it once shown (`onclick={(e) => …}`, `on:click`). */
+const handled = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'OnDirective' || (a.type === 'Attribute' && /^on/i.test(String(a.name)) && a.value !== true && !Array.isArray(a.value)));
+
 /** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
 const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
 const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
@@ -1478,9 +1481,10 @@ const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'Svelt
  * replace its class or whose tag is chosen as it runs). Between the two, and on the inner part's element, only the
  * markup's own elements and the Builder's runtime components that keep what they are given in place count: a snippet,
  * a component that may render its content or its class anywhere, or an element its code may move (an action, an
- * attachment, a spread, `bind:this`), there or anywhere around them, does not. Nor does a tag chosen as it runs
- * (`<svelte:element>`) between the two, which the browser may move out of what it becomes; as the inner part's own
- * element it counts only within plain containers (FLOW). A hook read anywhere but in an element's
+ * attachment, a spread, `bind:this`), there or anywhere around them, or by an event handler of its own or of an
+ * element between the two, does not. Nor does a tag chosen as it runs (`<svelte:element>`) anywhere around it, which
+ * the browser may move what it holds out of; as the inner part's own element it counts only within plain containers
+ * (FLOW). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
  * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
  * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
  * placement also styles through `class`, is never inside another part.
@@ -1515,7 +1519,10 @@ function nestedParts(ast: Node): Map<string, string[]> {
   const runtime = runtimeNames(ast);
   // A runtime component's name bound again in the script (`const Link = Other`) is something else there.
   walkAst(ast.instance, (n, around) => {
-    if (n.type === 'Identifier' && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration')) runtime.delete(String(n.name));
+    const parent = around[around.length - 1];
+    const key = parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n;
+    if (n.type === 'Identifier' && !key && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration')) runtime.delete(String(n.name));
+    if (n.type === 'ClassDeclaration' && (n.id as Node)?.type === 'Identifier') runtime.delete(String((n.id as Node).name));
   });
   const keepsClass = (n: Node) => n.type === 'RegularElement' || n.type === 'SvelteElement' || (n.type === 'Component' && CLASS_ONCE.has(runtime.get(String(n.name)) ?? ''));
   const keepsContent = (n: Node) => !ELSEWHERE.has(n.type) || (n.type === 'Component' && CONTENT_ONCE.has(runtime.get(String(n.name)) ?? ''));
@@ -1551,9 +1558,9 @@ function nestedParts(ast: Node): Map<string, string[]> {
   for (const [outer, hosts] of own) {
     const inner = [...uses]
       .filter(([part, at]) => part !== outer && part !== 'root' && !loose.has(part) && at.every(({ host, around }) => {
-        if (hosts.has(host)) return !around.some(movable);
+        if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
         const from = around.findLastIndex((a) => hosts.has(a));
-        if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && a.type !== 'SvelteElement') || around.some(movable)) return false;
+        if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) || handled(host) || around.some((a) => movable(a) || a.type === 'SvelteElement')) return false;
         return host.type !== 'SvelteElement' || around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && FLOW.has(String(a.name))));
       }))
       .map(([part]) => part)

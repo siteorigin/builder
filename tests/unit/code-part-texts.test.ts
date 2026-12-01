@@ -505,9 +505,16 @@ describe('a selected container part of a code component (#2739)', () => {
     const twice = (outside: string, inside: string) => `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={${outside}?.media} alt="" />\n<div class={${inside}?.container}><img class={${inside}?.media} alt="" /></div>\n`;
     expect((await codePartTexts(twice('a', 'b')))?.container?.parts ?? []).toEqual([]);
     expect((await codePartTexts(twice('b', 'a')))?.container?.parts ?? []).toEqual([]);
+    const split = `<script>\n\tlet { so_o: a } = $props();\n\tlet { so_o: b } = $props();\n</script>\n<img class={b?.media} alt="" />\n<div class={a?.container}><img class={a?.media} alt="" /></div>\n`;
+    expect((await codePartTexts(split))?.container?.parts ?? []).toEqual([]);
     // A runtime name bound again in the script is not the Builder's own.
     const shadowed = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\timport Other from './Other.svelte';\n\tlet { so_o } = $props();\n\tconst Link = Other;\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
     expect((await codePartTexts(shadowed))?.container?.parts ?? []).toEqual([]);
+    const declared = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\tlet { so_o } = $props();\n\tclass Link {}\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
+    expect((await codePartTexts(declared))?.container?.parts ?? []).toEqual([]);
+    // A key of an object pattern binds nothing by its name.
+    const keyed = `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { so_o, image } = $props();\n\tconst { SoImage: label } = { SoImage: 'x' };\n</script>\n<div class={so_o?.container} aria-label={label}><SoImage {image} class={so_o?.media} /></div>\n`;
+    expect((await codePartTexts(keyed))?.container?.parts).toEqual(['media']);
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
     expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media']);
@@ -539,6 +546,11 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={so_o?.container}><img {...kind} class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<main use:kind><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></main>`)).toEqual([]);
     expect(await at(`<p class={so_o?.container}><svelte:element this={kind} class={so_o?.media} /></p>`)).toEqual([]);
+    expect(await at(`<svelte:element this={kind}><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></svelte:element>`)).toEqual([]);
+    // An event handler of its own, or of an element between, may move it.
+    expect(await at(`<div class={so_o?.container}><button class={so_o?.media} onclick={kind}>x</button></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><p onclick={kind}><img class={so_o?.media} alt="" /></p></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container} onclick={kind}><img class={so_o?.media} alt="" /></div>`)).toEqual(['media']);
     expect(await at(`<div class={so_o?.container}><svelte:element this={kind}><img class={so_o?.media} alt="" /></svelte:element></div>`)).toEqual([]);
     // A tag chosen as it runs is the inner part's own element within plain containers.
     expect(await at(`<div class={so_o?.container}><section><svelte:element this={kind} class={so_o?.media} /></section></div>`)).toEqual(['media']);
@@ -565,6 +577,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(checkAuthority(state, [style('note')], part('container'))).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('note', 'node.resetStyles')], part('container'))).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('root')], part('container'))).toMatch(/other than the selected one/);
+    expect(checkAuthority(state, [style('root', 'node.resetStyles')], part('container'))).toMatch(/other than the selected one/);
     // The inner part never reaches the one around it.
     expect(checkAuthority(state, [style('container')], part('media'))).toMatch(/other than the selected one/);
   });
