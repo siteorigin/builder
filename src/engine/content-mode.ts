@@ -2,7 +2,8 @@
  * Content mode (#2403): a project-level setting (ProjectManifest.editingMode) that protects a site's design while its
  * content stays editable, for a client handed the project. It lets through the words, pictures and links on the pages
  * and in the shared header and footer, a page's title and search details, a dated article's details, the posts of a
- * collection (written, published, removed, ordered), new pictures in the library and the project's private brief and
+ * collection (written, published, removed, ordered), new pictures in the library (and one used in one place replaced
+ * there) and the project's private brief and
  * to-do list; it refuses everything that shapes
  * the site: clearing words and pictures (which takes away what shows them), its styles and theme, what is on a page and how it is arranged, the header and footer's structure,
  * designs, collections' settings and layouts, addresses, redirects and the site's own settings.
