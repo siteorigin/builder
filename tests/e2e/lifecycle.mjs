@@ -126,10 +126,11 @@ await eventually(async () => assert.equal(await titleField().evaluate((el) => el
 assert.equal(await titleField().inputValue(), '', 'the typed text survived both questions');
 assert.equal(await win.locator('.editor').count(), 1, 'the app is still running with the project open');
 
-step('the toolbar mark (All projects) leaves by the same route: it asks, and Keep editing keeps the editor (#517)');
-const mark = win.locator('.toolbar').getByRole('button', { name: 'All projects', exact: true });
+step('the App menu’s All projects leaves by the same route: it asks, and Keep editing keeps the editor (#517, #2888)');
+const mark = win.locator('.toolbar').getByRole('button', { name: 'App', exact: true });
 assert.equal(await mark.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')), 'no-drag', 'the mark is a click target inside the drag region');
 await mark.click();
+await win.getByRole('menuitem', { name: 'All projects', exact: true }).click();
 await dialog.waitFor();
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
 await eventually(async () => assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field'));
@@ -269,18 +270,22 @@ await openRecent(dirA);
 await win.waitForSelector('.editor');
 assert.equal(await openDir(), realpathSync(dirA), 'the repaired project opens from Welcome');
 
-step('the toolbar mark, pressed from the keyboard or clicked, saves the focused field and lands on Welcome (#517)');
+step('the App menu’s All projects, chosen from the keyboard or clicked, saves the focused field and lands on Welcome (#517, #2888)');
 heading = await heroHeading();
 await typeDraft(heading, 'Kept through All projects');
 assert.equal(await mark.evaluate((el) => el.tabIndex), 0, 'the mark is in the tab order');
 await mark.focus();
 await win.keyboard.press('Space');
+// The menu opens from the keyboard on its first item, All projects.
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'All projects', 'the keyboard is on All projects'));
+await win.keyboard.press('Enter');
 await win.waitForSelector('.welcome');
 assert.equal(savedHeading(dirA), 'Kept through All projects', 'the typed heading is on disk');
 await openProject(dirA);
 heading = await heroHeading();
 await typeDraft(heading, 'Kept through clicking All projects');
 await mark.click();
+await win.getByRole('menuitem', { name: 'All projects', exact: true }).click();
 await win.waitForSelector('.welcome');
 assert.equal(savedHeading(dirA), 'Kept through clicking All projects', 'a click saves the focused field too');
 

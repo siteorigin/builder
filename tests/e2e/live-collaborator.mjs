@@ -209,8 +209,8 @@ try {
     15000
   );
   // And the host's History shows whose it is.
-  await hw.locator('.project-title').click();
-  await hw.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+  await hw.locator('.toolbar-project').click();
+  await hw.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
   const history = hw.getByRole('dialog', { name: 'History' });
   await history.waitFor();
   const row = history.locator('.history-step', { has: hw.locator(`[id="history-meta-${made.entry.id}"]`) });

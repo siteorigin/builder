@@ -41,7 +41,7 @@ const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
-const placeShown = win.locator('.toolbar .project-title .page');
+const placeShown = win.locator('.toolbar .toolbar-page .page');
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
 await openInspector(win);
@@ -88,9 +88,11 @@ const noPageSettings = async (where) => {
   assert.ok(!/Home page · \//.test(text), `${where}: Home's page settings are out of the Inspector`);
   assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, `${where}: nothing in the Inspector to change`);
 };
-/** The toolbar menu's page items that are checked, by their text. */
+/** The toolbar Page menu's checked pages, by their text; null while Content's writer or a post is in front, where the
+ *  toolbar names it and has no page list (#2888). */
 const checkedPages = async () => {
-  await win.locator('.toolbar .project-title').click();
+  if ((await win.locator('.toolbar button.toolbar-page').count()) === 0) return null;
+  await win.locator('.toolbar .toolbar-page').click();
   const menu = win.getByRole('menu');
   await menu.waitFor();
   const checked = await menu.getByRole('menuitemradio', { checked: true }).locator('.grow').allInnerTexts();
@@ -108,7 +110,7 @@ assert.equal(await win.getByLabel('Preview width in pixels').count(), 0, 'nor th
 assert.equal(await win.locator('.toolbar .zoom-btn').count(), 0, 'nor the zoom');
 assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(), 0, 'nor the Mode switch');
 assert.equal(await win.getByRole('button', { name: 'Preview in site' }).isVisible(), true, 'the writer has its own way to the preview');
-assert.deepEqual(await checkedPages(), [], 'the toolbar menu checks no page while the post is written');
+assert.equal(await checkedPages(), null, 'the toolbar names the post, with no page list, while it is written');
 // No key acts on the section selected out of sight: Delete, Duplicate and Escape from the window leave it as it was.
 const homeNodes = async () => {
   const pg = (await snapshot()).state.pages[home.id];
@@ -122,9 +124,11 @@ await win.keyboard.press(`${MOD}+d`);
 await win.keyboard.press('Escape');
 await win.waitForTimeout(800);
 assert.equal(await homeNodes(), homeBefore, 'Home keeps its sections');
-// Home chosen in the toolbar puts the writer away and opens Home where the author left it: the section, still selected.
-await win.locator('.toolbar .project-title').click();
-await win.getByRole('menu').getByRole('menuitemradio').filter({ hasText: home.title }).first().click();
+// Home chosen in the command menu puts the writer away and opens Home where the author left it: the section, still selected.
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type(home.title);
+await win.locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` }).first().click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer goes away'));
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home opens at the section still selected'));
 assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Home');
@@ -234,7 +238,7 @@ await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening
 await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post · preview/, 'the Inspector names the previewed post'));
 assert.equal(await inspected.innerText(), 'Opening the kiln');
 await noPageSettings('previewing');
-assert.deepEqual(await checkedPages(), [], 'the toolbar menu checks no page while the post is shown');
+assert.equal(await checkedPages(), null, 'the toolbar names the post, with no page list, while it is shown');
 for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isEnabled(), true, `${name} acts on the preview`);
 assert.equal(await win.getByLabel('Preview width in pixels').isEnabled(), true, 'and the width field');
 assert.equal(await win.locator('.toolbar .zoom-btn').isEnabled(), true, 'and the zoom');
@@ -275,7 +279,7 @@ await win.getByRole('group', { name: 'Preview', exact: true }).getByRole('button
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'Back is the post'), 60000);
 await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening the kiln', 'the toolbar names the post again'));
 await eventually(async () => assert.equal(await inspected.innerText(), 'Opening the kiln', 'and the Inspector'));
-assert.deepEqual(await checkedPages(), [], 'and the menu checks no page');
+assert.equal(await checkedPages(), null, 'and has no page list');
 // The site's own link home, then the Inspector's way back to the writer, which brings the sidebar back with it.
 await visit(frame.locator('header.so-header a[href="/"]').first(), '/');
 await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /^Home page · preview$/));

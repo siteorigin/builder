@@ -105,7 +105,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__status = ${JSON.stringify(status)};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
   };
   beforeEach(() => void (errors = []));
   afterEach(async () => {

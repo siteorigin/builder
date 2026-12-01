@@ -177,11 +177,11 @@ export function SettingsModal() {
             ...(replaced.length
               ? [
                   { kind: 'risk' as const, text: `Save and close replaces the ${replaced.length > 1 ? 'keys' : 'key'} saved now for ${replaced.join(' and ')}. Using ${replaced.length > 1 ? 'an old one' : 'the old one'} again takes a copy of it.` },
-                  { kind: 'keep' as const, text: 'Discard closes Settings and drops what you typed. Saved keys stay as they are.' }
+                  { kind: 'keep' as const, text: 'Discard closes App settings and drops what you typed. Saved keys stay as they are.' }
                 ]
               : [
                   { kind: 'note' as const, text: `Save and close keeps ${unsavedProviders.length > 1 ? 'them' : 'it'} on this computer.` },
-                  { kind: 'lose' as const, text: 'Discard closes Settings and drops what you typed.' }
+                  { kind: 'lose' as const, text: 'Discard closes App settings and drops what you typed.' }
                 ])
           ])(unsavedProviders.filter((p) => providers.find((x) => x.id === p)?.source === 'stored').map((p) => providers.find((x) => x.id === p)?.label ?? p)),
           confirmLabel: 'Save and close',
@@ -753,7 +753,7 @@ export function SettingsModal() {
 
   return (
     <Modal
-      title="Settings"
+      title="App settings"
       icon={<Settings />}
       onClose={close}
       footer={
@@ -770,7 +770,7 @@ export function SettingsModal() {
         <Tabs
           value={tab}
           onChange={setTab}
-          label="Settings sections"
+          label="App settings sections"
           idBase="settings"
           panelClassName="settings-panel"
           options={[

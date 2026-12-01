@@ -11,6 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('component authoring capture: set DESIGN_CAPTURE=1 to run');
@@ -131,7 +132,7 @@ await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeou
 await pause(1200);
 
 // Developer mode, through Settings so the editor's own state follows it: code components need it.
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').first().waitFor({ state: 'detached' });
