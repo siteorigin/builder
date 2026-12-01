@@ -47,6 +47,7 @@ const HOLDING = `<!doctype html><html><head>
 <link href="/shop/_app/immutable/assets/0.abc.css" rel="stylesheet">
 <link rel="stylesheet" href="/shop/site.css?v=2">
 <link rel="icon" href="/shop/favicon.png">
+<link rel="preload" as="image" title="A > B" href="/shop/assets/banner.jpg" imagesrcset="data:image/svg+xml,%3Csvg%3E 1x, /shop/assets/banner@2x.jpg 2x">
 <link rel="manifest" href="/shop/site.webmanifest">
 <script>{ __sveltekit_abc = { base: "/shop" }; import("/shop/_app/immutable/entry/start.abc.js"); }</script>
 <script>const label = "import('./not-a-file.js')";</script>
@@ -63,6 +64,8 @@ function siteFiles(root: string) {
   put(join(root, 'fonts/brand.woff2'), 'font');
   put(join(root, 'fonts/other.woff2'), 'font');
   put(join(root, 'assets/hero.jpg'), 'jpg');
+  put(join(root, 'assets/banner.jpg'), 'jpg');
+  put(join(root, 'assets/banner@2x.jpg'), 'jpg');
   put(join(root, 'assets/logo.png'), 'png');
   put(join(root, 'assets/logo@2x.png'), 'png');
   put(join(root, 'assets/brochure.pdf'), 'pdf');
@@ -76,7 +79,7 @@ function siteFiles(root: string) {
 }
 
 /** The files the holding page loads, served normally. */
-const LOADED = ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/bg.abc.png', '_app/immutable/entry/start.abc.js', 'site.css', 'type.css', 'fonts/brand.woff2', 'assets/hero.jpg', 'assets/logo.png', 'assets/logo@2x.png', 'favicon.png', 'site.webmanifest', 'icons/192.png', 'robots.txt', 'favicon.ico'];
+const LOADED = ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/bg.abc.png', '_app/immutable/entry/start.abc.js', 'site.css', 'type.css', 'fonts/brand.woff2', 'assets/hero.jpg', 'assets/banner.jpg', 'assets/banner@2x.jpg', 'assets/logo.png', 'assets/logo@2x.png', 'favicon.png', 'site.webmanifest', 'icons/192.png', 'robots.txt', 'favicon.ico'];
 /** Loaded by the files the page loads: SvelteKit's own, answered by their folder. */
 const INDIRECT = ['_app/immutable/chunks/dep.abc.js'];
 
@@ -168,33 +171,6 @@ describe('a Node.js server in Maintenance', () => {
   });
 });
 
-describe('a holding page built by a project’s own server hook', () => {
-  it('is answered with its addresses made from the root, so it shows the same at any address', async () => {
-    const out = nodeBuild();
-    // Built as a page at the site's root, its addresses relative to it, beside a script and a style of the site's own
-    // whose text only looks like addresses, a value holding `>`, and a picture given inline.
-    const own = HOLDING.replaceAll('"/shop/', '"./')
-      .replace('base: "/shop"', 'base: new URL(".", location).pathname.slice(0, -1)')
-      .replace('<link rel="icon"', '<link rel="preload" as="image" title="A > B" href="./assets/hero.jpg"><link rel="icon"')
-      .replace('</head>', '<script>const where = "new URL(\'.\', location).pathname.slice(0, -1)"; const tag = \'<img src="./x.png">\';</script><style>.x::after{content:\'<img src="./y.png">\'}</style><img src="./assets/logo.png" srcset="data:image/svg+xml,%3Csvg%3E 1x, ./assets/logo%402x.png 2x"></head>');
-    put(join(out, 'prerendered/shop/404.html'), own);
-    await answerMaintenanceOnNode(out, '/shop');
-    const at = await serve(out, 'handler.js');
-    const page = await (await fetch(`${at}/shop/old/deep/`)).text();
-    expect(page).toContain('href="/shop/_app/immutable/assets/0.abc.css"');
-    expect(page).toContain('src="/shop/assets/logo.png" srcset="/shop/assets/logo.png 1x, /shop/assets/logo%402x.png 2x"');
-    expect(page).toContain('{ __sveltekit_abc = { base: "/shop" }; import("/shop/_app/immutable/entry/start.abc.js"); }');
-    expect(page).toContain('<link rel="preload" as="image" title="A > B" href="/shop/assets/hero.jpg">');
-    expect(page).toContain('srcset="data:image/svg+xml,%3Csvg%3E 1x, /shop/assets/logo%402x.png 2x"');
-    // The text of the site's own script and style is left as it is.
-    expect(page).toContain(`const where = "new URL('.', location).pathname.slice(0, -1)"; const tag = '<img src="./x.png">';`);
-    expect(page).toContain(`content:'<img src="./y.png">'`);
-    expect(page).toContain(`const label = "import('./not-a-file.js')";`);
-    expect(page).toContain('href="https://shop.example/shop/"');
-    for (const file of LOADED) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
-  });
-});
-
 describe('a Cloudflare Worker in Maintenance', () => {
   it('runs before its assets and answers every address with HTTP 503, passing the holding page’s files to its assets', async () => {
     const project = temp();
@@ -214,8 +190,9 @@ describe('a Cloudflare Worker in Maintenance', () => {
     await answerMaintenanceOnWorker(worker, client, '/shop', appDir);
     expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', not_found_handling: '404-page', run_worker_first: true } });
     const { default: entry } = (await import(pathToFileURL(join(worker, 'index.js')).href)) as { default: { fetch: (r: Request, env: unknown) => Promise<Response> } };
-    // The site's own server code is gone: only the entry, its settings and the local variables (never sent) are left.
-    expect(readdirSync(worker).sort()).toEqual(['.dev.vars', 'index.js', 'wrangler.json']);
+    // The new entry imports nothing of the site's own server code, which stays as it was built.
+    expect(readFileSync(join(worker, 'index.js'), 'utf8')).not.toMatch(/^\s*(import|export \*)\b/m);
+    expect(readdirSync(worker).sort()).toEqual(['.dev.vars', 'index.js', 'package.json', 'server', 'wrangler.json']);
     const env = { STATIC: { fetch: async (r: Request) => (new URL(r.url).pathname.includes('/gone.') ? new Response('Not found', { status: 404 }) : new Response('asset', { status: 200 })) } };
     for (const path of ['/shop/', '/shop/index.html', '/shop/missing/', '/shop/assets/brochure.pdf', '/']) {
       const res = await entry.fetch(new Request(`https://shop.workers.dev${path}`), env);

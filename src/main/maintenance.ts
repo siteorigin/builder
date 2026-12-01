@@ -9,12 +9,13 @@
  *   any SvelteKit hook runs). That module is kept under another name and replaced by one that serves only the holding
  *   page's own files and answers everything else itself, so `node index.js` and `handler.js` alike answer 503, with or
  *   without a server hook of the project's own, and none of the site's own server code runs.
- * - A Cloudflare Worker (adapter-cloudflare): its entry module is replaced by one that answers the same without the
- *   site's server code, and its settings say the Worker runs before its static assets (`run_worker_first`), which would
+ * - A Cloudflare Worker (adapter-cloudflare): its entry module is replaced by one that answers the same without
+ *   importing the site's server code, and its settings say the Worker runs before its static assets (`run_worker_first`), which would
  *   otherwise be sent as they are.
  *
- * The answer's page is the built not-found page, the holding page with every address it uses made one from the root,
- * so it shows the same at any address. The files it loads still answer as usual: SvelteKit's own hashed files
+ * The answer's page is the built not-found page: the holding page, with every address it uses made one from the root
+ * as it is built (generator/runtime-files.ts publishNotFound), so it shows the same at any address. A project's own
+ * server hook that skips that is warned about by the export (export.ts notFoundAddressWarning). The files it loads still answer as usual: SvelteKit's own hashed files
  * (`<appDir>/immutable/`), and the site's own files the page or its styles use (its logo, icons, fonts), with
  * robots.txt, which search engines are asked to keep reading. Every other file of the site answers 503 too.
  */
@@ -81,81 +82,53 @@ export async function unansweredMaintenance(siteRoot: string, signal?: AbortSign
 }
 
 const ATTRIBUTE = /\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-/** An HTML start tag, whose quoted values may hold `>`. */
-const TAG = /<([a-z][^\s/>]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/gi;
-/** A script or style element, whose text is no markup. */
-const RAW_TEXT = /(<(script|style)\b(?:"[^"]*"|'[^']*'|[^'">])*>)([\s\S]*?)(<\/\2\s*>)/gi;
+/**
+ * A start tag of an element that loads a file, whose quoted values may hold `>`. Each step matches one way only, so a
+ * malformed tag fails in one pass.
+ */
+const LOADING_TAG = /<(link|img|script|source|video|audio|input)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 /** The kinds of `<link>` a page loads for itself: never a link to another page (canonical, alternate). */
 const LOADED_LINKS = new Set(['stylesheet', 'icon', 'shortcut', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'mask-icon', 'manifest', 'preload', 'modulepreload']);
 const decodeEntities = (s: string) => s.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
 
-/** A srcset's candidates, each its address and its descriptors, read as a browser reads them (an address may hold commas). */
-function srcsetCandidates(v: string): Array<{ url: string; rest: string }> {
-  const out: Array<{ url: string; rest: string }> = [];
+/** A srcset's addresses, read as a browser reads them: an address runs to whitespace, and may hold commas. */
+function srcsetUrls(v: string): string[] {
+  const out: string[] = [];
   let i = 0;
   while (i < v.length) {
     while (i < v.length && /[\s,]/.test(v[i])) i++;
-    if (i >= v.length) break;
     let j = i;
     while (j < v.length && !/\s/.test(v[j])) j++;
-    let url = v.slice(i, j);
-    let rest = '';
-    if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
-      i = j;
-    } else {
-      let k = j;
-      while (k < v.length && v[k] !== ',') k++;
-      rest = v.slice(j, k).trim();
-      i = k + 1;
+    const url = v.slice(i, j);
+    if (url.endsWith(',')) i = j;
+    else {
+      // Its descriptors, to the comma that ends the candidate.
+      while (j < v.length && v[j] !== ',') j++;
+      i = j + 1;
     }
-    if (url) out.push({ url, rest });
+    if (url.replace(/,+$/, '')) out.push(url.replace(/,+$/, ''));
   }
   return out;
 }
 
-/** A page in parts: its markup, and its script and style elements whole, whose text is no markup. */
-function pageParts(html: string): Array<{ markup: string } | { open: string; script: boolean; text: string; close: string }> {
-  const parts: Array<{ markup: string } | { open: string; script: boolean; text: string; close: string }> = [];
-  let last = 0;
-  for (const m of html.matchAll(RAW_TEXT)) {
-    parts.push({ markup: html.slice(last, m.index) }, { open: m[1], script: m[2].toLowerCase() === 'script', text: m[3], close: m[4] });
-    last = m.index + m[0].length;
-  }
-  parts.push({ markup: html.slice(last) });
-  return parts;
-}
-
-/** Whether a script's text is SvelteKit's start script. */
-const startScript = (text: string) => text.includes('__sveltekit_');
-
 /** The addresses `html`'s tags load (stylesheets, icons, images, scripts, the web manifest), as written. */
 export function loadedAddresses(html: string): string[] {
   const out: string[] = [];
-  const tags: string[] = [];
-  for (const part of pageParts(html)) {
-    if ('markup' in part) tags.push(...[...part.markup.matchAll(TAG)].map((m) => m[0]));
-    else {
-      tags.push(part.open);
-      // The start script's own imports, which load SvelteKit's files.
-      if (part.script && startScript(part.text)) for (const [, , url] of part.text.matchAll(/\bimport\((["'])([^"'\s]+)\1\)/g)) out.push(url);
-    }
-  }
-  for (const tag of tags) {
-    const name = /^<([a-z][^\s/>]*)/i.exec(tag)![1].toLowerCase();
-    if (!['link', 'img', 'script', 'source', 'video', 'audio', 'input'].includes(name)) continue;
+  for (const [tag, name] of html.matchAll(LOADING_TAG)) {
     const attrs = new Map<string, string>();
     for (const m of tag.matchAll(ATTRIBUTE)) attrs.set(m[1].toLowerCase(), decodeEntities(m[2] ?? m[3] ?? m[4] ?? ''));
-    if (name === 'link') {
+    if (name.toLowerCase() === 'link') {
       const rels = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
       if (!rels.some((r) => LOADED_LINKS.has(r))) continue;
       if (attrs.get('href')) out.push(attrs.get('href')!);
-      if (attrs.get('imagesrcset')) out.push(...srcsetCandidates(attrs.get('imagesrcset')!).map((c) => c.url));
+      if (attrs.get('imagesrcset')) out.push(...srcsetUrls(attrs.get('imagesrcset')!));
       continue;
     }
     for (const a of ['src', 'poster']) if (attrs.get(a)) out.push(attrs.get(a)!);
-    if (attrs.get('srcset')) out.push(...srcsetCandidates(attrs.get('srcset')!).map((c) => c.url));
+    if (attrs.get('srcset')) out.push(...srcsetUrls(attrs.get('srcset')!));
   }
+  // The scripts' own imports: SvelteKit's start script loads its files so.
+  for (const [, , url] of html.matchAll(/\bimport\((["'])([^"'\s]+)\1\)/g)) out.push(url);
   return out;
 }
 
@@ -168,40 +141,6 @@ function cssAddresses(css: string): string[] {
 }
 
 const HOST = 'http://site.invalid';
-
-/**
- * `html`, a page at the root of the base path, with every address relative to it made one from the root, so it reads
- * the same at any address: the generated server hook does this for the not-found page as it is built
- * (generator/runtime-files.ts publishNotFound), which a project's own hook may not. Only tags' addresses change, and
- * SvelteKit's start script: no other script's or style's text.
- */
-export function rootAddressed(html: string, base: string): string {
-  const from = `${HOST}${base}/`;
-  const fix = (v: string) => {
-    if (!v || /^([a-z][a-z0-9+.-]*:|\/|#|\?)/i.test(v)) return v;
-    try {
-      const url = new URL(v, from);
-      return url.origin === HOST ? url.pathname + url.search + url.hash : v;
-    } catch {
-      return v;
-    }
-  };
-  const fixSet = (v: string) =>
-    srcsetCandidates(v)
-      .map((c) => (c.rest ? `${fix(c.url)} ${c.rest}` : fix(c.url)))
-      .join(', ');
-  const fixTag = (tag: string) =>
-    tag.replace(/(\s(href|src|poster|srcset|imagesrcset)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (_, pre: string, name: string, dq: string | undefined, sq: string | undefined) => {
-      const q = dq === undefined ? "'" : '"';
-      const v = dq ?? sq ?? '';
-      return pre + q + (/srcset$/i.test(name) ? fixSet(v) : fix(v)) + q;
-    });
-  const fixStart = (text: string) =>
-    text.replace(/\bimport\((["'])([^"'\s]+)\1\)/g, (_, q: string, v: string) => `import(${q}${fix(v)}${q})`).replace(/new URL\((["'])\.\.?(?:\/\.\.)*\1, location\)\.pathname\.slice\(0, -1\)/g, JSON.stringify(base));
-  return pageParts(html)
-    .map((part) => ('markup' in part ? part.markup.replace(TAG, fixTag) : fixTag(part.open) + (part.script && startScript(part.text) ? fixStart(part.text) : part.text) + part.close))
-    .join('');
-}
 
 /**
  * The site's own files the holding page loads, relative to the site's base path: what its HTML (`html`, as served at
@@ -266,10 +205,10 @@ async function readText(file: string): Promise<string | null> {
 }
 
 /** The holding page served at the not-found address of the folder at `pagesRoot`, required to be the holding page. */
-async function notFoundHolding(pagesRoot: string, base: string, what: string): Promise<string> {
+async function notFoundHolding(pagesRoot: string, what: string): Promise<string> {
   const html = await readText(join(pagesRoot, '404.html'));
   if (!isHoldingHtml(html)) throw unexpected(what);
-  return rootAddressed(html!, base);
+  return html!;
 }
 
 /**
@@ -285,7 +224,7 @@ export async function answerMaintenanceOnNode(out: string, base: string): Promis
   if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(MAINTENANCE_NOTE)) throw unexpected('Node.js server');
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected('Node.js server');
   const mount = base.split('/').filter(Boolean);
-  const html = await notFoundHolding(join(out, 'prerendered', ...mount), base, 'Node.js server');
+  const html = await notFoundHolding(join(out, 'prerendered', ...mount), 'Node.js server');
   const files = await holdingPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, html);
   await fs.rename(own, join(out, NODE_SITE_MODULE));
   await fs.writeFile(own, nodeMaintenanceModule(html, files));
@@ -367,12 +306,10 @@ export async function answerMaintenanceOnWorker(worker: string, assetsRoot: stri
   const binding = typeof assets.binding === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(assets.binding) ? assets.binding : 'ASSETS';
   const mount = base.split('/').filter(Boolean);
   const pages = join(assetsRoot, ...mount);
-  const html = await notFoundHolding(pages, base, 'Cloudflare Worker');
+  const html = await notFoundHolding(pages, 'Cloudflare Worker');
   // The holding page's files, and SvelteKit's own as this build has them: no other address reaches the assets, so one
   // this version lacks is never answered by the assets' own not-found handling.
   const files = [...(await holdingPageFiles([pages], base, html)), ...(await filesBelow(join(pages, ...appDir.split('/'), 'immutable'))).map((f) => `${appDir}/immutable/${f}`)];
-  // The site's own server code never runs while it answers: only the new entry goes, with its settings.
-  for (const e of await fs.readdir(worker)) if (e !== 'index.js' && e !== 'wrangler.json' && !/^\.dev\.vars(\..*)?$/i.test(e)) await fs.rm(join(worker, e), { recursive: true, force: true });
   await fs.writeFile(entry, workerMaintenanceModule(html, [...new Set(files)].sort(), base, binding));
   const written = `${settingsFile}.siteorigin-${process.pid}`;
   await fs.writeFile(written, `${JSON.stringify({ ...settings, assets: { ...assets, binding, run_worker_first: true } }, null, '\t')}\n`);
