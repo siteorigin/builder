@@ -143,7 +143,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await page.getByTestId('publish-state').getAttribute('title')).toMatch(/^Live\. Netlify: https:\/\/books\.example\/\. Last published /);
     expect(await button.getAttribute('data-unexported')).toBeNull();
 
-    await patch({ publishStatus: status('changes', AT), unexported: null });
+    await patch({ publishStatus: { ...status('changes', AT), by: 'git', host: 'Git', branch: 'main', address: 'https://git.example/site.git' }, unexported: null });
+    expect(await page.getByTestId('publish-state').getAttribute('title')).toContain('Git repository https://git.example/site.git, branch main, which your host builds from.');
     expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);

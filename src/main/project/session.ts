@@ -187,17 +187,18 @@ const ASSETS_DOC = `${DOC_DIR}/assets.json`;
 /** The files at a project's top that build its website, besides its documents. */
 const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE]);
 /**
- * Whether a project file a snapshot takes can be one of the website's written by hand: source that is no authored
- * component (a document holds those), a public file outside the library's folder, or a file that builds the website.
- */
-const writtenByHand = (path: string) =>
-  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !path.startsWith('static/assets/'));
-/**
  * The eight hash characters an imported file is named by. An original and all its responsive copies share them, and
  * any address built from the file's parts still holds them, so a file counts as named wherever they appear.
  */
 const ASSET_TOKEN_RE = /-([a-f0-9]{8})(?:-\d+w)?\.[a-z0-9]+$/;
 const assetToken = (name: string) => name.match(ASSET_TOKEN_RE)?.[1] ?? name;
+/**
+ * Whether a project file a snapshot takes can be one of the website's written by hand: source that is no authored
+ * component (a document holds those), a public file, or a file that builds the website. A file in the library's folder
+ * named as the app names an import is the library's, kept there for Undo once removed; any other there is the author's.
+ */
+const writtenByHand = (path: string) =>
+  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(path.startsWith('static/assets/') && ASSET_TOKEN_RE.test(path)));
 /** How many answers (a stored version or a project file, and a token) the session remembers before starting over. */
 const MENTION_CACHE_LIMIT = 200_000;
 /** Project files are searched this much at a time, so a file of any size can be searched. */

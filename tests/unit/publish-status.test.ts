@@ -24,6 +24,8 @@ describe('publishStatus', () => {
     expect(status(targets, { git: record() })).toMatchObject({ state: 'live', by: 'git', site: 'github.com/books/site', branch: 'main' });
     const host = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: '2026-05-03T10:00:00.000Z' });
     expect(status(targets, { git: record(), host })).toMatchObject({ by: 'host', site: 'books.example', publishedAt: host.publishedAt });
+    const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
+    expect(status(targets, { git: newer, host })).toMatchObject({ by: 'git', publishedAt: newer.publishedAt });
   });
 
   it('counts a record only for the binding and the folder it was made through', () => {
@@ -39,6 +41,13 @@ describe('publishStatus', () => {
     expect(status(targets, { git: record({ unconfirmed: true }) })).toMatchObject({ state: 'changes' });
     const later = { ...targets, git: { ...targets.git!, last: { delivery: 'def', at: '2026-05-04T10:00:00.000Z' } } };
     expect(status(later, { git: record() })).toMatchObject({ state: 'changes', publishedAt: '2026-05-04T10:00:00.000Z' });
+    // One the binding knows of from before the record, and one with no record at all.
+    const earlier = { ...targets, git: { ...targets.git!, last: { delivery: 'def', at: '2026-05-01T10:00:00.000Z' } } };
+    expect(status(earlier, { git: record() })).toMatchObject({ state: 'live', publishedAt: '2026-05-02T10:00:00.000Z' });
+    expect(status(later, {})).toMatchObject({ state: 'changes', publishedAt: '2026-05-04T10:00:00.000Z' });
+    // A host's later delivery is spoken of at its own address.
+    const moved = { host: { ...targets.host!, url: 'https://new.example/', last: { delivery: 'd2', at: '2026-05-06T10:00:00.000Z' } }, git: null };
+    expect(status(moved, { host: record({ bindingId: 'hb_1', url: 'https://old.example/', delivery: 'd1' }) })).toMatchObject({ site: 'new.example', address: 'https://new.example/' });
     // The same delivery heard of again later (a push with nothing to send) keeps the record's time.
     const again = { ...targets, git: { ...targets.git!, last: { delivery: 'abc', at: '2026-05-04T10:00:00.000Z' } } };
     expect(status(again, { git: record() })).toMatchObject({ state: 'live', publishedAt: '2026-05-02T10:00:00.000Z' });

@@ -3651,7 +3651,12 @@ export class Controller {
       const dir = join(session.dir, 'static');
       if (existsSync(dir)) {
         // An event without a file name may be about anything in static/, so it is looked at too.
-        this.watchers.push(this.watchFolder(session, dir, (_e, f) => (!f || /^assets([\\/]|$)/.test(f)) && onAssetChange()));
+        this.watchers.push(
+          this.watchFolder(session, dir, (_e, f) => {
+            this.publishingSoon();
+            if (!f || /^assets([\\/]|$)/.test(f)) onAssetChange();
+          })
+        );
       } else this.unwatched.add('static');
     } catch {
       /* watching is best-effort: the check still runs when the library changes and before every export */
@@ -8263,12 +8268,11 @@ export class Controller {
       const prepared = await this.preparePublicationNow(s, run.signal, after, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
+      const notSent = s ? await this.publishSending(s, 'git', bindingId) : null;
       const pushed = await this.pushPublicationNow(s, { commit: prepared.commit, signal: run.signal, binding: bindingId });
       if (!pushed.ok) {
-        if (pushed.code === 'outcome-unknown') {
-          await this.publishUnconfirmed(s, 'git', bindingId);
-          await this.refreshPublishing(s);
-        }
+        if (pushed.code !== 'outcome-unknown') await notSent?.();
+        if (s) await this.refreshPublishing(s);
         // Stopped before anything was sent; a push stopped once sent stays unknown (outcome-unknown), for Check to settle.
         return run.signal.aborted && (pushed.code === 'cancelled' || pushed.code === 'closed') ? stopped() : shownRemoteFailure(pushed);
       }
@@ -8629,6 +8633,7 @@ export class Controller {
         commit: () => undefined
       };
       const outcome: { result?: HostingPublishResult } = {};
+      let notSent: (() => Promise<void>) | null = null;
       const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent }) => {
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
@@ -8653,16 +8658,15 @@ export class Controller {
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
             if (!sameTarget(await readDeployBinding(s.dir, owner).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            notSent = await this.publishSending(s, 'host', bound.id);
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
           }
         });
         if (!d.ok) {
-          if (d.code === 'outcome-unknown') {
-            await this.publishUnconfirmed(s, 'host', bound.id);
-            await this.refreshPublishing(s);
-          }
+          if (d.code !== 'outcome-unknown') await (notSent as (() => Promise<void>) | null)?.();
+          await this.refreshPublishing(s);
           outcome.result = fail(d.code, d.message, { warnings: clean(notes).map((n) => n.message) });
           return { ok: false, message: '', warnings: [] };
         }
@@ -9972,25 +9976,49 @@ export class Controller {
    */
   private async recordPublished(s: ProjectSession, by: PublishBy, label: string, delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>, sent: PublishCapture, warn: (...messages: string[]) => void): Promise<void> {
     const name = publishVersionName(label, delivered.url, by);
-    let again = false;
+    // A delivery already recorded, with its version listed, is nothing new.
+    let listed = false;
     const kept = await this.changePublishRecords(s, (records) => {
       const old = records[by];
-      again = !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
-      const record: PublishRecord = { ...delivered, ...(again ? { publishedAt: old!.publishedAt } : {}), dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored };
+      const again = !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
+      listed = again && !old!.unlisted;
+      const record: PublishRecord = { ...delivered, ...(again ? { publishedAt: old!.publishedAt } : {}), dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored, ...(listed ? {} : { unlisted: true as const }) };
       return { ...records, [by]: record };
     });
     if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');
-    if (again || !sent.milestone) return;
+    if (listed || !sent.milestone) return;
     try {
       await s.listPublished({ ...sent.milestone.version, name });
     } catch (e) {
       warn(`The website was published, but it couldn’t be added to Saved versions as “${name}”: ${(e as Error).message}`);
+      return;
     }
+    await this.changePublishRecords(s, (records) => {
+      if (records[by]?.delivery !== delivered.delivery) return null;
+      const { unlisted: _unlisted, ...record } = records[by]!;
+      return { ...records, [by]: record };
+    });
   }
 
-  /** A publish to `by` stopped during its upload: the target may no longer hold what the project last recorded. */
-  private async publishUnconfirmed(s: ProjectSession, by: PublishBy, bindingId: string): Promise<void> {
-    await this.changePublishRecords(s, (records) => (records[by]?.bindingId === bindingId ? { ...records, [by]: { ...records[by]!, unconfirmed: true as const } } : null));
+  /**
+   * A publish to `by` is about to send: until it is heard from, the target may no longer hold what was last recorded.
+   * Gives back what takes that back, for a publish the target is known not to have taken.
+   */
+  private async publishSending(s: ProjectSession, by: PublishBy, bindingId: string): Promise<() => Promise<void>> {
+    let marked = false;
+    await this.changePublishRecords(s, (records) => {
+      const record = records[by];
+      marked = !!record && record.bindingId === bindingId && !record.unconfirmed;
+      return marked ? { ...records, [by]: { ...record!, unconfirmed: true as const } } : null;
+    });
+    return async () => {
+      if (!marked) return;
+      await this.changePublishRecords(s, (records) => {
+        if (records[by]?.bindingId !== bindingId) return null;
+        const { unconfirmed: _unconfirmed, ...record } = records[by]!;
+        return { ...records, [by]: record };
+      });
+    };
   }
 
   /** Stop every exported-website preview and forget the exports: they belonged to the project that made them. */

@@ -215,6 +215,13 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     const state = page!.getByTestId('publish-state');
     expect(await state.innerText()).toMatch(/^Changes not published\n.*2025 · Cloudflare$/);
     expect(await state.getAttribute('title')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    if (macFonts) {
+      const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM;
+      await fit(words, { publish });
+      expect(await page!.getByTestId('publish-state').innerText()).toContain('Changes not published');
+      await fit(words - 1, { publish });
+      expect(await page!.getByTestId('publish-state').innerText()).toBe('');
+    }
     await fit(1280, { publish });
     expect(await page!.getByTestId('publish-state').innerText()).toBe('');
     expect(await page!.getByTestId('publish-state').getAttribute('aria-label')).toContain('Changes not published. Cloudflare:');

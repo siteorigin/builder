@@ -1351,6 +1351,41 @@ describe('whether the live site is up to date (#2649)', () => {
     expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'outcome-unknown' });
     expect(status(c)).toMatchObject({ state: 'changes' });
     expect(published(c)).toEqual([ROW]);
+    // Refused by the host: nothing is listed, and what it holds is as it was.
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    host.duringUpload = async () => {
+      throw new HostingError('failed', 'The host is full.');
+    };
+    expect(await publish(c, 'p5')).toMatchObject({ ok: false, code: 'failed' });
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toEqual([ROW, ROW]);
+  });
+
+  it('does not call the site live when the project closed while a publish was being sent', async () => {
+    const { c, dir, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    let sending!: () => void;
+    const reached = new Promise<void>((r) => (sending = r));
+    host.duringUpload = async (request) => {
+      sending();
+      await new Promise((_resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('socket hang up')), { once: true }));
+    };
+    const run = publish(c, 'p2');
+    await reached;
+    await c.close();
+    await run;
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'changes' }));
+  });
+
+  it('tells the editor of a target as it is chosen and let go, with no change to the project', async () => {
+    const { c, sent } = await bound();
+    const told = () => sent.flatMap((m) => ((m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[0] === 'project:changed' ? [(m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[1]] : []));
+    expect(told().some((p) => p.fields?.publishStatus)).toBe(true);
+    expect((await c.hostingSetBinding(null)).ok).toBe(true);
+    expect(told().some((p) => p.dropped?.includes('publishStatus'))).toBe(true);
   });
 
   it('keeps what was sent, not what the project held by the time the host answered', async () => {
@@ -1359,6 +1394,13 @@ describe('whether the live site is up to date (#2649)', () => {
     const sent = await publish(c, 'p1');
     expect(sent).toMatchObject({ ok: true, laterEdits: true });
     expect(status(c)).toMatchObject({ state: 'changes' });
+    // Its version holds what was sent too.
+    const row = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+    const review = (await c.reviewVersion(row.id, c.snapshot()!.workspaceKey)).review!;
+    expect((await c.restoreVersion(row.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, c.snapshot()!.workspaceKey)).ok).toBe(true);
+    expect(c.snapshot()!.state.site.name).toBe('Bookshop');
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(await c.undo()).toMatchObject({ ok: true });
     expect(await c.undo()).toMatchObject({ ok: true });
     expect(status(c)).toMatchObject({ state: 'live' });
   });
@@ -1367,6 +1409,14 @@ describe('whether the live site is up to date (#2649)', () => {
     const { c, dir } = await bound();
     expect((await publish(c, 'p1')).ok).toBe(true);
     expect(status(c)).toMatchObject({ state: 'live' });
+    // In the library's folder too, under a name no import has.
+    mkdirSync(join(dir, 'static', 'assets'), { recursive: true });
+    writeFileSync(join(dir, 'static', 'assets', 'handbook.pdf'), 'handbook\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'assets', 'handbook.pdf'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
     writeFileSync(join(dir, 'static', 'notes.txt'), 'Opening hours\n');
     c.windowFocused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });

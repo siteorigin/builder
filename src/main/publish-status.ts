@@ -33,8 +33,13 @@ export interface PublishRecord {
   print: WebsitePrint;
   /** The website's files written by hand (ProjectSession.authoredDigest), or null when they could not be read. */
   authored: string | null;
-  /** A later publish stopped during its upload, so the target may or may not hold what this records. */
+  /**
+   * A later publish began sending and was not heard to finish or to fail, so the target may or may not hold what this
+   * records: set before anything is sent, so a project closed or an app stopped meanwhile still says so.
+   */
   unconfirmed?: true;
+  /** Its version is not in Saved versions yet: sending the same delivery again lists it. */
+  unlisted?: true;
 }
 
 export type PublishRecords = Partial<Record<PublishBy, PublishRecord>>;
@@ -61,7 +66,8 @@ const RECORD = z
     print: z.record(z.string().max(400), PART),
     authored: z.string().max(64).nullable(),
     delivery: z.string().min(1).max(256),
-    unconfirmed: z.literal(true).optional()
+    unconfirmed: z.literal(true).optional(),
+    unlisted: z.literal(true).optional()
   })
   .strict();
 
@@ -143,6 +149,7 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
     return { state, by, host: 'Git', site: repositoryName(git.url), address: git.url, branch: git.branch, ...when };
   }
   const host = targets.host!;
-  const url = record?.url ?? host.url;
+  // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
+  const url = (newer ? null : record?.url) ?? host.url;
   return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...when };
 }
