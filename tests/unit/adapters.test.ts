@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OpenAIAdapter, testOpenAI } from '@agent/openai';
+import { expandRepeats } from '@agent/wire-schema';
 import { AnthropicAdapter, testAnthropic } from '@agent/anthropic';
 import { fixComponentSource } from '@agent/fixer';
 import type { CanonicalModelRequest, ModelEvent, ToolDefinition } from '@agent/types';
@@ -88,7 +89,11 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(d1.toolCalls).toEqual([{ id: 'call_1', name: 'read_project', arguments: '{}' }]);
     expect(d1.usage).toEqual({ inputTokens: 120, outputTokens: 30 });
     expect(urls[0]).toMatch(/\/responses$/);
-    expect(bodies[0]).toMatchObject({ model: 'gpt-6.2-sol', instructions: 'You edit websites.', store: false, stream: true, parallel_tool_calls: true, include: ['reasoning.encrypted_content'], max_output_tokens: 32000 });
+    expect(bodies[0]).toMatchObject({ model: 'gpt-6.2-sol', store: false, stream: true, parallel_tool_calls: true, include: ['reasoning.encrypted_content'], max_output_tokens: 32000 });
+    // The instructions lead the input, where a cached prefix holds them (#2072): never top-level, which GPT-6.2 takes
+    // after the input.
+    expect(bodies[0]).not.toHaveProperty('instructions');
+    expect((bodies[0].input as unknown[])[0]).toEqual({ role: 'developer', content: 'You edit websites.' });
     expect((bodies[0].tools as unknown[]).length).toBe(2);
 
     const second = await collect(
@@ -106,9 +111,9 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(second.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toBe('Added the page.');
     expect(doneOf(second)).toMatchObject({ stopReason: 'end', text: 'Added the page.', toolCalls: [] });
     const input = bodies[1].input as Array<Record<string, unknown>>;
-    expect(input.map((i) => i.type ?? i.role)).toEqual(['user', 'reasoning', 'function_call', 'function_call_output']);
-    expect(input[1].encrypted_content).toBe('enc-abc');
-    expect(input[3]).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"revision":0}' });
+    expect(input.map((i) => i.type ?? i.role)).toEqual(['developer', 'user', 'reasoning', 'function_call', 'function_call_output']);
+    expect(input[2].encrypted_content).toBe('enc-abc');
+    expect(input[4]).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"revision":0}' });
   });
 
   it('reports the input tokens OpenAI served from its cache (#977)', async () => {
@@ -392,6 +397,41 @@ describe('Anthropic adapter (Messages API wire format)', () => {
     const [first, second] = bodies.map((b) => b.messages as unknown[]);
     expect(second.slice(0, first.length)).toEqual(first);
     expect(second.length).toBe(first.length + 2);
+  });
+
+  it('keeps the tools and instructions a run never changes cached apart from those made from the project now (#2072)', async () => {
+    const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
+    const page = (components: string[]): ToolDefinition => ({ name: 'upsert_page_with_sections', description: 'Build a page', parameters: { type: 'object', properties: { componentId: { type: 'string', enum: components } } } });
+    const send = (components: string[], fonts: string) => collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', system: `You edit websites.\n\nFonts: ${fonts}.`, stableSystem: 'You edit websites.'.length, tools: [...TOOLS, page(components)], stableTools: TOOLS.length }), new AbortController().signal));
+    await send(['hero'], 'Inter');
+    await send(['hero', 'promo'], 'Inter, Work Sans');
+    for (const body of bodies) {
+      // Four breakpoints, the most Anthropic takes: the last tool that stays as it is, the last tool, the instructions'
+      // own part, and the conversation (top-level).
+      expect((body.tools as Array<Record<string, unknown>>).map((t) => t.cache_control)).toEqual([undefined, { type: 'ephemeral' }, { type: 'ephemeral' }]);
+      expect((body.system as Array<Record<string, unknown>>).map((b) => b.cache_control)).toEqual([{ type: 'ephemeral' }, undefined]);
+      expect(body.cache_control).toEqual({ type: 'ephemeral' });
+      expect(JSON.stringify(body).match(/cache_control/g)).toHaveLength(4);
+    }
+    // A new component and a new font change only what follows each part that stays.
+    expect(JSON.stringify((bodies[1].tools as unknown[]).slice(0, 2))).toBe(JSON.stringify((bodies[0].tools as unknown[]).slice(0, 2)));
+    expect((bodies[1].system as unknown[])[0]).toEqual((bodies[0].system as unknown[])[0]);
+    expect((bodies[1].system as Array<{ text: string }>)[1].text).toBe('\n\nFonts: Inter, Work Sans.');
+  });
+
+  it('sends a tool’s repeated shapes once, under $defs, to both cloud providers (#2072)', async () => {
+    const owner = { type: 'object', properties: { kind: { type: 'string', enum: ['page', 'shell', 'component'], description: 'A page, the shared shell, or a component design.' }, id: { type: 'string', description: 'Its ID.' } }, required: ['kind', 'id'], additionalProperties: false };
+    const ops: ToolDefinition = { name: 'apply_operations', description: 'Apply operations', parameters: { type: 'object', properties: { operations: { type: 'array', items: { oneOf: ['a', 'b', 'c'].map((t) => ({ type: 'object', properties: { type: { type: 'string', const: t }, owner }, required: ['type', 'owner'] })) } } } } };
+    const a = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    await collect(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: a.fetch }).streamTurn(request({ model: 'claude-sonnet-5-5', tools: [ops] }), new AbortController().signal));
+    const o = scripted([openaiTurn([message('Done.')], { text: 'Done.' })]);
+    await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: o.fetch }).streamTurn(request({ tools: [ops] }), new AbortController().signal));
+    for (const sent of [(a.bodies[0].tools as Array<{ input_schema: Record<string, unknown> }>)[0].input_schema, (o.bodies[0].tools as Array<{ parameters: Record<string, unknown> }>)[0].parameters]) {
+      expect(JSON.stringify(sent).length).toBeLessThan(JSON.stringify(ops.parameters).length);
+      expect(JSON.stringify(sent).match(/A page, the shared shell/g)).toHaveLength(1);
+      expect(expandRepeats(sent)).toEqual(ops.parameters);
+    }
   });
 
   it('sends no system prompt when there is none to cache, and keeps no conversation no later request sends again', async () => {

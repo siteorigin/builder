@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -980,8 +980,36 @@ export const CONTENT_MODE_GUIDANCE =
   '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is. A link can point somewhere else but not be taken away, words and pictures can be replaced but not cleared, and a post takes only categories and tags the site already has. Any tool named above that you are not offered now is unavailable in Content mode: change words, pictures and links with apply_operations (node.setContent, instance.setProp with itemId and field for one item of a list, page.update for a page’s title and search details) or update_selected_props where it is offered, and posts with upsert_collection_entry where it is offered.';
 
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
-  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '') + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
-  return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
+  return systemSplit(state, run, constrained, brief, mentioned).text;
+}
+
+/**
+ * The instructions, and how much of them (`stable`, in characters from the start) stays as it is while the run works
+ * (#2072). What they say about the project as it is now comes last: its fonts, its collections, Content mode, the brief
+ * and the to-do list, which a step of the run can change. A provider's cache keeps the first part apart, so a font or a
+ * collection the run adds leaves it cached.
+ */
+function systemSplit(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
+  const stable = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+  const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
+  return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };
+}
+
+/**
+ * The part of a run's instructions made from the project as it is now: its fonts (in the general instructions, which a
+ * small model's are not), and its posts and collections (for every run that edits pages or the site).
+ */
+function projectNow(state: ProjectState, run: RunTools): string {
+  if (run.mode === 'ask' || run.mode === 'source' || run.mode === 'entry') return '';
+  const fonts = run.focused ? '' : `\n\n${fontGuidance(state)}`;
+  return fonts + (run.mode === 'layout' ? '' : postsGuidance(state, run));
+}
+
+/** The fonts the site can use now: the theme's, those imported into Assets, and the font library's to add. */
+function fontGuidance(state: ProjectState): string {
+  const imported = projectFontFamilies(state).map((f) => f.family);
+  const toAdd = libraryFamiliesToAdd(state).map((f) => f.name);
+  return `Fonts: these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...imported])].join(', ')}${imported.length ? ` (${imported.join(', ')} imported into Assets: read_project lists their files and where they are used)` : ''}.${toAdd.length ? ` Choosing one the font library ships adds it with its license: ${toAdd.join(', ')}.` : ''}`;
 }
 
 /** Why a call of the to-do list's own read (tasksReadTool, offered for its one section) asks for more, or null. */
@@ -1079,7 +1107,8 @@ function modeInstructions(state: ProjectState, run: RunTools, constrained: boole
   if (run.mode === 'source') return sourcePrompt(!!run.code, constrained);
   if (run.mode === 'entry') return entryPrompt(constrained);
   if (run.mode === 'layout') return (run.focused ? layoutPrompt(constrained) : basePrompt(state, run, constrained)) + layoutGuidance(run);
-  return basePrompt(state, run, constrained) + postsGuidance(state, run);
+  // The posts and collections the site has now come last, with its fonts (projectNow).
+  return basePrompt(state, run, constrained);
 }
 
 function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): string {
@@ -1132,7 +1161,7 @@ Working rules:
 
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
-- Fonts: these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} imported into Assets: read_project lists their files and where they are used)` : ''}. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine.${libraryFamiliesToAdd(state).length ? ` Choosing one the font library ships adds it with its license: ${libraryFamiliesToAdd(state).map((f) => f.name).join(', ')}.` : ''} Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
+- Fonts: use a family the Fonts line at the end of these instructions lists (installed, or added from the font library). System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
 - Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
@@ -3791,7 +3820,7 @@ export class Orchestrator {
         }
         current = runTools();
         let tools = current.tools;
-        let system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+        let { text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
@@ -3839,7 +3868,7 @@ export class Orchestrator {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
-          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -3861,7 +3890,7 @@ export class Orchestrator {
           tools = current.tools;
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
@@ -3897,7 +3926,7 @@ export class Orchestrator {
             let turnText = '';
             let err: Extract<ModelEvent, { type: 'error' }> | null = null;
             // Reasoning models spend part of the output budget thinking, so the adapter's full budget is used.
-            const request: CanonicalModelRequest = { model: ad.model, system, items, tools, maxOutputTokens: budget.maxOutputTokens };
+            const request: CanonicalModelRequest = { model: ad.model, system, stableSystem, items, ...wireOrder(tools), maxOutputTokens: budget.maxOutputTokens };
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, (note) => ad.adapter.streamTurn(request, turn.signal, note)) : ad.adapter.streamTurn(request, turn.signal)) {
               // Anything but an error is the model answering, so it has this turn's request.

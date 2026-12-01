@@ -458,8 +458,10 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
         await new Promise((r) => setTimeout(r, 5));
       }
       const summary = request.turns.at(-1)!.text;
-      expect(result?.status === 'completed' || result?.status === 'no-changes', `the run ended ${result?.status ?? 'without a result'}: ${result?.summary ?? ''}`);
-      expect(result?.summary.includes(summary), `the run ended with "${result?.summary ?? ''}", not "${summary}"`);
+      // Set by the run's events while it ran, which the narrowing above cannot see.
+      const ended = result as ChatMessage['result'] | undefined;
+      expect(ended?.status === 'completed' || ended?.status === 'no-changes', `the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+      expect(ended?.summary.includes(summary), `the run ended with "${ended?.summary ?? ''}", not "${summary}"`);
       ends.push(sent.length);
     }
     // The run did its job: every scripted turn asked for, every call succeeded, every change in the project.
