@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createVercelAdapter, deployedPath, productionUrl, VERCEL_API, type VercelAdapterOptions } from '../../src/main/hosting/vercel';
-import { HostingError, type DeployFile, type DeployRequest, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest, type StagedServerBuild } from '../../src/main/hosting/provider';
+import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest, type StagedServerBuild } from '../../src/main/hosting/provider';
 import { deployBuilt } from '../../src/main/hosting/publish';
 
 const TOKEN = 'vcp_SecretVercelToken0123456789abcdef';
@@ -32,7 +32,7 @@ interface Req {
   bytes: Buffer | null;
 }
 
-type Reply = { status: number; json?: unknown; headers?: Record<string, string> } | 'lost' | 'hang';
+type Reply = { status: number; json?: unknown; headers?: Record<string, string> } | 'lost' | 'hang' | 'cut-off';
 
 interface FakeDeployment {
   id: string;
@@ -114,8 +114,10 @@ function fakeVercel() {
           if (signal.aborted) reject(signal.reason);
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         });
-      const reply = custom && custom !== 'lost' ? custom : handle(req);
+      const reply = custom && custom !== 'lost' && custom !== 'cut-off' ? custom : handle(req);
       if (custom === 'lost') throw new TypeError('fetch failed');
+      // Taken, and its answer's headers arrived, but its body was cut off on the way.
+      if (custom === 'cut-off') return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
       return new Response(reply.json === undefined ? null : JSON.stringify(reply.json), { status: reply.status, headers: reply.headers });
     }
   };
@@ -436,6 +438,76 @@ describe('Vercel: projects', () => {
     net.intercept = (r) => (r.path === '/v11/projects' ? 'lost' : undefined);
     expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'lost-one', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringContaining('Look for lost-one') });
     expect(net.requests.filter((r) => r.path === '/v11/projects' && (r.json as { name: string }).name === 'lost-one')).toHaveLength(1);
+  });
+});
+
+describe('Vercel: checking the target before a publish builds (#2652)', () => {
+  const target = { accountId: 'team_books', kind: 'site' as const, siteId: 'prj_books' };
+  const signal = () => new AbortController().signal;
+
+  it('asks for the project in its team once, and in the user’s own scope after asking who the user is', async () => {
+    const net = fakeVercel();
+    await adapterFor(net).checkTarget!(TOKEN, target, signal());
+    expect(net.requests.map((r) => `${r.path}?${r.query}`)).toEqual(['/v9/projects/prj_books?teamId=team_books']);
+    const own = fakeVercel();
+    own.user.defaultTeamId = null;
+    own.projects[''] = [{ id: 'prj_own', name: 'own-site' }];
+    await adapterFor(own).checkTarget!(TOKEN, { ...target, accountId: 'user_sam', siteId: 'prj_own' }, signal());
+    expect(own.requests.map((r) => `${r.path}?${r.query}`)).toEqual(['/v2/user?', '/v9/projects/prj_own?']);
+  });
+
+  it('says a connection that failed outright as unreachable, asking once, even for who the user is', async () => {
+    const net = fakeVercel();
+    net.intercept = () => 'lost';
+    const offline = await rejection(adapterFor(net).checkTarget!(TOKEN, target, signal()));
+    expect(offline).toBeInstanceOf(HostingUnreachable);
+    expect(offline.message).toBe('Vercel could not be reached. Check your internet connection, then try again.');
+    const personal = await rejection(adapterFor(net).checkTarget!(TOKEN, { ...target, accountId: 'user_sam' }, signal()));
+    expect(personal).toBeInstanceOf(HostingUnreachable);
+    expect(net.requests.map((r) => r.path)).toEqual(['/v9/projects/prj_books', '/v2/user']);
+    net.intercept = () => 'hang';
+    const before = net.requests.length;
+    const slow = await rejection(adapterFor(net, { requestMs: 20 }).checkTarget!(TOKEN, target, signal()));
+    expect(slow).not.toBeInstanceOf(HostingUnreachable);
+    expect(slow.code).toBe('failed');
+    expect(net.requests.length - before).toBe(1);
+    // An answer cut off on the way came from Vercel, so it was reached.
+    net.intercept = () => 'cut-off';
+    const cut = await rejection(adapterFor(net).checkTarget!(TOKEN, target, signal()));
+    expect(cut).not.toBeInstanceOf(HostingUnreachable);
+    expect(cut.code).toBe('failed');
+  });
+
+  it('calls the request off with the publish, and finds a personal binding gone once the account keeps its projects in a team', async () => {
+    const net = fakeVercel();
+    net.intercept = () => 'hang';
+    const off = new AbortController();
+    const check = adapterFor(net).checkTarget!(TOKEN, target, off.signal);
+    await expect.poll(() => net.requests.length).toBe(1);
+    off.abort();
+    expect(await rejection(check)).toMatchObject({ code: 'cancelled' });
+    const moved = fakeVercel();
+    expect(await rejection(adapterFor(moved).checkTarget!(TOKEN, { ...target, accountId: 'user_sam', siteId: 'prj_folio' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('team') });
+    expect(moved.requests.map((r) => r.path)).toEqual(['/v2/user']);
+  });
+
+  it('says a refused token, a project gone or in another account, and nothing definite for a busy Vercel', async () => {
+    const net = fakeVercel();
+    const a = adapterFor(net);
+    const refused = await rejection(a.checkTarget!('vcp_revoked', target, signal()));
+    expect(refused.code).toBe('auth-rejected');
+    net.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 401, json: { error: { code: 'unauthorized' } } } : undefined);
+    expect(await rejection(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Connect Vercel again') });
+    net.intercept = null;
+    expect(await rejection(a.checkTarget!(TOKEN, { ...target, siteId: 'prj_gone' }, signal()))).toMatchObject({ code: 'not-found' });
+    net.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', accountId: 'team_other' } } : undefined);
+    expect(await rejection(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
+    net.intercept = () => ({ status: 502 });
+    const before = net.requests.length;
+    const busy = await rejection(a.checkTarget!(TOKEN, target, signal()));
+    expect(busy.code).toBe('failed');
+    expect(busy).not.toBeInstanceOf(HostingUnreachable);
+    expect(net.requests.length - before).toBe(1);
   });
 });
 
@@ -865,7 +937,7 @@ function serverRequest(artifact: ServerBuildArtifact, over: Partial<ServerDeploy
 
 describe('Vercel: a full site', () => {
   it('declares full sites and their variables for a project', () => {
-    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
   });
 
   it('deploys the build as a prebuilt Build Output API folder, uploads what is missing, follows it to READY and returns the live address', async () => {

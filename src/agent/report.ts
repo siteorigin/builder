@@ -3,6 +3,7 @@ import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
+import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
@@ -23,7 +24,7 @@ import { englishLanguageName } from '@shared/shell-languages';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
 /** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   name: 'site-settings',
@@ -41,6 +42,9 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   notFoundLinks: 'site-not-found',
   notFoundLinkText: 'site-not-found',
   noindex: 'site-visibility',
+  visibility: 'site-visibility',
+  holdingTitle: 'site-visibility',
+  holdingMessage: 'site-visibility',
   llmsTxt: 'site-agents',
   llmsFull: 'site-agents',
   markdownMirrors: 'site-agents',
@@ -604,6 +608,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'collection.update':
         // Starting the index layout is the first step of editing it, and goes to it.
         if (op.archiveTemplate === 'start') return plain(op, `Started the ${quoted(collectionName(op.collectionId))} index layout`, linkTo({ kind: 'archive', id: op.collectionId }));
+        // A change of the index's ready-made layout alone says which one the index now shows, while it shows one.
+        if (op.archivePreset !== undefined && Object.entries(op).every(([key, value]) => value === undefined || key === 'type' || key === 'collectionId' || key === 'archivePreset')) {
+          const now = after.collections[op.collectionId]?.settings;
+          if (now && !now.archiveTemplate) return plain(op, `Laid out the ${quoted(collectionName(op.collectionId))} index as ${ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(now).layout].label}`, collectionLink(op.collectionId));
+        }
         return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`, collectionLink(op.collectionId));
       case 'collection.remove':
         return plain(op, `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`);

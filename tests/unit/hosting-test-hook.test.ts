@@ -8,7 +8,7 @@ import { HostingError, type HostingProviderAdapter, type HostingProviders } from
 
 const adapter = (id: HostingProviderAdapter['id']): HostingProviderAdapter => ({
   id,
-  capabilities: { targets: { site: { modes: ['static'], env: false } } },
+  capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
   verifyToken: async () => ({ accounts: [] }),
   listSites: async () => ({ accounts: [], sites: [] }),
   createSite: async () => ({ id: 's', name: 's', accountId: 'a', kind: 'site', url: null }),
@@ -54,7 +54,7 @@ describe('the hosting test hook', () => {
 
   it('keeps a class adapter whole, its methods on the prototype', async () => {
     class Fake {
-      capabilities = { targets: { site: { modes: ['static' as const], env: false } } };
+      capabilities = { targets: { site: { modes: ['static' as const], env: false, domains: false } } };
       async verifyToken() { return { accounts: [{ id: 'a', name: 'A' }] }; }
       async listSites() { return { accounts: [], sites: [] }; }
       async createSite() { return { id: 's', name: 's', accountId: 'a', kind: 'site' as const, url: null }; }

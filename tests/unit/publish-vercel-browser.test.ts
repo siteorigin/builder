@@ -60,7 +60,7 @@ const BRIDGE = `
     { id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }
   ];
   window.__done = [];
-  const connections = () => ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static'], env: false } } } }));
+  const connections = () => ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
   let bindings = 0;
   const calls = {
     hostingStatus: () => answer('status', [], () => ({ ok: true, connections: connections() })),

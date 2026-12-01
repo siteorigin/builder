@@ -18,6 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -482,6 +483,10 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
  */
 export async function projectPublication(dir: string, state: ProjectState): Promise<Projection> {
   const stop = (message: string, warnings: string[] = []): Projection => ({ ok: false, message, warnings });
+  // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
+  // of (#2616): it waits until the site is Public again.
+  const held = holdingMode(state.site);
+  if (held) return stop(`${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);

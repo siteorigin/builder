@@ -906,7 +906,9 @@ function postsGuidance(state: ProjectState, run: RunTools): string {
  */
 function collectionLayoutGuidance(run: RunTools): string {
   if (!run.tools.some((t) => t.name === 'edit_collection_layout')) return '';
-  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.`;
+  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.${
+    run.tools.some((t) => t.name === 'define_collection') ? " How a ready-made index lays out its entries (a grid, picture left, text only, which details show) is define_collection's archivePreset, not a layout of its own: start one only for a design no archivePreset gives." : ''
+  }`;
 }
 
 /**

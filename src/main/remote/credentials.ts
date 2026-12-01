@@ -50,6 +50,18 @@ export interface RemoteCredentialStore {
   forget(binding: string, owner: CredentialOwner): Promise<void>;
   /** The credential kept for binding `binding`, only when it was kept for exactly `owner`; null otherwise. */
   resolve(binding: string, owner: CredentialOwner): Promise<RemoteCredential | null>;
+  /**
+   * The folder binding `binding` was signed in from, when it was kept for `owner`'s project, address and branch in
+   * another folder (#2654): the project moved, was renamed, or is a copy made outside the app. Null otherwise.
+   */
+  former(binding: string, owner: CredentialOwner): Promise<string | null>;
+  /**
+   * Keep the credential kept for binding `from` of `owner`'s project in folder `formerDir` for binding `to` (another)
+   * of `owner`, in its folder now, once the author confirmed it (#2654). The former one stays as it is: a folder that
+   * looked moved may be the original on a volume that is offline, which then still publishes when it is back. Says
+   * whether there was one to keep.
+   */
+  adopt(from: string, formerDir: string, to: string, owner: CredentialOwner): Promise<boolean>;
   /** Every token kept, for a publication to be searched for: never shown, logged or sent. */
   values(): Promise<string[]>;
 }
@@ -135,6 +147,26 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
       const e = Object.hasOwn(all, binding) ? all[binding] : null;
       if (!e || !sameOwner(e, owner)) return null;
       return { username: e.username, token: e.token };
+    },
+    async former(binding, owner) {
+      await settled();
+      if (!BINDING_ID_RE.test(binding)) return null;
+      const all = await read();
+      const e = Object.hasOwn(all, binding) ? all[binding] : null;
+      if (!e || e.dir === owner.dir || !sameOwner(e, { ...owner, dir: e.dir })) return null;
+      return e.dir;
+    },
+    adopt(from, formerDir, to, owner) {
+      if (!BINDING_ID_RE.test(from) || !BINDING_ID_RE.test(to) || from === to) return Promise.reject(new RemoteCredentialError('A credential belongs to a remote binding.'));
+      if (!ownerOk(owner)) return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
+      let adopted = false;
+      return change((all) => {
+        const e = Object.hasOwn(all, from) ? all[from] : null;
+        // Only the one kept for this project, address and branch, in the folder the author was shown.
+        if (!e || e.dir !== formerDir || !sameOwner(e, { ...owner, dir: formerDir }) || Object.hasOwn(all, to)) return;
+        all[to] = { projectId: owner.projectId, dir: owner.dir, url: owner.url, branch: owner.branch, username: e.username, token: e.token };
+        adopted = true;
+      }).then(() => adopted);
     },
     async values() {
       await settled();

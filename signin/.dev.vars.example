@@ -1,0 +1,11 @@
+# Copy to signin/.dev.vars (gitignored) for `npm run signin:dev`; Wrangler loads it as the Worker's local secrets.
+#
+# NETLIFY_CLIENT_ID and NETLIFY_CLIENT_SECRET are a Netlify OAuth application's (https://app.netlify.com/user/applications)
+# whose redirect URI is this Worker's callback, http://127.0.0.1:8788/callback/netlify locally. Use a separate
+# application for local runs, never the deployed Worker's. Without both, starting a Netlify sign-in answers 503.
+NETLIFY_CLIENT_ID=
+NETLIFY_CLIENT_SECRET=
+
+# Reads the outcome counts at GET /v1/outcomes (`Authorization: Bearer <token>`); at least 32 characters. Unset, the
+# route doesn't exist. The value below is for your own machine only.
+STATS_TOKEN=local-development-stats-token-not-for-production

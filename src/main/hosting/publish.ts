@@ -303,7 +303,7 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
 }
 
 /** `v` as a public HTTPS address without its query or fragment, or null when it is none. */
-function siteAddress(v: unknown): string | null {
+export function siteAddress(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   try {
     const u = new URL(v);
@@ -340,7 +340,7 @@ export interface DeployBuiltOptions {
  * Never throws: whatever stops it is a failure the author is told, with no secret in it. The `finalize` stage is the
  * caller's to say, as it records what the provider confirmed.
  */
-export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | HostingFailure> {
+export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { mayBeLive?: true })> {
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
@@ -397,6 +397,6 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   // A query or fragment (a signed preview address's) is no part of where the site is served.
   const url = siteAddress(outcome?.url);
   if (!outcome || !url || !opaqueOk(outcome.deployId) || holdsSecretValue(`${url}\n${outcome.deployId}`, values))
-    return { ok: false, code: 'failed', message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
+    return { ok: false, code: 'failed', mayBeLive: true, message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
   return { ok: true, outcome: { url, deployId: outcome.deployId }, files: files.length };
 }

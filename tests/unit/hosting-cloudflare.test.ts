@@ -16,7 +16,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
-import { HostingError, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
+import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
 import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
@@ -325,7 +325,7 @@ describe('Cloudflare Pages projects', () => {
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } });
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');
@@ -354,6 +354,64 @@ describe('Cloudflare Pages projects', () => {
     expect(lost).toMatchObject({ code: 'failed', message: expect.stringContaining('Refresh the list of projects') });
     // Making a project is never asked twice.
     expect(cf.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/pages/projects')).length).toBe(4);
+  });
+});
+
+describe('checking a Pages project before a publish builds (#2652)', () => {
+  const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+  const signal = () => new AbortController().signal;
+  const rejected = async (p: Promise<unknown>): Promise<HostingError> => {
+    const e = await p.then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(e).toBeInstanceOf(HostingError);
+    expect((e as Error).message).not.toContain(TOKEN);
+    return e as HostingError;
+  };
+
+  it('asks for an upload token once, as a deployment does, and keeps none', async () => {
+    const { cf, adapter } = setup();
+    expect(await adapter.checkTarget!(TOKEN, target, signal())).toBeUndefined();
+    expect(cf.requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /accounts/${ACCOUNT}/pages/projects/bookshop/upload-token`]);
+  });
+
+  it('calls the request off with the publish', async () => {
+    const { cf, adapter } = setup();
+    cf.hook = () => new Promise<Response>(() => undefined);
+    const off = new AbortController();
+    const check = adapter.checkTarget!(TOKEN, target, off.signal);
+    await expect.poll(() => cf.requests.length).toBe(1);
+    off.abort();
+    expect(await rejected(check)).toMatchObject({ code: 'cancelled' });
+  });
+
+  it('says a connection that failed outright as unreachable, asking once', async () => {
+    const { cf, adapter } = setup();
+    cf.hook = () => {
+      throw new TypeError('fetch failed');
+    };
+    const offline = await rejected(adapter.checkTarget!(TOKEN, target, signal()));
+    expect(offline).toBeInstanceOf(HostingUnreachable);
+    expect(offline.message).toBe('Cloudflare could not be reached. Check the internet connection, then try again.');
+    expect(cf.requests).toHaveLength(1);
+  });
+
+  it('says a refused token, a token that may only read Pages, and a project gone, and nothing definite for a busy Cloudflare or a bare refusal', async () => {
+    const { cf, adapter } = setup();
+    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('connect again') });
+    cf.readOnly.add(ACCOUNT);
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Pages › Edit') });
+    cf.readOnly.clear();
+    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('gone') });
+    cf.hook = () => refusal(503, 10013, 'Service unavailable');
+    const before = cf.requests.length;
+    const busy = await rejected(adapter.checkTarget!(TOKEN, target, signal()));
+    expect(busy.code).toBe('failed');
+    expect(cf.requests.length - before).toBe(1);
+    expect(busy).not.toBeInstanceOf(HostingUnreachable);
+    cf.hook = () => new Response('Forbidden', { status: 403 });
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'failed' });
   });
 });
 

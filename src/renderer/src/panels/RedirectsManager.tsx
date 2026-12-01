@@ -8,7 +8,9 @@ import { redirectHost } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import { TriangleAlert } from 'lucide-react';
 import { Field, Segmented } from '../components/ui';
-import { applyOps } from '../store';
+import { api, applyOps } from '../store';
+import { HOSTING_TARGET_EVENT } from '../lib/hosting-target-event';
+import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingProviderId } from '@shared/hosting';
 
 /** What each host choice writes beside the website, as the select's hint says it. */
 const HOST_HINTS: Record<RedirectHost, string> = {
@@ -62,8 +64,44 @@ function destination(state: ProjectState, r: SiteRedirect, live: LiveRedirect | 
  * by the author, each with where it sends visitors and what Project health finds wrong with it, and the host the
  * website's redirect rules are written for. Each change is one step of the history, so Undo takes it back.
  */
-export function RedirectsFields({ state, problems, revision }: { state: ProjectState; problems: ReadonlyArray<{ site?: string; message: string; severity: string }>; revision?: number }) {
+/**
+ * The host the project publishes to straight from the app (#2492), or null when it has none or it can't be read: a
+ * publish there writes that host's own rules, whatever Published on says (#2642).
+ */
+function useBoundHost(): HostingProviderId | null {
+  const [bound, setBound] = useState<HostingProviderId | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Only the latest read lands: one still on its way when the target changes would bring the target as it was.
+    let reads = 0;
+    const read = () => {
+      const n = ++reads;
+      Promise.resolve()
+        .then(() => api.project.hostingBinding())
+        .then((r) => {
+          const provider = r?.ok === true ? r.binding?.provider : undefined;
+          if (live && n === reads) setBound(isHostingProvider(provider) ? provider : null);
+        })
+        // A read that fails names no host: never the one an earlier read found.
+        .catch(() => void (live && n === reads && setBound(null)));
+    };
+    read();
+    window.addEventListener(HOSTING_TARGET_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(HOSTING_TARGET_EVENT, read);
+    };
+  }, []);
+  return bound;
+}
+
+/** What Published on says while the project publishes to `host` straight from the app. */
+export const boundHostHint = (host: HostingProviderId) => `Publishing to ${HOSTING_PROVIDER_LABELS[host]} from SiteOrigin Builder writes ${HOSTING_PROVIDER_LABELS[host]}’s own rules, whatever this says. This setting decides for Export files and Git publishing.`;
+
+export function RedirectsFields({ state, problems, revision, boundHost }: { state: ProjectState; problems: ReadonlyArray<{ site?: string; message: string; severity: string }>; revision?: number; /** The host the project publishes to, given in place of reading it. */ boundHost?: HostingProviderId | null }) {
   const uid = useId();
+  const readHost = useBoundHost();
+  const bound = boundHost === undefined ? readHost : boundHost;
   const root = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<{ field: 'from' | 'to' | 'target'; message: string } | null>(null);
@@ -260,7 +298,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
       {runsOnNode(state.site) ? (
         <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301){list.some((r) => r.temporary) ? ', or a temporary one (302)' : ''}. No host rules are needed.</p>
       ) : (
-        <Field label="Published on" info={HOST_HINTS[host]}>
+        <Field label="Published on" info={HOST_HINTS[host]} hint={bound ? boundHostHint(bound) : undefined}>
           <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
             {(['cloudflare', 'netlify', 'vercel'] as const).map((h) => (
               <option key={h} value={h}>
