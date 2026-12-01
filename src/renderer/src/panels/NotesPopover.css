@@ -1,9 +1,10 @@
 @layer components {
-  /* The Notes button (#770): quiet like Share while idle, with the count of open notes on its corner. */
+  /* The Notes & tasks button (#770, #2890): quiet like Share while idle, with the count of open notes and tasks on its corner. */
   .toolbar .notes-btn { position: relative; height: 28px; padding: 0 8px; gap: 5px; background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
   .toolbar .notes-btn:hover { background: var(--hover); color: var(--text); }
   .toolbar .notes-btn[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-control); }
   .toolbar .notes-btn:has(.notes-badge) { padding-right: 14px; }
+  .toolbar .notes-btn:has(.notes-badge[data-wide]) { padding-right: 24px; }
   .notes-btn .notes-badge { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-fill); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--panel); font-variant-numeric: tabular-nums; }
 
   /* The popover takes the Share popover's frame (SharePopover.css); only its checklist is its own. */
@@ -27,4 +28,21 @@
   .notes-popover .notes-ai { flex: none; }
   .notes-popover .notes-done summary { cursor: pointer; font-size: 12px; color: var(--text-2); padding: 6px 2px 2px; }
   .notes-popover .notes-empty { padding: 4px 2px; }
+
+  /* Two clearly labelled sections for the host's popover (#2890): Pinned notes and Project tasks in one scrollable body. */
+  .notes-popover .notes-combined-body { flex: 1 1 auto; min-height: 0; }
+  /* 4px inset gives full room for 2px focus outlines with 2px offset on flush-right controls. */
+  .notes-popover .notes-combined-scroll { gap: 14px; margin: -4px; padding: 4px; }
+  .notes-popover .notes-part { display: flex; flex-direction: column; gap: 8px; }
+  .notes-popover .notes-part-head { display: flex; align-items: center; gap: 6px; }
+  .notes-popover .notes-part-head > svg { width: 14px; height: 14px; color: var(--text-2); flex: none; }
+  .notes-popover .notes-part-head h3,
+  .notes-popover .tasks-head h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-2); border-radius: var(--r-xs); }
+  .notes-popover .tasks-head h3:focus { outline: none; }
+  .notes-popover .tasks-head h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .notes-popover .notes-part-count { margin-left: auto; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .notes-popover .notes-part-list { display: flex; flex-direction: column; gap: 4px; }
+  .notes-popover .tasks { padding: 12px 0 0; border-top: 1px solid var(--border); gap: 8px; }
+  .notes-popover .tasks-head { gap: 6px; }
+  .notes-popover .tasks-head > svg { width: 14px; height: 14px; }
 }

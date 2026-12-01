@@ -1,0 +1,46 @@
+/**
+ * Shared types and helpers for syncing the mounted editor's panel and mode state to the native View menu
+ * (issue #2889). Pure data only, so main, preload, renderer and unit tests share one contract.
+ */
+
+export type ViewMenuAction = 'sidebar' | 'right-panel' | 'ai' | 'edit' | 'preview';
+
+export interface EditorViewMenuState {
+  /** Whether the left sidebar is open. */
+  sidebar: boolean;
+  /** Whether the right panel is open. */
+  rightPanel: boolean;
+  /** Whether the AI assistant is visible (`dockOpen && rightTab === 'chat'`). */
+  ai: boolean;
+  /** Active editor mode: `'other'` while another centre workspace such as SEO is open, so neither Edit nor Preview is checked. */
+  mode: 'edit' | 'preview' | 'other';
+}
+
+export interface EditorViewMenuSnapshot extends EditorViewMenuState {
+  /** The project opening (`workspaceKey`, or `remote:<joinId>` for a live-session guest) this state belongs to. */
+  target: string;
+}
+
+export function isEditorViewMenuSnapshot(value: unknown): value is EditorViewMenuSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    Object.hasOwn(v, 'target') &&
+    typeof v.target === 'string' &&
+    v.target.length > 0 &&
+    Object.hasOwn(v, 'sidebar') &&
+    typeof v.sidebar === 'boolean' &&
+    Object.hasOwn(v, 'rightPanel') &&
+    typeof v.rightPanel === 'boolean' &&
+    Object.hasOwn(v, 'ai') &&
+    typeof v.ai === 'boolean' &&
+    Object.hasOwn(v, 'mode') &&
+    (v.mode === 'edit' || v.mode === 'preview' || v.mode === 'other')
+  );
+}
+
+export function sameEditorViewMenuSnapshot(a: EditorViewMenuSnapshot | null, b: EditorViewMenuSnapshot | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.target === b.target && a.sidebar === b.sidebar && a.rightPanel === b.rightPanel && a.ai === b.ai && a.mode === b.mode;
+}

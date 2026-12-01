@@ -8,12 +8,13 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
+import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
@@ -2486,6 +2487,8 @@ export interface BuilderApi {
      * the host has none for it yet. With `bindingId`, only of that target.
      */
     hostingProductionUrl(bindingId?: string): Promise<HostingProductionUrlResult>;
+    /** Who the live address of the open project's target `bindingId`, for the way `mode` publishes, is open to (#2815). */
+    hostingVisitorAccess(mode: HostingPublishMode, bindingId: string): Promise<HostingVisitorAccessResult>;
     /**
      * Choose a folder on the author's own web server for the open project's static site (#2659), with the password or
      * private key to sign in with: kept by the main process for that target alone, and never sent back. Nothing is
@@ -2837,6 +2840,8 @@ export interface BuilderApi {
   on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. */
   on(channel: 'menu:command', cb: (command: { cmd: string; id: number }) => void): () => void;
+  /** A View menu panel or mode choice, tagged with the project opening it was chosen for (#2889). */
+  on(channel: 'menu:view-command', cb: (command: { action: ViewMenuAction; target: string }) => void): () => void;
   /** The app is about to leave the project (close, switch, close the window, quit): settle edits, then answer with leaveResult. */
   on(channel: 'lifecycle:request', cb: (req: { requestId: string }) => void): () => void;
   /** Edit → Undo or Redo, chosen from the menu or reached by its key (`fromKey`) when nothing on the page took the key. */
@@ -2882,6 +2887,8 @@ export interface BuilderApi {
   menuReady(): void;
   /** The File menu command `id` arrived, so the main process stops offering it. */
   menuReceived(id: number): void;
+  /** Tell the main process the mounted editor's current panel and mode state for the View menu, or null when no editor is shown (#2889). */
+  menuViewState(state: EditorViewMenuSnapshot | null): void;
   /**
    * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
    * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.

@@ -69,16 +69,43 @@ export const HOSTING_SUMMARIES: Record<HostingProviderId, string> = {
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
 export const PAGES_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;
 
-/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
-export function pagesProjectName(name: string): string {
+/** One label of an address made of `name`, at most `max` long: lowercase letters, digits and inner hyphens, or ''. */
+function addressLabel(name: string, max: number): string {
   return name
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 58)
+    .slice(0, max)
     .replace(/-+$/, '');
+}
+
+/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
+export function pagesProjectName(name: string): string {
+  return addressLabel(name, 58);
+}
+
+/** Where a Netlify site's Project visibility is set in Netlify's dashboard (#2815). */
+export const netlifyVisibilityUrl = (siteName: string): string => `https://app.netlify.com/projects/${encodeURIComponent(siteName)}/configuration/general#project-visibility`;
+
+/** A Netlify site's name made of `name` (#2815): the start of its address, `{name}.netlify.app`, or '' when nothing of it is left. */
+export function netlifySiteName(name: string): string {
+  return addressLabel(name, 63);
+}
+
+/**
+ * A Netlify site's name as it is being typed (#2815): what netlifySiteName makes of it, except that a hyphen it ends in
+ * is kept, so “M&M Villas” can be typed letter by letter. netlifySiteName finishes it.
+ */
+export function netlifySiteNameTyped(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, 63);
 }
 
 /** A Cloudflare Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
@@ -782,6 +809,13 @@ export const WEB_SERVER_SECRET_MAX = 16 * 1024;
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
 
 /**
+ * Who a target's live address is open to (#2815): anyone, only those signed in to the host's team (Netlify's Project
+ * visibility on a new team, say), or not known. A site behind the host's own password is not known here: #2620 says it.
+ */
+export type HostingVisitorAccess = 'public' | 'team' | 'unknown';
+export type HostingVisitorAccessResult = { ok: true; access: HostingVisitorAccess } | HostingFailure;
+
+/**
  * What Check what's live found at the open project's target (#2656): `recorded`, the publish whose upload had an
  * unknown outcome went live, and is now the target's receipt; `unchanged`, the host still serves what it served
  * before that upload (or the last receipt), so it can be published again; `other`, it serves a deployment from
@@ -844,6 +878,8 @@ export type HostingPublishResult =
        */
       ok: false;
       code: 'smoke-failed';
+      /** Nothing was sent: the website builds the same as what the host serves, and its visitors were asked again (#2815). */
+      upToDate?: true;
       message: string;
       receipt: HostingReceipt;
       receiptSaved: boolean;

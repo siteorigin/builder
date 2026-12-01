@@ -406,6 +406,8 @@ const HOSTING_BRIDGE = `
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__builtWith.push(window.__getProject().site.baseUrl ?? null); window.__settlePublish = resolve; })
+    // Who the target is open to (#2815): window.__visitorAccess.
+    : key === 'hostingVisitorAccess' ? async (mode, bindingId) => ((window.__visitorCalls ??= []).push(['visitorAccess', mode, bindingId]), { ok: true, access: window.__visitorAccess ?? 'unknown' })
     : key === 'hostingProductionUrl' ? async (bindingId) => {
         window.__reads++;
         window.__readFor = bindingId;
@@ -909,7 +911,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
-    expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+    expect(
+      await page.evaluate('(() => { const s = window.__store.getState(); return { modal: s.modal, rightTab: s.rightTab, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()')
+    ).toEqual({ modal: null, rightTab: 'chat', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
   });
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
@@ -3051,7 +3055,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').innerText()).toContain('no need to publish again');
   });
 
-  it('says a publish that went live but failed its check at the host is live, with its receipt and why', async () => {
+  it('says a publish that failed its check at the host went there, never that it is live, with its receipt and why', async () => {
     await open({ setup: STEPS });
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -3062,10 +3066,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Why it failed its check is said at once, as an alert, not announced as a plain success.
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
-    expect(await outcome.innerText()).toContain('Your website is live on Studio’s Netlify.');
+    // Visitors didn't get the website as they should (#2815): it went to the host, and is not said to be live.
+    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await outcome.innerText()).not.toContain('Your website is live');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
-    expect(await page.evaluate('window.__online()'), 'live at the host, so online').toBe(true);
+    expect(await page.evaluate('window.__online()'), 'not seen to answer visitors, so not online').toBe(false);
   });
 
   it('holds Publish back while a link to a draft stops the website, saying why', async () => {
@@ -3996,6 +4002,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const netlifyInUse = () => netlifySites().locator('li.is-bound strong').allInnerTexts();
   const useSite = (name: string) => netlify().getByRole('button', { name: `Use ${name}`, exact: true });
   const newSite = () => netlify().getByRole('textbox', { name: 'New site', exact: true });
+  /** What the dialog asked of who can see the target (#2815), kept apart from window.__calls. */
+  const visitorCalls = () => page.evaluate<unknown[][]>('window.__visitorCalls ?? []');
 
   it('connects a Netlify token, which it does not keep, chooses a site and disconnects', async () => {
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
@@ -4075,6 +4083,80 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('names a new site from the website, makes an address of what is typed as it is typed, and shows it (#2815)', async () => {
+    const state = blank();
+    state.site.name = 'Café Harbour';
+    await open({ state });
+    await changeTarget();
+    // Filled from the website's name, made an address.
+    await expect.poll(() => newSite().inputValue()).toBe('cafe-harbour');
+    expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('cafe-harbour.netlify.app');
+    await newSite().fill('');
+    expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
+    // Typed letter by letter: a space or a sign is a hyphen as it is typed, so the next word can follow it.
+    await newSite().pressSequentially('M&M Villas');
+    expect(await newSite().inputValue()).toBe('m-m-villas');
+    expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
+    await newSite().pressSequentially(' ');
+    expect(await newSite().inputValue()).toBe('m-m-villas-');
+    expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
+    // A long name pasted is made an address before it is cut to the 63 characters an address's label may have.
+    await newSite().fill(`${' '.repeat(62)}M&M Villas`);
+    expect(await newSite().inputValue()).toBe('m-m-villas');
+    await newSite().fill(`M&M Villas ${'and Gardens '.repeat(6)}`);
+    expect(await newSite().inputValue()).toHaveLength(63);
+    // A sign typed between letters is a hyphen there, and the caret stays after it.
+    await newSite().fill('mmvillas');
+    await newSite().evaluate((el) => (el as unknown as { setSelectionRange: (a: number, b: number) => void }).setSelectionRange(1, 1));
+    await newSite().press('&');
+    expect(await newSite().inputValue()).toBe('m-mvillas');
+    expect(await newSite().evaluate((el) => (el as unknown as { selectionStart: number | null }).selectionStart)).toBe(2);
+    await newSite().pressSequentially('m');
+    expect(await newSite().inputValue()).toBe('m-mmvillas');
+    // A sign typed where a hyphen already is leaves the name as it was, and the caret where it was.
+    await newSite().fill('a-bcd');
+    await newSite().evaluate((el) => (el as unknown as { setSelectionRange: (a: number, b: number) => void }).setSelectionRange(2, 2));
+    await newSite().press('&');
+    expect(await newSite().inputValue()).toBe('a-bcd');
+    await newSite().pressSequentially('x');
+    expect(await newSite().inputValue()).toBe('a-xbcd');
+    await newSite().fill('m-m-villas-');
+    await netlify().getByRole('button', { name: 'Create and use' }).click();
+    // Made with the address, without the hyphen it was left ending in.
+    expect(await calls('create')).toEqual([['create', 'netlify', 'acc-1', 'm-m-villas', undefined, 'hc_0123456789abcdef01234567']]);
+    // Nothing typed is left for Netlify to name.
+    await page.evaluate("window.__settleCreate({ ok: false, code: 'invalid', message: 'Netlify already has a site named m-m-villas.' })");
+    await newSite().fill('');
+    await netlify().getByRole('button', { name: 'Create and use' }).click();
+    expect((await calls('create')).at(-1)).toEqual(['create', 'netlify', 'acc-1', undefined, undefined, 'hc_0123456789abcdef01234567']);
+  });
+
+  it('says beside Publish that only the Netlify team can see the site, where to make it public, and checks again (#2815)', async () => {
+    await open({ setup: "window.__visitorAccess = 'team';" });
+    const warning = page.getByTestId('publish-visitor-access');
+    await expect.poll(() => warning.count()).toBe(1);
+    expect(await warning.innerText()).toContain('Only members of your Netlify team can see test-studio.');
+    expect(await warning.innerText()).toContain('Visitors get Netlify’s sign-in page');
+    expect((await visitorCalls())[0]).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567']);
+    // Made public at Netlify, where the link leads: never from here.
+    await warning.getByRole('button', { name: /Open its visibility settings at Netlify/ }).click();
+    expect((await calls('open')).at(-1)).toEqual(['open', 'https://app.netlify.com/projects/test-studio/configuration/general#project-visibility']);
+    // Still private when checked again: still said.
+    await warning.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => visitorCalls()).toHaveLength(2);
+    expect(await warning.count()).toBe(1);
+    await page.evaluate("window.__visitorAccess = 'public'");
+    await warning.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => warning.count()).toBe(0);
+    expect(await visitorCalls()).toHaveLength(3);
+  });
+
+  it('says nothing of who can see a site that is public, or not known', async () => {
+    await open({ setup: "window.__visitorAccess = 'public';" });
+    await expect.poll(() => visitorCalls()).toHaveLength(1);
+    expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
   });
 
   it('makes a site once however often it is asked, and chooses it once it is made', async () => {

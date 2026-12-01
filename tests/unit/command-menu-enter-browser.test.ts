@@ -23,17 +23,21 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
+  `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // The packs the editor receives before it first renders (src/renderer/src/main.tsx).
   'registerPacks(window.__packs);',
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  'window.__store = useStore;',
+  'window.__showProjectTasks = showProjectTasks;',
+  "flushSync(() => useStore.setState({ screen: 'editor', rightTab: 'inspect', dockOpen: true, modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // Every dialog the store names from here on, for the test to read.
   'window.__modals = [];',
   'useStore.subscribe((s) => void window.__modals.push(s.modal?.kind ?? null));',
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }, h(NotesControl)), h(Modals))));"
 ].join('\n');
 
 /**
@@ -117,6 +121,41 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await page.getByTestId('export-health-summary').getByRole('button', { name: 'Review in Project health' }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export', 'health']);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)', async () => {
+    // Reopen Command menu with Inspector active on the right dock.
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect', dockOpen: true, notesOpen: false, notesFocusRequest: null })`);
+    const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    await search.fill('add a project task');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Add a project task…');
+    await page.keyboard.press('Enter');
+    await page.locator('.notes-popover [data-task-composer]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+    expect(await page.locator('[data-tasks]').count()).toBe(1);
+
+    // Project tasks row opens (or retargets) the popover at the Project tasks heading.
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect' })`);
+    await search.fill('project tasks');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Project tasks');
+    await page.keyboard.press('Enter');
+    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+
+    // Read-only projects hide "Add a project task…" and keep "Project tasks", and leave a closed dock closed.
+    await page.evaluate(`window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, dockOpen: false, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, workspaceKey: 'w-ro', readOnly: { reason: 'Another window has this project open.' } } }))`);
+    await search.fill('project task');
+    await expect.poll(() => page.locator('[role="option"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
+    expect((await page.locator('[role="option"]').allTextContents()).some((t) => t.includes('Add a project task'))).toBe(false);
+    // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the heading without a composer.
+    await page.evaluate(`window.__store.setState({ modal: null }); window.__showProjectTasks(true)`);
+    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.locator('[data-task-composer]').count()).toBe(0);
+    expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(false);
     expect(errors).toEqual([]);
   });
 });

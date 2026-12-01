@@ -23,7 +23,7 @@
  * short of that is `outcome-unknown`.
  */
 import { Resolver } from 'node:dns/promises';
-import { hostingDomainName, type HostingAccount, type HostingDomain, type HostingSite } from '@shared/hosting';
+import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
@@ -269,6 +269,17 @@ function ownAddress(site: Record<string, unknown>): string | null {
   const given = hostName(site.default_domain);
   if (given?.endsWith('.netlify.app')) return given;
   return typeof site.name === 'string' && NETLIFY_SITE_NAME_RE.test(site.name) ? `${site.name}.netlify.app` : null;
+}
+
+/**
+ * Who a site's live address is open to, as Netlify says it (#2815): its Project visibility asks for a team sign-in on
+ * production (`sso_login` for `all` contexts) on a new team by default. One behind its own password is the author's
+ * choice (#2620), and not said here; nor is a sign-in asked for in any other way Netlify names.
+ */
+export function netlifyVisitorAccess(site: unknown): HostingVisitorAccess {
+  if (!isRecord(site) || typeof site.sso_login !== 'boolean' || site.has_password === true) return 'unknown';
+  if (!site.sso_login) return 'public';
+  return site.sso_login_context === 'all' ? 'team' : 'unknown';
 }
 
 /** States in which Netlify has said which contents it needs. */
@@ -549,18 +560,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     },
 
     async createSite(token, opts, signal) {
-      // Lower-cased only once it is plain letters, so no other character lower-cases into one.
+      // The name as an address takes it (#2815): “M&M Villas” is m-m-villas. Refused only when nothing of it is left.
       const given = typeof opts.name === 'string' ? opts.name.trim() : '';
-      const typed = /^[A-Za-z0-9-]+$/.test(given) ? given.toLowerCase() : given;
-      if (typed && !NETLIFY_SITE_NAME_RE.test(typed))
-        throw new HostingError('invalid', 'A Netlify site’s name is the start of its address: up to 63 lowercase letters, numbers and hyphens, such as my-bookshop. Leave it empty for Netlify to choose one.');
+      const typed = netlifySiteName(given);
+      if (given && !NETLIFY_SITE_NAME_RE.test(typed))
+        throw new HostingError('invalid', 'A Netlify site’s name is the start of its address, so it needs letters or numbers, such as my-bookshop. Leave it empty for Netlify to choose one.');
       try {
         const team = (await accounts(token, signal)).find((a) => a.id === opts.accountId);
         if (!team) throw new HostingError('not-found', 'This Netlify token cannot reach that team. Choose another team, or connect with a token that can.');
         let made: unknown;
         try {
           // Not tried again once sent: a lost answer may mean the site was made.
-          made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: typed ? { name: typed } : {}, attempts: 1, once429: true });
+          // Open to visitors (#2815): a team's default visibility can otherwise make it private to the team's members.
+          made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: { ...(typed ? { name: typed } : {}), sso_login: false }, attempts: 1, once429: true });
         } catch (e) {
           if (e instanceof NetlifyHttpError && e.status === 422) {
             const said = fieldErrors(e.body);
@@ -607,6 +619,15 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       // Another site than the one asked for is not the target. Its team is not compared: a deployment goes to the site
       // whatever team it is in, and the sites list joins some to their team by its slug alone.
       if (isRecord(site) && str(site.id) && site.id !== target.siteId) throw new HostingError('not-found', MESSAGES.siteGone);
+    },
+
+    async visitorAccess(token, target, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      try {
+        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal));
+      } catch (e) {
+        throw failure(e);
+      }
     },
 
     deployFiles(token, request) {

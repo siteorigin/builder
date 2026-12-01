@@ -5,8 +5,8 @@
  * main process has Netlify's browser sign-in switched on, signing in through the browser is the main way to connect an
  * account, with the token beside it (#2636).
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, netlifySiteName, netlifySiteNameTyped, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostSignUp } from '../components/HostPlan';
@@ -80,7 +80,37 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const [tokenProblem, setTokenProblem] = useState('');
   const [, setChosen] = useState('');
   const [team, setTeam] = useState('');
-  const [name, setName] = useState('');
+  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own.
+  const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
+  const [name, setName] = useState<string | null>(null);
+  const typed = name ?? netlifySiteNameTyped(siteName);
+  const address = netlifySiteName(typed);
+  // Left as it is while an input method composes it (a Japanese or Chinese one, say): made an address once committed.
+  const composing = useRef(false);
+  // Where the caret goes once what was typed is made an address: after what it followed, as that is made one.
+  const nameField = useRef<HTMLInputElement>(null);
+  const caret = useRef<number | null>(null);
+  // After every render, not only a changed name: a sign typed where a hyphen already is leaves the name as it was.
+  useLayoutEffect(() => {
+    const at = caret.current;
+    caret.current = null;
+    if (at !== null && nameField.current && document.activeElement === nameField.current) nameField.current.setSelectionRange(at, at);
+  });
+  const [, rendered] = useState(0);
+  /** What `field` holds made an address, with the caret after what it followed. */
+  const nameFrom = (field: HTMLInputElement) => {
+    const raw = field.value;
+    const next = netlifySiteNameTyped(raw);
+    const before = field.selectionStart;
+    caret.current = before === null ? null : Math.min(netlifySiteNameTyped(raw.slice(0, before)).length, next.length);
+    setName(next);
+    rendered((n) => n + 1);
+  };
+  const typeName = (e: ChangeEvent<HTMLInputElement>) => {
+    setCreateProblem('');
+    if (composing.current) return setName(e.target.value);
+    nameFrom(e.target);
+  };
   const [createProblem, setCreateProblem] = useState('');
   const [useProblem, setUseProblem] = useState('');
   const [working, setWorking] = useState<'connect' | 'disconnect' | 'create' | 'use' | null>(null);
@@ -328,7 +358,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     // Publish waits from the moment the site is asked for until it is chosen: it would go to the site being replaced.
     const release = hold();
     try {
-      const r = await api.project.hostingCreateSite('netlify', teamId, name.trim() || undefined, undefined, connectionId);
+      const r = await api.project.hostingCreateSite('netlify', teamId, address || undefined, undefined, connectionId);
       if (!mounted.current) return;
       if (!r.ok) {
         setCreateProblem(r.message);
@@ -482,7 +512,24 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 </label>
                 <div className="host-panel-row">
                   <span className="host-panel-affix">
-                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} placeholder="Optional name" readOnly={off || readOnly} value={name} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-suffix`, `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(e.target.value), setCreateProblem(''))} />
+                    <input
+                      ref={nameField}
+                      id={`${ids}-name`}
+                      className="input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Optional name"
+                      readOnly={off || readOnly}
+                      value={typed}
+                      aria-invalid={!!createProblem || undefined}
+                      aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-suffix`, `${ids}-name-hint`].join(' ')}
+                      onChange={typeName}
+                      onCompositionStart={() => void (composing.current = true)}
+                      onCompositionEnd={(e) => {
+                        composing.current = false;
+                        nameFrom(e.currentTarget);
+                      }}
+                    />
                     <span className="host-panel-suffix" id={`${ids}-suffix`}>
                       .netlify.app
                     </span>
@@ -492,7 +539,15 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                   </button>
                 </div>
                 <span className="field-hint" id={`${ids}-name-hint`}>
-                  {readOnly ? 'This website is open read-only, so no site can be chosen for it.' : 'Free address from Netlify: leave the name empty for Netlify to choose one. You can add your own domain after publishing.'}
+                  {readOnly ? (
+                    'This website is open read-only, so no site can be chosen for it.'
+                  ) : address ? (
+                    <>
+                      Its address will be <strong data-testid="netlify-new-address">{address}.netlify.app</strong>, free from Netlify. Leave the name empty for Netlify to choose one. You can add your own domain after publishing.
+                    </>
+                  ) : (
+                    'Free address from Netlify: leave the name empty for Netlify to choose one. You can add your own domain after publishing.'
+                  )}
                 </span>
               </div>
               {createProblem && <HostProblem id={`${ids}-create-problem`}>{createProblem}</HostProblem>}

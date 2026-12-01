@@ -205,12 +205,13 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     const r = started.value;
     if (!r) return { kind: 'gone' };
     if ('stop' in r) return { kind: 'stopped', ...(stopped = r) };
-    // Live is online, whether or not anything is still there to say so.
-    if (r.ok || r.code === 'smoke-failed') noteSiteOnline(j.opening);
+    // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
+    // when checked (#2815): it may be private to the host's team.
+    if (r.ok) noteSiteOnline(j.opening);
     const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
-    else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
+    else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });
     else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
     // The site serves what this project did not put there: the author is asked before it is replaced (#2656).
     else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id });

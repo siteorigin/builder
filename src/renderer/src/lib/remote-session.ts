@@ -70,6 +70,14 @@ export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'pos
 /** The sidebar views a guest holding `role` has. */
 export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS);
 /**
+ * Whether the sidebar's list, or the workspace held in the centre (#2886), is one a guest holding `role` does not have:
+ * a workspace held with its list hidden is the guest's only while its list is.
+ */
+export const guestViewRefused = (s: { leftTab: string | null; workspace: string | null }, role: GuestRole | null | undefined): boolean => {
+  const allowed = remoteLeftTabs(role);
+  return (!!s.leftTab && !allowed.has(s.leftTab)) || (!!s.workspace && !allowed.has(s.workspace));
+};
+/**
  * What of a page's or an entry's search and sharing settings the editor writes (#2187): `all` over this computer's own
  * project; for a collaborator, `sharing` (the search title and description, and the sharing image); for a copy
  * editor, `text` (the search title and description); for a viewer, `none`. Whether search engines and the site's own

@@ -87,9 +87,9 @@ const OTHER_KEYS: Record<string, string> = {
   '⇧ArrowDown': 'It’s already the shortcut for Move down.',
   Enter: 'It’s already the shortcut for Done.',
   '⇧Enter': 'It’s already the shortcut for Done.',
-  '-': 'The app menu uses it for Zoom Out.',
-  '=': 'The app menu uses it for Zoom In.',
-  '⇧+': 'The app menu uses it for Zoom In.',
+  '-': 'The app menu uses it for Decrease App Zoom.',
+  '=': 'The app menu uses it for Increase App Zoom.',
+  '⇧+': 'The app menu uses it for Increase App Zoom.',
   ',': 'The app menu uses it for Settings.'
 };
 
@@ -112,6 +112,12 @@ export function recordShortcut(k: ShortcutChord, mac: boolean): { binding: strin
 export function shortcutHint(binding: string): string {
   const b = parse(binding) ?? parse(DEFAULT_SHORTCUTS.askAi)!;
   return `${b.shift ? '⇧' : ''}⌘${b.key}`;
+}
+
+/** The binding as an Electron menu accelerator (`CmdOrCtrl+J`, `CmdOrCtrl+Shift+L`). */
+export function shortcutAccelerator(binding: string): string {
+  const b = parse(binding) ?? parse(DEFAULT_SHORTCUTS.askAi)!;
+  return `CmdOrCtrl+${b.shift ? 'Shift+' : ''}${b.key}`;
 }
 
 /** The binding for `aria-keyshortcuts`: `Meta+Shift+L` on a Mac, `Control+Shift+L` elsewhere. */
@@ -152,7 +158,7 @@ const EDITOR: Record<string, string> = {
 
 /** What the app's own menus (Electron's standard roles) keep, by platform as Node names it. */
 function menuKeys(platform: string): Record<string, string> {
-  const everywhere: Record<string, string> = { 'Mod+W': 'Close Window', 'Mod+M': 'Minimize', 'Mod+R': 'Reload', 'Mod+Shift+R': 'Force Reload', 'Mod+0': 'Actual Size' };
+  const everywhere: Record<string, string> = { 'Mod+W': 'Close Window', 'Mod+M': 'Minimize', 'Mod+R': 'Reload', 'Mod+Shift+R': 'Force Reload', 'Mod+0': 'Reset App Zoom' };
   if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': 'Hide SiteOrigin Builder' };
   // Windows has no key for Quit; Linux keeps Ctrl+Q for it.
   return { ...everywhere, 'Mod+Shift+I': 'Developer Tools', ...(platform === 'win32' ? {} : { 'Mod+Q': 'Quit' }) };
