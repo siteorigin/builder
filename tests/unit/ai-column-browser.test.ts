@@ -129,10 +129,11 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
   const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.id || a?.getAttribute('aria-label') || a?.className || ''; })()`);
   const toggle = () => page!.locator('.toolbar .ai-toggle');
 
-  it('offers the Inspector, Site styles and Project as the right panel’s views, with a new project on the Inspector', async () => {
+  it('offers the Inspector and Site styles as the right panel’s views, with a new project on the Inspector', async () => {
     await open(1440);
     const l = await layout();
-    expect(l.tabs).toEqual(['Inspector', 'Site styles', 'Project']);
+    // The Project tab went to Site settings (#2897).
+    expect(l.tabs).toEqual(['Inspector', 'Site styles']);
     expect(await page!.locator('#dock-tab-inspect').getAttribute('aria-selected')).toBe('true');
     expect([l.ai, l.toggle]).toEqual([0, 'false']);
   });
@@ -385,6 +386,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await page!.locator('#editor-ai').count()).toBe(offered ? 1 : 0);
       expect(await state('s.aiOpen')).toBe(offered);
       if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
+      // The host's working notes are the host's (#2897): no way to them from a guest's AI column.
+      expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
     await open(1728, { aiOpen: true });
@@ -463,5 +466,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside]')).toEqual(['pages', false, true]);
     await page!.setViewportSize({ width: 1728, height: 860 });
     await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen, s.dockSteppedAside]')).toEqual(['pages', true, true, false]);
+  });
+
+  it('leads from the AI column to the working notes it reads, in Site settings’ Project group (#2897)', async () => {
+    await open(1440, { aiOpen: true });
+    await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).click();
+    expect(await state('[s.leftTab, s.workspace]')).toEqual(['site', 'site']);
+    await expect.poll(focused).toBe('project-notes');
   });
 });

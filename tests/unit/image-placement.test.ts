@@ -720,7 +720,7 @@ describe('placing a library image from Assets (issue #13)', () => {
   it('inserts a basic element in a new section as one change (Insert panel)', async () => {
     const { owner, page, entries } = await library();
     const history = entries();
-    store.setState({ rightTab: 'project' });
+    store.setState({ rightTab: 'styles' });
     await actions.insert({ primitive: 'heading' }, 'Heading');
     expect(applyCalls).toBe(1);
     expect(entries()).toBe(history + 1);
@@ -1197,7 +1197,7 @@ describe('placing a library image from Assets (issue #13)', () => {
       const { owner, page, hero, gallery, targets } = await onHome();
       const target = targets().find((t) => t.field?.nodeId === hero)!;
       // Dropped while another tab is open: the hero's field opens in the Inspector.
-      store.setState({ rightTab: 'project', dockOpen: true });
+      store.setState({ rightTab: 'styles', dockOpen: true });
       expect(await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision)).toBe(true);
       expect(store.getState()).toMatchObject({ selection: { owner, nodeId: hero }, rightTab: 'inspect', dockOpen: true, inspectorFocus: { nodeId: hero, prop: 'image' } });
       // The author opens the AI column while the next drop saves: it stays there, with nothing asked of the Inspector.
@@ -1259,7 +1259,7 @@ describe('placing a library image from Assets (issue #13)', () => {
       const next = page().rootIds[1];
       const history = entries();
       // Another tab, the dock closed: the new image's inspector opens all the same.
-      store.setState({ rightTab: 'project', dockOpen: false });
+      store.setState({ rightTab: 'styles', dockOpen: false });
       expect(await actions.dropAssetAt(photo.id, { owner, parentId: null, index: 1 }, revision())).toBe(true);
       expect(page().rootIds[0]).toBe(section);
       expect(page().rootIds[2]).toBe(next);
@@ -1303,7 +1303,7 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(page().nodes[content[1]]).toMatchObject({ kind: 'image', image: { assetId: photo.id, alt: photo.altSuggestion } });
       expect(lastToast()!.text).toBe('Placed “Studio at sunrise.png” after Text in Section on Home.');
 
-      store.setState({ rightTab: 'project', dockOpen: false });
+      store.setState({ rightTab: 'styles', dockOpen: false });
       expect(await actions.dropAssetAt(nook.id, { owner, parentId: column, index: 0 }, revision())).toBe(true);
       expect(store.getState()).toMatchObject({ rightTab: 'inspect', dockOpen: true });
       const inColumn = (page().nodes[column] as ElementNode).children;

@@ -1,7 +1,8 @@
 /**
  * The Site settings workspace (#2894): opened from the rail like the SEO view, it takes the centre of the window over
  * the page, which waits under it untouched. Escape and another rail item leave it, back to where it was opened from;
- * a live session's guest has it only where the role had Site details before, and Content mode never offers it.
+ * a live session's guest has it only where the role had Site details before, and Content mode offers only its Project
+ * group (#2897), which no guest ever has.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -37,7 +38,9 @@ let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, 
 let guestReaches: (dest: { kind: 'site'; field: string }, role: Role, state: unknown) => boolean;
 let guestCommand: (id: string, role: Role, writable: boolean) => boolean;
 let siteSettingsOffered: (s?: unknown) => boolean;
-let openSiteSettings: (field?: string | null) => boolean;
+let siteSettingsGroups: (s?: unknown) => string[];
+let openSiteSettings: (field?: string | null, opts?: { group?: string; control?: string }) => boolean;
+let openProjectSettings: (field?: string | null) => boolean;
 let openSiteStyles: () => void;
 const frames: Array<() => void> = [];
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
@@ -50,7 +53,7 @@ beforeAll(async () => {
   ({ getState, setState, leaveSeoView, leaveSiteSettings } = await import(/* @vite-ignore */ STORE));
   ({ activeWorkspace, canvasCovered } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
-  ({ siteSettingsOffered, openSiteSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
+  ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
   ({ openSiteStyles } = await import(/* @vite-ignore */ ACTIONS));
 });
 
@@ -190,12 +193,45 @@ describe('who has Site settings', () => {
     expect(getState().toasts.at(-1)?.text).toBe('Site settings are the host’s to change.');
   });
 
-  it('is not offered in Content mode, which keeps the site’s settings protected', () => {
+  it('keeps Site details closed in Content mode, which keeps the site’s settings protected, and offers the Project group (#2897)', () => {
     setState({ snapshot: project('content') });
-    expect(siteSettingsOffered()).toBe(false);
+    expect(siteSettingsGroups()).toEqual(['project']);
+    expect(siteSettingsOffered()).toBe(true);
     expect(openSiteSettings('baseUrl')).toBe(false);
+    expect(openSiteSettings(null, { group: 'details', control: '#site-settings-details' })).toBe(false);
     expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null });
     expect(getState().toasts.at(-1)?.text).toMatch(/unlock design editing/);
     expect(frames).toEqual([]);
+    // The workspace itself, and the Project group, open: the design lock is there to undo.
+    expect(openProjectSettings('contentMode')).toBe(true);
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+    expect(frames.length).toBe(1);
+    setState({ leftTab: 'pages' });
+    expect(openSiteSettings()).toBe(true);
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+  });
+
+  it('stays open when Content mode is turned on, with only the Project group (#2897)', () => {
+    setState({ leftTab: 'site' });
+    expect(siteSettingsGroups()).toEqual(['details', 'project']);
+    setState({ snapshot: project('content') });
+    expect(siteSettingsGroups()).toEqual(['project']);
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+  });
+
+  it('never gives a guest the Project group, whatever its role (#2897)', () => {
+    for (const role of ['viewer', 'collaborator', 'copy-editor'] as const) {
+      const snapshot = { ...project(), workspaceKey: 'remote:j1' };
+      setState({ snapshot, remote: { phase: 'admitted', joinId: 'j1', role }, leftTab: 'pages', toasts: [] });
+      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details']);
+      expect(openProjectSettings('notes'), role).toBe(false);
+      expect(getState(), role).toMatchObject({ leftTab: 'pages', workspace: null });
+      expect(getState().toasts.at(-1)?.text, role).toBe('The project’s brief and handover note are the host’s.');
+      // Nor any way to it from the Command Menu.
+      for (const id of ['brief', 'brief-notes', 'handover', 'content-mode']) expect(guestCommand(id, role, true), `${role} ${id}`).toBe(false);
+    }
+    // A project of this computer's has both.
+    setState({ snapshot: project(), remote: { phase: 'idle', ended: null } });
+    expect(siteSettingsGroups()).toEqual(['details', 'project']);
   });
 });

@@ -33,11 +33,12 @@ const ENTRY = [
   'window.current = () => useStore.getState().snapshot;'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/** The preload bridge: every call answers nothing, and is recorded. */
 const BRIDGE = `
+  window.calls = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => any('')
+    apply: (_, __, args) => (window.calls.push([path, ...args]), any(''))
   });
   window.builder = any('');
 `;
@@ -319,7 +320,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await checked.count()).toBe(1);
   });
   // ---- App › Project › Page (#2888) ----
-  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] .grow').allInnerTexts()).map((t) => t.trim());
+  // Each row's label, without the line under it that says what it means.
+  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] .grow').evaluateAll((rows) => rows.map((r) => (r.classList.contains('menu-text') ? r.firstElementChild : r)?.textContent ?? ''))).map((t) => t.trim());
   const openMenu = async (trigger: ReturnType<Page['locator']>) => {
     await trigger.click();
     await page.locator('[role="menu"]').waitFor();
@@ -344,7 +346,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await mark().getAttribute('aria-label')).toBe('App');
     expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
     await closeMenu();
-    expect(await openMenu(projectMenu())).toEqual(['Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+    expect(await openMenu(projectMenu())).toEqual(['Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
     // Headed with the project's full name, which the trigger may shorten.
     expect(await page.locator('[role="menu"]').innerText()).toContain('Test Studio');
     await closeMenu();
@@ -453,7 +455,27 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+  });
+
+  it('locks the design from the Project menu, saying what that means, and shows it locked (#2897)', async () => {
+    const lock = () => page.locator('[role="menu"] [role="menuitemcheckbox"]', { hasText: 'Lock design (Content mode)' });
+    await openMenu(projectMenu());
+    expect(await lock().getAttribute('aria-checked')).toBe('false');
+    expect(await lock().innerText()).toContain('Words, pictures, SEO and posts stay editable; styles, layout and sections are protected.');
+    await page.evaluate('window.calls.length = 0');
+    await lock().click();
+    await expect.poll(() => page.evaluate("window.calls.filter(([p]) => p === 'project.setEditingMode').map(([, ...a]) => a)")).toEqual([['w1', 'content']]);
+    // Locked, it shows checked: choosing it again asks before unlocking (setContentMode).
+    await set({ snapshot: { state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    await openMenu(projectMenu());
+    expect(await lock().getAttribute('aria-checked')).toBe('true');
+    await closeMenu();
+    // A read-only project can't save it: the row waits, saying why.
+    await set({ snapshot: { state, revision: 3, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false }, readOnly: { reason: 'Opened read-only.' } } });
+    await openMenu(projectMenu());
+    expect(await lock().getAttribute('aria-disabled')).toBe('true');
+    expect(await lock().innerText()).toContain('Read-only');
   });
   it('opens the Pages list and its Add page form from Add page…, and leaves it out in Content mode', async () => {
     await page.evaluate("window.__asked = 0; window.addEventListener('builder-add-page', () => window.__asked++)");
@@ -510,6 +532,6 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await openMenu(mark());
     expect(await menuRows()).not.toContain('Version history…');
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
   });
 });

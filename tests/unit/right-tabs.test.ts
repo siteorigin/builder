@@ -1,11 +1,12 @@
-// The right panel opens on the Inspector (#2895): the AI has a column of its own, so the panel's views are the
-// Inspector, Site styles and Project, and a window with no saved view opens on the Inspector.
+// The right panel opens on the Inspector (#2895): the AI has a column of its own, and the Project tab went to Site
+// settings (#2897), so the panel's views are the Inspector and Site styles, and a window with no saved view opens on the
+// Inspector.
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 
-type RightTab = 'inspect' | 'styles' | 'project';
+type RightTab = 'inspect' | 'styles';
 const load = (path: string) => import(/* @vite-ignore */ path);
 let store: { RIGHT_TABS: readonly RightTab[]; restoreRightTab: (saved: unknown) => RightTab; getState: () => { rightTab: RightTab } };
 beforeAll(async () => {
@@ -13,8 +14,8 @@ beforeAll(async () => {
 });
 
 describe('right panel views', () => {
-  it('run Inspector, Site styles, Project, without the AI', () => {
-    expect(store.RIGHT_TABS).toEqual(['inspect', 'styles', 'project']);
+  it('run Inspector and Site styles, without the AI or the Project tab', () => {
+    expect(store.RIGHT_TABS).toEqual(['inspect', 'styles']);
   });
 
   it('build the dock tabs in that order, so the arrow keys follow it', () => {
@@ -32,7 +33,8 @@ describe('right panel views', () => {
     expect((store.getState() as unknown as { aiOpen: boolean }).aiOpen).toBe(false);
   });
 
-  it('open on the Inspector with no saved view, or one this version does not have (the old AI tab included)', () => {
+  it('open on the Inspector with no saved view, or one this version does not have (the old AI and Project tabs included)', () => {
+    expect(store.restoreRightTab('project')).toBe('inspect');
     expect(store.restoreRightTab(undefined)).toBe('inspect');
     expect(store.restoreRightTab(null)).toBe('inspect');
     expect(store.restoreRightTab('outline')).toBe('inspect');

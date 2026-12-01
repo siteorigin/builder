@@ -184,6 +184,15 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  // The brief, the handover note and the design lock are in Site settings' Project group (#2897): each row opens it,
+  // and its field is focused there (site-settings-destinations-browser), in Content mode too.
+  it.each(['Project brief', 'AI working notes', 'Handover note', 'Lock design'])('"%s" opens Site settings for its field in the Project group', async (query) => {
+    const seen = await pick(query);
+    expect(seen.modal).toBeNull();
+    expect(seen.workspace).toBe('site');
+    expect(errors).toEqual([]);
+  });
+
   it.each([
     ['Plausible', 'site-integrations'],
     ['Google Search Console', 'site-verification'],

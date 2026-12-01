@@ -1,7 +1,7 @@
 /**
- * The client handover note in a real browser (#2406): written in the Project panel, which marks it seen on this
- * computer so its author is never greeted by it, and shown as the welcome card, whose three actions lead to editing,
- * Settings at AI and Export. Each change goes to the project as handover.update, applied here by the engine as main would.
+ * The client handover note in a real browser (#2406): written in Site settings' Project group (#2897), which marks it
+ * seen on this computer so its author is never greeted by it, and shown as the welcome card, whose three actions lead to
+ * editing, Settings at AI and Export, and whose link leads back to the note. Each change goes to the project as handover.update, applied here by the engine as main would.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -21,7 +21,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
-  `import { ProjectBrief } from ${renderer('panels/ProjectBrief')};`,
+  `import { ProjectSettingsFields } from ${renderer('panels/ProjectSettings')};`,
   `import { HandoverCard, useHandoverWelcome } from ${renderer('components/HandoverCard')};`,
   `import { handoverUnseen } from ${renderer('lib/handover-seen')};`,
   `import { useStore } from ${renderer('store')};`,
@@ -36,10 +36,10 @@ const ENTRY = [
   '};',
   "const snapshot = { state, revision: 1, workspaceKey: 'w1' };",
   // As the project arrives, with a dialog up when the test asks for one (Export, chosen while it was on its way).
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'project', modal: window.__dialog ? { kind: 'export' } : null, joinOpen: !!window.__join }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'inspect', modal: window.__dialog ? { kind: 'export' } : null, joinOpen: !!window.__join }));",
   // As the editor does: it offers the card, and shows it for its own opening only.
   "const Card = () => { useHandoverWelcome(); const m = useStore((s) => s.modal); const o = useStore((s) => s.snapshot?.workspaceKey); return m?.kind === 'handover' && m.opening === o ? h(HandoverCard) : null; };",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'panel-body' }, h(ProjectBrief)), h(Card))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('section', { className: 'site-settings-view' }, h(ProjectSettingsFields)), h(Card))));",
   'window.store = useStore;',
   'window.unseen = () => handoverUnseen(useStore.getState().snapshot.state.handover);'
 ].join('\n');
@@ -111,7 +111,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
   const modal = () => page.evaluate<unknown>('window.store.getState().modal');
   const dialog = () => page.getByRole('dialog');
 
-  it('is written in the Project panel and never greets its author, who can still show the card', async () => {
+  it('is written in Site settings’ Project group and never greets its author, who can still show the card', async () => {
     await open(fresh());
     // No note: no card, and no way to show one.
     expect(await dialog().count()).toBe(0);
@@ -150,6 +150,17 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await expect.poll(() => dialog().count()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(() => dialog().count()).toBe(0);
+  });
+
+  it('leads from the card back to the note, in Site settings’ Project group (#2897)', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    await open(state);
+    await expect.poll(() => dialog().count()).toBe(1);
+    expect(await dialog().textContent()).toContain('You’ll find it again in Site settings, under Project.');
+    await page.getByRole('button', { name: 'Show it there' }).click();
+    expect(await modal()).toBeNull();
+    expect(await page.evaluate<string | null>('window.store.getState().leftTab')).toBe('site');
+    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('project-handover');
   });
 
   it('waits for a dialog up as the project arrives, then greets, and only once for the opening', async () => {

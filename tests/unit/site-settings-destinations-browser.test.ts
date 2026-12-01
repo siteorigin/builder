@@ -2,6 +2,8 @@
  * Every way to a Site details field lands on that field in Site settings, focused (#2894): Project health's and
  * Publish's links (a `site` destination), an AI result card (a `siteSettings` view), Get started's step and the command
  * menu (openSiteSettings), and the sharing previews. The workspace is built the first time one of them asks for it.
+ * So does every way to the Project group's fields (#2897): the command menu's Project brief, the AI's open_in_editor
+ * project_brief, an AI result card for the brief or the handover note, and the AI column's Working notes.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -16,6 +18,7 @@ import '../../src/renderer/src/panels/SiteSettings.tsx?raw';
 import '../../src/renderer/src/panels/SiteDetails.tsx?raw';
 import '../../src/renderer/src/lib/site-settings.ts?raw';
 import '../../src/renderer/src/lib/open-destination.ts?raw';
+import '../../src/renderer/src/panels/ProjectSettings.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-settings.test';
@@ -29,7 +32,8 @@ const ENTRY = [
   `import { SiteSettingsView } from ${src('renderer/src/panels/SiteSettings')};`,
   `import { openSiteSharing } from ${src('renderer/src/panels/SharingPreview')};`,
   `import { openChangeView, openEditorDestination } from ${src('renderer/src/lib/open-destination')};`,
-  `import { openSiteSettings } from ${src('renderer/src/lib/site-settings')};`,
+  `import { openProjectSettings, openSiteSettings } from ${src('renderer/src/lib/site-settings')};`,
+  `import { openFromChat } from ${src('renderer/src/lib/actions')};`,
   `import { getState, useStore } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
@@ -40,6 +44,12 @@ const ENTRY = [
   "window.view = (v) => openChangeView(v, 'w1');",
   'window.open = (field) => openSiteSettings(field);',
   'window.sharing = (field) => openSiteSharing(field);',
+  'window.project = (field) => openProjectSettings(field);',
+  // The AI's open_in_editor, asked with no dialog up (Chat says to close one first).
+  "window.chat = (view) => { useStore.setState({ modal: null }); openFromChat({ kind: 'view', view }, () => true); };",
+  "window.groups = () => [...document.querySelectorAll('.site-settings-view .ssv-group')].map((g) => g.dataset.group);",
+  "window.content = (on) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: on ? 'content' : 'full' } } } }));",
+  "window.guest = (role) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' }, remote: { phase: 'admitted', joinId: 'j1', role } }));",
   "window.now = () => { const s = getState(); const a = document.activeElement; return { workspace: s.workspace, leftTab: s.leftTab, rightTab: s.rightTab, modal: s.modal, focused: a && a !== document.body ? (a.id || a.closest('[id]')?.id || a.tagName) : null, checked: a?.getAttribute('aria-checked') ?? null }; };"
 ].join('\n');
 
@@ -182,6 +192,72 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'site.update', description: 'Plants for small spaces.' }]);
   });
+
+  // The Project group's fields (#2897), and the element each lands on.
+  const PROJECT_FIELDS: Array<[string, string]> = [
+    ['description', 'project-summary'],
+    ['notes', 'project-notes'],
+    ['handover', 'project-handover'],
+    ['contentMode', 'project-content-mode']
+  ];
+
+  for (const [field, focused] of PROJECT_FIELDS) {
+    it(`takes the way to the Project group’s ${field} to its field, built on the way (#2897)`, async () => {
+      await page.evaluate(`window.project(${JSON.stringify(field)})`);
+      await landed(focused);
+      expect(await page.evaluate('window.groups()')).toEqual(['details', 'project']);
+    });
+  }
+
+  it('opens the AI’s open_in_editor project_brief, and its result cards for the brief and the handover note, at their field (#2897)', async () => {
+    await page.evaluate("window.chat('project_brief')");
+    await landed('project-summary');
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'brief', field: 'notes' })})`);
+    await landed('project-notes');
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'brief', field: 'handover' })})`);
+    await landed('project-handover');
+    // A card naming no field opens at the summary.
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'brief' })})`);
+    await landed('project-summary');
+  });
+
+  it('marks the Project group private, names the summary Project summary, and saves what is typed there as the brief’s (#2897)', async () => {
+    await page.evaluate("window.project('description')");
+    await landed('project-summary');
+    const group = page.locator('.ssv-group[data-group="project"]');
+    expect(await group.locator('.ssv-group-description').textContent()).toMatch(/Private to this project and never part of the website/);
+    expect(await group.getByLabel('Project summary').count()).toBe(1);
+    expect(await group.getByLabel('AI working notes').count()).toBe(1);
+    expect(await group.getByRole('switch', { name: /Lock design \(Content mode\)/ }).count()).toBe(1);
+    await page.keyboard.type('A pottery studio in Hobart.');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'brief.update', description: 'A pottery studio in Hobart.' }]);
+  });
+
+  it('keeps only the Project group in Content mode, open when the lock turns on, with Site details back once it is off (#2897)', async () => {
+    await page.evaluate("window.open('name')");
+    await landed('site-name');
+    await page.evaluate('window.content(true)');
+    await expect.poll(() => page.evaluate('window.groups()')).toEqual(['project']);
+    expect(await now()).toMatchObject({ workspace: 'site' });
+    // A Site details field is refused, and the Project group still opens.
+    await page.evaluate("window.open('baseUrl')");
+    await page.evaluate("window.project('notes')");
+    await landed('project-notes');
+    await page.evaluate('window.content(false)');
+    await expect.poll(() => page.evaluate('window.groups()')).toEqual(['details', 'project']);
+  });
+
+  for (const role of ['viewer', 'collaborator']) {
+    it(`never shows a ${role} the Project group or the lock (#2897)`, async () => {
+      await page.evaluate(`window.guest(${JSON.stringify(role)})`);
+      await page.evaluate("window.open('name')");
+      await landed('site-name');
+      expect(await page.evaluate('window.groups()')).toEqual(['details']);
+      expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode').count()).toBe(0);
+      expect(await page.evaluate("window.project('notes')")).toBe(false);
+    });
+  }
 
   it('keeps the settings still in Site styles there', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'redirects' })})`);

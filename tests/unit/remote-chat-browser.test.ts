@@ -317,7 +317,7 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
   it('offers Open in inspector for each field an answer located that the guest reaches (#2029)', async () => {
     await open();
     const { home, node } = await nodes();
-    await page!.evaluate(`window.__store.setState({ selection: null, aiOpen: true, rightTab: 'project' })`);
+    await page!.evaluate(`window.__store.setState({ selection: null, aiOpen: true, rightTab: 'styles' })`);
     await ended({
       runId: 'run-1',
       request: 'Where do I change the heading?',

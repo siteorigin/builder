@@ -402,27 +402,46 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep private notes about the client, audience and goals with the project',
     start: 'A project open',
-    routes: ['command:brief', 'panel:Project › Brief'],
-    outcome: 'The brief is a canonical document written only while it holds something, kept across a reopen, and undone and redone back to no brief',
+    routes: ['command:brief', 'command:brief-notes', 'panel:Site settings › Project › Project summary', 'panel:Site settings › Project › AI working notes', 'panel:AI › Working notes'],
+    outcome: 'The brief is a canonical document written only while it holds something, kept across a reopen, and undone and redone back to no brief; every way to it (the command menu, the AI column, the AI’s open_in_editor and result cards) lands on its field in Site settings’ Project group, which no live-session guest has',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' }],
-    gaps: [{ missing: 'No e2e script opens the Project tab or writes a brief', owner: 'projects' }]
+    proof: [
+      { test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'opens the AI’s open_in_editor project_brief, and its result cards for the brief and the handover note, at their field' },
+      { test: 'tests/unit/ai-column-browser.test.ts', kind: 'unit', step: 'leads from the AI column to the working notes it reads' }
+    ],
+    gaps: [{ missing: 'No e2e script opens Site settings’ Project group or writes a brief', owner: 'projects' }]
   },
   {
     id: 'projects.handover',
     area: 'projects',
     intent: 'Leave a welcome note for the client I hand the project to, and read it when a project is handed to me',
     start: 'A project open; or a project received from another computer opening for the first time',
-    routes: ['panel:Project › Handover note', 'panel:Project › Show welcome card', 'dialog:Welcome to the site › Start editing', 'dialog:Welcome to the site › Connect an AI provider', 'dialog:Welcome to the site › Export the site'],
+    routes: ['command:handover', 'panel:Site settings › Project › Handover note', 'panel:Site settings › Project › Show welcome card', 'panel:Site settings › Project › Restore original handover…', 'dialog:Welcome to the site › Show it there', 'dialog:Welcome to the site › Start editing', 'dialog:Welcome to the site › Connect an AI provider', 'dialog:Welcome to the site › Export the site'],
     outcome: 'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no note at all' },
       { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'carry the handover note in an editable export and the project’s own copy' },
-      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'is written in the Project panel and never greets its author' },
+      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'is written in Site settings’ Project group and never greets its author' },
+      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'leads from the card back to the note, in Site settings’ Project group' },
       { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'greets whoever opens a project with a note not seen here' }
     ],
     gaps: [{ missing: 'No e2e script hands a project with a note from one app profile to another', owner: 'projects' }]
+  },
+  {
+    id: 'projects.content-mode',
+    area: 'projects',
+    intent: 'Lock a project’s design before handing it to a client, so only its words, pictures, SEO and posts can change',
+    start: 'A project open',
+    routes: ['item:Toolbar:Lock design (Content mode)', 'command:content-mode', 'panel:Site settings › Project › Lock design (Content mode)'],
+    outcome: 'The Project menu and Site settings’ Project group say what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Content mode band offers Unlock design editing; a live-session guest never has the lock',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'locks the design from the Project menu, saying what that means, and shows it locked' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
+    ],
+    gaps: [{ missing: 'No e2e script locks and unlocks the design from the Project menu', owner: 'projects' }]
   },
   {
     id: 'projects.tasks',
@@ -2997,7 +3016,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Open the website’s own settings in a workspace of their own, and be taken to the field anything names',
     start: 'Business site, a section of Home selected',
     routes: ['tab:site', 'command:settings:site', 'command:details:*', 'panel:Site settings › groups'],
-    outcome: 'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; a copy editor and Content mode never have it',
+    outcome: 'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; its Project group (the brief, handover note and design lock) is this computer’s alone; a copy editor never has it, and Content mode keeps only the Project group',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/site-settings-workspace.test.ts', kind: 'unit' },
