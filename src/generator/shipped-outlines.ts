@@ -25,10 +25,13 @@ const chosenHeading = (b: TreeBuilder, id: string, text: Binding) => b.text(id, 
 /** The eyebrow, heading and lead most sections open with. */
 const intro = (b: TreeBuilder) => [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), b.text('lead', 'p', prop('lead'))];
 
-/** A section's primary and secondary buttons, each shown while it has words (`{#if has(primaryLabel)}`). */
-const buttons = (b: TreeBuilder, primary: ButtonAppearance = 'primary', secondary: ButtonAppearance = 'secondary') => [
-  b.link('md-primary', prop('primaryLink'), prop('primaryLabel'), primary, { when: prop('primaryLabel') }),
-  b.link('md-secondary', prop('secondaryLink'), prop('secondaryLabel'), secondary, { when: prop('secondaryLabel') })
+/**
+ * A section's primary and secondary buttons, each shown while it has words (`{#if has(primaryLabel)}`), under the
+ * IDs of the parts the markup gives them.
+ */
+const buttons = (b: TreeBuilder, primary: ButtonAppearance = 'primary', secondary: ButtonAppearance = 'secondary', ids: readonly [string, string] = ['primary', 'secondary']) => [
+  b.link(ids[0], prop('primaryLink'), prop('primaryLabel'), primary, { when: prop('primaryLabel') }),
+  b.link(ids[1], prop('secondaryLink'), prop('secondaryLabel'), secondary, { when: prop('secondaryLabel') })
 ];
 
 /** A plain link (`appearance="plain"` or `"link"`): without a destination the website shows its words on their own. */
@@ -211,7 +214,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
     ]),
   'media.carousel': (b) =>
     b.el('root', 'section', {}, [...intro(b), b.el('md-track', 'ul', {}, [b.repeat('md-slides', 'slides', [b.el('md-item', 'li', {}, [b.el('slide', 'div', { link: item('link') }, [b.text('caption', 'figcaption', item('caption'))])])])])]),
-  'cta.banner': (b) => b.el('root', 'section', {}, [b.el('panel', 'div', {}, [...intro(b), ...buttons(b, 'light', 'text')])]),
+  'cta.banner': (b) => b.el('root', 'section', {}, [b.el('panel', 'div', {}, [...intro(b), ...buttons(b, 'light', 'text', ['action', 'link'])])]),
   'contact.details': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),

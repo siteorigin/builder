@@ -34,6 +34,7 @@ const COMPONENTS = [
   'contact.details',
   'hero.centered',
   'hero.split',
+  'hero.screenshot',
   'intro.page',
   'content.media',
   'cta.banner',
@@ -1550,5 +1551,38 @@ describe('styles of one repeated item (#81)', () => {
     });
     const title = `${c[0]} puts the item class on that item’s ${c[1]} only, wherever it is in the list`;
     it(title, () => putsItemClass(c));
+  }
+});
+
+describe('the buttons of a Call to action and the Heroes are parts (#2892)', () => {
+  /** The opening tag of each link in the markup. */
+  const links = (out: string) => [...out.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
+  const cases = [
+    ['cta.banner', 'action', 'link'],
+    ['hero.centered', 'primary', 'secondary'],
+    ['hero.split', 'primary', 'secondary'],
+    ['hero.screenshot', 'primary', 'secondary']
+  ] as const;
+  for (const [componentId, primary, secondary] of cases) {
+    it(`${componentId} puts the ${primary} and ${secondary} parts’ classes on the buttons themselves`, () => {
+      const out = html(componentId, {
+        primaryLabel: 'Book a visit',
+        primaryLink: { href: '/book/' },
+        secondaryLabel: 'See our work',
+        secondaryLink: { href: '/work/' },
+        so_o: { [primary]: 'so-o-test-first', [secondary]: 'so-o-test-second' }
+      });
+      const first = links(out).filter((t) => classed('so-o-test-first').test(t));
+      const second = links(out).filter((t) => classed('so-o-test-second').test(t));
+      expect(first).toHaveLength(1);
+      expect(first[0]).toContain('href="/book/"');
+      expect(first[0]).toMatch(classed('so-btn'));
+      expect(second).toHaveLength(1);
+      expect(second[0]).toContain('href="/work/"');
+      // Without a placement's classes, neither button carries one.
+      expect(html(componentId, { primaryLink: { href: '/book/' }, secondaryLink: { href: '/work/' } })).not.toMatch(/so-o-test/);
+      expect(bundle.defs[componentId].parts[primary]).toMatchObject({ nodeId: primary });
+      expect(bundle.defs[componentId].parts[secondary]).toMatchObject({ nodeId: secondary });
+    });
   }
 });

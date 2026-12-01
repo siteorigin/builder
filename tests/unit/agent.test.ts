@@ -6299,7 +6299,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
     // The style tool offers the parts inside the container, and the model is told it may style them.
     const tool = env.adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
     expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['container', 'media']));
-    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (actions, eyebrow, heading, lead, media)');
+    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (actions, eyebrow, heading, lead, media, primary, secondary)');
   });
 
   it('refuses text outside the selected part, telling the model why and the author in plain words', async () => {

@@ -517,7 +517,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect((await codePartTexts(keyed))?.container?.parts).toEqual(['media']);
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
-    expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media']);
+    expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media', 'primary', 'secondary']);
   });
 
   it('leaves out a part any of whose hooks may land outside, and every part when the hooks are read as a whole', async () => {
