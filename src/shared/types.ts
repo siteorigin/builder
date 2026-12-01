@@ -1926,10 +1926,24 @@ export interface SourceMapping {
   description?: string;
   canonical?: string;
   noindex?: string;
-  /** Custom fields, by field name. */
-  values?: Record<string, string>;
+  /** Custom fields, by field name: a path, or for a list field where its rows are read (SourceListMapping). */
+  values?: Record<string, string | SourceListMapping>;
   /** The terms an entry is filed under, by grouping ID: the terms' IDs or names, as a list or one alone. */
   terms?: Record<string, string>;
+}
+
+/**
+ * Where a list field's rows are read in a record (#2942): the list at `path` (a REST array, WordPress's
+ * `acf.<repeater>`), one row for each of its items, each cell read at its own path in the item. A row's ID is made from
+ * the item's own key at `rowId` when there is one, so a row keeps its ID through edits and moves in the source; without
+ * one, from what the row holds. A list read this way is the source's: every sync writes its rows whole.
+ */
+export interface SourceListMapping {
+  path: string;
+  /** Where in each item its own key is (`id`, `uuid`): absent, a row is known by what it holds. */
+  rowId?: string;
+  /** Paths within each item, by the list field's cell name. */
+  fields: Record<string, string>;
 }
 
 /**

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { imageKey, isImageRef, type NormalizedRecord } from './protocol';
 
 /** `v` as JSON with every object's keys sorted, and each picture as its identity. */
-function canonical(v: unknown): string {
+export function canonical(v: unknown): string {
   if (isImageRef(v)) return JSON.stringify({ $image: imageKey(v.$image), alt: v.$image.alt ?? '' });
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') {

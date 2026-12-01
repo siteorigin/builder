@@ -318,7 +318,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   if (records.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
   const ids = new Set<string>();
   for (const [i, r] of records.entries()) {
-    const problem = recordProblem(r);
+    const problem = recordProblem(r, fields);
     if (problem) return failed('invalid', records.length > 1 ? `${problem} (record ${i + 1})` : problem);
     if (ids.has(r.externalId)) return failed('invalid', 'two records have the same ID');
     ids.add(r.externalId);
@@ -338,7 +338,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   if (req.mode === 'sample') {
     const seen = new Set<string>();
     for (const r of records)
-      for (const img of recordImages(r)) {
+      for (const img of recordImages(r, fields)) {
         if (seen.has(img.url)) continue;
         seen.add(img.url);
         const refused = checkAddress(img.url) ?? (deps.checkHost && !req.offline ? await deps.checkHost(img.url) : null);
@@ -354,7 +354,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   const wanted = new Map<string, SourceImage>();
   for (const r of records) {
     if (Object.hasOwn(req.known ?? {}, r.externalId) && req.known[r.externalId] === recordHash(r)) continue;
-    for (const img of recordImages(r)) if (!wanted.has(imageKey(img))) wanted.set(imageKey(img), img);
+    for (const img of recordImages(r, fields)) if (!wanted.has(imageKey(img))) wanted.set(imageKey(img), img);
   }
   // With a spool, each picture is written to its file as it arrives and is never held: only its size is sent.
   const spool = req.spool;

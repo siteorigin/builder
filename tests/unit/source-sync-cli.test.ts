@@ -167,6 +167,51 @@ describe('syncing a project without the app', () => {
     ]);
   });
 
+  it('reads a list field’s rows by its mapping, their pictures into the library, then nothing more while unchanged (#2942)', async () => {
+    const people = [{ id: '1', name: 'Ana Ruiz', joined: '2026-03-04', skills: [{ key: 's1', label: 'Drawing', icon: { url: 'https://cdn.example.test/pen.png' } }, { key: 's2', label: 'Models' }] }];
+    const server = await api(() => people);
+    const dir = temp('so-sync-cli-list-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Crew', false));
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, route: '/team/', fields: { skills: { type: 'list', label: 'Skills', itemLabel: 'Skill', fields: { label: { type: 'string', label: 'Label', default: '' }, icon: { type: 'image', label: 'Icon', default: { assetId: null, alt: '' } } } } } },
+          {
+            type: 'source.upsert',
+            sourceId: 'crew',
+            name: 'Crew API',
+            adapter: 'rest',
+            collectionId: 'team',
+            config: { url: `${server.origin}/v1/people`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
+            mapping: { externalId: 'id', title: 'name', publishedAt: 'joined', values: { skills: { path: 'skills', rowId: 'key', fields: { label: 'label', icon: 'icon' } } } }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Connect' }
+    );
+    expect(r.error?.message).toBeUndefined();
+    await s.close();
+    const { runner, fetched } = await inline();
+    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 1, updated: 0, removed: 0, unpublished: 0, images: 1 }]);
+    expect(fetched).toEqual(['https://cdn.example.test/pen.png']);
+    const state = await readState(dir);
+    const ana = Object.values(state.collections.team.entries)[0];
+    const skills = ana.values.skills as Array<{ id: string; label: string; icon: { assetId: string | null } }>;
+    expect(skills.map((k) => k.label)).toEqual(['Drawing', 'Models']);
+    expect(skills[0].icon.assetId && state.assets.assets[skills[0].icon.assetId].file).toMatch(/^static\/assets\/pen-[0-9a-f]{8}\.png$/);
+    expect(skills[1].icon.assetId).toBeNull();
+    expect(existsSync(join(dir, state.assets.assets[skills[0].icon.assetId!].file))).toBe(true);
+    const synced = fileTimes(dir);
+    expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }]);
+    expect(fileTimes(dir)).toEqual(synced);
+    expect(fetched).toEqual(['https://cdn.example.test/pen.png']);
+    // The rows moved in the source: the same rows, by their keys, in the new order.
+    people[0].skills.reverse();
+    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }]);
+    const moved = Object.values((await readState(dir)).collections.team.entries)[0].values.skills as Array<{ id: string }>;
+    expect(moved.map((k) => k.id)).toEqual([skills[1].id, skills[0].id]);
+  });
+
   it('says which records have links that kept only their words, on every sync until the source puts them right (#1426)', async () => {
     let href = '/work/';
     const server = await api(() => [{ ...person('1', 'Ana Ruiz', 'Architect'), bio: `<p>See <a href="${href}">her work</a>.</p>` }, person('2', 'Ben Okafor', 'Engineer')]);

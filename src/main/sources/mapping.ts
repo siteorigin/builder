@@ -4,8 +4,10 @@
  * collection's field holds for a custom field. What a record does not have is left out; what cannot be read as its
  * detail is said, by record and detail, never by what it holds.
  */
-import type { LinkValue, RichText, SourceMapping } from '@shared/types';
+import { createHash } from 'node:crypto';
+import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@shared/types';
 import { readPath } from '@shared/source-paths';
+import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isArticleDate } from '@shared/articles';
 import { contentfulRichText, htmlRichText, isPortableText, isStrapiBlocks, markdownRichText, plainRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
@@ -13,7 +15,8 @@ import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import type { FieldKinds, NormalizedRecord, RecordSeo, SourceImageRef, TermNames } from './protocol';
+import { isImageRef, kindOf, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
+import { canonical } from './hash';
 
 /** The most terms of one grouping an entry is filed under. */
 const MAX_ENTRY_TERMS = 50;
@@ -209,22 +212,95 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
   }
 }
 
+/** Why a mapping's reading of `field` cannot be read into it, or null: a field the collection lacks, or one a sync does not fill in that way. */
+function fieldMappingProblem(field: string, m: string | SourceListMapping, fields: FieldKinds): string | null {
+  const name = field.slice(0, 60);
+  if (!Object.hasOwn(fields, field)) return `the collection has no field “${name}”, which its mapping reads`;
+  const kind = fields[field];
+  // Which entries a record names is not synced (records are matched to entries by their own IDs).
+  if (kind === 'reference') return `the ${name} field names other entries, which a sync does not fill in`;
+  // A gallery's photos are library pictures chosen in the editor; a sync brings none in yet.
+  if (kind === 'gallery') return `the ${name} field is a gallery of library photos, which a sync does not fill in`;
+  if (!isListMapping(m)) return kindOf(kind) === 'list' ? `the ${name} field is a list of rows: its mapping says where the rows are and where each cell is read in a row` : null;
+  if (typeof kind === 'string') return `the ${name} field is not a list, so a mapping reads no rows into it`;
+  for (const cell of Object.keys(m.fields ?? {})) if (!Object.hasOwn(kind.cells, cell)) return `the ${name} field’s rows have no cell “${cell.slice(0, 60)}”, which its mapping reads`;
+  return null;
+}
+
 /**
- * Why a mapping cannot be read into the collection's fields and groupings, or null: a field or grouping it lacks, or a
- * field that names other entries.
+ * Why a mapping cannot be read into the collection's fields and groupings, or null: a field or grouping it lacks, a
+ * field that names other entries, or a list's rows read into what is no list or a cell it lacks.
  */
 export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds, taxonomies: TermNames = {}): string | null {
   for (const tax of Object.keys(mapping.terms ?? {})) if (!Object.hasOwn(taxonomies, tax)) return `the collection has no grouping “${tax.slice(0, 60)}”, which its mapping reads`;
-  for (const field of Object.keys(mapping.values ?? {})) {
-    if (!Object.hasOwn(fields, field)) return `the collection has no field “${field.slice(0, 60)}”, which its mapping reads`;
-    // Which entries a record names is not synced (records are matched to entries by their own IDs).
-    if (fields[field] === 'reference') return `the ${field.slice(0, 60)} field names other entries, which a sync does not fill in`;
-    // A gallery's photos are library pictures chosen in the editor; a sync brings none in yet.
-    if (fields[field] === 'gallery') return `the ${field.slice(0, 60)} field is a gallery of library photos, which a sync does not fill in`;
-    // A list's rows are written in the editor; a sync brings none in yet (#2942).
-    if (fields[field] === 'list') return `the ${field.slice(0, 60)} field is a list of rows, which a sync does not fill in`;
+  for (const [field, m] of Object.entries(mapping.values ?? {})) {
+    const problem = fieldMappingProblem(field, m, fields);
+    if (problem) return problem;
   }
   return null;
+}
+
+/** A list row's ID from what names it: the same every time for the same list and name, of the alphabet row IDs are. */
+const rowIdOf = (field: string, name: unknown): string => `i_${createHash('sha256').update(JSON.stringify([field, name])).digest('hex').slice(0, 16)}`;
+
+/**
+ * List field `field`'s rows, each given an ID where it has none: by what it holds, so the same rows have the same IDs
+ * on every sync, and a row that holds what an earlier one does is numbered after it. What is no row is left as it is,
+ * for the engine to refuse.
+ */
+export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
+  const held = new Map<string, number>();
+  // The IDs rows were given, which no row given one here may take.
+  const given = new Set(rows.flatMap((r) => (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' ? [(r as { id: string }).id] : [])));
+  return rows.map((r) => {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || (r as { id?: unknown }).id !== undefined) return r;
+    const what = canonical(r);
+    let n = held.get(what) ?? 0;
+    let id = rowIdOf(field, ['held', what, n]);
+    while (given.has(id)) id = rowIdOf(field, ['held', what, ++n]);
+    held.set(what, n + 1);
+    return { id, ...r };
+  });
+}
+
+/**
+ * A record's rows for list field `field`, read as `m` says: one for each item of the list at its path, each cell read
+ * at its path in the item as a value of the cell's kind. A row's ID is made from the item's own key (`m.rowId`), else
+ * from what it holds. No list there (nothing, or the `false` WordPress gives a repeater with no rows) is no rows.
+ * Anything that cannot be read is said, by record, row and cell, never by what it holds.
+ */
+function listRows(item: unknown, field: string, m: SourceListMapping, kind: ListKind, where: string, read: LinkRead): unknown[] {
+  const at = `${where}’s ${field.slice(0, 60)}`;
+  const raw = readPath(item, m.path);
+  if (raw === undefined || raw === null || raw === false || raw === '') return [];
+  if (!Array.isArray(raw)) throw new MappingError(`${at} at ${m.path.slice(0, 60)} is not a list of rows`);
+  if (raw.length > kind.max) throw new MappingError(`${at} at ${m.path.slice(0, 60)} has more than ${kind.max} rows, the most the field holds`);
+  const keys = new Set<string>();
+  const rows = raw.map((x, i) => {
+    const rowAt = `${at} row ${i + 1}`;
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
+    const row: Record<string, unknown> = {};
+    if (m.rowId !== undefined) {
+      const key = text(readPath(x, m.rowId))?.trim();
+      if (!key) throw new MappingError(`${rowAt} has no key at ${m.rowId.slice(0, 60)}`);
+      if (keys.has(key)) throw new MappingError(`${at} has two rows with the same key at ${m.rowId.slice(0, 60)}`);
+      keys.add(key);
+      row.id = rowIdOf(field, ['key', key]);
+    }
+    for (const [cell, path] of Object.entries(m.fields)) {
+      const cellKind = kind.cells[cell];
+      const v = readPath(x, path);
+      const value = fieldValue(v, cellKind, read);
+      // A picture's address too long to be one is said here, never left for the engine to refuse unnamed.
+      if (value !== undefined && (cellKind !== 'image' || isImageRef(value))) row[cell] = value;
+      // Nothing there is the cell's default, and so, for a picture or a link, is the blank or `false` WordPress gives
+      // one left empty. Anything else that is no value of its kind (a number left blank among them) is said.
+      else if (v !== undefined && v !== null && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
+        throw new MappingError(`${rowAt}’s ${cell.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[cellKind] ?? 'text'}`);
+    }
+    return row;
+  });
+  return withRowIds(field, rows);
 }
 
 /**
@@ -302,17 +378,21 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
   }
   if (Object.keys(terms).length) r.terms = terms;
   const values: Record<string, unknown> = {};
-  for (const [field, path] of Object.entries(mapping.values ?? {})) {
-    if (!Object.hasOwn(fields, field)) throw new MappingError(`the collection has no field “${field.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
-    // Which entries a record names is not synced (records are matched to entries by their own IDs), so a mapping to it
-    // is said rather than left empty.
-    if (fields[field] === 'reference') throw new MappingError(`the ${field.slice(0, 60)} field names other entries, which a sync does not fill in`);
-    if (fields[field] === 'gallery') throw new MappingError(`the ${field.slice(0, 60)} field is a gallery of library photos, which a sync does not fill in`);
-    if (fields[field] === 'list') throw new MappingError(`the ${field.slice(0, 60)} field is a list of rows, which a sync does not fill in`);
-    const raw = readPath(item, path);
-    const v = fieldValue(raw, fields[field], read);
+  for (const [field, m] of Object.entries(mapping.values ?? {})) {
+    // A field the collection lacks, one that names other entries or holds library photos, or a list read as one value
+    // (or one value read as a list), is said rather than left empty.
+    const problem = fieldMappingProblem(field, m, fields);
+    if (problem) throw new MappingError(Object.hasOwn(fields, field) || isListMapping(m) ? problem : `the collection has no field “${field.slice(0, 60)}” for ${where}’s ${m.slice(0, 60)}`);
+    // A list's rows are the source's: every one the record has, and none when it has none.
+    if (isListMapping(m)) {
+      values[field] = listRows(item, field, m, fields[field] as ListKind, where, read);
+      continue;
+    }
+    const kind = kindOf(fields[field]);
+    const raw = readPath(item, m);
+    const v = fieldValue(raw, kind, read);
     // A value there that is not one its field holds is said, never cleared from the entry.
-    if (v === undefined && raw !== undefined && raw !== null) throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[fields[field]] ?? 'text'}`);
+    if (v === undefined && raw !== undefined && raw !== null) throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
     if (v !== undefined) values[field] = v;
   }
   if (Object.keys(values).length) r.values = values;
@@ -320,8 +400,9 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
 }
 
 /**
- * What a converter gave, put right where it plainly means a picture: an address given for the featured image or an
- * image field becomes a picture reference. Anything else is checked as it is.
+ * What a converter gave, put right where it plainly means a picture: an address given for the featured image, an image
+ * field or a picture cell of a list field's row becomes a picture reference. A list's row given no ID is given one by
+ * what it holds (withRowIds). Anything else is checked as it is.
  */
 export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
@@ -330,7 +411,21 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (typeof o.featuredImage === 'string') o.featuredImage = imageRef(o.featuredImage);
   if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) {
     const values = { ...(o.values as Record<string, unknown>) };
-    for (const [k, v] of Object.entries(values)) if (Object.hasOwn(fields, k) && fields[k] === 'image' && typeof v === 'string') values[k] = imageRef(v);
+    for (const [k, v] of Object.entries(values)) {
+      if (!Object.hasOwn(fields, k)) continue;
+      const kind = fields[k];
+      if (kind === 'image' && typeof v === 'string') values[k] = imageRef(v);
+      else if (typeof kind === 'object' && kind.type === 'list' && Array.isArray(v))
+        values[k] = withRowIds(
+          k,
+          v.map((row) => {
+            if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+            const r = { ...(row as Record<string, unknown>) };
+            for (const [cell, cv] of Object.entries(r)) if (Object.hasOwn(kind.cells, cell) && kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+            return r;
+          })
+        );
+    }
     o.values = values;
   }
   // Search settings as a mapping gives them: what says nothing (blank, or noindex false) is left out, as the entry's

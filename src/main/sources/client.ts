@@ -154,7 +154,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
             const inspected = request.mode === 'inspect';
             if (
               m.records.length > MAX_RECORDS ||
-              !m.records.every((r) => recordProblem(r) === null) ||
+              !m.records.every((r) => recordProblem(r, request.fields ?? {}) === null) ||
               !areSyncImages(m.images, request.spool !== undefined) ||
               (m.raw !== undefined && (!Array.isArray(m.raw) || m.raw.length > SAMPLE_SIZE)) ||
               // An inspection is only ever the records as sent and how many there are: never one that reads as a sync of none.

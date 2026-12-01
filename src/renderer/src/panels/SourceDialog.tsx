@@ -20,7 +20,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
-import type { SourceDoc } from '@shared/types';
+import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
@@ -312,11 +312,14 @@ function richWords(v: unknown[]): string {
     Array.isArray(x) ? x.map(words).join('') : x && typeof x === 'object' ? (typeof (x as { text?: unknown }).text === 'string' ? (x as { text: string }).text : words((x as { spans?: unknown }).spans ?? (x as { items?: unknown }).items ?? '')) : '';
   return v.map(words).filter(Boolean).join(' ¶ ');
 }
-/** A value in an entry as text: a picture by its address, formatted text by its words and size, anything else as written. */
-function shown(v: unknown): string {
+/** A value in an entry as text: a picture by its address, formatted text by its words and size, a list's rows (`rows`) by their cells, anything else as written. */
+function shown(v: unknown, rows = false): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
+  // A list field's rows: each by its cells' words and pictures.
+  if (rows && Array.isArray(v) && v.length)
+    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
@@ -392,7 +395,7 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
   const rows = [
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
     ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
-    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f) })),
+    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f), rows: f.type === 'list' })),
     // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
       .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
@@ -410,7 +413,7 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
       </thead>
       <tbody>
         {rows.map((r) => {
-          const text = isEmpty(r.value) ? '' : shown(r.value);
+          const text = isEmpty(r.value) ? '' : shown(r.value, 'rows' in r && r.rows === true);
           return (
             <tr key={r.key}>
               <th scope="row">{r.label}</th>
@@ -435,6 +438,45 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
         })}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * What a saved list's row key (`rowId.<field>`) or cell (`cells.<field>.<cell>`) is called when its list no longer
+ * reads it (the field is gone or no list, or the list has no such cell), or undefined while it does.
+ */
+function staleListKey(k: string, fields: Record<string, CollectionFieldSchema>): string | undefined {
+  const [kind, rest] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)];
+  const field = kind === 'cells' ? rest.slice(0, rest.indexOf('.')) : rest;
+  const f = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  if (kind === 'rowId') return f?.type === 'list' ? undefined : `${field}’s row key (a list the collection no longer has)`;
+  const cell = rest.slice(rest.indexOf('.') + 1);
+  if (f?.type === 'list' && Object.hasOwn(f.fields ?? {}, cell)) return undefined;
+  return f?.type === 'list' ? `${f.label} › ${cell} (a cell the list no longer has)` : `${field} › ${cell} (a list the collection no longer has)`;
+}
+
+/**
+ * Where a list field's rows are read (#2942): the list in each record its rows are made from, the key each item is
+ * known by, and where each cell is read within an item. Typed by key into the form's flat paths (SourceForm.mapping).
+ */
+function ListMapping({ uid, name, field, mapping, onChange }: { uid: string; name: string; field: ListFieldSchema; mapping: Record<string, string>; onChange: (m: Record<string, string>) => void }) {
+  const path = mapping[`values.${name}`] ?? '';
+  const cells = Object.entries(field.fields && typeof field.fields === 'object' ? field.fields : {});
+  const read = cells.some(([cell]) => mapping[`cells.${name}.${cell}`]?.trim());
+  const error = path.trim() && !read ? 'Say where at least one cell is read in a row.' : !path.trim() && read ? 'Say where the list of rows is.' : undefined;
+  const input = (key: string, label: string, placeholder: string, hint?: string) => (
+    <Field key={key} label={label} controlId={`${uid}-map-${key}`} {...(hint ? { hint } : {})}>
+      <input id={`${uid}-map-${key}`} className="input" placeholder={placeholder} value={mapping[key] ?? ''} onChange={(e) => onChange({ ...mapping, [key]: e.target.value })} />
+    </Field>
+  );
+  return (
+    <div className="sd-map-list" role="group" aria-label={`Where ${field.label}’s rows are read from`}>
+      <Field label={field.label} controlId={`${uid}-map-values-${name}`} {...(error ? { error } : { hint: 'The list in each record its rows are made from, such as acf.team_members. The source writes every row.' })}>
+        <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={path} onChange={(e) => onChange({ ...mapping, [`values.${name}`]: e.target.value })} />
+      </Field>
+      {input(`rowId.${name}`, `Each ${field.itemLabel || 'row'}’s key`, 'Not read', 'Keeps a row’s ID when the source edits or moves it.')}
+      {cells.map(([cell, c]) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read'))}
+    </div>
   );
 }
 
@@ -593,7 +635,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       if (typeof p === 'string' && p) out[d.key] = p;
     }
     for (const [name] of fields) {
-      const p = (form.mapping[`values.${name}`] ?? '').trim() || defaults.values?.[name];
+      const given = defaults.values?.[name];
+      const p = (form.mapping[`values.${name}`] ?? '').trim() || (typeof given === 'string' ? given : '');
       if (p) out[`values.${name}`] = p;
     }
     for (const [tax] of groupings) {
@@ -987,6 +1030,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                     {fields.map(([name, f]) => {
                       const path = form.mapping[`values.${name}`] ?? '';
                       const why = Object.hasOwn(UNSYNCED_FIELDS, f.type) ? UNSYNCED_FIELDS[f.type] : undefined;
+                      if (f.type === 'list') return <ListMapping key={name} uid={uid} name={name} field={f} mapping={form.mapping} onChange={(mapping) => set({ mapping })} />;
                       // A kind a sync never fills is said before anything is typed; a path saved for it (the field's kind
                       // changed since) stays editable, so it can be cleared.
                       return (
@@ -1008,6 +1052,15 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                       .filter((k) => k.startsWith('values.') && form.mapping[k].trim() && !Object.hasOwn(collection.settings.fields ?? {}, k.slice(7)))
                       .map((k) => (
                         <Field key={k} label={`${k.slice(7)} (a field the collection no longer has)`} controlId={`${uid}-map-${k}`} error="Clear it, or add the field again.">
+                          <input id={`${uid}-map-${k}`} className="input" value={form.mapping[k]} onChange={(e) => set({ mapping: { ...form.mapping, [k]: e.target.value } })} />
+                        </Field>
+                      ))}
+                    {/* A row key or cell read for a list the collection no longer has, or a cell it no longer has, which
+                        its sync would refuse: shown so it can be cleared. */}
+                    {Object.keys(form.mapping)
+                      .filter((k) => (k.startsWith('rowId.') || k.startsWith('cells.')) && form.mapping[k].trim() && staleListKey(k, collection.settings.fields ?? {}))
+                      .map((k) => (
+                        <Field key={k} label={staleListKey(k, collection.settings.fields ?? {})} controlId={`${uid}-map-${k}`} error="Clear it, or add it to the list again.">
                           <input id={`${uid}-map-${k}`} className="input" value={form.mapping[k]} onChange={(e) => set({ mapping: { ...form.mapping, [k]: e.target.value } })} />
                         </Field>
                       ))}
