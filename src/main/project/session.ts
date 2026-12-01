@@ -3285,10 +3285,11 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
-   * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
+   * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own. `dir`:
+   * a copy of the project to look in instead (the one a publish builds).
    */
-  ownServerHook(): string | undefined {
-    return ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
+  ownServerHook(dir = this.dir): string | undefined {
+    return ownServerHook(dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
   }
 
   /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */

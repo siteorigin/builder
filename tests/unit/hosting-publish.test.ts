@@ -811,6 +811,20 @@ describe('publishing straight to a host', () => {
     await updateSettings({ developerMode: false });
   });
 
+  it('stops a static publish at the copy it builds from, for a server hook of the author’s own come since the request was checked (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    // The project as the request was checked: no hook yet. The copy built from has it.
+    const session = (c as unknown as { session: { ownServerHook(dir?: string): string | undefined } }).session;
+    const real = session.ownServerHook.bind(session);
+    let asked = 0;
+    session.ownServerHook = (at?: string) => (asked++ === 0 ? undefined : real(at));
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: false, message: expect.stringContaining('Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published.') });
+    expect(asked).toBe(2);
+    expect(env.builds).toBe(0);
+  });
+
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {
     const node = await bound({ node: true });
     expect(await publish(node.c, 'p', 'static')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('set to run as a server'), warnings: [] });

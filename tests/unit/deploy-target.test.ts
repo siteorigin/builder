@@ -36,6 +36,7 @@ describe('the way Publish to web publishes, picked from the site’s server code
     expect(pickedDeployTarget(none)).toBe('static');
     expect(pickedDeployTarget(hook)).toBe('node');
     expect(pickedDeployTarget(endpoint)).toBe('node');
+    expect(pickedDeployTarget({ ...endpoint, hook: 'src/hooks.server.ts' })).toBe('node');
   });
   it('follows the pick outside Developer mode, whatever Deployment says', () => {
     for (const deployTarget of [undefined, 'static', 'node'] as const) {

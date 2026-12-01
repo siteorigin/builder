@@ -11020,6 +11020,12 @@ export class Controller {
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
+    // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
+    // since the request was checked, stops it, as it would never run.
+    if (opts.deploy?.mode === 'static') {
+      const hook = s.ownServerHook(project);
+      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
+    }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
     if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).

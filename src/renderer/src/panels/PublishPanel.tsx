@@ -1257,7 +1257,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             <span className="publish-mode-reason" data-testid="publish-mode-pending">
               Its Deployment setting in Site settings still says {PUBLISH_MODE_LABELS[mode]}, so it isn’t published until that changes.{' '}
               {choice.onFollow && (
-                <button type="button" className="link-btn" disabled={choice.saving || locked} onClick={() => choice.onFollow?.()}>
+                <button type="button" className="link-btn" disabled={choice.saving || locked || working || hosting.held} onClick={() => choice.onFollow?.()}>
                   Set Deployment to {PUBLISH_MODE_LABELS[choice.pending]}
                 </button>
               )}

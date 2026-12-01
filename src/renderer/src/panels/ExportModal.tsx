@@ -1262,15 +1262,19 @@ export function ExportModal() {
   // each pick in an opening of the dialog, so an undo of it is not fought; while it can't be changed (Content mode, an
   // undo), Publish waits, saying why.
   const [flipped, setFlipped] = useState<{ opening: string; from: HostingPublishMode; to: HostingPublishMode } | null>(null);
-  const followed = useRef(new Set<string>());
+  // How many times each pick has been followed in this opening: twice at most, so a check that keeps failing (a scan
+  // the main process can't answer) is never asked again and again.
+  const followed = useRef(new Map<string, number>());
   const pickKey = wantedMode && serverCode ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}` : '';
   useEffect(() => {
     // Not while a host's controls are at work (a site being made and chosen for the way it goes out now).
-    if (tab !== 'publish' || !wantedMode || wantedMode === mode || locked || modeOff || modeSaving || hosting.held || followed.current.has(pickKey)) return;
+    const tries = followed.current.get(pickKey) ?? 0;
+    if (tab !== 'publish' || !wantedMode || wantedMode === mode || locked || modeOff || modeSaving || hosting.held || tries >= 2) return;
     const key = pickKey;
-    followed.current.add(key);
-    // Stopped before it was asked for (a later scan, the project moved on): followed again once the dialog settles.
-    void changeMode(wantedMode, true).then((asked) => void (asked || followed.current.delete(key)));
+    // Asked for: never again for this pick, so an undo of it is not fought. Stopped before it was (a later scan, the
+    // project moved on): followed once more when the dialog settles.
+    followed.current.set(key, tries + 1);
+    void changeMode(wantedMode, true).then((asked) => void (asked && followed.current.set(key, 2)));
   });
   const pickPending = !!wantedMode && wantedMode !== mode;
   // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
@@ -1995,7 +1999,7 @@ export function ExportModal() {
                     env={env}
                     envDisabled={readOnly || modeSaving}
                     domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain }}
-                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: developerMode, code: serverCode?.complete ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
+                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: developerMode, code: serverCode && wantedTarget ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
                     unavailable={websiteUnavailable || domainRemoving}
                     describedBy={websiteBlockedBy}
                     locked={locked}
