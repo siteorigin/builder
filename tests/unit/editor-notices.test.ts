@@ -282,6 +282,9 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.locator('#done').focus();
     await page.keyboard.press('Tab');
     expect(await focus()).toBe('First');
+    // Keyboard focus shows the dismiss button's tooltip, and Escape puts that away and does nothing else.
+    await page.keyboard.press('Escape');
+    expect(await page.getByRole('dialog').count()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     await wait(100);

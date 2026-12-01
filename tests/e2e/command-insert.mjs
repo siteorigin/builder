@@ -20,6 +20,17 @@ const apply = (operations, label) =>
   }, [operations, label]);
 const text = (s) => s.replace(/\s+/g, ' ').trim();
 const cmdk = win.locator('.cmdk');
+/** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away (the menu stays open). */
+const tipOver = async (target) => {
+  await win.mouse.move(2, 2);
+  await target.hover();
+  const tip = win.locator('.tip');
+  await tip.waitFor();
+  const text = await tip.innerText();
+  await win.keyboard.press('Escape');
+  await tip.waitFor({ state: 'detached' });
+  return text;
+};
 const input = cmdk.getByRole('combobox');
 const openCmdk = async (q) => {
   await win.keyboard.press(`${MOD}+K`);
@@ -92,12 +103,12 @@ const component = group('Insert').getByRole('option', { name: /^Insert Heading C
 const element = group('Insert').getByRole('option', { name: /^Insert Heading Element/ });
 await highlight(component);
 assert.equal(await footer.innerText(), 'Insert after Section', 'a component made from a whole section goes after the selected one');
-assert.equal(await footer.getAttribute('title'), 'Insert after Section', 'its whole place on hover');
+assert.equal(await tipOver(footer), 'Insert after Section', 'its whole place on hover');
 assert.equal(await component.getAttribute('aria-description'), 'Insert after Section', 'and said to assistive technology');
 assert.equal(await cmdk.locator('.cmdk-foot-enter kbd').innerText(), process.platform === 'darwin' ? '↵' : 'Enter', 'Enter written for this platform');
 await highlight(element);
 assert.equal(await footer.innerText(), 'Insert inside Section', 'the element goes inside the selected Section');
-assert.equal(await footer.getAttribute('title'), 'Insert inside Section');
+assert.equal(await tipOver(footer), 'Insert inside Section');
 assert.equal(await element.getAttribute('aria-description'), 'Insert inside Section');
 
 step('Enter inserts the highlighted one where it said');

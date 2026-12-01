@@ -8,6 +8,7 @@ import { api, confirmDialog, getState, withdrawConfirm } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
+import { Tooltip } from '../components/Tooltip';
 
 /** What the review section is doing: picturing pages, saving an edition as one file, or deleting one. */
 export type ReviewBusy = 'capture' | 'save' | 'delete';
@@ -446,9 +447,11 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                       <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} aria-label={`Save as one file: ${editionName(m)}`} onClick={(e) => void save(m.editionId, e.currentTarget)}>
                         Save as one file
                       </button>
-                      <button type="button" className="icon-btn sm" aria-disabled={anyBusy || readOnly || undefined} aria-label={`Delete: ${editionName(m)}`} title={readOnly ? 'This project is read-only' : 'Delete this edition'} onClick={() => void remove(m)}>
-                        <Trash2 aria-hidden />
-                      </button>
+                      <Tooltip label="Delete edition" state={readOnly ? 'This project is read-only.' : undefined}>
+                        <button type="button" className="icon-btn sm" aria-disabled={anyBusy || readOnly || undefined} aria-label={`Delete: ${editionName(m)}`} onClick={() => void remove(m)}>
+                          <Trash2 aria-hidden />
+                        </button>
+                      </Tooltip>
                     </li>
                   ))}
                 </ul>

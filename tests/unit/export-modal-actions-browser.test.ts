@@ -5528,6 +5528,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.getByRole('dialog', { name: 'Remove shared.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('shared.test-studio.org').getByTestId('publish-domain-remove').innerText()).toBe('Removing…');
       await page.evaluate("window.__setOpening('w2')");
+      // Another project starts the section again, folded unless a domain needs the author: open it to see the row.
+      await page.getByTestId('publish-domains').locator('summary').waitFor();
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
       await domain('shared.test-studio.org').waitFor();
       await page.evaluate('window.__releaseRemoves()');
       await page.evaluate('new Promise((r) => setTimeout(r, 80))');
@@ -5539,6 +5542,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.getByRole('dialog', { name: 'Remove shared.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('shared.test-studio.org').getByTestId('publish-domain-remove').innerText()).toBe('Removing…');
       await page.evaluate("window.__setOpening('w3')");
+      // Another project starts the section again, folded unless a domain needs the author: open it to see the row.
+      await page.getByTestId('publish-domains').locator('summary').waitFor();
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
       await domain('shared.test-studio.org').waitFor();
       await page.evaluate('window.__releaseRemoves()');
       await page.evaluate('new Promise((r) => setTimeout(r, 80))');

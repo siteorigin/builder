@@ -88,6 +88,10 @@ const ENTRY = [
   '      h("div", { id: "owner", onClick: () => window.clicks.push("owner"), style: { padding: "4px" } }, h(Tooltip, { label: "Inside a row" }, button("inrow", "Inside a row"))),',
   '      h(Tooltip, { label: "Drag", state: "Drag, or use the arrow keys" }, button("grip", "Drag", { onPointerDown: (e) => e.preventDefault() })),',
   '      h(Tooltip, { label: "Eye", state: "Hidden on tablet" }, button("eye", "Eye", { "aria-description": "Hidden on tablet. Show it." }))),',
+  // Beside the pane, out of the rows above.
+  '    h("div", { style: { position: "fixed", right: "10px", bottom: "10px", display: "flex", gap: "6px" } },',
+  // Nothing to say, and unavailable: it stays natively disabled, not kept focusable for a reason it has none of.
+  '      h(Tooltip, { label: undefined }, button("quietoff", "Quiet off", { disabled: true }))),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
   '    menu.node);',
@@ -210,6 +214,11 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       w.mount();
     });
     await rest();
+  });
+
+  it('leaves a nameless unavailable button natively disabled', async () => {
+    expect(await page.locator('#quietoff').getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator('#quietoff').isDisabled()).toBe(true);
   });
 
   it('waits a short hover delay, about 350–400 ms', async () => {

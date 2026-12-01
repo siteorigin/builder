@@ -9,7 +9,7 @@
  * in full ink) and carries the editor's reset dot.
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
-import { useEffect, useId, useMemo, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, type ReactElement, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
@@ -19,6 +19,7 @@ import { placementOption, studioContent, studioContentChoice, studioContentValue
 import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
+import { Tooltip } from '../components/Tooltip';
 
 export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();
@@ -76,34 +77,30 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
    * Reset leaves focus on the select or, when the reset took the select away (the last sample that differed), on the
    * next preview choice or Done editing.
    */
-  const control = (key: string, name: string, changed: string | null, reset: () => void, select: (id: string) => ReactNode, hint?: string) => {
+  const control = (key: string, name: string, changed: string | null, reset: () => void, select: (id: string) => ReactElement<{ disabled?: boolean }>, hint?: string) => {
     const id = `${uid}-${key}`;
     return (
-      <div key={key} className={`studio-control${changed ? ' changed' : ''}`} title={hint}>
+      <div key={key} className={`studio-control${changed ? ' changed' : ''}`}>
         <label htmlFor={id} data-label={name}>
           {name}
         </label>
-        {select(id)}
-        {hint && (
-          <span id={`${id}-hint`} className="sr-only">
-            {hint}
-          </span>
-        )}
+        <Tooltip state={hint}>{select(id)}</Tooltip>
         <span className="studio-reset-slot">
           {changed && (
-            <button
-              type="button"
-              className="reset-dot"
-              title={changed}
-              aria-label={changed}
-              onClick={(e) => {
-                const band = e.currentTarget.closest('.mode-band');
-                reset();
-                requestAnimationFrame(() => (document.getElementById(id) ?? band?.querySelector<HTMLElement>('.studio-controls select') ?? band?.querySelector<HTMLElement>('.mode-band-done'))?.focus());
-              }}
-            >
-              <RotateCcw aria-hidden="true" />
-            </button>
+            <Tooltip label="Reset" state={changed}>
+              <button
+                type="button"
+                className="reset-dot"
+                aria-label={changed}
+                onClick={(e) => {
+                  const band = e.currentTarget.closest('.mode-band');
+                  reset();
+                  requestAnimationFrame(() => (document.getElementById(id) ?? band?.querySelector<HTMLElement>('.studio-controls select') ?? band?.querySelector<HTMLElement>('.mode-band-done'))?.focus());
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
         </span>
       </div>
@@ -123,7 +120,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
             contentValue !== 'defaults' ? 'Show the starting content again' : null,
             () => setStudioView({ sample: 'defaults', placement: undefined }),
             (id) => (
-              <select id={id} className="select sm" data-studio-sample aria-describedby={sample?.hint ? `${id}-hint` : undefined} value={contentValue} onChange={(e) => chooseContent(e.target.value)}>
+              <select id={id} className="select sm" data-studio-sample value={contentValue} onChange={(e) => chooseContent(e.target.value)}>
                 {samples.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}

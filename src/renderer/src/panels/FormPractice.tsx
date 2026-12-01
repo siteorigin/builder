@@ -4,6 +4,7 @@ import { Disclosure, DisclosureMark, Segmented, Spinner } from '../components/ui
 import { publicUrl } from '@shared/public-url';
 import { formDestinationNote, formName, formSendNote, publishedDestination, shortDestination, testDestination, type FormSend, type PracticeResult, type PreviewForm, type SiteAddress } from '../lib/form-practice';
 import { useStore } from '../store';
+import { Tooltip } from '../components/Tooltip';
 
 /**
  * The last send at a glance, in the panel's two words: a practice send, or a real test. They never look alike: a
@@ -159,21 +160,22 @@ export function FormPractice({
             {outcome.short ?? outcome.lead}
           </span>
         )}
-        <button
-          ref={foldButton}
-          type="button"
-          className="icon-btn form-practice-fold"
-          aria-expanded={!folded}
-          aria-controls={bodyId}
-          aria-label={folded ? 'Show form practice' : 'Hide form practice'}
-          title={folded ? 'Show form practice' : 'Hide form practice'}
-          onClick={() => {
-            setConfirming(null);
-            onFold(!folded);
-          }}
-        >
-          <DisclosureMark />
-        </button>
+        <Tooltip label={folded ? 'Show form practice' : 'Hide form practice'}>
+          <button
+            ref={foldButton}
+            type="button"
+            className="icon-btn form-practice-fold"
+            aria-expanded={!folded}
+            aria-controls={bodyId}
+            aria-label={folded ? 'Show form practice' : 'Hide form practice'}
+            onClick={() => {
+              setConfirming(null);
+              onFold(!folded);
+            }}
+          >
+            <DisclosureMark />
+          </button>
+        </Tooltip>
       </div>
       {/* Stays mounted so sends are announced, folded or not. While a confirmation is open the last result steps out
           of view: it is not about the send being decided. */}

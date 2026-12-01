@@ -15,6 +15,7 @@ import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api } from '../store';
 import { Spinner } from './ui';
+import { Tooltip } from './Tooltip';
 
 const highlight = HighlightStyle.define([
   { tag: [t.tagName, t.angleBracket], color: 'var(--cm-tag)' },
@@ -554,22 +555,21 @@ export function CodeEditor({
           </span>
         ) : next && problemsShown ? (
           // The list below has every problem and its line; the strip keeps to the count, and still walks them.
-          <button type="button" className={`code-status-item code-status-problems ${severity}`} onClick={() => land(lint.items, nextAt)} title={`Go to the next problem, line ${next.line} (F8)`}>
-            <Severity aria-hidden="true" />
-            <span className="code-status-count">{summary}</span>
-          </button>
+          <Tooltip label="Next problem" state={`Line ${next.line}. F8 goes there too.`}>
+            <button type="button" className={`code-status-item code-status-problems ${severity}`} onClick={() => land(lint.items, nextAt)}>
+              <Severity aria-hidden="true" />
+              <span className="code-status-count">{summary}</span>
+            </button>
+          </Tooltip>
         ) : next ? (
-          <button
-            type="button"
-            className={`code-status-item code-status-problems ${severity}`}
-            onClick={() => land(lint.items, nextAt)}
-            title={lint.items.length > 1 ? `Go to the next problem, line ${next.line} (F8)` : `Go to line ${next.line} (F8)`}
-          >
-            <Severity aria-hidden="true" />
-            <span className="code-status-count">{summary}</span>
-            <span className="code-status-go">Line {next.line}</span>
-            <span className="code-status-message">{next.message}</span>
-          </button>
+          <Tooltip label={lint.items.length > 1 ? 'Next problem' : 'Go to problem'} state={`Line ${next.line}. F8 goes there too.`}>
+            <button type="button" className={`code-status-item code-status-problems ${severity}`} onClick={() => land(lint.items, nextAt)}>
+              <Severity aria-hidden="true" />
+              <span className="code-status-count">{summary}</span>
+              <span className="code-status-go">Line {next.line}</span>
+              <span className="code-status-message">{next.message}</span>
+            </button>
+          </Tooltip>
         ) : (
           <span className="code-status-item">
             <CircleCheck aria-hidden="true" /> No problems
@@ -617,9 +617,11 @@ export function CodeEditor({
             )}
           </span>
         )}
-        <button type="button" className="code-status-item code-status-toggle" aria-pressed={wrap} onClick={toggleWrap} title="Wrap long lines">
-          <WrapText aria-hidden="true" /> Wrap
-        </button>
+        <Tooltip state="Wrap long lines">
+          <button type="button" className="code-status-item code-status-toggle" aria-pressed={wrap} onClick={toggleWrap}>
+            <WrapText aria-hidden="true" /> Wrap
+          </button>
+        </Tooltip>
         <span className="code-status-pos">
           Ln {pos.line}, Col {pos.column}
         </span>

@@ -9,6 +9,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
+import { Tooltip } from '../components/Tooltip';
 
 /**
  * Get started (#951): a new Business site opens with a short list, under its pages, of what a first-time author does
@@ -180,9 +181,11 @@ export function FirstSteps() {
           </span>
         </button>
         {(!all || folded) && (
-          <button type="button" className="btn btn-ghost btn-sm get-started-hide" title={`Hide here and in new projects. To bring it back, open the command menu (${platformKeys('⌘K')}) and choose Show Get started.`} onClick={hide}>
-            Hide
-          </button>
+          <Tooltip state={`Hides it in new projects too. ${platformKeys('⌘K')} and Show Get started brings it back.`}>
+            <button type="button" className="btn btn-ghost btn-sm get-started-hide" onClick={hide}>
+              Hide
+            </button>
+          </Tooltip>
         )}
       </div>
       <div className="get-started-meter" aria-hidden="true">

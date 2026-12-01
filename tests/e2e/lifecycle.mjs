@@ -229,14 +229,14 @@ await win.waitForSelector('.welcome');
 const openRecent = (dir) =>
   eventually(async () => {
     const clicked = await win.evaluate((d) => {
-      const card = [...document.querySelectorAll('.recent-card')].find((b) => b.title.endsWith(`\n${d}`) && !b.disabled);
+      const card = [...document.querySelectorAll('.recent-card')].find((b) => b.querySelector('.where .sr-only')?.textContent === d && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
       card?.click();
       return !!card;
     }, realpathSync(dir));
     assert.equal(clicked, true, 'the recent project can be chosen');
   });
 // A listed project can be taken off the list from the dialog, which leaves its folder as it was.
-const listed = (dir) => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.title.endsWith(`\n${d}`)).length, realpathSync(dir));
+const listed = (dir) => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.querySelector('.where .sr-only')?.textContent === d).length, realpathSync(dir));
 writeFileSync(manifestB, goodManifest.slice(0, 40));
 await openRecent(dirB);
 await damaged.waitFor();

@@ -36,6 +36,7 @@ import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
+import { Tooltip } from '../components/Tooltip';
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
@@ -163,7 +164,8 @@ function toggleSidebar() {
 
 function TrailText({ trail, query, className }: { trail: Trail; query: string; className: string }) {
   return (
-    <span className={className} title={`${trail.head}${trail.address ? ` (${trail.address})` : ''}${trail.tail}`}>
+    <Tooltip label={`${trail.head}${trail.address ? ` (${trail.address})` : ''}${trail.tail}`} side="top">
+    <span className={className}>
       <span className="cmdk-trail-head"><Marked text={trail.head} query={query} /></span>
       {trail.address && (
         <span className="cmdk-trail-address" dir="rtl">
@@ -177,6 +179,7 @@ function TrailText({ trail, query, className }: { trail: Trail; query: string; c
       {trail.tail && <span className="cmdk-trail-sep" aria-hidden="true">{' › '}</span>}
       {trail.tail && <span className="cmdk-trail-tail" dir="rtl"><bdi><Marked text={trail.tail.replace(/^ › /, '')} query={query} /></bdi></span>}
     </span>
+    </Tooltip>
   );
 }
 
@@ -710,9 +713,11 @@ export function CommandMenu() {
           />
           {/* For the pointer, as in the Insert panel; the keyboard clears with ⌘A and Delete, since Esc closes the menu. */}
           {q && (
-            <button className="icon-btn sm cmdk-clear" tabIndex={-1} aria-label="Clear search" title="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => search('')}>
-              <X />
-            </button>
+            <Tooltip label="Clear search">
+              <button className="icon-btn sm cmdk-clear" tabIndex={-1} aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => search('')}>
+                <X />
+              </button>
+            </Tooltip>
           )}
         </div>
         {tooShort ? (
@@ -743,9 +748,11 @@ export function CommandMenu() {
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
                 const stacked = !c.place && !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
                 const address = !c.place && c.detail && (
-                  <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl" title={c.detail}>
-                    <bdi><Marked text={c.detail} query={q} /></bdi>
-                  </span>
+                  <Tooltip label={c.detail} side="top">
+                    <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl">
+                      <bdi><Marked text={c.detail} query={q} /></bdi>
+                    </span>
+                  </Tooltip>
                 );
                 // Rows that belong to the menu itself (Show more, the content search) have no matched words to show.
                 const label = (
@@ -818,7 +825,9 @@ export function CommandMenu() {
             <span className="cmdk-foot-enter">
               <kbd className="kbd">{platformKeys('↵')}</kbd>
               {/* A long place gives way before the keys beside it; the whole of it shows on hover. */}
-              <span className="cmdk-foot-action" title={actionOf(activeCmd)}>{actionOf(activeCmd)}</span>
+              <Tooltip label={actionOf(activeCmd)} side="top">
+                <span className="cmdk-foot-action">{actionOf(activeCmd)}</span>
+              </Tooltip>
             </span>
           )}
           <span className="cmdk-foot-keys">

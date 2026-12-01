@@ -19,10 +19,11 @@ import { api, confirmDialog, markDraft, setState, toast, useStore } from '../sto
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
-import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, saveTitle, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
+import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
 import { WorkspaceChecks } from './WorkspaceChecks';
 import { fitPanes, type SidePane } from '../lib/workspace-panes';
+import { Tooltip } from '../components/Tooltip';
 
 /** What the workspace has open: a code component, one of the project's own files, or nothing yet. */
 export type WorkspaceFile = { kind: 'component'; definitionId: string } | { kind: 'file'; path: string };
@@ -180,12 +181,16 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
       <PaneToggle on={panes.preview} onClick={() => toggle('preview')} label="Preview" icon={<PanelRight />} />
       <PaneToggle on={panes.checks} onClick={() => toggle('checks')} label="Checks" icon={<PanelBottom />} />
       <span className="cw-actions-sep" aria-hidden="true" />
-      <button type="button" className="btn btn-sm btn-ghost" disabled={!openTarget || !!projectReadOnly} onClick={() => openTarget && void hand(openTarget)} title={editorName ? `Open this file in ${editorName}` : 'Open this file in your code editor'}>
-        <ExternalLink aria-hidden="true" /> Open in editor
-      </button>
-      <button type="button" className="btn btn-sm btn-ghost" disabled={!!projectReadOnly} onClick={() => void hand({ kind: 'project' })} title={editorName ? `Open the project’s folder in ${editorName}` : 'Open the project’s folder'}>
-        <FolderOpen aria-hidden="true" /> {editorName ? 'Open project' : 'Open project folder'}
-      </button>
+      <Tooltip state={`Opens this file in ${editorName ?? 'your code editor'}`}>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!openTarget || !!projectReadOnly} onClick={() => openTarget && void hand(openTarget)}>
+          <ExternalLink aria-hidden="true" /> Open in editor
+        </button>
+      </Tooltip>
+      <Tooltip state={editorName ? `Opens the project’s folder in ${editorName}` : undefined}>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!!projectReadOnly} onClick={() => void hand({ kind: 'project' })}>
+          <FolderOpen aria-hidden="true" /> {editorName ? 'Open project' : 'Open project folder'}
+        </button>
+      </Tooltip>
     </div>
   );
 
@@ -291,9 +296,11 @@ function EditorChrome({ f, slots, onBusy, closing }: { f: EditorFrame; slots: Sl
 
 function PaneToggle({ on, onClick, label, icon }: { on: boolean; onClick: () => void; label: string; icon: ReactElement }) {
   return (
-    <button type="button" className="icon-btn cw-pane-toggle" aria-pressed={on} onClick={onClick} title={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} aria-label={label}>
-      {icon}
-    </button>
+    <Tooltip label={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
+      <button type="button" className="icon-btn cw-pane-toggle" aria-pressed={on} onClick={onClick} aria-label={label}>
+        {icon}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -340,13 +347,17 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
       <div className="cw-files-head">
         <span className="grow">Files</span>
         {onNew && (
-          <button type="button" className="icon-btn" onClick={onNew} aria-label="New file" title="New file">
-            <FilePlus aria-hidden="true" />
-          </button>
+          <Tooltip label="New file">
+            <button type="button" className="icon-btn" onClick={onNew} aria-label="New file">
+              <FilePlus aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
-        <button type="button" className="icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh the file list" title="Refresh the file list">
-          {loading ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
-        </button>
+        <Tooltip label="Refresh files">
+          <button type="button" className="icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh the file list">
+            {loading ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
+          </button>
+        </Tooltip>
       </div>
       {newForm}
       <div className="cw-files-list" ref={list} onKeyDown={move}>
@@ -384,10 +395,12 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
             <div key={folder} className="cw-group" role="group" aria-label={`src/${folder}`}>
               <div className="cw-group-head mono">src/{folder}</div>
               {entries.map((f) => (
-                <button key={f.path} type="button" className="cw-file" aria-current={isOpen({ kind: 'file', path: f.path }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'file', path: f.path })} title={f.path}>
-                  <span className={`cw-file-lang ${codeLanguage(f.path) ?? ''}`} aria-hidden="true" />
-                  <span className="cw-file-name">{nameOf(f.path)}</span>
-                </button>
+                <Tooltip key={f.path} label={f.path} side="right">
+                  <button type="button" className="cw-file" aria-current={isOpen({ kind: 'file', path: f.path }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'file', path: f.path })}>
+                    <span className={`cw-file-lang ${codeLanguage(f.path) ?? ''}`} aria-hidden="true" />
+                    <span className="cw-file-name">{nameOf(f.path)}</span>
+                  </button>
+                </Tooltip>
               ))}
             </div>
           ))
@@ -745,12 +758,16 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { 
       <>
         {file && !readOnly && (
           <>
-            <button className="btn btn-ghost" disabled={!canChange} onClick={() => setRenaming(true)} title={changeTitle('rename')}>
-              Rename
-            </button>
-            <button className="btn btn-ghost" disabled={!canChange} onClick={() => void remove()} title={changeTitle('delete')}>
-              Delete
-            </button>
+            <Tooltip state={changeTitle('rename')}>
+              <button className="btn btn-ghost" disabled={!canChange} onClick={() => setRenaming(true)}>
+                Rename
+              </button>
+            </Tooltip>
+            <Tooltip state={changeTitle('delete')}>
+              <button className="btn btn-ghost" disabled={!canChange} onClick={() => void remove()}>
+                Delete
+              </button>
+            </Tooltip>
           </>
         )}
         <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
@@ -766,9 +783,11 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { 
           Close
         </button>
         {!readOnly && (
-          <button className="btn btn-primary code-save" disabled={!dirty || !!newer || changing} aria-disabled={saving || undefined} onClick={() => void save()} title={saveTitle('Save')} aria-keyshortcuts={SAVE_KEYS}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
+          <Tooltip shortcut={dirty && !newer && !changing ? 'save' : undefined}>
+            <button className="btn btn-primary code-save" disabled={!dirty || !!newer || changing} aria-disabled={saving || undefined} onClick={() => void save()} aria-keyshortcuts={SAVE_KEYS}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </Tooltip>
         )}
       </>
     ),

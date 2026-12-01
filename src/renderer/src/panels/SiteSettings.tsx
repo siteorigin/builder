@@ -14,6 +14,7 @@ import { SiteDetailsFields } from './SiteDetails';
 import { ProjectSettingsFields } from './ProjectSettings';
 import { SiteSettingsSections } from './SiteSettingsSections';
 import { siteDetailsScope } from './site-details';
+import { Tooltip } from '../components/Tooltip';
 import './SiteSettings.css';
 
 /** What each group says about itself above its fields, in the workspace. */
@@ -113,19 +114,20 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
       <div className="ssv-bar">
         <Settings2 aria-hidden="true" />
         <h2 className="ssv-title">Site settings</h2>
-        <button
-          className="btn btn-sm ssv-leave"
-          title="Leave Site settings and return to the page (Esc)"
-          aria-keyshortcuts="Escape"
-          onClick={() => {
-            leaveSiteSettings();
-            // Focus lands on the rail's button, where the workspace opens from, not on the page.
-            requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="site"]')?.focus());
-          }}
-        >
-          <X aria-hidden="true" />
-          Close
-        </button>
+        <Tooltip state="Back to the page. Esc also closes it.">
+          <button
+            className="btn btn-sm ssv-leave"
+            aria-keyshortcuts="Escape"
+            onClick={() => {
+              leaveSiteSettings();
+              // Focus lands on the rail's button, where the workspace opens from, not on the page.
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="site"]')?.focus());
+            }}
+          >
+            <X aria-hidden="true" />
+            Close
+          </button>
+        </Tooltip>
       </div>
       <div className="ssv-scroll panel-body ss" ref={scroller}>
         <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">

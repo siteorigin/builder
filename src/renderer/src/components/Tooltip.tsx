@@ -303,8 +303,8 @@ function Shown({
   const vetoed = (el: HTMLElement | null) => empty || (!!el && !!skip?.(el));
 
   const own = children.props;
-  // Only a button is kept focusable when unavailable; any other control keeps its native `disabled`.
-  const disabled = !!own.disabled && children.type === 'button';
+  // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
+  const disabled = !!own.disabled && children.type === 'button' && !empty;
   const control = cloneElement(children, {
     ...(disabled && {
       disabled: undefined,
