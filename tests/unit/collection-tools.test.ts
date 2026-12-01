@@ -1001,7 +1001,7 @@ describe('posts in an AI turn', () => {
       expect(system, label).toMatch(/\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/);
       expect(system, label).toMatch(/Drafts are always left out/);
       expect(system, label).toMatch(/the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/);
-      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many, newest first/);
+      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many \(in the collection's order, or newest first\)/);
       expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
       await env.session.close();
     }

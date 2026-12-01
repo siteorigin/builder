@@ -17,7 +17,7 @@ import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, generateProject, publishedState } from '@generator/index';
-import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex } from '@generator/collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex, buildLayoutBrowseIndex, generateBrowseIndex } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
 import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
@@ -580,5 +580,37 @@ describe('a structured collection with a reference and facts on its cards (#2228
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('orders ready-made and custom archive browse indexes by entryOrder when set, and by date when unset (#2835)', () => {
+    const parseModule = (source: string) => JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string; loops?: unknown[] }>;
+    const chrono = ['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff'];
+    const base = homes(FULL);
+    // Without entryOrder: newest first by publishedAt.
+    expect(buildBrowseIndex(base, 'homes').map((r) => r.id)).toEqual(chrono);
+
+    const manual = ['en_cliff', 'en_dune', 'en_draft', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
+    const ordered = run(base, { type: 'entry.reorder', collectionId: 'homes', entryIds: manual } as EditOperation);
+    const expected = ['en_cliff', 'en_dune', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
+    expect(buildBrowseIndex(ordered, 'homes').map((r) => r.id)).toEqual(expected);
+
+    const readyRows = parseModule(generateBrowseIndex(ordered, 'homes'));
+    expect(readyRows.map((r) => r.id)).toEqual(expected);
+    expect(readyRows.every((r) => !('loops' in r))).toBe(true);
+
+    // Custom archive layout browse index follows the same entryOrder with $archive loop payloads and excludes drafts.
+    const designed = run(ordered, { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
+    expect(buildLayoutBrowseIndex(designed, 'homes').map((r) => r.id)).toEqual(expected);
+    const layoutRows = parseModule(generateBrowseIndex(designed, 'homes'));
+    expect(layoutRows.map((r) => r.id)).toEqual(expected);
+    expect(layoutRows.every((r) => Array.isArray(r.loops) && r.loops.length > 0)).toBe(true);
+
+    // Resetting entryOrder goes back to newest first in both ready-made and custom archive browse modules.
+    const reset = run(ordered, { type: 'entry.reorder', collectionId: 'homes', entryIds: null } as EditOperation);
+    expect(parseModule(generateBrowseIndex(reset, 'homes')).map((r) => r.id)).toEqual(chrono);
+    const resetDesigned = run(designed, { type: 'entry.reorder', collectionId: 'homes', entryIds: null } as EditOperation);
+    const resetLayoutRows = parseModule(generateBrowseIndex(resetDesigned, 'homes'));
+    expect(resetLayoutRows.map((r) => r.id)).toEqual(chrono);
+    expect(resetLayoutRows.every((r) => Array.isArray(r.loops) && r.loops.length > 0)).toBe(true);
   });
 });

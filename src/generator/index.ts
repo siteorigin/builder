@@ -6105,7 +6105,7 @@ export function publishedState(state: ProjectState): ProjectState {
         Object.entries(state.collections).map(([id, c]) => {
           const entries = Object.fromEntries(Object.entries(entriesOf(c)).filter(([, e]) => !unpublished(e)));
           const order = c?.settings?.entryOrder;
-          const settings = Array.isArray(order) ? { ...c.settings, entryOrder: order.filter((e) => Object.hasOwn(entries, e)) } : c?.settings;
+          const settings = Array.isArray(order) ? { ...c.settings, entryOrder: order.filter((e): e is string => typeof e === 'string' && Object.hasOwn(entries, e)) } : c?.settings;
           return [id, { ...c, settings, entries }];
         })
       );

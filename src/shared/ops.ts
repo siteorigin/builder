@@ -331,7 +331,7 @@ export const COLLECTION_CARD_FIELDS = z
 
 /** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
 export const ARCHIVE_PRESET_TEXT =
-  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
 
 /** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_ARCHIVE_PRESET = z
@@ -385,7 +385,7 @@ const COLLECTION_SETTINGS = {
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional()
     .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them), gallery (an ordered list of library photos, default []) or audio (an entry\'s recording, which the RSS feed carries as its enclosure; default { url: "" }). Replaces the whole set: a field left out is removed from every entry.'),
-  pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, newest first (later pages at page/2/, page/3/...). Default 10.'),
+  pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, in the collection\'s order (later pages at page/2/, page/3/...). Default 10.'),
   rss: z
     .boolean()
     .nullable()
