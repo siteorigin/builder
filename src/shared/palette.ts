@@ -89,17 +89,20 @@ const GREY = 0.02;
 
 /** Further apart than this, in degrees of OKLCH hue, two colours read as different hues. */
 const HUE_APART = 30;
+/** Below this chroma a colour is a plain grey, with no hue at all; from here to `GREY` it is faintly tinted. */
+const NO_TINT = 0.005;
 
 /**
  * Whether two colours are of visibly different hues, as a brand and a hover shade from another palette are; lightness
- * alone never counts. Two greys match; a grey and a colour differ when their chroma is at least `GREY` apart, so one
- * step across that line is not a change. A translucent colour's hue depends on what is under it: never said to differ.
+ * alone never counts. Two greyish colours match, and a plain grey differs from any colour. Faint tints still have a hue,
+ * so a very dark or muted shade is judged by it. A translucent colour's hue depends on what is under it: never differs.
  */
 export function huesDiffer(first: Rgba, second: Rgba): boolean {
   if (first.a < 1 || second.a < 1) return false;
   const x = lchOfRgb(first);
   const y = lchOfRgb(second);
-  if (x.C < GREY || y.C < GREY) return (x.C < GREY) !== (y.C < GREY) && Math.abs(x.C - y.C) >= GREY;
+  if (Math.max(x.C, y.C) < GREY) return false;
+  if (Math.min(x.C, y.C) < NO_TINT) return true;
   const turn = Math.abs(x.h - y.h);
   return Math.min(turn, 360 - turn) > HUE_APART;
 }

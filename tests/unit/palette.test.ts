@@ -401,9 +401,13 @@ describe('a hover colour left in another hue (#2753)', () => {
     ['a hue within the limit', oklchHex(0.5, 0.1, 100), oklchHex(0.4, 0.1, 126), false],
     ['hues either side of 0 degrees', oklchHex(0.5, 0.1, 350), oklchHex(0.4, 0.1, 10), false],
     ['two greys', '#777777', '#05080b', false],
+    ['a very dark shade of the same hue', '#2d5f59', '#020c0a', false],
+    ['muted colours of opposite hues', '#8b7c78', '#66868f', true],
+    ['40 degrees apart across 0', oklchHex(0.5, 0.1, 350), oklchHex(0.4, 0.1, 30), true],
     ['one step across the grey line', '#26232d', '#26232e', false],
     ['a translucent hover colour', '#164b46', '#0d223880', false],
-    ['a translucent brand', '#164b4680', '#0d2238', false]
+    ['a translucent brand', '#164b4680', '#0d2238', false],
+    ['a barely translucent hover colour', '#164b46', 'rgb(13 34 56 / 0.995)', false]
   ])('%s', (_, brand, strong, expected) => {
     expect(differ(brand, strong)).toBe(expected);
     expect(differ(strong, brand)).toBe(expected);

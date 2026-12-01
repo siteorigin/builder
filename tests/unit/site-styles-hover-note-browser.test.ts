@@ -28,6 +28,7 @@ const ENTRY = [
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let revision = 0;',
+  "window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));",
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
@@ -134,10 +135,25 @@ describe.skipIf(!browserInstalled)('Site styles’ hover-colour notice (#2753)',
   });
 
   it('reads a colour the browser has to work out, and leaves a followed Brand (strong) to what it follows', async () => {
-    await call('mount', colors({ ...NAVY, brand: 'color-mix(in srgb, #164b46 90%, #164b46)' }));
+    // Mostly teal, written after navy: neither literal alone gives the answer.
+    await call('mount', colors({ ...NAVY, brand: 'color-mix(in srgb, #16324f 5%, #164b46)' }));
+    await expect.poll(() => note().count()).toBe(1);
+    await call('show', colors(NAVY));
+    expect(await note().count()).toBe(0);
+    await call('show', colors({ ...NAVY, accent: TEAL, brand: 'color-mix(in srgb, var(--so-color-accent) 100%, #16324f)' }));
     await expect.poll(() => note().count()).toBe(1);
     await call('show', colors({ brand: TEAL, accent: NAVY.brand, 'brand-strong': { token: 'color.accent' } }));
     expect(await note().count()).toBe(0);
+  });
+
+  it('says nothing while Brand is the theme’s own, or while the dark colors are shown', async () => {
+    await call('mount', colors({ 'brand-strong': '#0d2238' }));
+    expect(await note().count()).toBe(0);
+    const dual = applyOperations(colors({ ...NAVY, brand: TEAL }), [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    await call('show', dual);
+    await expect.poll(() => note().count()).toBe(1);
+    await page.evaluate("window.palette('dark')");
+    await expect.poll(() => note().count()).toBe(0);
   });
 
   it('says nothing for a shade close to the theme’s own Brand (strong)', async () => {

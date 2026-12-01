@@ -1957,8 +1957,10 @@ export function SiteStyles() {
   const strong = byId('color.brand-strong');
   const strayHover = (() => {
     if (palette !== 'light' || brand?.id !== 'color.brand' || !changed(brand.id) || !strong || refOf(strong.value)) return false;
-    const rest = resolveCssColor(hex(brand.id));
-    const hover = resolveCssColor(hex(strong.id));
+    // Site variables inside a colour (a color-mix() of var(--so-color-accent)) are filled in before it is read.
+    const read = (id: string) => resolveCssColor(hex(id).replace(/var\((--so-[a-z0-9-]+)\)/gi, (m, n: string) => resolveColor(tokens, tokens.find((x) => tokenVar(x.id) === n)?.value) || m));
+    const rest = read(brand.id);
+    const hover = read(strong.id);
     return !!rest && !!hover && huesDiffer(rest, hover);
   })();
 
