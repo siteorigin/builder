@@ -237,7 +237,7 @@ describe('checking a full site at the host', () => {
     expect(smokeMessage(smoke)).toContain('closed before it could be checked');
   });
 
-  it('is kept on a full site’s receipt only, as the app writes it', () => {
+  it('is kept on a receipt as the app writes it', () => {
     const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', digest: 'a'.repeat(64), kind: 'site', mode: 'full', forms: {} };
     const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 502' }] };
     expect(receiptOk({ ...receipt, smoke })).toBe(true);
@@ -247,7 +247,8 @@ describe('checking a full site at the host', () => {
     for (const digest of ['', 'A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, 42, null]) expect(receiptOk({ ...receipt, digest })).toBe(false);
     const { digest: _digest, ...undigested } = receipt;
     expect(receiptOk(undigested)).toBe(true);
-    expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(false);
+    // A password-protected static website is checked at the host too (#2619).
+    expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(true);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', answer: 'x'.repeat(500) }] } })).toBe(false);

@@ -20,6 +20,7 @@ import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest }
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
 import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
+import { WORKER_GATE_NOTE } from '../../src/main/password-gate-worker';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
 const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
@@ -551,6 +552,56 @@ describe('publishing a website by Direct Upload', () => {
       expect(await failure(deploy(adapter, [file('index.html', 'hi'), file(server, '{}')]).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining(server) });
     expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
     expect(cf.deployments).toEqual([]);
+  });
+
+  describe('a password-protected website (#2619)', () => {
+    const GATE = `${WORKER_GATE_NOTE}export default { fetch() { return new Response('locked', { status: 401 }); } };\n`;
+    const protectedSite = () => [...website(), file('_worker.js', GATE)];
+    const project = (cf: ReturnType<typeof setup>['cf']) => cf.projects.get(ACCOUNT)!.find((p) => p.name === 'bookshop')!;
+    const isPatch = (r: FakeRequest) => r.method === 'PATCH' && r.path.endsWith('/pages/projects/bookshop');
+
+    it('sends the password check as a part of its own, never as a file, with the project set to fail closed first', async () => {
+      const { cf, adapter } = setup();
+      const outcome = await deploy(adapter, protectedSite(), { passwordGate: true }).run;
+      expect(outcome.url).toBe('https://bookshop-4xk.pages.dev/');
+      const [made] = cf.deployments;
+      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.js']);
+      expect(made.parts['_worker.js']).toBe(GATE);
+      expect(Object.keys(made.manifest)).not.toContain('/_worker.js');
+      expect(Object.keys(made.manifest)).toContain('/index.html');
+      // Set to fail closed (as Cloudflare would otherwise serve the files without the check once the requests run out),
+      // before any file was uploaded.
+      const patch = cf.requests.findIndex(isPatch);
+      expect(cf.requests[patch].json).toEqual({ deployment_configs: { production: { fail_open: false } } });
+      expect(patch).toBeLessThan(cf.requests.findIndex((r) => r.path.startsWith('/pages/assets/')));
+      expect(project(cf).failOpen).toBe(false);
+      // A project already set so is left as it is.
+      await deploy(adapter, protectedSite(), { passwordGate: true }).run;
+      expect(cf.requests.filter(isPatch)).toHaveLength(1);
+    });
+
+    it('refuses a protected website without its check, or with another _worker.js, before anything is changed or uploaded', async () => {
+      const { cf, adapter } = setup();
+      expect(await failure(deploy(adapter, website(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('built without its password check for Cloudflare Pages') });
+      expect(await failure(deploy(adapter, [...website(), file('_worker.js', 'export default {}')], { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_worker.js') });
+      // Nor anything that routes around it.
+      expect(await failure(deploy(adapter, [...protectedSite(), file('_routes.json', '{"version":1,"include":[],"exclude":["/*"]}')], { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_routes.json') });
+      // And the check alone, for a website that is not protected, is server code like any other.
+      expect(await failure(deploy(adapter, protectedSite()).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_worker.js') });
+      expect(cf.requests.some((r) => isPatch(r) || r.path.startsWith('/pages/assets/'))).toBe(false);
+      expect(cf.deployments).toEqual([]);
+    });
+
+    it('puts nothing live while the project would still fail open', async () => {
+      const { cf, adapter } = setup();
+      cf.hook = (r) => (isPatch(r) ? refusal(403, 10000, 'Authentication error') : undefined);
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('Set the project to Fail closed in its settings at Cloudflare') });
+      // A reply that does not say it now fails closed is no better.
+      cf.hook = (r) => (isPatch(r) ? envelope({ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', deployment_configs: { production: { fail_open: true } } }) : undefined);
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('fail closed') });
+      expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
+      expect(cf.deployments).toEqual([]);
+    });
   });
 
   it('refuses two different files Cloudflare would keep under one key', async () => {

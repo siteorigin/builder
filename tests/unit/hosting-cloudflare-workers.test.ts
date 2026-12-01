@@ -19,6 +19,7 @@ import { deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, HostingUnreachable, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
+import { WORKER_GATE_NOTE, WORKER_SITE_MODULE } from '../../src/main/password-gate-worker';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
 const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
@@ -275,6 +276,37 @@ describe('checking a Worker before a publish builds (#2652)', () => {
     await expect.poll(() => cf.requests.length).toBe(1);
     off.abort();
     expect(await rejected(check)).toMatchObject({ code: 'cancelled' });
+  });
+});
+
+describe('publishing a password-protected full site to a Worker (#2619)', () => {
+  const GATE = `${WORKER_GATE_NOTE}import site from "./${WORKER_SITE_MODULE}";\nexport default { fetch: (r, env, ctx) => site.fetch(r, env, ctx) };\n`;
+  /** The build as protectWorkerSite leaves it: the check as its entry, the site's own Worker beside it, run before the assets. */
+  function gated(o: { entry?: string; site?: boolean; first?: unknown } = {}): ServerBuildArtifact {
+    const b = build({ wrangler: { name: 'siteorigin-site', main: 'index.js', compatibility_date: '2026-11-23', assets: { binding: 'ASSETS', directory: '../client', ...(o.first === undefined ? {} : { run_worker_first: o.first }) } } });
+    const own = b.server.files.find((f) => f.path === 'index.js')!;
+    const files = b.server.files.filter((f) => f.path !== 'index.js');
+    files.push(file('index.js', o.entry ?? GATE));
+    if (o.site !== false) files.push(file(WORKER_SITE_MODULE, own.path === 'index.js' ? "import { server } from './server.js';\nexport default { fetch: (r) => server.respond(r) };\n" : ''));
+    return { ...b, server: { ...b.server, files } };
+  }
+
+  it('sends the check as the Worker’s entry, the site’s own Worker beside it, and runs it before the static assets', async () => {
+    const { cf, adapter } = await withWorker();
+    await deploy(adapter, gated({ first: true }), { passwordGate: true }).run;
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    const version = w.versions[w.versions.length - 1];
+    expect(version.metadata.main_module).toBe('index.js');
+    expect(version.modules['index.js'].text).toBe(GATE);
+    expect(version.modules[WORKER_SITE_MODULE].type).toBe('application/javascript+module');
+    expect((version.metadata.assets as { config: Record<string, unknown> }).config.run_worker_first).toBe(true);
+  });
+
+  it('refuses a protected build whose check is missing or would run after the assets, before anything is uploaded', async () => {
+    const { cf, adapter } = await withWorker();
+    for (const artifact of [build(), gated({ first: false }), gated({ first: ['/api/*'] }), gated({}), gated({ first: true, site: false }), gated({ first: true, entry: 'export default {}' })])
+      expect(await failure(deploy(adapter, artifact, { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('built without its password check in front of its files') });
+    expect(cf.requests.some((r) => r.path.includes('assets-upload-session') || isScriptPut(r))).toBe(false);
   });
 });
 

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { hashSitePassword, isSitePassword, LOCK_PAGE_CLASS, passwordDeliveryStop, passwordHostNote, holdingStatus, sitePassword, visibilityNoindex, type SitePassword } from '@shared/site-visibility';
+import { CLOUDFLARE_PASSWORD_COST, hashSitePassword, isSitePassword, LOCK_PAGE_CLASS, passwordDeliveryStop, passwordHostNote, holdingStatus, sitePassword, visibilityNoindex, type SitePassword } from '@shared/site-visibility';
 import { siteNoindex } from '@shared/seo';
 import { NODE_SITE_MODULE } from '../../src/main/maintenance';
 import { firstScriptFile, isLockHtml, lockAnswerProblem, lockPageHtml, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, sessionValue, unlockedAddress, UNLOCK_PATH } from '../../src/main/password-gate';
@@ -333,11 +333,24 @@ describe('the password as the project keeps it', () => {
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'node')).toBeNull();
     expect(passwordDeliveryStop({ visibility: 'password' }, 'node')).toContain('no password is set');
     expect(passwordDeliveryStop({ visibility: 'password', password: { ...password, hash: 'x' } }, 'node')).toContain('no password is set');
-    expect(passwordDeliveryStop({ visibility: 'password', password }, 'static')).toContain('a static website is plain files, so it can’t check a password');
-    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'Vercel')).toContain('can’t check a password on Vercel yet, so nothing was published');
+    // A static website is delivered where Cloudflare Pages checks the password in front of it (#2619): the host Redirects
+    // writes for, Cloudflare unless another is chosen.
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'static')).toBeNull();
+    expect(passwordDeliveryStop({ visibility: 'password', password, redirectHost: 'cloudflare' }, 'static')).toBeNull();
+    expect(passwordDeliveryStop({ visibility: 'password' }, 'static')).toContain('no password is set, so the site wasn’t exported');
+    for (const redirectHost of ['netlify', 'vercel', 'apache'] as const) expect(passwordDeliveryStop({ visibility: 'password', password, redirectHost }, 'static')).toContain('a static website is plain files, so it can’t check a password on the host chosen under Redirects');
+    // Published straight to Cloudflare (Pages or a Worker), and to no other host yet.
+    expect(passwordDeliveryStop({ visibility: 'password', password, redirectHost: 'netlify' }, 'host', 'cloudflare')).toBeNull();
+    expect(passwordDeliveryStop({ visibility: 'password' }, 'host', 'cloudflare')).toBe('Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.');
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'vercel')).toContain('can’t check a password on Vercel yet, so nothing was published. Publish to Cloudflare');
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'netlify')).toContain('on Netlify yet');
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'git')).toContain('builds the site from its repository');
-    expect(passwordHostNote({ visibility: 'password' })).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+    expect(passwordHostNote({ visibility: 'password' })).toContain('Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file');
+    expect(passwordHostNote({ visibility: 'password' })).toContain(CLOUDFLARE_PASSWORD_COST);
+    expect(CLOUDFLARE_PASSWORD_COST).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
+    expect(passwordHostNote({ visibility: 'password', redirectHost: 'vercel' })).toBe('A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, choose Cloudflare Pages under Redirects, or build the site as a Node.js server.');
     expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain('asks for the password before it sends any page, file or API endpoint');
+    expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(passwordHostNote({ deployTarget: 'node' })).toBeNull();
     expect(holdingStatus({ visibility: 'password' })).toBe('Password protected is on: visitors need the password to see the site.');
   });
