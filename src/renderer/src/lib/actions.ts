@@ -1576,10 +1576,10 @@ export function leaveStudioToEdit() {
 
 /**
  * What a Yes set aside (#2787), once the editor has put back the selection it let go (`left`) as `restored`: no new
- * choice of the author's, so what was set aside as `left` stays so, though layers once selected together come back as
- * one. What was set aside for anything else is let go, as for any other selection.
+ * choice of the author's, so each stays set aside, `left` under the name it came back by (layers once selected together
+ * come back as one). One set aside for anything else keeps its name: selecting what was put back anew still narrows it.
  */
-const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).flatMap(([id, target]) => (target === left || target === restored ? [[id, restored]] : [])));
+const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).map(([id, target]) => [id, target === left ? restored : target]));
 
 /**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview

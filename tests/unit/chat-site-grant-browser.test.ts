@@ -54,6 +54,9 @@ const ENTRY = [
   "  selected: () => useStore.getState().selection && useStore.getState().selection.nodeId,",
   "  nodeId: (i) => element(i).nodeId,",
   "  mode: (m) => flushSync(() => setMode(m)),",
+  "  aside: () => useStore.getState().chatSetAside,",
+  // What an earlier Yes noted for the conversation.
+  "  noted: (target) => flushSync(() => useStore.setState({ chatSetAside: { c_1: target } })),",
   // A page with nothing on it yet, shown: its starters ask for more than the page.
   "  emptyPage: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; const page = { ...home, id: 'pg_empty', title: 'Empty', route: '/empty', rootIds: [], nodes: {} }; flushSync(() => setState({ snapshot: { ...snap, state: { ...snap.state, pages: { ...snap.state.pages, pg_empty: page } } }, pageId: 'pg_empty', selection: null })); },",
   "  goHome: () => flushSync(() => setState({ pageId: window.home, selection: null })),",
@@ -277,6 +280,28 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await answerWith('click yes');
     await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['Your answer could not be sent. Try again.']);
     expect(await page.evaluate('useAside()')).toEqual([]);
+    await context.close();
+    // And leaves what an earlier one noted as it was.
+    await mount({ selected: true });
+    await page.evaluate("so.noted('page:earlier/element')");
+    await page.evaluate('bridge.refuse = true');
+    await answerWith('click yes');
+    await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['Your answer could not be sent. Try again.']);
+    expect(await page.evaluate('so.aside()')).toEqual({ c_1: 'page:earlier/element' });
+  });
+
+  it('keeps Whole site when Preview puts back an element other than the one allowed there, which then narrows if picked (#2787)', async () => {
+    await mount({ selected: true });
+    await page.evaluate("so.mode('preview')");
+    await page.evaluate('so.select(1)');
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await page.evaluate('so.select(null)');
+    await page.evaluate("so.mode('edit')");
+    expect(await page.evaluate('so.selected()')).toBe(await page.evaluate('so.nodeId(0)'));
+    await onSite();
+    await page.evaluate('so.select(0)');
+    await onElement();
   });
 
   it('narrows to the element still selected when it is chosen from the scope menu (#2787)', async () => {

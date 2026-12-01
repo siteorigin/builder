@@ -1393,8 +1393,7 @@ export function Chat() {
     const { selection: picked, layerSet: pickedLayers, mode, previewReturn } = getState();
     const back = mode === 'preview' ? previewReturn : null;
     const standing = !grant ? null : picked ? canvasTarget(picked, pickedLayers) : back ? canvasTarget(back.ref, back.layers ?? null) : null;
-    // One an earlier Yes noted stays, even if this answer is refused.
-    const noted = !!grant && !!standing && !Object.hasOwn(getState().chatSetAside, grant.conversationId);
+    const noted = grant && Object.hasOwn(getState().chatSetAside, grant.conversationId) ? getState().chatSetAside[grant.conversationId] : null;
     if (grant && standing) setState({ chatSetAside: { ...getState().chatSetAside, [grant.conversationId]: standing } });
     const ok = await api.ai.answer(q.runId, q.question.id, typeof value === 'string' ? value.trim() : { assetId: value.assetId }).catch(() => false);
     if (ok && grant && grant.at === (narrowings.current.get(grant.conversationId) ?? 0) && getState().snapshot?.workspaceKey === grant.workspaceKey) {
@@ -1403,7 +1402,9 @@ export function Chat() {
       setState({ chatSiteGrants: { ...getState().chatSiteGrants, [grant.conversationId]: true } });
     }
     if (!ok) {
-      if (grant && noted) setState({ chatSetAside: withoutKey(getState().chatSetAside, grant.conversationId) });
+      // A refused answer puts back what an earlier Yes noted, unless the author has chosen again meanwhile.
+      const aside = getState().chatSetAside;
+      if (grant && standing && aside[grant.conversationId] === standing) setState({ chatSetAside: noted === null ? withoutKey(aside, grant.conversationId) : { ...aside, [grant.conversationId]: noted } });
       if (answering.current === key) {
         answering.current = null;
         answeredAt.current = 0;
