@@ -450,8 +450,7 @@ export function NewComponentModal() {
     setState({
       modal: null,
       chatRequest: { id: newId('req'), text: componentRequest(name, description), context: componentRequestContext(s.snapshot.state, newComponentPlaceNow(), s.viewport), workspaceKey: s.snapshot.workspaceKey },
-      rightTab: 'chat',
-      dockOpen: true
+      aiOpen: true
     });
   };
 

@@ -2,7 +2,7 @@ import './EditorSkeleton.css';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, useStore } from '../store';
 import { useWindowWidth } from './ui';
-import { compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
+import { aiBesideDock, compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 
 /** An opening shorter than this shows only the outline: its sign of progress starts once the wait is noticeable
@@ -143,11 +143,17 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   // Before the snapshot the panels are at the store's starting values; once it is here, at the project's own widths,
   // with its own panels open.
   const leftTab = useStore((s) => s.leftTab);
-  const dockOpen = useStore((s) => s.dockOpen);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
-  const showDock = dockOpen && !(leftTab && compactSidePanels(windowWidth));
-  const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null });
+  const aiOpen = useStore((s) => s.aiOpen);
+  const aiWidth = useStore((s) => s.aiWidth);
+  // As the editor will draw them: the AI column beside the dock where both fit, in its place where they don't (#2895),
+  // and one panel in all in a compact window.
+  const compact = !!leftTab && compactSidePanels(windowWidth);
+  const showAi = aiOpen && !compact;
+  // A project opens with the right panel showing (App), whatever the last one did with it.
+  const showDock = !compact && !(showAi && !aiBesideDock(windowWidth));
+  const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();
   return (
@@ -199,6 +205,14 @@ export function EditorSkeleton({ name }: { name: string | null }) {
               <span className="sk-bar sk-tab" />
             </div>
             <Rows widths={[40, 88, 32, 88, 54]} />
+          </div>
+        )}
+        {showAi && (
+          <div className="sk-dock sk-ai" style={{ width: shown.ai }}>
+            <div className="sk-head">
+              <span className="sk-bar sk-head-title" />
+            </div>
+            <Rows widths={[64, 82, 48]} />
           </div>
         )}
       </div>

@@ -130,6 +130,9 @@ describe('the reference', () => {
     expect(rows('darwin').get('Edit with AI')).toBe('⌘J');
     expect(rows('darwin', 'Mod+Shift+L').get('Edit with AI')).toBe('⇧⌘L');
     expect(rows('win32', 'Mod+Shift+L').get('Edit with AI')).toBe('Ctrl+Shift+L');
+    // Pressed inside the AI column, the same key hides it (#2895).
+    expect(rows('darwin').get('Hide AI, from inside it')).toBe('⌘J');
+    expect(rows('win32', 'Mod+Shift+L').get('Hide AI, from inside it')).toBe('Ctrl+Shift+L');
   });
 
   it('lists each action once in a group, with keys', () => {

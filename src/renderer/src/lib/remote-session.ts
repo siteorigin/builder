@@ -102,10 +102,10 @@ export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =
 /** The right panel's views a guest has: the Inspector and Site styles. The project brief is the host's. */
 export const REMOTE_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect', 'styles']);
 /**
- * A collaborator also has the AI view (#769): its own requests to the host's AI, which says when the host has not
- * allowed them. A viewer never has it.
+ * Whether a guest holding `role` has the AI column (#769, #2895): a collaborator, for its own requests to the host's
+ * AI, which says when the host has not allowed them. A viewer and a copy editor never have it.
  */
-export const COLLABORATOR_RIGHT_TABS: ReadonlySet<string> = new Set(['chat', ...REMOTE_RIGHT_TABS]);
+export const remoteAiOffered = (role: GuestRole | null | undefined): boolean => role === 'collaborator';
 /** How this collaborator's own request to the host's AI stands, while one runs (#769); null when none does. */
 export function remoteRunStatus(s: Pick<State, 'remoteAi'>): RunStatus | null {
   const ai = s.remoteAi;
@@ -142,7 +142,7 @@ export function guestAiWaits(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>)
 /** A copy editor (#1318) has the Inspector alone: the site's styles are the host's to change. */
 export const COPY_EDITOR_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect']);
 /** The right panel's views a guest holding `role` has. */
-export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'collaborator' ? COLLABORATOR_RIGHT_TABS : role === 'copy-editor' ? COPY_EDITOR_RIGHT_TABS : REMOTE_RIGHT_TABS);
+export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_RIGHT_TABS : REMOTE_RIGHT_TABS);
 /**
  * The dialogs a guest can open over the host's project: this computer's own Settings, those whose edits a
  * collaborator may make, the Command Menu, and Project health over the findings the host shares (#1797, #1853), each
@@ -156,7 +156,7 @@ export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | nu
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
  */
-export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteRightTabs(shellRole(s)).has('chat');
+export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteAiOffered(shellRole(s));
 /**
  * Whether the editor offers changes to the page's structure and styles (#2778): moving, dragging, duplicating,
  * wrapping, deleting, copying and pasting elements or styles. Over this computer's own project, or to a collaborator,
@@ -190,7 +190,7 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
   if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
-  if (id === 'ai') return remoteRightTabs(role).has('chat');
+  if (id === 'ai') return remoteAiOffered(role);
   if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
   if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
   return GUEST_COMMANDS.has(id);

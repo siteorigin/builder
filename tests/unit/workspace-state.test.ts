@@ -79,7 +79,7 @@ describe('workspace state per project', () => {
   it('a new project does not inherit the previous project’s unsent AI draft', async () => {
     const { c, parent } = setup();
     const a = await create(c, parent, 'Kloof Light Studio');
-    c.saveLocalState({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'chat' }, opening(c));
+    c.saveLocalState({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'styles' }, opening(c));
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_kloof: 'Calm and understated' });
 
     const b = await create(c, parent, '灯台');
@@ -89,7 +89,7 @@ describe('workspace state per project', () => {
     c.saveLocalState({ pageId: 'p_home' }, opening(c));
     await c.flushLocalState();
     expect(onDisk(b)).toEqual({ pageId: 'p_home' });
-    expect(onDisk(a)).toEqual({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'chat' });
+    expect(onDisk(a)).toEqual({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'styles' });
   });
 
   it('writes a draft typed just before closing, before the lock is released, and reopening restores each project’s own state', async () => {
@@ -415,14 +415,14 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     const { c, parent } = setup();
     const dir = await create(c, parent, 'Kiln and Clay');
     const key = opening(c);
-    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' }, chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] }, chatSiteGrants: { c_gone: true, c_kept: true }, chatConversation: 'c_gone', rightTab: 'chat' }, key);
+    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' }, chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] }, chatSiteGrants: { c_gone: true, c_kept: true }, chatConversation: 'c_gone', rightTab: 'styles' }, key);
     // Another opening's delete changes nothing here.
     c.forgetConversation('c_gone', 'another-opening');
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' });
     c.forgetConversation('c_gone', key);
     // Closing straight after still writes the state without it.
     await c.close();
-    expect(onDisk(dir)).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'chat' });
+    expect(onDisk(dir)).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'styles' });
   });
 
   it('puts everything back for a delete that failed, and drops a remembered place or images held alone', async () => {

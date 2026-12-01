@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CANVAS_MIN,
+  aiBesideDock,
   DEFAULT_VIEWPORT,
   FRAME_KEY_STEP,
   INSERT_NARROW_MAX,
@@ -26,9 +27,16 @@ import {
 const canvas = (win: number, w: { left: number; right: number }) =>
   win - RAIL_WIDTH - w.left - w.right;
 
+/** fitPanels for the sidebar and the right panel alone: the AI column, left out, is closed and takes nothing. */
+const fit2 = (win: number, prefs: { left: number | null; right: number | null }) => {
+  const w = fitPanels(win, prefs);
+  expect(w.ai).toBe(0);
+  return { left: w.left, right: w.right };
+};
+
 describe("editor width budget", () => {
   it("keeps the default panel widths at the 1100px minimum window", () => {
-    const w = fitPanels(1100, { left: 260, right: 340 });
+    const w = fit2(1100, { left: 260, right: 340 });
     expect(w).toEqual({ left: 260, right: 340 });
     expect(canvas(1100, w)).toBeGreaterThanOrEqual(CANVAS_MIN);
   });
@@ -36,15 +44,15 @@ describe("editor width budget", () => {
   it("keeps the canvas minimum when both panels were left at their maxima", () => {
     // The reported case: both splitters at their maxima in an 1100px window left the preview 76px wide.
     // The left panel gives way first, then the right dock.
-    expect(fitPanels(1100, { left: 420, right: 560 })).toEqual({
+    expect(fit2(1100, { left: 420, right: 560 })).toEqual({
       left: 200,
       right: 412,
     });
-    expect(fitPanels(1440, { left: 420, right: 560 })).toEqual({
+    expect(fit2(1440, { left: 420, right: 560 })).toEqual({
       left: 392,
       right: 560,
     });
-    expect(fitPanels(1468, { left: 420, right: 560 })).toEqual({
+    expect(fit2(1468, { left: 420, right: 560 })).toEqual({
       left: 420,
       right: 560,
     });
@@ -52,30 +60,30 @@ describe("editor width budget", () => {
 
   it("gives the preferred widths back in a wider window", () => {
     const prefs = { left: 400, right: 500 };
-    expect(fitPanels(1100, prefs)).toEqual({ left: 200, right: 412 });
+    expect(fit2(1100, prefs)).toEqual({ left: 200, right: 412 });
     expect(prefs).toEqual({ left: 400, right: 500 });
-    expect(fitPanels(1600, prefs)).toEqual(prefs);
+    expect(fit2(1600, prefs)).toEqual(prefs);
   });
 
   it("lets one open panel use the room a closed one leaves", () => {
-    expect(fitPanels(1100, { left: 420, right: null })).toEqual({
+    expect(fit2(1100, { left: 420, right: null })).toEqual({
       left: 420,
       right: 0,
     });
-    expect(fitPanels(1100, { left: null, right: 560 })).toEqual({
+    expect(fit2(1100, { left: null, right: 560 })).toEqual({
       left: 0,
       right: 560,
     });
-    expect(fitPanels(900, { left: null, right: 560 })).toEqual({
+    expect(fit2(900, { left: null, right: 560 })).toEqual({
       left: 0,
       right: 900 - RAIL_WIDTH - CANVAS_MIN,
     });
-    expect(fitPanels(1100, { left: null, right: null })).toEqual({
+    expect(fit2(1100, { left: null, right: null })).toEqual({
       left: 0,
       right: 0,
     });
     // A lone sidebar still leaves the canvas its minimum.
-    expect(fitPanels(800, { left: 420, right: null })).toEqual({
+    expect(fit2(800, { left: 420, right: null })).toEqual({
       left: 800 - RAIL_WIDTH - CANVAS_MIN,
       right: 0,
     });
@@ -83,11 +91,11 @@ describe("editor width budget", () => {
 
   it("keeps panels at their minimums when even those leave less than the canvas minimum", () => {
     // 48 + 200 + 300 + 440 = 988 is the narrowest window where all three floors hold.
-    expect(fitPanels(988, { left: 300, right: 400 })).toEqual({
+    expect(fit2(988, { left: 300, right: 400 })).toEqual({
       left: 200,
       right: 300,
     });
-    expect(fitPanels(800, { left: 300, right: 400 })).toEqual({
+    expect(fit2(800, { left: 300, right: 400 })).toEqual({
       left: 200,
       right: 300,
     });
@@ -102,11 +110,11 @@ describe("editor width budget", () => {
   });
 
   it("clamps preferences outside the panel limits", () => {
-    expect(fitPanels(2000, { left: 9999, right: 10 })).toEqual({
+    expect(fit2(2000, { left: 9999, right: 10 })).toEqual({
       left: 420,
       right: 300,
     });
-    expect(fitPanels(2000, { left: 10, right: 9999 })).toEqual({
+    expect(fit2(2000, { left: 10, right: 9999 })).toEqual({
       left: 200,
       right: 560,
     });
@@ -116,7 +124,7 @@ describe("editor width budget", () => {
     for (let win = 988; win <= 1700; win += 7)
       for (let l = 200; l <= 420; l += 13)
         for (let r = 300; r <= 560; r += 17) {
-          const w = fitPanels(win, { left: l, right: r });
+          const w = fit2(win, { left: l, right: r });
           expect(Number.isInteger(w.left) && Number.isInteger(w.right)).toBe(
             true,
           );
@@ -157,7 +165,7 @@ describe("restoring saved widths", () => {
       left: restorePanelWidth("left", 420),
       right: restorePanelWidth("right", 560),
     };
-    expect(canvas(1100, fitPanels(1100, prefs))).toBe(CANVAS_MIN);
+    expect(canvas(1100, fit2(1100, prefs))).toBe(CANVAS_MIN);
   });
 });
 
@@ -174,7 +182,7 @@ describe("splitter limits", () => {
     expect(resizePanel("right", 999, 1100, defaults)).toBe(
       1100 - RAIL_WIDTH - CANVAS_MIN - PANEL_LIMITS.left.min,
     );
-    expect(fitPanels(1100, { left: 260, right: 412 })).toEqual({
+    expect(fit2(1100, { left: 260, right: 412 })).toEqual({
       left: 200,
       right: 412,
     });
@@ -183,13 +191,13 @@ describe("splitter limits", () => {
   it("lets the dock retrace a step after the sidebar took the room back", () => {
     // At 1100 with both preferences at their maxima, the panels show 200 and 412, each at its limit.
     const prefs = { left: 420, right: 560 };
-    expect(fitPanels(1100, prefs)).toEqual({ left: 200, right: 412 });
+    expect(fit2(1100, prefs)).toEqual({ left: 200, right: 412 });
     expect(panelMax("right", 1100, prefs)).toBe(412);
     expect(panelMax("left", 1100, prefs)).toBe(200);
     // Narrowing the dock gives the sidebar the room at once...
     const narrower = resizePanel("right", 412 - 16, 1100, prefs);
     expect(narrower).toBe(396);
-    expect(fitPanels(1100, { left: 420, right: narrower })).toEqual({
+    expect(fit2(1100, { left: 420, right: narrower })).toEqual({
       left: 216,
       right: 396,
     });
@@ -356,5 +364,106 @@ describe("Insert panel layout", () => {
     // Mounted behind another sidebar tab, the panel has no width: that is not a narrow panel.
     expect(narrowLayout(0, false)).toBe(false);
     expect(narrowLayout(0, true)).toBe(true);
+  });
+});
+
+describe("the AI column beside the right panel (#2895)", () => {
+  const three = (win: number, w: { left: number; right: number; ai: number }) =>
+    win - RAIL_WIDTH - w.left - w.right - w.ai;
+
+  it("shows AI beside the right panel at 1440px, and one at a time at 1100px and in the compact layout", () => {
+    expect(aiBesideDock(1440)).toBe(true);
+    expect(aiBesideDock(1288)).toBe(true);
+    expect(aiBesideDock(1287.9)).toBe(false);
+    expect(aiBesideDock(1100)).toBe(false);
+    expect(aiBesideDock(900)).toBe(false);
+    // Whatever the sidebar does: it is never what decides whether the right panel shows.
+    expect(
+      RAIL_WIDTH +
+        PANEL_LIMITS.left.min +
+        PANEL_LIMITS.right.min +
+        PANEL_LIMITS.ai.min +
+        CANVAS_MIN,
+    ).toBe(1288);
+  });
+
+  it("fits all three panels at 1440px, the sidebar giving way first, then the AI column", () => {
+    const defaults = { left: 260, right: 340, ai: 360 };
+    // 1440 - 48 - 440 = 952 for the panels: 260 + 340 + 360 = 960 is 8 too many, which the sidebar gives.
+    expect(fitPanels(1440, defaults)).toEqual({ left: 252, right: 340, ai: 360 });
+    expect(three(1440, fitPanels(1440, defaults))).toBe(CANVAS_MIN);
+    // Wide preferences: the sidebar goes to its minimum, then the AI column, and the right panel keeps its width.
+    expect(fitPanels(1440, { left: 420, right: 560, ai: 560 })).toEqual({
+      left: 200,
+      right: 452,
+      ai: 300,
+    });
+    expect(fitPanels(1440, { left: 420, right: 400, ai: 560 })).toEqual({
+      left: 200,
+      right: 400,
+      ai: 352,
+    });
+    // Without the sidebar, both columns keep their widths.
+    expect(fitPanels(1440, { left: null, right: 340, ai: 360 })).toEqual({
+      left: 0,
+      right: 340,
+      ai: 360,
+    });
+  });
+
+  it("gives the AI column the right panel's room when it shows alone", () => {
+    // The sidebar gives way first, as it does to the right panel.
+    expect(fitPanels(1100, { left: 260, right: null, ai: 360 })).toEqual({
+      left: 252,
+      right: 0,
+      ai: 360,
+    });
+    expect(fitPanels(1100, { left: 260, right: null, ai: 340 })).toEqual({
+      left: 260,
+      right: 0,
+      ai: 340,
+    });
+    // The compact layout: one panel and the canvas.
+    expect(fitPanels(900, { left: null, right: null, ai: 560 })).toEqual({
+      left: 0,
+      right: 0,
+      ai: 900 - RAIL_WIDTH - CANVAS_MIN,
+    });
+  });
+
+  it("never squeezes the canvas below its minimum while all three show, from 1288px up", () => {
+    for (let win = 1288; win <= 1900; win += 23)
+      for (let l = 200; l <= 420; l += 55)
+        for (let r = 300; r <= 560; r += 65)
+          for (let a = 300; a <= 560; a += 65) {
+            const w = fitPanels(win, { left: l, right: r, ai: a });
+            expect(w.left).toBeGreaterThanOrEqual(200);
+            expect(w.right).toBeGreaterThanOrEqual(300);
+            expect(w.ai).toBeGreaterThanOrEqual(300);
+            expect(three(win, w)).toBeGreaterThanOrEqual(CANVAS_MIN);
+            // The right panel only gives way once the others are at their minimums.
+            if (w.right < r) expect([w.left, w.ai]).toEqual([200, 300]);
+            if (w.ai < a) expect(w.left).toBe(200);
+          }
+  });
+
+  it("lets each column's splitter take the panels that give way before it down to their minimums", () => {
+    const prefs = { left: 260, right: 340, ai: 360 };
+    // The right panel may squeeze the sidebar and the AI column to their minimums.
+    expect(panelMax("right", 1440, prefs)).toBe(1440 - RAIL_WIDTH - CANVAS_MIN - 200 - 300);
+    // The AI column may squeeze the sidebar, never the right panel.
+    expect(panelMax("ai", 1440, prefs)).toBe(1440 - RAIL_WIDTH - CANVAS_MIN - 200 - 340);
+    // The sidebar gets what both columns leave.
+    expect(panelMax("left", 1440, prefs)).toBe(1440 - RAIL_WIDTH - CANVAS_MIN - 340 - 360);
+    expect(resizePanel("ai", 999, 1440, prefs)).toBe(412);
+    expect(resizePanel("ai", 10, 1440, prefs)).toBe(PANEL_LIMITS.ai.min);
+    // A closed AI column takes no room from the others.
+    expect(panelMax("right", 1100, { left: 260, right: 340, ai: null })).toBe(1100 - RAIL_WIDTH - CANVAS_MIN - 200);
+  });
+
+  it("restores a saved AI column width within its limits", () => {
+    expect(restorePanelWidth("ai", 400)).toBe(400);
+    expect(restorePanelWidth("ai", 9999)).toBe(PANEL_LIMITS.ai.max);
+    expect(restorePanelWidth("ai", undefined)).toBe(PANEL_DEFAULTS.ai);
   });
 });

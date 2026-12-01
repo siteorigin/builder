@@ -184,14 +184,14 @@ await win.waitForSelector('.editor .toolbar .remote-pill');
 await pause(800);
 
 const openAi = async () => {
-  const tab = win.locator('#dock-tab-chat');
-  await tab.waitFor();
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
-  await win.locator('#dock-panel-chat').waitFor();
+  const toggle = win.locator('.toolbar .ai-toggle');
+  await toggle.waitFor();
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+  await win.locator('#editor-ai').waitFor();
   await pause(300);
 };
 await openAi();
-const panel = win.locator('#dock-panel-chat');
+const panel = win.locator('#editor-ai');
 const box = panel.locator('textarea').first();
 
 // ---- The requests the captures show ----

@@ -1,12 +1,13 @@
 /**
  * F6 and Shift+F6 move focus between the editor's panes (#2267), as they do between a browser's or an office app's:
- * the toolbar, the rail and sidebar, the canvas (or the post writer or SEO view over it) and the right panel. Each
+ * the toolbar, the rail and sidebar, the canvas (or the post writer or SEO view over it), the right panel and the AI
+ * column (#2895). Each
  * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
  * hidden or inert is passed over.
  */
 
-export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock';
-export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock'];
+export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai';
+export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai'];
 
 const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], [contenteditable="true"]';
 
@@ -18,6 +19,7 @@ export function paneOf(el: Element | null): Pane | null {
   if (el.closest('.rail, #editor-sidebar')) return 'sidebar';
   if (el.closest('.canvas-holder, .post-writer-holder, .seo-view-holder')) return 'main';
   if (el.closest('#editor-dock')) return 'dock';
+  if (el.closest('#editor-ai')) return 'ai';
   return null;
 }
 
@@ -81,6 +83,12 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     }
     const canvas = editor.querySelector<HTMLElement>('.canvas');
     return canFocus(canvas) ? canvas : null;
+  }
+  if (pane === 'ai') {
+    // The message box, where the conversation goes on; else the column's first stop (a provider to connect).
+    const column = editor.querySelector('#editor-ai');
+    const box = column?.querySelector<HTMLElement>('.composer textarea');
+    return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column));
   }
   const dock = editor.querySelector('#editor-dock');
   const tab = dock?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');

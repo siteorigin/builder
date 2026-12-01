@@ -233,8 +233,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.getAttribute('.notes-ai', 'aria-label')).toBe('Fix with AI');
     await page.click('.notes-ai');
     expect(await page.locator('.notes-popover').count()).toBe(0);
-    const after = await page.evaluate<{ drafts: string; tab: string; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), tab: s.rightTab, pageId: s.pageId, selection: s.selection }; })()');
-    expect(after).toMatchObject({ tab: 'chat', pageId: other, selection: target });
+    const after = await page.evaluate<{ drafts: string; ai: boolean; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), ai: s.aiOpen, pageId: s.pageId, selection: s.selection }; })()');
+    expect(after).toMatchObject({ ai: true, pageId: other, selection: target });
     expect(after.drafts).toContain('Address pinned feedback note ID n1.');
     expect(after.drafts).toContain('Feedback note from Ann (viewer), pinned on [the ');
     expect(after.drafts).toContain(': “Swap this hero photo”');

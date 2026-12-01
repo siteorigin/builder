@@ -24,10 +24,10 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { RemoteChat } from ${renderer('panels/RemoteChat')};`,
   `import { useStore } from ${renderer('store')};`,
-  `import { remoteRightTabs } from ${renderer('lib/remote-session')};`,
+  `import { remoteAiOffered } from ${renderer('lib/remote-session')};`,
   'window.__store = useStore;',
-  // The panel is there while the guest's role has the AI view, as the editor's dock has it: a viewer's has none.
-  "const Dock = () => (useStore((s) => remoteRightTabs(s.remote.phase === 'admitted' ? s.remote.role : null).has('chat')) ? h(RemoteChat) : null);",
+  // The panel is there while the guest's role has the AI column, as the editor has it: a viewer's has none.
+  "const Dock = () => (useStore((s) => remoteAiOffered(s.remote.phase === 'admitted' ? s.remote.role : null)) ? h(RemoteChat) : null);",
   'const state = window.__project;',
   "const remote = { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: 'collaborator', projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] };",
   "const remoteAi = { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null };",
@@ -317,7 +317,7 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
   it('offers Open in inspector for each field an answer located that the guest reaches (#2029)', async () => {
     await open();
     const { home, node } = await nodes();
-    await page!.evaluate(`window.__store.setState({ selection: null, rightTab: 'chat' })`);
+    await page!.evaluate(`window.__store.setState({ selection: null, aiOpen: true, rightTab: 'project' })`);
     await ended({
       runId: 'run-1',
       request: 'Where do I change the heading?',
