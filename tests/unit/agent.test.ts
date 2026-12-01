@@ -419,6 +419,24 @@ describe('agent orchestrator', () => {
   });
 });
 
+describe('a question about a picture (#2847)', () => {
+  it.each([
+    ['a large model', undefined],
+    ['a small model', { toolCalling: 'constrained-json' as const }]
+  ])('tells %s in a question that it cannot see images and asks for words, never an upload', async (_, capabilities) => {
+    const env = await setup([() => finish('I cannot see images. What does it show?')], { capabilities });
+    await env.run('Describe what is in this image and choose an accurate alt text.', { mode: 'ask' });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/read-only/);
+    expect(system).toMatch(/You cannot see images: you never receive an image's pixels, even for an image attached in chat/);
+    expect(system).toMatch(/Never ask the author to upload, attach or share an image or screenshot/);
+    expect(system).toMatch(/ask the author to describe in words what it shows/);
+    expect(system).toMatch(/An image's description is a private note: never suggest it as alt text \(start from altSuggestion\)/);
+    // Each model reads its own version of the question's instructions, and both carry the rule.
+    expect(system.includes('read_page shows a page')).toBe(!capabilities);
+  });
+});
+
 describe('going to a page from Chat (#1357)', () => {
   const pageTitled = (session: ProjectSession, title: string) => Object.values(session.state.pages).find((p) => p.title === title)!;
   const opens = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-page').map((e) => e.pageId);
