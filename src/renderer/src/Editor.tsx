@@ -554,21 +554,20 @@ export function Editor() {
   // The dock and the AI column are the right side's one panel. Widening brings the other panel back if the author
   // still has the same view open.
   useLayoutEffect(() => {
-    let s = getState();
+    const s = getState();
     if (!onePanel) {
-      // A dock stepped aside for the SEO view or the writer, left for a list while the window held one panel, is owed
-      // (#2899): the room for both brings it back, put away for the AI where the AI holds the room it would take.
-      if (s.dockSteppedAside && !s.dockOpen && !canvasCovered(activeWorkspace(s))) {
-        layoutChange(s.aiOpen && !aiBesideDock(windowWidth) ? { dockYielded: true, dockSteppedAside: false } : { dockOpen: true });
-        s = getState();
-      }
       const from = beforeZoom.current;
       beforeZoom.current = null;
-      if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
-      // Both, where they were both open: without room for them side by side, the AI column takes the dock's place.
-      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) layoutChange({ dockOpen: from.dock, aiOpen: from.ai });
-      // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from.kept === 'right' && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
+      if (from && from.opening === opening && s.rightTab === from.rightTab) {
+        // Both, where they were both open: without room for them side by side, the AI column takes the dock's place.
+        if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) layoutChange({ dockOpen: from.dock, aiOpen: from.ai });
+        // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
+        if (from.kept === 'right' && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
+      }
+      // Then a dock stepped aside for the SEO view or the writer, left for a list while the window held one panel, which
+      // is owed (#2899): the room for both brings it back, put away for the AI where the AI holds the room it would take.
+      const now = getState();
+      if (now.dockSteppedAside && !now.dockOpen && !canvasCovered(activeWorkspace(now))) layoutChange(now.aiOpen && !aiBesideDock(windowWidth) ? { dockYielded: true, dockSteppedAside: false } : { dockOpen: true });
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;

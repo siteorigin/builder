@@ -351,4 +351,17 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
     expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside, s.rightTab]')).toEqual(['layers', true, false, 'project']);
   });
+
+  it('brings the AI back with an owed right panel when the window widens again after a one-panel zoom (#2899)', async () => {
+    await open(1440, { aiOpen: true });
+    // The one-panel window keeps Pages, and remembers the dock and the AI beside it.
+    await page!.setViewportSize({ width: 800, height: 860 });
+    await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['pages', false, false]);
+    await page!.evaluate(`window.__set({ dockOpen: true })`);
+    await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
+    await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
+    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside]')).toEqual(['pages', false, true]);
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen, s.dockSteppedAside]')).toEqual(['pages', true, true, false]);
+  });
 });
