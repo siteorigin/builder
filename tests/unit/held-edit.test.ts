@@ -514,6 +514,9 @@ describe('held custom field values (#675)', () => {
     const other = apply(pictured, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImage: imgB }]);
     expect(check(pictured, other, [quiet]).kind).toBe('changed');
     expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }]).kind).toBe('changed');
+    // Turning it off or clearing the words is of that picture too.
+    expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageDecorative: false }]).kind).toBe('changed');
+    expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: null }]).kind).toBe('changed');
     // Marked meanwhile on the same picture is a conflict too; its title changed is not.
     expect(check(pictured, apply(pictured, [quiet]), [quiet]).kind).toBe('changed');
     expect(check(pictured, apply(pictured, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [quiet]).kind).toBe('apply');

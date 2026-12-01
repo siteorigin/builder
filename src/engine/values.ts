@@ -290,7 +290,7 @@ export const MAX_CAPTION = 300;
  */
 /** How long a text is, as its limit counts it: every character, the line breaks inside a block included; the gaps between blocks do not. */
 export function richTextChars(blocks: RichText): number {
-  return blocks.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
+  return blocks.reduce((n, b) => n + (isImageBlock(b) ? String(b.alt ?? '').length + String(b.caption ?? '').length : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
 }
 
 export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, textScope: LinkScope = {}): RichText {

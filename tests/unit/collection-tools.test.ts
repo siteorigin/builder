@@ -719,6 +719,9 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
     const { h, now } = host(s);
     const write = (body: string[]) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body });
     expect((await write(['![](asset:a_plain)'])).content).toMatchObject({ error: { message: expect.stringMatching(/or add \{decorative\} after it/) } });
+    // The mark is on the picture's own line, and a repeat spaced differently is still a repeat.
+    expect((await write(['![](asset:a_plain)\n{decorative}'])).content).toMatchObject({ error: { message: expect.stringMatching(/body line of its own/) } });
+    expect((await write(['![](asset:a_plain "Firing day") {decorative}', '![](asset:a_plain "Firing  day") {decorative}'])).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture is already in the text/) } });
     expect((await write(['Intro.', '![](asset:a_plain) {decorative}', '![A kiln](asset:a_kiln "The \\"big\\" kiln"){decorative}', '![A kiln](asset:a_kiln "The \'big\' kiln") {decorative}'])).ok).toBe(true);
     const body = entry(now(), 'en_winter').body;
     expect(body.slice(1)).toEqual([

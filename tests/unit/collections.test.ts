@@ -666,6 +666,10 @@ describe('collections', () => {
     full.collections.projects.entries.en_hall.body[0] = { type: 'p', spans: [{ text: 'x'.repeat(150_000 - 'The hall'.length - 'Dusk'.length - 'The hall again'.length - 'Af'.length - 'ter.'.length) }] };
     expect(at(picture(full, { block: 1, alt: 'The hall' })).body[1]).toMatchObject({ alt: 'The hall' });
     expect(() => picture(full, { block: 1, caption: 'Dusk!' })).toThrow(/longer than 150000 characters/);
+    // Another picture stored without words (written by hand) is counted as having none, and never stops the edit.
+    const handmade = structuredClone(s);
+    delete (handmade.collections.projects.entries.en_hall.body[2] as { alt?: string }).alt;
+    expect(at(picture(handmade, { block: 1, decorative: true })).body[1]).toMatchObject({ decorative: true });
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', body: [], bodyPicture: { block: 1, decorative: true } } as EditOperation])).toThrow(/not both/);
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture: { block: 1, decorative: true, other: 1 } }).ok).toBe(false);
   });

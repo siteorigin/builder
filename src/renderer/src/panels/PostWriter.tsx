@@ -1241,7 +1241,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </Field>
     </div>
   );
-  const shownAt = snap.revision;
   const featuredImageField = (
     <>
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
@@ -1249,9 +1248,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {entry.featuredImage && (
         <SwitchRow
           checked={entry.featuredImageDecorative === true}
-          // Written at the revision the switch was shown at: a picture chosen meanwhile (in another window, by a guest)
-          // refuses it, so it never marks a picture the author has not seen.
-          onChange={(on) => void follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, featuredImageDecorative: on } as never], on ? 'Mark featured image decorative' : 'Describe featured image', undefined, shownAt), tentativeCommit())}
+          onChange={(on) => {
+            // Only the picture shown: one chosen meanwhile (in another window, by a guest) is never marked unseen. An
+            // edit to another field meanwhile is no reason to refuse it, and one held for the AI is checked the same way.
+            const now = getState().snapshot;
+            if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage) return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
+            void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
+          }}
           label="Decorative featured image"
           hint={entry.featuredImageDecorative ? 'Screen readers skip it. Turn this off to describe it again.' : 'Turn on if the picture is just decoration, or only repeats what the text says.'}
         />

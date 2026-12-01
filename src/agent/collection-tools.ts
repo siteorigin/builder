@@ -517,7 +517,8 @@ function bodyValue(lines: string[], current: RichText, state: ProjectState, issu
     if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a double quote in the caption written \\", then {decorative} when it is decorative');
     const [, written, id, said, marked] = made;
     // Only the escapes a read writes: any other backslash is the caption's own.
-    const caption = said?.replace(/\\([\\"])/g, '$1');
+    // Spaced as the engine stores it, so a repeat that differs only in its spacing is still a repeat.
+    const caption = said?.replace(/\\([\\"])/g, '$1').replace(/\s+/g, ' ');
     const decorative = !!marked;
     const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     if (asset?.kind !== 'image') return refuse(`no library image has the assetId "${id}". Use an assetId search_assets returns`);
