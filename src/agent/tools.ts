@@ -2578,8 +2578,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'inspect_layout': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
       const resolved = pageIdFor(state, a.pageId);
-      if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport } });
       const dual = hasDarkPalette(state.tokens);
+      // No page to file it under: the card names the address asked for, in the palette asked for.
+      if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport, ...(a.scheme && dual ? { scheme: a.scheme } : {}) } });
       // Filed under the palette asked for, so a refusal never stands in for a check of the light one.
       if (a.scheme === 'dark' && !dual) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport, scheme: a.scheme } });
       a.pageId = resolved;

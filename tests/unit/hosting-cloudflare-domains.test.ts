@@ -51,14 +51,15 @@ const failure = async (p: Promise<unknown>): Promise<HostingError> => {
 };
 
 describe('Cloudflare Pages custom domains', () => {
-  it('claims domains on a Pages project and not on a Worker, and refuses a Worker without asking Cloudflare', async () => {
-    const { adapter, cf } = setup();
+  it('claims domains on a Pages project, and leaves a Worker’s to the Worker without touching the Pages project', async () => {
+    const { adapter, cf, attached } = setup();
     expect(adapter.capabilities.targets.pages?.domains).toBe(true);
-    expect(adapter.capabilities.targets.worker?.domains).toBe(false);
     const worker: EnvTarget = { accountId: ACCOUNT, kind: 'worker', siteId: 'bookshop' };
-    for (const p of [adapter.addDomain(TOKEN, worker, 'www.example.com'), adapter.listDomains(TOKEN, worker), adapter.getDomain(TOKEN, worker, 'www.example.com'), adapter.removeDomain(TOKEN, worker, 'www.example.com')])
-      expect((await failure(p)).code).toBe('unsupported-target');
-    expect(cf.requests).toHaveLength(0);
+    for (const p of [adapter.addDomain(TOKEN, worker, 'www.example.com'), adapter.listDomains(TOKEN, worker), adapter.getDomain(TOKEN, worker, 'www.example.com'), adapter.removeDomain(TOKEN, worker, 'www.example.com')]) await p.catch(() => undefined);
+    // A Worker's domains are its own (cloudflare-worker-domains.ts): the Pages project's are never asked for.
+    expect(cf.requests.length).toBeGreaterThan(0);
+    expect(cf.requests.filter((r) => r.path.includes('/pages/'))).toEqual([]);
+    expect(attached()).toEqual([]);
   });
 
   it('gives a subdomain on outside DNS the CNAME to the project’s pages.dev address, and follows it from pending to active', async () => {

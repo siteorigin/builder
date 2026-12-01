@@ -7090,6 +7090,17 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(result?.status).toBe('failed');
   });
 
+  it('names each address that is no page when its check is refused, and says unnamed refusals once (#2697)', async () => {
+    const look = (id: string, pageId: string) => call(id, 'inspect_layout', { pageId, viewport: 'phone' });
+    const env = await setup([() => [look('l1', '/about/team/hannah-wells/')], () => [look('l2', '/about/team/marcus-lee/')], () => [look('l3', 'pg_missing')], () => [look('l4', 'pg_gone')], () => finish('Checked.')]);
+    const { result } = await env.run('Check the team pages at phone width');
+    expect(result!.checks).toEqual([
+      { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/hannah-wells/." },
+      { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/marcus-lee/." },
+      { status: 'unverified', text: "Couldn't check the layout at phone width." }
+    ]);
+  });
+
   it('calls a check the preview could not run unverified, with no repair', async () => {
     const env = await setup([() => [restyle(env.session)], () => finish('Gave the hero more room.')], { inspectLayout: async () => ({ error: 'The preview is not running.' }) });
     const { result } = await env.run('Give the hero more room');

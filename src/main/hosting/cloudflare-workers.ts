@@ -22,8 +22,10 @@
  *    gone from the site is gone from the new version;
  * 4. the Worker's modules are sent with that token, the `nodejs_compat` flag and the compatibility date, in one
  *    request that makes the new version and deploys it at once: there is never a version uploaded and left undeployed;
- * 5. its deployments are followed until the new version takes all the traffic, and only then is its workers.dev route
- *    turned on, if it was off: a publish that fails or is called off never opens an address the author had closed.
+ * 5. its deployments are followed until the new version takes all the traffic, and only then is its address chosen:
+ *    a Worker with a custom domain of its own (cloudflare-worker-domains.ts, #2647) is served there, with workers.dev
+ *    left as the author has it; one without, at workers.dev, turned on if it was off. A publish that fails or is
+ *    called off never opens an address the author had closed.
  *
  * The Worker's secrets are kept across a deployment (`keep_bindings`), and set one at a time with Cloudflare's own
  * secrets API, which deploys the live version again with the new value: a failed or cancelled deployment leaves the
@@ -40,6 +42,7 @@ import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
+import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
 import {
   assetKey,
   busy,
@@ -428,6 +431,7 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
   return { compatibilityDate, flags, binding, assetConfig };
 }
 
+/** `probe`: whether a custom domain answers over HTTPS, which is all Cloudflare's API cannot say of one. */
 export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   const { call, retried, accountPath, sleep, now } = api;
 
@@ -436,6 +440,15 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return `${accountPath(accountId)}/workers/scripts/${name}`;
   };
   const goneMessage = (name: string) => `Cloudflare has no Worker named ${name} in this account. It may have been deleted: choose or create another, then publish again.`;
+  const domains = cloudflareWorkerDomains(
+    api,
+    probe,
+    (target) => {
+      scriptPath(target.accountId, target.siteId);
+      return target.siteId;
+    },
+    goneMessage
+  );
 
   /** Each account's Workers, where `asked`, or null where the token may not use them (or was not asked). */
   async function scriptsByAccount(token: string, list: readonly HostingAccount[], asked: readonly boolean[], signal: AbortSignal | undefined): Promise<(WorkerScript[] | null)[]> {
@@ -737,9 +750,44 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         await retried<unknown>(`${path}/subdomain`, { auth: token, method: 'POST', json: { enabled: true, previews_enabled: isObject(now) ? now.previews_enabled === true : route.previews } });
       } catch {
         // Said as a failure, whose words the author is shown: the version is live, so it is no unknown upload.
-        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.');
+        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.', { live: true });
       }
       return url;
+    };
+
+    /**
+     * The address the new version is served at, once it is live (#2647). A Worker without a custom domain is served at
+     * workers.dev, turned on if it was off, as before. One with a custom domain keeps workers.dev as the author left it,
+     * and is served at its domain: the first that answers over HTTPS, the shortest first; with none answering yet (its
+     * certificate still being issued), at workers.dev when that is on, otherwise at the domain it will be served at.
+     * Only when Cloudflare could not list the domains, and workers.dev is off, is no address known: the version is live,
+     * and that is said as a failure in its own words.
+     */
+    const addressOf = async (): Promise<string> => {
+      let own: WorkerDomain[] | null;
+      try {
+        own = (await domains.production(token, request.accountId, name)).filter((d) => d.enabled);
+      } catch {
+        own = null;
+      }
+      if (own && !own.length) return routeOn();
+      if (own) {
+        const answers = await Promise.all(own.map((d) => domains.serves(d.hostname)));
+        const live = siteUrl(own.find((_, i) => answers[i])?.hostname);
+        if (live) return live;
+      }
+      let on = route.enabled;
+      try {
+        // Read again, as the author has it now.
+        const r = (await retried<unknown>(`${path}/subdomain`, { auth: token })).result;
+        if (isObject(r) && typeof r.enabled === 'boolean') on = r.enabled;
+      } catch {
+        /* as it was read before the publish */
+      }
+      if (on) return url;
+      const preferred = siteUrl(own?.[0]?.hostname);
+      if (preferred) return preferred;
+      throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.', { live: true });
     };
 
     // 5. Followed until the new version takes all the Worker's traffic.
@@ -765,7 +813,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         if (e instanceof CloudflareRefused && e.retryAfterMs !== null) wait = Math.max(POLL_MS, e.retryAfterMs);
       }
     }
-    return { deployId: confirmed, url: await routeOn() };
+    return { deployId: confirmed, url: await addressOf() };
   }
 
   /** A failure reading or setting a secret, told without anything Cloudflare said: its words could hold the value. */
@@ -862,5 +910,5 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, checkWorker };
+  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
 }

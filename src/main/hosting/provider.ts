@@ -192,14 +192,17 @@ export class HostingError extends Error {
    * it otherwise says a failure in its own (a variable's, whose host text could hold the value).
    */
   readonly remedy: boolean;
+  /** A deployment's failure after the host confirmed it went live (a step that follows it failed): never `nothing went live`. */
+  readonly live: boolean;
   constructor(
     readonly code: HostingErrorCode,
     message: string,
-    opts: { remedy?: boolean } = {}
+    opts: { remedy?: boolean; live?: boolean } = {}
   ) {
     super(message);
     this.name = 'HostingError';
     this.remedy = opts.remedy === true;
+    this.live = opts.live === true;
   }
 }
 

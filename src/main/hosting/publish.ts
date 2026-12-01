@@ -392,7 +392,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
       if (e.code === 'cancelled') return cancelled;
       // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
       if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
-      return { ok: false, code: e.code, message: redact(e.message) };
+      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
