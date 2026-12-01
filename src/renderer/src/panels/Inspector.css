@@ -152,6 +152,8 @@
   .contract-uses > ul { margin: 0; padding-left: 34px; }
   .contract-preview .insert-live { max-width: 100%; }
   .insp-note { margin: 0; font-size: 12px; line-height: 1.5; }
+  /* The SEO view's and the writer's one line (#2899): nothing of theirs is inspected here. */
+  .insp-workspace-note { padding: 12px 14px; }
   .insp-condition-test { display: flex; gap: 6px; margin-top: 6px; }
   .insp-condition-test > * { flex: 1 1 0; min-width: 0; }
   /* A page's translations: each row one thing, the page (its title, and its language and status under it) and Unlink. */

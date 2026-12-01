@@ -4,7 +4,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed, X } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, type LeftTab, type RightTab, type State } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -69,7 +69,7 @@ import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
-import { canFocus, cyclePane, notePaneFocus } from './lib/pane-cycle';
+import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 
@@ -231,19 +231,6 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     return true;
   }
   return false;
-}
-
-/** Set while the editor moves the panels to fit the window (layoutChange): those moves are not the author's choices. */
-let layoutDriven = false;
-/** A panel change the window's room made, not the author: the AI column it hides or shows is not saved as their choice. */
-function layoutChange(p: Partial<State>) {
-  const outer = layoutDriven;
-  layoutDriven = true;
-  try {
-    setState(p);
-  } finally {
-    layoutDriven = outer;
-  }
 }
 
 /** Each panel's preferred width, or null while it is closed. */
@@ -588,7 +575,7 @@ export function Editor() {
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
-        if (prev.aiOpen && !s.aiOpen && aiOpenAsked() && !layoutDriven && beforeZoom.current) beforeZoom.current.ai = false;
+        if (prev.aiOpen && !s.aiOpen && aiOpenAsked() && !layoutDrivenNow() && beforeZoom.current) beforeZoom.current.ai = false;
       }),
     []
   );
@@ -810,7 +797,7 @@ export function Editor() {
       if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
       // Over this computer's own project: a guest's column is the session's, not the project's.
       // Only the author's own choice: never the column given way for another panel, or for want of room.
-      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDriven && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
+      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDrivenNow() && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
     });
     return unsub;
   }, []);
@@ -881,7 +868,22 @@ export function Editor() {
         const a = document.activeElement;
         const label = LEFT_TABS.find((t) => t.id === prev.leftTab)?.label;
         if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail [aria-label="${label}"]`)?.focus());
-        if (prev.dockOpen && !s.dockOpen && !s.dockYielded && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
+        if (prev.dockOpen && !s.dockOpen && !s.dockYielded && !s.dockSteppedAside && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
+        // The dock stepped aside around the focused control for the SEO view or the writer (#2899), as one of its own
+        // links opened them: focus goes to the workspace, never the toolbar, unless the workspace puts it somewhere itself.
+        // Two frames: the workspace is drawn by then.
+        if (prev.dockOpen && !s.dockOpen && s.dockSteppedAside && a?.closest('.dock')) {
+          const opening = s.snapshot?.workspaceKey;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const now = getState();
+              if (now.snapshot?.workspaceKey !== opening || now.dockOpen || !canvasCovered(activeWorkspace(now))) return;
+              const at = document.activeElement;
+              if (at && at !== document.body && canFocus(at) && !at.closest('.dock')) return;
+              paneTarget('main')?.focus();
+            })
+          );
+        }
         if (s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) beforeAi.current = null;
         if (!prev.aiOpen && s.aiOpen) beforeAi.current = a instanceof HTMLElement && a !== document.body && !a.closest('#editor-ai') ? a : null;
         // The dock put away around the focused control: focus goes to the AI that took its place, unless whatever

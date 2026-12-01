@@ -10,7 +10,7 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
+import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
@@ -395,6 +395,11 @@ export interface State {
    * AI brings it back, as does a window that grows to fit both. Any other change to the dock makes it the author's again.
    */
   dockYielded: boolean;
+  /**
+   * The dock was put away for the SEO view or the post writer (#2899), which have nothing for it to inspect: leaving
+   * them brings it back, on the tab it showed. The author showing or hiding it inside them makes it theirs again.
+   */
+  dockSteppedAside: boolean;
   /** The widths the panels were given (lib/layout fits them to the window when it is too small for all of them). */
   leftWidth: number;
   rightWidth: number;
@@ -692,6 +697,7 @@ const live = create<State>((set) => ({
   dockOpen: true,
   aiOpen: false,
   dockYielded: false,
+  dockSteppedAside: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
   aiWidth: PANEL_DEFAULTS.ai,
@@ -981,6 +987,52 @@ export function aiDockRoom(before: Pick<State, 'aiOpen' | 'dockOpen' | 'dockYiel
   return p;
 }
 
+/** Whether a workspace covers the canvas (lib/workspace canvasCovered): the SEO view or the post writer. */
+const coversCanvas = (s: Pick<State, 'workspace' | 'postView' | 'mode' | 'post'>): boolean => canvasCovered(activeWorkspace(s));
+
+type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | 'leftTab' | 'dockOpen' | 'dockYielded' | 'dockSteppedAside' | 'aiOpen'>;
+
+/**
+ * The dock steps aside for the SEO view and the post writer (#2899): they have nothing for it to inspect, and their
+ * tables and fields get its width. Entering one puts a showing dock away (or one put away for the AI column) and
+ * remembers it; leaving gives it back, on the tab it showed, as the AI column's room allows (aiDockRoom). The author
+ * showing or hiding the dock inside them (its toggle, its shortcut) is a choice kept on leaving, and so is one made on
+ * the way out. A move the window's room makes (`layout`) is no choice. In a one-panel window the list asked for on
+ * leaving keeps its room. A project opening (`fresh`) starts from its own dock, whatever the last one held.
+ * Pure, for the tests: `room` is whether the AI column fits beside the dock, `compact` whether the window holds one side panel.
+ */
+export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { fresh: boolean; layout: boolean; room: boolean; compact: boolean }): Partial<State> {
+  const after = { ...before, ...p };
+  const was = !o.fresh && coversCanvas(before);
+  const now = coversCanvas(after);
+  const asked = 'dockOpen' in p && !o.fresh && !o.layout;
+  const aside = !o.fresh && before.dockSteppedAside;
+  if (!was && now) {
+    if (asked || !(after.dockOpen || after.dockYielded)) return { ...p, dockSteppedAside: false };
+    return { ...p, dockOpen: false, dockYielded: false, dockSteppedAside: true };
+  }
+  // Shown inside the workspace, by the author or the window, it is there now: nothing is left to give back.
+  if (was && now) return aside && (asked || p.dockOpen === true) ? { ...p, dockSteppedAside: false } : p;
+  if (!aside) return o.fresh ? { ...p, dockSteppedAside: false } : p;
+  if (asked || (o.compact && ('leftTab' in p ? p.leftTab : before.leftTab))) return { ...p, dockSteppedAside: false };
+  return { ...p, dockSteppedAside: false, ...(after.aiOpen && !o.room ? { dockYielded: true } : { dockOpen: true }) };
+}
+
+/** Set while the editor moves the panels to fit the window (layoutChange): those moves are not the author's choices. */
+let layoutDriven = false;
+/** Whether the update being applied is the window's room moving the panels (layoutChange), not the author. */
+export const layoutDrivenNow = (): boolean => layoutDriven;
+/** A panel change the window's room made, not the author: the AI column it hides or shows is not saved as their choice. */
+export function layoutChange(p: Partial<State>) {
+  const outer = layoutDriven;
+  layoutDriven = true;
+  try {
+    setState(p);
+  } finally {
+    layoutDriven = outer;
+  }
+}
+
 /** Whether the update being applied asked for the AI column itself, rather than moving it to make room (aiOpenAsked). */
 let aiAsked = false;
 /**
@@ -995,6 +1047,8 @@ export const setState = (p: Partial<State>) => {
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
   p = withWorkspace(p);
+  const win = typeof window !== 'undefined';
+  p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, room: !win || aiBesideDock(window.innerWidth), compact: win && compactSidePanels(window.innerWidth) });
   if (!p.screen && typeof window !== 'undefined' && ('aiOpen' in p || 'dockOpen' in p)) p = aiDockRoom(before, p, aiBesideDock(window.innerWidth));
   if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
     // The dock and the AI column are both on the right: whichever shows is the one panel there.

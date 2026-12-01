@@ -20,7 +20,6 @@ import {
   House,
   Image as ImageIcon,
   Layers,
-  Library,
   Link as LinkIcon,
   List,
   MousePointerClick,
@@ -40,8 +39,6 @@ import {
   BookmarkPlus,
   Download,
   Repeat,
-  SearchCheck,
-  Settings2,
   CheckCheck,
   Lock,
   LockOpen
@@ -59,16 +56,15 @@ import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video
 import { MAP_PLACE_PROPS, isMapContract, mapFieldNotes, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
 import { pageArticle } from '@shared/articles';
-import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
+import { findEntry } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
-import { listedCollection, postAt, postShown } from '../lib/posts';
-import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote, previewShowingNote } from '../lib/content';
+import { postAt, postShown } from '../lib/posts';
+import { entryNounLower, isArticleCollection, isReadOnlyCollection, previewShowingNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
 import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
 import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
-import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
@@ -626,12 +622,12 @@ function InspectorBody() {
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!snap) return null;
   const st = snap.state;
-  // The SEO view covers the canvas: what it has chosen is what is in front, never the page or selection under it (#700).
-  if (workspace === 'seo') return <SeoOverview state={st} />;
-  // So does Site settings (#2894): the site's own settings are in front, and nothing here reaches the page under them.
-  if (workspace === 'site') return <SiteSettingsOverview />;
-  // The post writer, or a post previewed: the post is what is in front, never the page under it (#578).
-  if (workspace) return <PostOverview state={st} workspace={workspace} />;
+  // The SEO view, Site settings and the post writer cover the canvas and edit what they show themselves: nothing here is
+  // theirs, nor the page or selection under them (#700, #2894, #578). The dock steps aside for them (#2899); shown anyway,
+  // it says so in a line.
+  if (workspace === 'seo' || workspace === 'site' || workspace === 'write') return <WorkspaceNote workspace={workspace} />;
+  // A post previewed is on the canvas: the post, or where a visitor went on to, never the page under it.
+  if (workspace) return <PostOverview state={st} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
   if (grant) return <CopyInspector key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`} state={st} grant={grant} selection={selection} pageId={pageId} reason={snap.readOnly!.reason} />;
@@ -4107,59 +4103,28 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
   );
 }
 
+/** The workspaces that cover the canvas, by name, for the Inspector's line beside them. */
+const COVERING: Record<'seo' | 'site' | 'write', string> = { seo: 'the SEO view', site: 'Site settings', write: 'the writer' };
+
+/** While the SEO view, Site settings or the post writer covers the canvas (#2899): nothing to inspect, in one line. */
+function WorkspaceNote({ workspace }: { workspace: 'seo' | 'site' | 'write' }) {
+  return (
+    <div className="panel-body insp" key={`covered:${workspace}`}>
+      <p className="insp-note muted insp-workspace-note">Nothing to inspect in {COVERING[workspace]}.</p>
+    </div>
+  );
+}
+
 /**
- * The Inspector while the Posts workspace is in front (#578): the post being written or previewed, or where a visitor
- * went on to from its preview. The page under the writer, its sections and its settings stay out of reach until it
- * shows again, so nothing changed here lands on it. The post's own details are edited in the writer.
+ * The Inspector while a post is previewed in the site (#578): the post previewed, or where a visitor went on to from it.
+ * The page under the preview, its sections and its settings stay out of reach until it shows again, so nothing changed
+ * here lands on it. The post's own details are edited in the writer.
  */
-/** While the SEO view covers the canvas (#700): the document it has chosen, and that nothing here changes the page under it. */
-function SeoOverview({ state }: { state: ProjectState }) {
-  const subject = useStore((s) => s.seoSubject);
-  const doc = seoDocument(state, subject);
-  const noun = !doc ? '' : doc.subject.kind === 'page' ? 'page' : doc.subject.kind === 'archive' ? (doc.subject.term ? 'archive' : 'index') : entryNounLower(state.collections[doc.subject.collectionId]);
-  const kind = !doc ? 'Nothing chosen' : doc.subject.kind === 'page' ? (doc.draft ? 'Draft page' : 'Page') : doc.subject.kind === 'archive' ? (doc.subject.term ? `${doc.archiveKind ?? 'Term'} archive` : 'Collection index') : `${doc.draft ? 'Draft' : 'Published'} ${noun}`;
-  return (
-    <div className="panel-body insp" key={`seo:${doc?.key ?? ''}`}>
-      <Header title={doc?.title ?? 'SEO'} kind={kind} icon={<SearchCheck />} />
-      <div className="insp-empty">
-        <SearchCheck aria-hidden="true" />
-        <p>{doc ? `The SEO view shows this ${noun} in the canvas’s place. Nothing here changes the page under it.` : 'Choose a page or entry in the SEO list. The SEO view covers the canvas, and nothing here changes the page under it.'}</p>
-      </div>
-    </div>
-  );
-}
-
-/** While Site settings covers the canvas (#2894): that the site's settings are in front, and nothing here changes the page under them. */
-function SiteSettingsOverview() {
-  return (
-    <div className="panel-body insp" key="site-settings">
-      <Header title="Site settings" kind="Whole site" icon={<Settings2 />} />
-      <div className="insp-empty">
-        <Settings2 aria-hidden="true" />
-        <p>Site settings shows the website’s own settings in the canvas’s place. Nothing here changes the page under it.</p>
-      </div>
-    </div>
-  );
-}
-
-/** What the writer holds for an entry of this collection, for the note beside it (see PostWriter). */
-function writerNote(collection: ProjectState['collections'][string]): string {
-  const { settings } = collection;
-  if (isReadOnlyCollection(collection)) return `This ${entryNounLower(collection)} is synced from an external source, so it is read-only here.`;
-  const body = collectionHasBody(settings) ? ['text'] : [];
-  const fields = Object.keys(settings.fields ?? {}).length ? ['fields'] : [];
-  const held =
-    collectionKind(settings) === 'structured'
-      ? ['title', ...fields, ...body, 'publishing details']
-      : [...body, ...(hasDetailPages(settings) ? ['address'] : []), 'date', 'author', 'excerpt', 'featured image', ...fields];
-  return `Its ${held.slice(0, -1).join(', ')} and ${held.at(-1)} are edited in the writer.`;
-}
-
-function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'write' | 'preview' }) {
+function PostOverview({ state }: { state: ProjectState }) {
   const post = useStore((s) => s.post);
   const at = useStore((s) => s.postPreviewAt);
   const listed = useStore((s) => s.contentCollection);
-  const shown = postShown(state, workspace, post, at, listed);
+  const shown = postShown(state, 'preview', post, at, listed);
   const opened = postAt(state, post);
   // The entry the writer has open, by its own collection's noun: a visitor's link may go on to another's.
   const openedCollection = post ? state.collections[post.collectionId] : undefined;
@@ -4170,43 +4135,24 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
       <ArrowLeft aria-hidden="true" /> Back to writing
     </button>
   );
-  const key = `post:${workspace}:${post?.collectionId ?? ''}:${post?.entryId ?? ''}`;
-  if (shown.kind === 'post' && !shown.ref) {
-    // Named as the list beside it is: no collection yet, or the collection it shows with none of its entries open.
-    const collection = listedCollection(state, listed, post);
-    const noun = collection ? entryNounLower(collection) : '';
-    return (
-      <div className="panel-body insp" key={key}>
-        <Header title={shown.title} kind={collection ? `No ${noun} open` : 'No collections yet'} icon={!collection ? <Library /> : isArticleCollection(collection) ? <Newspaper /> : <FileText />} />
-        <div className="insp-empty">
-          {!collection ? <Library aria-hidden="true" /> : isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>
-            {!collection
-              ? 'Nothing to inspect.'
-              : Object.keys(collection.entries).length && !isReadOnlyCollection(collection)
-                ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.`
-                : nothingOpenNote(collection)}
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const key = `post:preview:${post?.collectionId ?? ''}:${post?.entryId ?? ''}`;
   if (shown.kind === 'post') {
-    const other = workspace === 'preview' && !!post && (shown.ref!.entryId !== post.entryId || shown.ref!.collectionId !== post.collectionId);
-    const collection = state.collections[shown.ref!.collectionId];
-    const noun = entryNounLower(collection);
+    // The entry previewed, or, gone since (deleted elsewhere), the collection it was in.
+    const collection = shown.ref ? state.collections[shown.ref.collectionId] : undefined;
+    if (!shown.ref || !collection)
+      return (
+        <div className="panel-body insp" key={key}>
+          <Header title={shown.title} kind="Preview" icon={<Eye />} actions={back} />
+          <p className="insp-note muted insp-workspace-note">Nothing to inspect.</p>
+        </div>
+      );
+    const other = !!post && (shown.ref.entryId !== post.entryId || shown.ref.collectionId !== post.collectionId);
     return (
       <div className="panel-body insp" key={key}>
-        <Header title={shown.title} kind={`${shown.draft ? 'Draft' : 'Published'} ${noun}${workspace === 'preview' ? ' · preview' : ''}`} icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />} actions={workspace === 'preview' ? back : undefined} />
+        <Header title={shown.title} kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} · preview`} icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />} actions={back} />
         <div className="insp-empty">
           {isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>
-            {workspace === 'write'
-              ? `${writerNote(collection)} Nothing here changes a page.`
-              : other
-                ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.`
-                : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
-          </p>
+          <p>{other ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.` : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}</p>
         </div>
       </div>
     );

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, useStore } from '../store';
 import { useWindowWidth } from './ui';
 import { aiBesideDock, compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
+import { workspaceFor } from '../lib/workspace';
 import { useToolbarChrome } from '../lib/window-chrome';
 
 /** An opening shorter than this shows only the outline: its sign of progress starts once the wait is noticeable
@@ -151,8 +152,9 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   // and one panel in all in a compact window.
   const compact = !!leftTab && compactSidePanels(windowWidth);
   const showAi = aiOpen && !compact;
-  // A project opens with the right panel showing (App), whatever the last one did with it.
-  const showDock = !compact && !(showAi && !aiBesideDock(windowWidth));
+  // A project opens with the right panel showing (App), whatever the last one did with it, unless it opens into the SEO
+  // view or the writer, which the panel steps aside for (#2899).
+  const showDock = !compact && !workspaceFor(leftTab) && !(showAi && !aiBesideDock(windowWidth));
   const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();
