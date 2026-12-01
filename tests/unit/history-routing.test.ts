@@ -155,6 +155,8 @@ describe('undo and redo routing', () => {
     // Any other empty field keeps its own history: only the composer opts in.
     expect(focusedSurface({ tagName: 'TEXTAREA', value: '', dataset: {} })).toBe('text');
     expect(focusedSurface({ tagName: 'INPUT', type: 'text', value: '' })).toBe('text');
+    // The mark means nothing on a control that takes no typing.
+    expect(focusedSurface({ tagName: 'DIV', isContentEditable: true, value: '', dataset: { emptyHistory: 'project' } })).toBe('text');
   });
 });
 

@@ -43,7 +43,7 @@ const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'pass
  */
 export function focusedSurface(el: { tagName: string; type?: string; value?: string; dataset?: Record<string, string | undefined>; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null | undefined): FocusedSurface {
   if (!el) return 'other';
-  if (el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
+  if ((el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
   if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text'))) return 'text';
   if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : 'frame';
   return 'other';
