@@ -58,9 +58,9 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
  * pack's current code, so a changed component is looked at again before it counts.
  */
 export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.hero.centered': ['c6faf57b71670f091572bd3389043f32588c1cd828dace42bea0e0be36f84fea', '0c1a6f6586a9b18fba51e3deb1f51d4e455a71058e26e73218a496bcbd1b566e'],
-  'foundation.hero.split': ['6e98286832e2e15f22bee32a5bd3455d7ade7ee41885403c3791e37224ff8214', '3adc804f83e05c8da7a313146762aa065f36de8951c358bdfa293eb76c2dcd57'],
-  'foundation.hero.screenshot': ['89694fb662c202f4fcfb4a687bd3f4e2cf54f6a5abea64de9df7ef795f97f29f', '225c6841b8461e55dadaa96bcfeb48b8fd40a31bb8db0fbf5a452293cd3d896c'],
+  'foundation.hero.centered': ['a683b080ccc29967a41ae146761dd71347a3b6e93f35d88c63196840bc77def2', 'edf8832faa41208a6e2fc863105a582ddfba66202670466b5ce317e1a099aeb6'],
+  'foundation.hero.split': ['d52295d0d409c3b18673e7c52b58a816544f958f719ba3d1a28713e029432902', '7216870bf434094d74206ad3a7be850979d2a18962bfd62e42cdef65b3c6bdf2'],
+  'foundation.hero.screenshot': ['bb9e01d206e8ad4f2116e487eac712f0d5292313074612f7041d9c18ff52e89e', 'ac769b4630ea031ecd91400fad9ba1bef7758f809edac748b6c61c28906560c2'],
   'foundation.intro.page': ['d55ec7d6854a88453d5875efb280841f760a5e9f95c50dcb99b0d436232cc3ed', '2a61be23965e99ebf745831519432374385db1458cb1a4cf654d6ca42f975086'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['3479246fe766996fb43a15b322b674eed81cb8be203e6106ee16af8494f8fa9c', '2b82ce15a43db5bb1b5b743b157cdf06e04d8a70fff583070b6dd97eae357918'],
@@ -74,7 +74,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.testimonials.grid': ['ec8c331b18014c645a2c73b38847a9361603acb10addd92653265ba59a72c5eb', 'b39b21255059b07315fcde969c648d2c471a0a1a69028ff879617b1fc6636a91'],
   'foundation.team.grid': ['7400a0d885bb5ef1329cbce23f2facaed16fb317ba1062641c5124c10f02391d', '37b1396c6af8fc6827b8898156c7d9b669c43d810c0db9ba9c52b3c714f8f2a7'],
   'foundation.logos.strip': ['14d2b218928d3b8f205421606cf5ac70414ad1138777473f190edd2489be7422', '308aa615e8a61c8330b5bc56813af6855238e33966bfb287f7777da99d1219e2'],
-  'foundation.cta.banner': ['e3a9359428088caf03ffe1670fe6e202ea90fda0079dd98066ba5a72cb08c6e7', 'fe3c3cf77e8e427172348651549db1a7b12e532995bc342e002eddbc419151f2'],
+  'foundation.cta.banner': ['5f3c63c3534d2ae644536f390e50b5f3483c57a2d7bb21783b608abb9e81e9b2', '2ce2006dec00b68690a05eb5434fdb9fdcd0b2cf95ff90cab1274b026b40d6b8'],
   'foundation.contact.details': ['b4e2738e81d80d8ec1b344ed650e9774a38c19160d925310faa7db3ad728e4f2', '5b1143e2f1290d7914cafb90811158e69ef33fdd2f544c9b9f937c0e95d8f106'],
   'foundation.pricing.plans': ['aa06a959b23ace484e16ab344d626e67a395b68ec787b4d29ae4650d748990ac', '45e6c4292f9c0566324292caca22034bfa6fd898396264b087b5387e40197505'],
   'foundation.pricing.compare': ['094577cbb9ed1264bfa24056ab4d371b76a73cf66a97c206f5295fca5221bdc8', 'addefdeb2490d99eb0e20deda92d93f53cbb75f273e546a9d8b79944f79f574c'],
