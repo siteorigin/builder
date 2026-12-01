@@ -2651,6 +2651,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-url-set').count()).toBe(0);
   });
 
+  it('never publishes a site built for a folder to a host that serves it from its root, nor offers to keep that Public URL (#2916)', async () => {
+    await open({ state: unset('/handbook') });
+    const note = page.getByTestId('publish-url-mismatch');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('names only a folder');
+    expect(await note.innerText()).toContain('not the /handbook folder it is built for');
+    expect(await note.getByRole('button', { name: /^Keep / }).count()).toBe(0);
+    // Shown and asked again: still nothing is published with it.
+    await publishWhenReady();
+    await publishWhenReady();
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(1);
+    expect(await publishes()).toBe(0);
+    expect(await applied()).toEqual([]);
+    await note.getByRole('button', { name: /^Use / }).click();
+    await expect.poll(() => note.count()).toBe(0);
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await builtWith()).toEqual([LIVE]);
+  });
+
   it('says a Public URL is another address before publishing over it, when Publish is asked before the host answers (#2641)', async () => {
     const own = 'https://www.test-studio.org';
     await open({ state: unset(own), setup: 'window.__readHeld = true;' });

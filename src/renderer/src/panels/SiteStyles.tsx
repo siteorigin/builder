@@ -49,7 +49,7 @@ import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScop
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
-import { checkPublicUrl, publicUrl } from '@shared/public-url';
+import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
@@ -438,9 +438,13 @@ const revealSiteDetails = () => {
   openSection('site-settings', { scroll: false });
 };
 
+/** What the Public URL field is for, and how a site served from a folder (#2916) or on a private network is set. */
+const PUBLIC_URL_INFO =
+  'Where the site is published, for links search engines follow and the sitemap. A folder after the address, as in https://example.com/handbook, builds the site to be served from that folder; enter only the folder, such as /handbook, when the address is not public. A site on a private network can use http://.';
+
 /** Why the Public URL field can't save this text, with the address most likely meant. */
 function publicUrlProblem(text: string): DraftProblem | null {
-  const c = checkPublicUrl(text);
+  const c = checkSiteUrl(text);
   if (c.ok) return null;
   return c.suggestion ? { message: c.message, suggestion: c.suggestion, fix: /^http:/i.test(text.trim()) ? 'Use https://' : 'Add https://' } : { message: c.message };
 }
@@ -2398,8 +2402,8 @@ export function SiteStyles() {
             key={`url-${snap?.workspaceKey}`}
             id="site-public-url"
             label="Public URL"
-            hint={urlSinceExport ? 'Export again to include it' : undefined}
-            info={urlSinceExport ? 'Where the site is published, for links search engines follow and the sitemap. The website you last exported was built without it.' : 'Where the site is published, for links search engines follow and the sitemap.'}
+            hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
+            info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
             value={site.baseUrl}
             placeholder="https://example.com"
             check={publicUrlProblem}
