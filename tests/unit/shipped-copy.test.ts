@@ -216,6 +216,8 @@ describe('reading how a section uses a property', () => {
     expect(problems(shown, 'heading', `const Math = { min: () => 'hr' };\n${derived}`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     expect(problems(shown, 'heading', `${derived}\nNumber.isNaN = () => true;\nMath.min = () => 'hr';`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     expect(problems(`{#if true}{@const itemHeading = 'a'}${shown}{/if}`, 'heading', derived)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', `${derived}\nlet Number = (x) => 9;`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', `${derived}\n({ a: Math.min } = { a: () => 'hr' });`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
   });
 
   it('refuses a picture or rich text given anything that changes how the runtime shows it', () => {

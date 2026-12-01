@@ -529,6 +529,28 @@ describe('a release section’s item titles under its heading (#2884)', () => {
       [2, 'Circle']
     ]);
     expect(headingWarnings(settled)).toEqual([]);
+    // Below a Heading 2, the section's level that settles it is Heading 2.
+    const deeper = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: 'Services', items: [] } },
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: '', headingLevel: 'h3', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } }
+    ]).state;
+    expect(headingWarnings(deeper).map((d) => d.message)).toEqual([expect.stringContaining('set the section’s Heading level to Heading 2.')]);
+  });
+
+  it('says a title’s level is its section’s only where the section is placed on the page itself', () => {
+    const base = fresh();
+    const inserted = applyOperations(base, [{ type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, componentId: 'features.grid', props: {} }]);
+    const s = inserted.state;
+    const home = s.site.homePageId;
+    const def = s.components[(s.pages[home].nodes[inserted.results[0].nodeId as string] as InstanceNode).definitionId];
+    const wrapper = projectDef(s, 'wrap_grid', {}, [makeInstance(def, { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] })]);
+    withHeadings(s, home, []);
+    const placed = makeInstance(wrapper, {});
+    s.pages[home].nodes = { [placed.id]: placed };
+    s.pages[home].rootIds = [placed.id];
+    const [card] = own(s, home);
+    expect(card).toMatchObject({ level: 3, text: 'Circle', direct: false });
+    expect(card.levelFromSection).toBeUndefined();
   });
 
   it('reads a team member’s linked name as the heading it is inside', () => {

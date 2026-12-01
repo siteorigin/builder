@@ -4266,7 +4266,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         const level = tag ? levelOf(tag) : 0;
         const label = level ? evaluate(n.label, scope) : undefined;
         if (!level || (typeof label !== 'string' && typeof label !== 'number')) return;
-        add({ level, text: String(label).replace(/\s+/g, ' ').trim(), ...located(owner, n, scope, reportId, inDef, def, true), levelFromSection: true }, scope);
+        const where = located(owner, n, scope, reportId, inDef, def, true);
+        add({ level, text: String(label).replace(/\s+/g, ' ').trim(), ...where, ...(where.direct ? { levelFromSection: true } : {}) }, scope);
       },
       text: (n, scope, reportId, inDef, def) => {
         if (hidden) return;
@@ -4292,7 +4293,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         const level = levelOf(shown.tag);
         if (!level) return;
         const heading: OutlineHeading = { level, text: headingText(n, scope), ...where };
-        if (itemHeadingTag(n, scope.props)) heading.levelFromSection = true;
+        // Its section placed here: the section's Heading level, in the Inspector, is what changes it.
+        if (where.direct && itemHeadingTag(n, scope.props)) heading.levelFromSection = true;
         if (!heading.text && isEntryBinding(n.text)) heading.field = n.text.$entry;
         if (!inDef) {
           if (!isBinding(n.tag)) Object.assign(heading, { levelSource: { kind: 'node' }, levels: [1, 2, 3, 4, 5, 6] });

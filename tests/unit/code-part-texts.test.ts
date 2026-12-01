@@ -581,6 +581,13 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(card('kind'))).toEqual(['card']);
     expect(await at(card('itemHeading'), DERIVED.replace('6)', '7)'))).toEqual(['card']);
     expect(await at(card('itemHeading'), `const Math = { min: () => 'li' };\n\t${DERIVED}`)).toEqual(['card']);
+    expect(await at(card('itemHeading'), `${DERIVED}\n\t({ a: Math.min } = { a: () => 'li' });`)).toEqual(['card']);
+    expect(await at(card('itemHeading'), `${DERIVED}\n\tconst Number = () => 'li';`)).toEqual(['card']);
+    // The name taken again by the template: a list's index, or a bare let:.
+    expect(await at(`<ul class={so_o?.grid}>{#each rows as row, itemHeading (row.id)}<li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li>{/each}</ul>`)).toEqual(['card']);
+    expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ul><Slot let:itemHeading />`)).toEqual(['card']);
+    // Within an ordered list too.
+    expect(await at(`<ol class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ol>`)).toEqual(['card', 'cardTitle']);
     // A heading still never sits in a paragraph.
     expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><p><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></p></li></ul>`)).toEqual(['card']);
   });

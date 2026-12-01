@@ -23,8 +23,8 @@ function walk(value: unknown, visit: (n: AstNode, parent: AstNode | undefined, g
 /**
  * The names a parsed Svelte component (`parse(source, { modern: true })`) gives an item heading's tag: each declared
  * once at the top of its script as `const name = $derived(ITEM_HEADING)` and named nowhere else but as the tag of a
- * `<svelte:element>`, in a source that reads `Math` and `Number` only as themselves (never binds, assigns or hands them
- * on), so the tag is a heading.
+ * `<svelte:element>` (no list index, `let:` or other binding takes it again), in a source that only calls `Math`'s
+ * methods and `Number` (never binds, assigns or hands either on), so the tag is a heading.
  */
 export function itemHeadingNames(root: AstNode, source: string): Set<string> {
   const body = ((root.instance as { content?: { body?: AstNode[] } } | null | undefined)?.content?.body ?? []) as AstNode[];
@@ -42,12 +42,15 @@ export function itemHeadingNames(root: AstNode, source: string): Set<string> {
   const out = new Set(declared.keys());
   let globals = true;
   walk(root, (n, parent, grand) => {
+    // Names the template binds as plain strings: a list's index and a bare `let:`.
+    if (n.type === 'EachBlock' && typeof n.index === 'string') out.delete(n.index);
+    if (n.type === 'LetDirective') out.delete(String(n.name));
     if (n.type !== 'Identifier') return;
     const name = String(n.name);
     if (name === 'Math' || name === 'Number') {
-      const member = parent?.type === 'MemberExpression' && parent.object === n && !parent.computed && !(grand?.type === 'AssignmentExpression' && grand.left === parent) && !(grand?.type === 'UpdateExpression' && grand.argument === parent);
-      const called = parent?.type === 'CallExpression' && parent.callee === n;
-      if (!member && !called) globals = false;
+      const method = name === 'Math' && parent?.type === 'MemberExpression' && parent.object === n && !parent.computed && grand?.type === 'CallExpression' && grand.callee === parent;
+      const called = name === 'Number' && parent?.type === 'CallExpression' && parent.callee === n;
+      if (!method && !called) globals = false;
       return;
     }
     if (out.has(name) && declared.get(name) !== n && !(parent?.type === 'SvelteElement' && parent.tag === n)) out.delete(name);
