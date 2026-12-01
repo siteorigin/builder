@@ -3007,7 +3007,7 @@ function readLayout(args: { owner?: LayoutOwner; nodeId?: string }, host: ToolHo
     // An index still shows the ready-made cards until it has a layout of its own, which the run may start.
     if (!layoutTree(host.state(), found.owner)) {
       if (args.nodeId !== undefined) return toolError('INVALID_ARGUMENT', `${sentence(found.label)} shows the ready-made cards, which have no node "${args.nodeId}": read it without nodeId.`);
-      return { ok: true, content: { revision: host.revision(), owner: found.owner, collectionId: found.owner.id, custom: false, note: `${sentence(found.label)} shows the ready-made cards, which have no sections to change. edit_collection_layout with action "start" begins its own layout in their place, which you can then change.` } };
+      return { ok: true, content: { revision: host.revision(), owner: found.owner, collectionId: found.owner.id, custom: false, note: `${sentence(found.label)} shows the ready-made cards, which have no sections to change: define_collection's archivePreset chooses how they are laid out. edit_collection_layout with action "start" begins its own layout in their place, which you can then change.` } };
     }
     if (args.nodeId === undefined) return { ok: true, content: { revision: host.revision(), ...wholeLayout(host.state(), found.owner, found.label) } };
   }

@@ -327,6 +327,10 @@ export const COLLECTION_CARD_FIELDS = z
     `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
   );
 
+/** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
+export const ARCHIVE_PRESET_TEXT =
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+
 /** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_ARCHIVE_PRESET = z
   .object({
@@ -339,7 +343,7 @@ export const COLLECTION_ARCHIVE_PRESET = z
   .nullable()
   .optional()
   .describe(
-    'How its index and category and tag archives lay out their entries; the site\'s styles apply to every layout. layout: standard (one column, wide picture on top), image-left, image-right, alternating (side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry and featured. imageShape: the layouts that crop. show: what each post shows. Replaces the whole choice; null goes back to the default. An index with a layout of its own needs archiveTemplate: null in the same change.'
+    `${ARCHIVE_PRESET_TEXT} An index with a layout of its own needs archiveTemplate: null in the same change.`
   );
 
 const COLLECTION_SETTINGS = {

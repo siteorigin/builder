@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedState } from '@generator/index';
+import { publicationPlan, siteLinks } from '@generator/checks';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -249,5 +250,40 @@ describe('the index layout choice', () => {
     s.collections.posts.settings.archivePreset = { layout: 'carousel' } as never;
     expect(validateState(s).map((i) => i.message).join(' ')).toMatch(/index layout/);
     expect(resolveArchivePreset(s.collections.posts.settings).layout).toBe('featured');
+  });
+});
+
+describe('entry text an index shows whole', () => {
+  /** The entry layout leaves the text out, so only a Full post index shows it. */
+  function hidden(): ProjectState {
+    const s = structuredClone(
+      run(
+        blog(),
+        { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' } as EditOperation,
+        { type: 'page.update', pageId: 'pg_soon', draft: true } as EditOperation,
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_delta',
+          body: [{ type: 'p', spans: [{ text: 'See what is coming', link: { type: 'page', target: 'pg_soon' } }] }]
+        } as EditOperation
+      )
+    );
+    const template = s.collections.posts.settings.template!;
+    const body = Object.values(template.nodes).find((n) => n.kind === 'text' && JSON.stringify(n.text) === '{"$entry":"body"}')!;
+    for (const n of Object.values(template.nodes)) if (n.kind === 'element') n.children = n.children.filter((c) => c !== body.id);
+    delete template.nodes[body.id];
+    return s;
+  }
+  const bodyLinks = (s: ProjectState) => siteLinks(publishedState(s)).filter((l) => l.owner.kind === 'entry' && l.owner.id === 'en_delta');
+
+  it('is checked as text visitors read, links to drafts among it', () => {
+    expect(publicationPlan(hidden()).draftLinks.filter((l) => l.owner.kind === 'entry')).toEqual([]);
+    expect(bodyLinks(hidden())).toEqual([]);
+    const whole = set(hidden(), { layout: 'full' });
+    expect(publicationPlan(whole).draftLinks.filter((l) => l.owner.kind === 'entry')).toMatchObject([{ owner: { id: 'en_delta' }, pageId: 'pg_soon' }]);
+    // As the website has it, the draft's link is its words alone; a link that leads somewhere is listed.
+    const linked = set(run(hidden(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', body: [{ type: 'p', spans: [{ text: 'Read on', link: { type: 'url', target: 'https://example.org/' } }] }] } as EditOperation), { layout: 'full' });
+    expect(bodyLinks(linked)).toHaveLength(1);
   });
 });
