@@ -3,11 +3,11 @@
  * workspaces; the selected item is what the window shows; no button acts on the right panel; and the whole rail is one
  * Tab stop.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://rail.test';
@@ -23,13 +23,17 @@ const ENTRY = [
   `import { offeredTabs } from ${renderer('panels/LeftTabs')};`,
   `import { remoteLeftTabs } from ${renderer('lib/remote-session')};`,
   `import { activeWorkspace } from ${renderer('lib/workspace')};`,
+  `import { followSmallWindowEdits } from ${renderer('lib/small-window-pages')};`,
   `import { useStore, setState } from ${renderer('store')};`,
   'const root = createRoot(document.getElementById("root"));',
   "window.offer = (role, contentOn) => flushSync(() => root.render(h('div', { className: 'workspace', style: { height: '100vh' } }, h(Rail, { tabs: offeredTabs(role ? remoteLeftTabs(role) : null, contentOn) }), h('button', { id: 'after' }, 'After the rail'))));",
   // For a new rail in each test: one kept would remember which button was last focused.
   'window.unmount = () => flushSync(() => root.render(null));',
+  // A small window's rule for the Pages list, with the editor's return to Edit after a preview (Editor.tsx, on
+  // postView) selecting again what was selected.
+  'window.reselectAfterPreview = () => { const stop = followSmallWindowEdits(); const off = useStore.subscribe((s, prev) => { if (prev.postView === "preview" && s.postView === "write") useStore.setState({ mode: "edit", selection: { owner: { kind: "page", id: "pg_home" }, nodeId: "n_hero" } }); }); window.stopReselect = () => { stop(); off(); }; };',
   'window.show = (patch) => flushSync(() => setState(patch));',
-  'window.read = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, rightTab: s.rightTab, postView: s.postView, centre: activeWorkspace(s) }; };'
+  'window.read = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, rightTab: s.rightTab, mode: s.mode, postView: s.postView, centre: activeWorkspace(s) }; };'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -79,6 +83,7 @@ interface Shown {
   workspace: string | null;
   dockOpen: boolean;
   rightTab: string;
+  mode: string;
   postView: string;
   centre: string | null;
 }
@@ -87,13 +92,19 @@ const TOOLS = ['Pages', 'Layers', 'Insert', 'Assets'];
 const WORKSPACES = ['Content', 'SEO'];
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
 
+/** An element as the page hands it to a test, which is typed without the DOM. */
+type Drawn = { getAttribute: (name: string) => string | null };
+const labelOf = (all: unknown[]) => (all as Drawn[]).map((el) => el.getAttribute('aria-label') ?? el.getAttribute('role'));
+
 describe.skipIf(!browserInstalled)('the left rail', () => {
   let browser: Browser;
   let page: Page;
+  const errors: string[] = [];
 
   beforeAll(async () => {
     const [{ script, styles }] = await Promise.all([bundle(), chromium.launch().then((b) => (browser = b))]);
     page = await browser.newPage({ viewport: { width: 1600, height: 700 } });
+    page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
       route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>${styles}</style></head><body><div id="root"></div></body></html>` })
     );
@@ -106,13 +117,17 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     await browser?.close();
   });
 
+  afterEach(() => {
+    expect(errors).toEqual([]);
+  });
+
   const offer = (role: string | null = null, contentOn = false) => page.evaluate(([r, c]) => (window as never as { offer: (r: unknown, c: unknown) => void }).offer(r, c), [role, contentOn] as const);
   const show = (patch: Record<string, unknown>) => page.evaluate((p) => (window as never as { show: (p: unknown) => void }).show(p), patch);
   const read = () => page.evaluate(() => (window as never as { read: () => Shown }).read());
   const item = (name: string) => page.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
   const group = (name: string) => page.getByRole('group', { name, exact: true });
-  const names = (g: string) => group(g).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
-  const pressed = () => page.locator('.rail [aria-pressed="true"]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  const names = (g: string) => group(g).getByRole('button').evaluateAll(labelOf);
+  const pressed = () => page.locator('.rail [aria-pressed="true"]').evaluateAll(labelOf);
 
   beforeEach(async () => {
     await show({ screen: 'editor', mode: 'edit', post: null, postView: 'write', leftTab: 'pages', dockOpen: true, rightTab: 'inspect' });
@@ -123,13 +138,20 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('has the page tools over a rule and the workspaces, each a named group, and nothing for Site styles', async () => {
     expect(await names('Page tools')).toEqual(TOOLS);
     expect(await names('Workspaces')).toEqual(WORKSPACES);
-    expect(await page.locator('.rail > *').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.getAttribute('role')))).toEqual(['Page tools', 'separator', 'Workspaces']);
+    expect(await page.locator('.rail > *').evaluateAll(labelOf)).toEqual(['Page tools', 'separator', 'Workspaces']);
     expect(await page.locator('.rail button').count()).toBe(TOOLS.length + WORKSPACES.length);
     expect(await item('Site styles').count()).toBe(0);
     // Drawn one under another, the rule between the groups.
     const [tools, rule, spaces] = await Promise.all([group('Page tools').boundingBox(), page.getByRole('separator').boundingBox(), group('Workspaces').boundingBox()]);
     expect(rule!.y).toBeGreaterThanOrEqual(tools!.y + tools!.height);
     expect(spaces!.y).toBeGreaterThanOrEqual(rule!.y + rule!.height);
+  });
+
+  it('is the editor’s rail, handed the views the opening offers', () => {
+    const editor = readFileSync('src/renderer/src/Editor.tsx', 'utf8');
+    expect(editor).toContain('const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);');
+    expect(editor).toContain('<Rail tabs={leftTabs} />');
+    expect(editor).not.toContain('data-rail="styles"');
   });
 
   it.each([
@@ -149,6 +171,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it.each([
     ['SEO', { leftTab: 'seo' }, 'seo'],
     ['Content', { leftTab: 'posts' }, 'write'],
+    ['Content', { leftTab: 'posts', post: spring }, 'write'],
     ['Content', { leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' }, 'preview']
   ] as const)('selects %s while its workspace is open, with its list showing or hidden', async (name, patch, centre) => {
     await show(patch);
@@ -172,7 +195,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
       await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
       await show(from);
       await item(tool).click();
-      expect(await read()).toMatchObject({ leftTab: tool.toLowerCase(), workspace: null, postView: 'write', centre: null });
+      expect(await read()).toMatchObject({ leftTab: tool.toLowerCase(), workspace: null, postView: 'write', centre: null, dockOpen: true, rightTab: 'inspect' });
       expect(await pressed()).toEqual([tool]);
     }
   });
@@ -180,8 +203,22 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('ends a post’s preview when Content is left by its own button', async () => {
     await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
     await item('Content').click();
-    expect(await read()).toMatchObject({ leftTab: null, workspace: null, postView: 'write', centre: null });
+    expect(await read()).toMatchObject({ leftTab: null, workspace: null, postView: 'write', centre: null, dockOpen: true, rightTab: 'inspect' });
     expect(await pressed()).toEqual([]);
+  });
+
+  it('keeps the Pages list it is asked for in a small window, where the return from a preview selects something', async () => {
+    await page.setViewportSize({ width: 1200, height: 700 });
+    try {
+      await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview', selection: null });
+      await page.evaluate(() => (window as never as { reselectAfterPreview: () => void }).reselectAfterPreview());
+      await item('Pages').click();
+      expect(await read()).toMatchObject({ leftTab: 'pages', mode: 'edit', centre: null });
+      expect(await pressed()).toEqual(['Pages']);
+    } finally {
+      await page.evaluate(() => (window as never as { stopReselect: () => void }).stopReselect());
+      await page.setViewportSize({ width: 1600, height: 700 });
+    }
   });
 
   it('keeps Content selected, and nothing else, while a post’s preview shows beside another list, which its button then takes over', async () => {
@@ -203,18 +240,19 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(await pressed()).toEqual(['Content']);
   });
 
-  it('selects a page tool only while its list is open', async () => {
+  it.each(['edit', 'preview'])('selects a page tool only while its list is open, in %s', async (mode) => {
+    await show({ mode });
     await item('Layers').click();
     expect(await pressed()).toEqual(['Layers']);
     await item('Layers').click();
-    expect(await read()).toMatchObject({ leftTab: null, workspace: null });
+    expect(await read()).toMatchObject({ leftTab: null, workspace: null, mode });
     expect(await pressed()).toEqual([]);
   });
 
   it.each(TOOLS)('brings the page canvas back from either workspace when %s is chosen, its list hidden or not', async (tool) => {
-    for (const from of ['posts', 'seo']) {
+    for (const [from, post] of [['posts', null], ['posts', spring], ['seo', null]] as const) {
       for (const hidden of [false, true]) {
-        await show({ leftTab: from });
+        await show({ leftTab: from, post });
         if (hidden) await show({ leftTab: null });
         await item(tool).click();
         expect(await read()).toMatchObject({ leftTab: tool.toLowerCase(), workspace: null, centre: null });
@@ -226,7 +264,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('never opens, closes or turns the right panel, whichever button is pressed', async () => {
     for (const dockOpen of [true, false]) {
       for (const rightTab of ['chat', 'inspect', 'styles', 'project']) {
-        await show({ leftTab: 'pages', dockOpen, rightTab });
+        await show({ leftTab: null, dockOpen, rightTab });
         // Each twice: the second press hides what the first opened.
         for (const name of [...TOOLS, ...WORKSPACES]) {
           for (let press = 0; press < 2; press++) {
@@ -242,10 +280,12 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     await page.setViewportSize({ width: 800, height: 700 });
     try {
       for (const name of [...TOOLS, ...WORKSPACES]) {
-        await show({ leftTab: null, dockOpen: true, rightTab: 'styles' });
-        await item(name).click();
-        // The window has room for one side panel (store setState), which is the layout's doing; its view is kept.
-        expect(await read(), name).toMatchObject({ dockOpen: false, rightTab: 'styles' });
+        for (const rightTab of ['chat', 'inspect', 'styles']) {
+          await show({ leftTab: null, dockOpen: true, rightTab });
+          await item(name).click();
+          // The window has room for one side panel (store setState), which is the layout's doing; its view is kept.
+          expect(await read(), name).toMatchObject({ dockOpen: false, rightTab });
+        }
       }
     } finally {
       await page.setViewportSize({ width: 1600, height: 700 });
@@ -259,9 +299,20 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(spoken).toMatch(/group "Workspaces":\s+- button "Content"\s+- button "SEO" \[pressed\]/);
   });
 
+  const stops = () => page.locator('.rail [tabindex="0"]').evaluateAll(labelOf);
+  const focused = () => page.evaluate<string>('document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id ?? ""');
+
+  it('takes Tab at the selected workspace, and moves on from whichever button is focused', async () => {
+    await show({ leftTab: 'seo' });
+    await show({ leftTab: null });
+    expect(await stops()).toEqual(['SEO']);
+    await item('Assets').focus();
+    expect(await stops()).toEqual(['Assets']);
+    await page.keyboard.press('ArrowDown');
+    expect(await focused()).toBe('Content');
+  });
+
   it('is one Tab stop, with the arrows, Home and End moving through both groups', async () => {
-    const stops = () => page.locator('.rail [tabindex="0"]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
-    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id);
     expect(await stops()).toEqual(['Pages']);
     await item('Pages').focus();
     for (const next of ['Layers', 'Insert', 'Assets', 'Content', 'SEO', 'Pages']) {

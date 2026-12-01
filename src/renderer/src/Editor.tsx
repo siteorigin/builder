@@ -11,7 +11,7 @@ import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
-import { activeWorkspace, canvasCovered, workspaceFor } from './lib/workspace';
+import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -502,7 +502,7 @@ export function Editor() {
   useEffect(() => {
     if (!remoteShell) return;
     const s = getState();
-    if (guestViewRefused(s, admittedRemote(s)?.role)) setState({ leftTab: 'pages' });
+    if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not

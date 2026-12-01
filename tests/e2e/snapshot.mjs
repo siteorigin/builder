@@ -130,7 +130,7 @@ try {
   failed(await call('ui.locate', { role: 'link', name: 'about', region: 'banner' }), 'TARGET_NOT_FOUND', 'an exact name in the wrong case');
   // The editor's own controls are found the same way: the Panels rail's Pages button, not the sidebar's Pages list.
   const pages = await locate({ role: 'button', name: 'Pages', region: 'Panels' });
-  assert.deepEqual(pages.region, ['toolbar "Panels"']);
+  assert.deepEqual(pages.region, ['toolbar "Panels"', 'group "Page tools"']);
   failed(await call('ui.locate', { role: 'button', name: 'No such control' }), 'TARGET_NOT_FOUND', 'a missing control');
 
   step('the preview’s heading is located, selected, and seen as the editor’s selection');

@@ -1,4 +1,5 @@
 import { Fragment, useState, type KeyboardEvent } from 'react';
+import { keepingPages } from '../lib/small-window-pages';
 import { railPress, railSelection } from '../lib/workspace';
 import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
@@ -44,7 +45,8 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                 title={t.label}
                 aria-label={t.label}
                 onFocus={() => setStop(t.id)}
-                onClick={() => setState(railPress(getState(), t.id))}
+                // Asked for by name, Pages stays, in a small window too: ending a post's preview selects what was selected.
+                onClick={() => keepingPages(() => setState(railPress(getState(), t.id)))}
               >
                 {t.icon}
               </button>
