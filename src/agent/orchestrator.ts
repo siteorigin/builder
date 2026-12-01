@@ -573,6 +573,73 @@ const SHARING_GUIDANCE =
 const SHARING_SHORT =
   'About reviewing with others, never describe a feature not named here: a client review HTML sheet is a static, read-only set of page pictures with each page\'s text and the edition ID; it has no annotation, nothing syncs back and Builder imports no feedback file: reviewers reply outside Builder (email or a message), quoting the edition ID. A live session (Share) runs only while the host has the project open and the session running. Viewers watch in a browser and leave their notes while the host allows guest notes. Copy editors change words and pictures in their own Builder, never layout or styles, and have no AI at all. Collaborators also change layout and styles, and use the host\'s AI only when the host turns on Allow AI editing for them in Share. Admitting guests, their roles and AI access, exporting, publishing, versions, History, code and the shared project\'s site settings stay with the host.';
 
+/** Past-tense verbs of a change to the site, as a reply that says it made one uses them (#2762). */
+const EDIT_VERBS =
+  'added|adjusted|aligned|applied|built|changed|condensed|converted|corrected|created|cut|deleted|edited|expanded|fixed|hid|hidden|inserted|linked|made|merged|moved|placed|put|rearranged|removed|renamed|reordered|rephrased|replaced|restructured|reworded|rewritten|rewrote|set|shortened|simplified|split|styled|swapped|tightened|trimmed|turned|unlinked|updated|wrapped';
+/** Those that read the same as an instruction ("Split the paragraph …" is advice), never a claim at the start of a sentence. */
+const AMBIGUOUS_VERBS = new Set(['cut', 'put', 'set', 'split']);
+const STARTING_VERBS = EDIT_VERBS.split('|')
+  .filter((v) => !AMBIGUOUS_VERBS.has(v))
+  .join('|');
+const CLAIM_PATTERNS = [
+  // "I split the opening paragraph", "I've now updated the heading", "We moved it".
+  new RegExp(`\\b(?:i|we)(?:['’]ve| have)?\\s+(?:now\\s+|also\\s+|just\\s+)?(?:${EDIT_VERBS})\\b(?!(?<=moved)\\s+to\\s+(?:the\\s+)?(?:[\\w’'-]+\\s+){0,3}page\\b)`, 'i'),
+  // "Updated the heading.", "Removed the second button."
+  new RegExp(`^(?:(?:now|also|just)\\s+)?(?:${STARTING_VERBS})\\b`, 'i'),
+  // "The heading has been updated", "Both paragraphs are now split", "The opening paragraph was split".
+  new RegExp(`\\b(?:(?:has|have|had)\\s+(?:now\\s+|also\\s+)?been|(?:is|are)\\s+now|was|were)\\s+(?:${EDIT_VERBS})\\b`, 'i')
+];
+/** Before the change it reports, what makes a sentence deny, hedge or offer one rather than report it. */
+const NOT_A_CLAIM = /\b(?:not|no|nothing|never|none|cannot|unable|would|could|can|will|should|might|may|if|want|already|instead)\b|n['’]t\b/i;
+/** Right after it, what takes it back: "I made no changes", "I changed nothing". */
+const NOTHING_AFTER = /^\s+(?:no|nothing|none)\b/i;
+/**
+ * Anywhere in a clause, a change made by an earlier request ("I updated it in the previous request"), or copy
+ * written in the chat for the author to use ("I've rewritten the introduction below for you to review").
+ */
+const NOT_THIS_TIME = /\b(?:previously|yesterday|ago|last (?:time|turn|request|message)|in (?:the|my|your|an?) (?:previous|earlier|last) (?:turn|request|message|reply|step)|below|paste)\b|\bearlier[.!]?$/i;
+/**
+ * A sentence that opens on its verb reads as a description when its subject goes on to a hedge: "Updated copy would
+ * read …". A hedge after "so", "that" or "to" is the change's purpose ("Fixed the link so it would open …").
+ */
+const HEDGED = /\b(?:would|could|might)\b/i;
+
+/**
+ * Whether an edit request's reply says the site was changed (#2762): "I split the opening paragraph", "Updated the
+ * heading", "The list has been shortened". Quoted text is the site's own copy. A question, a change of an earlier
+ * request or copy offered in the chat reports none; nor does a clause that denies, hedges or offers the change
+ * before naming it ("I can split it", "Nothing was changed", "It was already split"). What follows the change ("I split
+ * it, with no wording changes") does not take it back.
+ */
+export function claimsEdit(text: string): boolean {
+  const plain = text.replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/g, ' ').replace(/[*_]/g, '');
+  return (
+    plain
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map((s) => s.replace(/^[\s\-•>]+/, '').trim())
+      // A question or a condition reports nothing, in any of its clauses.
+      .filter((s) => !s.endsWith('?') && !/^(?:if|unless|whether)\b/i.test(s))
+      // Each clause on its own: "I didn't touch the links, but I split the paragraph" still says the paragraph was split.
+      .flatMap((s) => s.split(/;\s*|,\s*(?=(?:but|and|then|so)\s)/))
+      .filter((s) => !NOT_THIS_TIME.test(s))
+      .some((s) =>
+        CLAIM_PATTERNS.some((p, i) => {
+          const m = p.exec(s);
+          return !!m && !NOT_A_CLAIM.test(s.slice(0, m.index + m[0].length)) && !NOTHING_AFTER.test(s.slice(m.index + m[0].length)) && !(i === 1 && HEDGED.test(s.split(/\s(?:so|that|to)\s/i)[0]));
+        })
+      )
+  );
+}
+
+/** What an edit request hears when its reply says it changed the site and no change was made (#2762). */
+const UNAPPLIED_EDIT_NUDGE =
+  'Your reply says the site was changed, but nothing on the site changed in this request. Make the change the author asked for with the tools now, then finish. If it cannot or need not be made, say so plainly instead, and do not describe a change.';
+
+/** What the author is told, in place of the reply, when a request still says it changed the site and made no change (#2762). */
+export const UNAPPLIED_EDIT = 'The requested edit was not made, and nothing on the site changed. You can ask for it again.';
+/** The result card's check beside it. */
+export const UNAPPLIED_EDIT_CHECK = 'The AI said it changed the site, but no change was made.';
+
 /** What a read-only question hears when it tries to change anything. */
 const READ_ONLY_REFUSAL = 'This is a read-only question: nothing on the site can be changed. Answer in chat, and say the author can switch the message box to Edit to have the AI make the change.';
 
@@ -2965,6 +3032,10 @@ export class Orchestrator {
     let lookedUp = false;
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
     let reuseNudged = false;
+    /** Sent back once for a reply that says it changed the site when nothing changed (#2762). */
+    let claimNudged = false;
+    /** Whether the run had any change refused, to the site or off it, such as its notes (#2762). */
+    let writeRefused = false;
 
     /**
      * Measure a page for the application's own preview check, never past Stop or the run's time limit (or `until`, the
@@ -3021,6 +3092,7 @@ export class Orchestrator {
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
       // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
       if (MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name)) editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      if (MUTATING_TOOLS.has(call.name as never) && !outcome.ok) writeRefused = true;
       // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
       // step, refused, is not one of them.
       if (stepped && MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name) && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
@@ -4306,13 +4378,30 @@ export class Orchestrator {
           } else {
             // A run that changed only pinned notes (#2000) keeps them as its step, which its turn's Undo takes back.
             const noted = noteStage.changes().length > 0;
+            // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
+            const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
+            // A reply that says it changed the site when nothing changed (#2762) is sent back once to make the change, or
+            // to say why none was made. Said again, it is never shown above "No changes made": the card says the edit was not made.
+            // Sent back, a reply that says nothing more ("Done.") leaves the change it described unmade.
+            const unapplied = !noted && !unfinished.length && (claimsEdit(finalText) || (claimNudged && /^(?:done\.?)?$/i.test(finalText)));
+            // A request whose change was refused has been told why already: it is not sent back. A read or a change that
+            // found nothing to change leaves the model free to make it.
+            if (unapplied && !claimNudged && !writeRefused && roomToFix()) {
+              claimNudged = true;
+              finalText = '';
+              msg.text = '';
+              this.emitText(msg, runId);
+              this.setStatus('running');
+              addActivity('Checking the change was made', 'completeness').status = 'done';
+              items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
+              continue outer;
+            }
             const committed = await completeRun(noted ? `AI: ${turnName(finalText, userMsg.text)}` : 'AI (no changes)');
             const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } = committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
             msg.text = finalText;
             if (versionsQueued.size) versionsNotSaved('this request made no changes. Ask for it again to save the site as it is.');
-            // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
-            const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
-            const review = await captureReview(unfinished.length > 0);
+            // An edition of the site as it is would not show the change the reply describes.
+            const review = await captureReview(unfinished.length > 0 || unapplied);
             if (unfinished.length)
               await finish(kept.canUndo ? 'partial' : 'no-changes', `This request is not finished: ${kept.canUndo ? 'only its note changes were kept' : 'nothing was changed'}. ${unfinished.join(' ')}${carried?.deferred.length ? '' : ' Press Continue, or reply "continue", to try again.'}`, {
                 usage,
@@ -4323,6 +4412,10 @@ export class Orchestrator {
                 pendingLinks: macros.pendingLinks,
                 ...needs(finalText, true)
               });
+            else if (unapplied) {
+              msg.text = UNAPPLIED_EDIT;
+              await finish('no-changes', UNAPPLIED_EDIT, { usage, checks: [...inspections.checks(session.state), { status: 'issue', text: UNAPPLIED_EDIT_CHECK }, ...review.checks], ...needs(finalText, true) });
+            }
             // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
             else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : kept.canUndo ? 'partial' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, ...kept, checks: inspections.checks(session.state) });
             else await finish(kept.canUndo ? (editRefused ? 'partial' : 'completed') : 'no-changes', finalText || (kept.canUndo ? 'Done.' : 'No changes were needed.'), { usage, ...kept, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, !kept.canUndo) });
