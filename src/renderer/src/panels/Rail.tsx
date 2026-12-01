@@ -15,13 +15,19 @@ export function useRailStop(ids: readonly string[], selected: string | null) {
   const ref = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState<string | null>(null);
   const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
-  const key = ids.join(' ');
+  // Read before the rail drops it: the button with focus now is one this render takes away. Focus that has already left
+  // the rail is the author's, and stays where it is.
+  const refocus = useRef(false);
+  const a = typeof document === 'undefined' ? null : document.activeElement;
+  const leaving = a instanceof HTMLElement && ref.current?.contains(a) ? a.dataset.rail : undefined;
+  if (leaving && !ids.includes(leaving)) refocus.current = true;
   useLayoutEffect(() => {
-    if (!stop || key.split(' ').includes(stop)) return;
-    const a = document.activeElement;
-    if (a && a !== document.body) return;
+    if (!refocus.current) return;
+    refocus.current = false;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
     ref.current?.querySelector<HTMLElement>(`[data-rail="${current}"]`)?.focus();
-  }, [key, stop, current]);
+  });
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = ids.indexOf(current);
     const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;

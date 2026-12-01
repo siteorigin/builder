@@ -259,6 +259,17 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await focused()).toBe('Inspector');
   });
 
+  it('leaves focus where the author put it when a role change takes away a button they had left', async () => {
+    await open(1440, { role: 'collaborator' });
+    await item('AI').focus();
+    // Left for nothing in particular (a click on blank space): the rail is not the author's place any more.
+    await page!.evaluate(`document.activeElement.blur()`);
+    await page!.evaluate(`window.__store.setState({ remote: { ...window.__store.getState().remote, role: 'viewer' } })`);
+    await expect.poll(names).toEqual(['Inspector', 'Site styles']);
+    await page!.waitForTimeout(100);
+    expect(await page!.evaluate(`document.activeElement === document.body`)).toBe(true);
+  });
+
   it('names each button with the app tooltip, beside the rail, with its shortcut', async () => {
     await open(1440);
     expect(await page!.locator('.rail-right [title]').count()).toBe(0);
@@ -357,7 +368,9 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     // Back from the right rail, F6 lands in the Inspector rather than passing it over.
     await item('Inspector').focus();
     await page!.keyboard.press('Shift+F6');
-    expect(await page!.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect')`)).toBe(true);
+    expect(await page!.evaluate(`!!document.activeElement?.matches('#dock-panel-inspect .insp-workspace-note')`)).toBe(true);
+    // The view itself never takes focus, so a click on blank space in it takes nothing from a selection on the page.
+    expect(await page!.locator('#editor-dock > .dock-panel[tabindex]').count()).toBe(0);
   });
 
   it('presses the Inspector for Inspect and for a link to an element, from Site styles or with the panel hidden', async () => {

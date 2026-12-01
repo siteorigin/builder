@@ -98,11 +98,10 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     const stop = editor.querySelector<HTMLElement>('.rail-right [tabindex="0"]');
     return canFocus(stop) ? stop : null;
   }
-  // The view the right panel shows: its first control, else its heading, else the view itself (a line saying there is
-  // nothing to inspect).
+  // The view the right panel shows: its first control, else its heading, else its line saying there is nothing to inspect.
   const view = editor.querySelector<HTMLElement>('#editor-dock > .dock-panel:not([hidden])');
-  const heading = view?.querySelector<HTMLElement>('h3[tabindex="-1"]');
-  return firstStop(view) ?? (canFocus(heading) ? heading : canFocus(view) ? view : null);
+  const fallback = [...(view?.querySelectorAll<HTMLElement>('h3[tabindex="-1"], .insp-workspace-note[tabindex="-1"]') ?? [])].find(canFocus);
+  return firstStop(view) ?? fallback ?? null;
 }
 
 /**

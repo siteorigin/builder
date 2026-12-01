@@ -197,10 +197,10 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 3)).toEqual(['insp-title', 'ai-title', 'page']);
   });
 
-  it('visits the right panel’s view itself when it has neither a control nor a heading (nothing to inspect beside the SEO view)', async () => {
-    await page.evaluate(`document.getElementById('dock-panel-inspect').innerHTML = '<p>Nothing to inspect in the SEO view.</p>'; document.getElementById('dock-panel-inspect').tabIndex = -1`);
+  it('visits the right panel’s line saying there is nothing to inspect when it has neither a control nor a heading', async () => {
+    await page.evaluate(`document.getElementById('dock-panel-inspect').innerHTML = '<p class="insp-workspace-note" tabindex="-1" id="insp-note">Nothing to inspect in the SEO view.</p>'`);
     await page.locator('#canvas').focus();
-    expect(await walk('F6', 1)).toEqual(['dock-panel-inspect']);
+    expect(await walk('F6', 1)).toEqual(['insp-note']);
   });
 
   it('moves out of the page frame to the next pane, or the one before', async () => {

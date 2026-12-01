@@ -5388,7 +5388,8 @@ export const assets: Scenario = {
       const names = order.map((id) => (now.state.assets.assets[id] as { name: string }).name);
       for (const pk of ASSET_PICKERS) {
         const tiles = `${pk.root} .insp-pick-grid [role="option"]`;
-        const dockTab = await win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').first().getAttribute('data-rail');
+        // The right panel's view on screen, if any: read at once, as the AI may have put the panel away.
+        const dockTab = (await win.evaluate(`document.querySelector('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]')?.getAttribute('data-rail') ?? null`)) as string | null;
         // In the middle of the page's view, clear of the shared header that stays on top of it.
         const section = preview(win).getByRole('heading', { name: pk.key === 'imagePicker' ? hero : GALLERY_HEADING, exact: true, level: pk.key === 'imagePicker' ? 1 : 2 }).first();
         await section.evaluate((h) => (h as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' }));
