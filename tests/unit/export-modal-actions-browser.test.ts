@@ -3676,6 +3676,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The host choice is held while a card's change is under way.
     const hostsPinned = () => page.evaluate<boolean>(`document.querySelector('.publish-host-control').disabled`);
     const waitingForBrowser = () => expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+    // The token form waits while a sign-in waits for the browser: its field read-only and Test and connect unavailable.
+    const tokenHeld = async (testId: string) => {
+      const form = card(testId).locator('.host-panel-form');
+      const field = await form.locator('input[type="password"]').getAttribute('readonly');
+      const submit = await form.getByRole('button', { name: 'Test and connect' }).getAttribute('aria-disabled');
+      return field !== null && submit === 'true';
+    };
     // Publish is held: not offered, or offered and unavailable.
     const publishHeld = async () => (await publishButton().count()) === 0 || (await publishButton().getAttribute('aria-disabled')) === 'true';
 
@@ -3712,7 +3719,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => cf.getByTestId('cloudflare-sign-in').innerText()).toContain('Waiting for you to sign in to Cloudflare in your browser');
       await expect.poll(hostsPinned).toBe(true);
       // The token waits too: the sign-in is called off first, so the two never race to be kept.
-      expect(await page.evaluate<boolean>(`document.querySelector('[data-testid="host-panel-cloudflare"] .host-panel-fields').matches(':disabled')`)).toBe(true);
+      expect(await tokenHeld('host-panel-cloudflare')).toBe(true);
       await cf.getByRole('button', { name: 'Cancel' }).click();
       // Called off: nothing is said of it, and the card offers to sign in again.
       await button.waitFor();
@@ -3748,7 +3755,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const cf = card('host-panel-cloudflare');
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
       await cf.getByRole('button', { name: 'Sign out' }).click();
-      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
+      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected');
       // Named with the account signed out of: another may be shown next.
       await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
       // Said once the dialog has read the connection again, too.
@@ -3842,7 +3849,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await waitingForBrowser();
       await page.evaluate("window.__settleSignIn('reject')");
       await expect.poll(problem).toBe('The sign-in to Cloudflare could not be started. Connect with an API token instead.');
-      expect(await page.evaluate<boolean>(`document.querySelector('[data-testid="host-panel-cloudflare"] .host-panel-fields').matches(':disabled')`)).toBe(false);
+      expect(await tokenHeld('host-panel-cloudflare')).toBe(false);
       await expect.poll(hostsPinned).toBe(false);
     });
 
@@ -3850,6 +3857,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: "window.__signIn = ['netlify'];" });
       const nf = card('publish-netlify');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The site it publishes to is chosen, so the destinations are folded behind Change.
+      await page.getByTestId('publish-target').getByRole('button', { name: 'Change' }).click();
+      await showHost('Netlify');
       await nf.getByTestId('host-account-add').click();
       await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
       await waitingForBrowser();
@@ -3874,7 +3884,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await nf.getByRole('button', { name: 'Replace token' }).click();
       await nf.getByLabel('Personal access token').waitFor();
       expect(await signInButton('publish-netlify').count()).toBe(0);
-      expect(await nf.getByRole('button', { name: 'Connect', exact: true }).getAttribute('class')).toContain('btn-primary');
+      expect(await nf.getByRole('button', { name: 'Test and connect', exact: true }).getAttribute('class')).toContain('btn-primary');
     });
 
     it('calls off a sign-in still waiting when the dialog closes', async () => {
@@ -3924,7 +3934,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Signed out, and Netlify was told.
       await nf.getByRole('button', { name: 'Sign out' }).click();
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
-      await expect.poll(() => nf.locator('.publish-netlify-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
+      await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
       expect(await nf.getByRole('alert').count()).toBe(0);
       expect(await calls('disconnect')).toEqual([['disconnect', 'netlify']]);
       // Signed in again: what was said of the sign-out goes.
@@ -3933,7 +3943,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
       await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
       await settled();
-      expect(await nf.locator('.publish-netlify-status').innerText()).not.toContain('Signed out');
+      expect(await nf.locator('.host-panel-status').innerText()).not.toContain('Signed out');
       // Cloudflare's sign-in is switched off on its own: its card offers the token alone.
       await nf.getByRole('button', { name: 'Sign out' }).click();
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
@@ -3951,7 +3961,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
       await settled();
       expect(await nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
-      expect(await nf.locator('.publish-netlify-status').innerText()).toBe('');
+      expect(await nf.locator('.host-panel-status').innerText()).toBe('');
     });
 
     it('offers no Replace token for a sign-in Netlify refused', async () => {
@@ -3969,7 +3979,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const nf = card('publish-netlify');
       await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Connected with an API token');
       await nf.getByRole('button', { name: 'Disconnect' }).click();
-      await expect.poll(() => nf.locator('.publish-netlify-status').innerText()).toBe('Disconnected Studio. The token saved on this computer was forgotten; nothing at Netlify was changed.');
+      await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Disconnected Studio. The token saved on this computer was forgotten; nothing at Netlify was changed.');
     });
   });
 
