@@ -63,7 +63,7 @@ import { shortcutLabel } from './lib/shortcut-keys';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
-import { admittedRemote, confirmLeaveLive, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
+import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -501,9 +501,7 @@ export function Editor() {
   useEffect(() => {
     if (!remoteShell) return;
     const s = getState();
-    const allowed = remoteLeftTabs(admittedRemote(s)?.role);
-    // A workspace held with its list hidden is the guest's only while its list is.
-    if ((s.leftTab && !allowed.has(s.leftTab)) || (s.workspace && !allowed.has(s.workspace))) setState({ leftTab: 'pages' });
+    if (guestViewRefused(s, admittedRemote(s)?.role)) setState({ leftTab: 'pages' });
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not

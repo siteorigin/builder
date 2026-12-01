@@ -10,6 +10,7 @@ const EDITOR = '../../src/renderer/src/Editor';
 const STORE = '../../src/renderer/src/store';
 const ACTIONS = '../../src/renderer/src/lib/actions';
 const WORKSPACE = '../../src/renderer/src/lib/workspace';
+const SESSION = '../../src/renderer/src/lib/remote-session';
 
 interface Shown {
   leftTab: string | null;
@@ -28,6 +29,7 @@ let setState: (patch: Record<string, unknown>) => void;
 let leaveSeoView: () => void;
 let chooseMode: (choice: 'edit' | 'preview' | 'seo') => void;
 let activeWorkspace: (s: Shown) => string | null;
+let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: string | null) => boolean;
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
 
 beforeAll(async () => {
@@ -37,6 +39,7 @@ beforeAll(async () => {
   ({ getState, setState, leaveSeoView } = await import(/* @vite-ignore */ STORE));
   ({ chooseMode } = await import(/* @vite-ignore */ ACTIONS));
   ({ activeWorkspace } = await import(/* @vite-ignore */ WORKSPACE));
+  ({ guestViewRefused } = await import(/* @vite-ignore */ SESSION));
 });
 
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
@@ -171,5 +174,29 @@ describe('the right panel brought forward in a one-panel window', () => {
     setState({ leftTab: 'layers', dockOpen: true });
     expect(getState()).toMatchObject({ leftTab: null, dockOpen: true, workspace: null });
     expect(centre()).toBeNull();
+  });
+});
+
+describe('a live-session guest’s workspaces', () => {
+  it('keeps the SEO view and the writer a collaborator or copy editor has, with their lists hidden or shown', () => {
+    for (const role of ['collaborator', 'copy-editor'])
+      for (const workspace of ['seo', 'posts']) {
+        expect(guestViewRefused({ leftTab: workspace, workspace }, role)).toBe(false);
+        expect(guestViewRefused({ leftTab: null, workspace }, role)).toBe(false);
+      }
+  });
+
+  it('refuses a viewer the SEO view and the writer held with their lists hidden, as with them shown', () => {
+    for (const workspace of ['seo', 'posts']) {
+      expect(guestViewRefused({ leftTab: workspace, workspace }, 'viewer')).toBe(true);
+      expect(guestViewRefused({ leftTab: null, workspace }, 'viewer')).toBe(true);
+    }
+    expect(guestViewRefused({ leftTab: null, workspace: null }, 'viewer')).toBe(false);
+    expect(guestViewRefused({ leftTab: 'layers', workspace: null }, 'viewer')).toBe(false);
+    // Put back on Pages, the workspace goes with the list.
+    setState({ leftTab: 'seo' });
+    setState({ leftTab: null });
+    setState({ leftTab: 'pages' });
+    expect(guestViewRefused(getState(), 'viewer')).toBe(false);
   });
 });
