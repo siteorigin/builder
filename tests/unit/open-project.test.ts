@@ -17,7 +17,7 @@ vi.mock('electron', () => ({
 }));
 
 import { dialog } from 'electron';
-import { Controller, readManifestSummary } from '../../src/main/controller';
+import { BAD_SOURCE_EXPORT_OPTIONS, Controller, readManifestSummary } from '../../src/main/controller';
 import { NOT_A_PROJECT } from '../../src/main/near-project';
 import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
@@ -328,6 +328,7 @@ describe('opening a project ZIP file (#263)', () => {
     expect(WEBSITE_ZIP).toMatch(/editable version/);
     expect(WEBSITE_ZIP).toMatch(/open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project/);
     expect(WEBSITE_ZIP).not.toMatch(/choose Export(?! files)/);
+    expect(BAD_SOURCE_EXPORT_OPTIONS).toMatch(/Close the Publish dialog and try again\.$/);
     const other = tmp('so-other-');
     writeFileSync(join(other, 'notes.txt'), 'hello');
     const otherZip = join(tmp('so-zip-'), 'notes.zip');
