@@ -36,20 +36,17 @@ export function httpsProbe(get: typeof fetch = (input, init) => fetch(input, ini
 }
 
 /**
- * The first of `names` that answers over HTTPS, or null when none does. One that gave no answer in time does not stop
- * the others being asked, but with none serving it leaves the answer unknown, and its failure is thrown.
+ * The first of `names`, in their order, that `serves`, or null when none does. All are asked at once, so one that is
+ * slow or cannot be checked hides no other; with none serving, one that could not be checked leaves the answer unknown,
+ * and its failure is thrown.
  */
-export async function firstServing(names: readonly string[], probe: HttpsProbe, signal?: AbortSignal): Promise<string | null> {
-  let unknown: unknown = null;
-  for (const name of names) {
-    try {
-      if (await probe(name, signal)) return name;
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      unknown ??= e;
-    }
-  }
-  if (unknown) throw unknown;
+export async function firstServing(names: readonly string[], serves: HttpsProbe, signal?: AbortSignal): Promise<string | null> {
+  const answers = await Promise.allSettled(names.map(async (name) => serves(name, signal)));
+  const found = answers.findIndex((a) => a.status === 'fulfilled' && a.value);
+  if (found >= 0) return names[found];
+  signal?.throwIfAborted();
+  const unknown = answers.find((a) => a.status === 'rejected');
+  if (unknown) throw unknown.reason;
   return null;
 }
 

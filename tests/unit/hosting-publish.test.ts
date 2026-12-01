@@ -61,7 +61,7 @@ const { HostingError, UnconfirmedAddressError } = await import('../../src/main/h
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
-const { writeDeployBinding } = await import('../../src/main/hosting/binding');
+const { readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { deployBuilt, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
 const { fakeCloudflare } = await import('./fake-cloudflare');
@@ -487,7 +487,7 @@ describe('publishing straight to a host', () => {
   });
 
   it('reads where the bound target is served without publishing, and shows that address on the receipt', async () => {
-    const { c, host, binding } = await bound();
+    const { c, dir, host, binding } = await bound();
     const asked: unknown[] = [];
     let answer: () => Promise<string | null> = async () => 'https://books.example/';
     c.hostingProviders = { netlify: { ...host.adapter, readProductionUrl: async (_token, target) => (asked.push(target), answer()) } };
@@ -522,6 +522,16 @@ describe('publishing straight to a host', () => {
     // Another site chosen while the host answers is not given the old one's address.
     answer = async () => {
       await c.hostingSetBinding(netlifySite('site-9', 'other'));
+      return 'https://books.example/';
+    };
+    expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'not-bound' });
+
+    // Nor is a target edited by hand under the same binding.
+    const now = await c.hostingBinding();
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    const kept = now.binding;
+    answer = async () => {
+      await writeDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, { ...kept, siteId: 'site-10' });
       return 'https://books.example/';
     };
     expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'not-bound' });
@@ -839,6 +849,30 @@ describe('publishing a full site (#2522, #2524)', () => {
     // The host has it: the receipt is the new deployment's, with its check.
     expect(host.servers).toHaveLength(2);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
+  });
+
+  it('checks a full site at the address visitors use, and keeps that address when closed during the check', async () => {
+    let close: () => void = () => {};
+    const asked: string[] = [];
+    const live = fakeLiveSite();
+    const { c, dir, host } = await boundAt('netlify', { live });
+    c.hostingProviders = { netlify: { ...host.adapter, readProductionUrl: async () => 'https://visitors.example/' } };
+    c.hostingSmoke = {
+      budgetMs: 0,
+      backoffMs: [0],
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        asked.push(String(input));
+        close();
+        return live.fetch(input, init);
+      }) as typeof fetch
+    };
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    let closing: Promise<unknown> | null = null;
+    close = () => void (closing ??= c.close());
+    await publish(c, 'p', 'full');
+    await closing;
+    expect(asked[0]).toContain('https://visitors.example/');
+    expect((await readDeployBinding(dir, owner))?.receipt).toMatchObject({ url: 'https://visitors.example/', smoke: { status: 'interrupted' } });
   });
 
   it('settles with the check interrupted when the project closes while the live site is checked', async () => {

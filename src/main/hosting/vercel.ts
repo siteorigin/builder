@@ -474,14 +474,13 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const elsewhere = new Set(listed.filter((d) => !serving(d)).flatMap(nameOf));
         // A project not deployed yet has no production target, only the names it was given.
         fallback = productionUrl(own(production).filter((d) => !elsewhere.has(d.toLowerCase())), project.name as string) ?? productionUrl(own(live), project.name as string);
-        const pointed: string[] = [];
-        for (const name of live.filter((d) => !d.endsWith('.vercel.app'))) {
+        // Pointed at Vercel, and, since whether a certificate is issued yet shows only by asking the name, answering.
+        const serves = async (name: string) => {
           const config = await api(token, withScope(`/v6/domains/${encodeURIComponent(name)}/config?projectIdOrName=${id}`, scope), signal);
           if (!isRecord(config) || typeof config.misconfigured !== 'boolean') throw new HostingError('failed', MESSAGES.unreadable);
-          if (!config.misconfigured) pointed.push(name);
-        }
-        // Pointed at Vercel; whether a certificate is issued yet shows only by asking the name.
-        const custom = await firstServing(pointed, probe, signal);
+          return !config.misconfigured && probe(name, signal);
+        };
+        const custom = await firstServing(live.filter((d) => !d.endsWith('.vercel.app')), serves, signal);
         return custom ? domainUrl(custom) : fallback;
       } catch (e) {
         throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e, token), fallback);

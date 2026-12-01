@@ -796,8 +796,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       const custom = await firstServing(byLength(own), probe, signal);
       if (custom) return siteUrl(custom);
       const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
-      if (!isObject(route)) throw new HostingError('failed', unreadable);
-      if (route.enabled !== true) return null;
+      if (!isObject(route) || typeof route.enabled !== 'boolean') throw new HostingError('failed', unreadable);
+      if (!route.enabled) return null;
       let sub: unknown;
       try {
         sub = (await retried<unknown>(`${accountPath(target.accountId)}/workers/subdomain`, { auth: token, signal })).result;
@@ -807,7 +807,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         throw e;
       }
       const label = isObject(sub) ? sub.subdomain : null;
-      return typeof label === 'string' && SUBDOMAIN_RE.test(label) ? siteUrl(`${name}.${label}.workers.dev`) : null;
+      if (typeof label !== 'string' || !SUBDOMAIN_RE.test(label)) throw new HostingError('failed', unreadable);
+      return siteUrl(`${name}.${label}.workers.dev`);
     } catch (e) {
       if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
       throw hostingErrorOf(e, 'read the Worker’s address', goneMessage(name), NEEDS_WORKERS);

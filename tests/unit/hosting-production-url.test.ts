@@ -9,7 +9,7 @@ import { createNetlifyAdapter } from '../../src/main/hosting/netlify';
 import { firstServing, httpsProbe } from '../../src/main/hosting/production-address';
 import type { EnvTarget } from '../../src/main/hosting/provider';
 import { createVercelAdapter } from '../../src/main/hosting/vercel';
-import { fakeCloudflare, refusal } from './fake-cloudflare';
+import { envelope, fakeCloudflare, refusal } from './fake-cloudflare';
 
 const TOKEN = 'tok_SecretHostToken0123456789abcdef';
 const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
@@ -61,6 +61,8 @@ describe('Cloudflare Pages', () => {
   it.each([
     ['initializing', domain('books.example', 'initializing')],
     ['pending', domain('books.example', 'pending')],
+    ['blocked', domain('books.example', 'blocked')],
+    ['deactivated', domain('books.example', 'deactivated')],
     ['in error', domain('books.example', 'error')],
     ['awaiting verification', domain('books.example', 'active', { verification_data: { status: 'pending' } })],
     ['awaiting its certificate', domain('books.example', 'active', { validation_data: { status: 'pending' } })]
@@ -116,6 +118,14 @@ describe('Cloudflare Workers', () => {
     expect(probed).toEqual([]);
   });
 
+  it('fails on a reply it cannot read, rather than saying there is no address', async () => {
+    for (const path of ['/scripts/bookshop/subdomain', '/workers/subdomain']) {
+      const { cf, read } = setup();
+      cf.hook = (r) => (r.path.endsWith(path) ? envelope({}) : undefined);
+      await expect(read()).rejects.toMatchObject({ code: 'failed' });
+    }
+  });
+
   it('has no address with its workers.dev route off and no serving domain, or no subdomain in the account', async () => {
     expect(await setup([], false).read()).toBeNull();
     const { cf, read } = setup();
@@ -163,6 +173,13 @@ describe('Netlify', () => {
     expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(['books.example']) }, [])).toBe('https://bookshop.netlify.app/');
   });
 
+  it('answers with an alias that serves while the primary domain does not, but not its www counterpart', async () => {
+    const routes = (aliases: string[]) => ({ '/sites/site_1': { ...site('books.example'), domain_aliases: aliases }, '/sites/site_1/ssl': certificate(['books.example', 'www.books.example', 'shop.example']) });
+    expect(await read(routes(['shop.example']), ['shop.example'])).toBe('https://shop.example/');
+    expect(await read(routes(['shop.example']), ['books.example', 'shop.example'])).toBe('https://books.example/');
+    expect(await read(routes(['www.books.example']), ['www.books.example'])).toBe('https://bookshop.netlify.app/');
+  });
+
   it('takes the site’s own address as Netlify names it', async () => {
     expect(await read({ '/sites/site_1': { ...site(null), default_domain: 'bookshop--books-team.netlify.app' } })).toBe('https://bookshop--books-team.netlify.app/');
   });
@@ -204,9 +221,14 @@ describe('Vercel', () => {
     ['not pointed at Vercel', domain('books.example'), { misconfigured: true }],
     ['awaiting its certificate', domain('books.example'), { serving: [] }],
     ['a redirect', domain('books.example', { redirect: 'www.books.example' }), {}],
-    ['a branch’s', domain('books.example', { gitBranch: 'staging' }), {}]
+    ['a branch’s', domain('books.example', { gitBranch: 'staging' }), {}],
+    ['another environment’s', domain('books.example', { customEnvironmentId: 'env_1' }), {}]
   ])('passes over a domain that is %s, though the production aliases name it', async (_, pending, opts) => {
     expect(await setup([vercelDomain, pending], opts).read()).toBe('https://bookshop.vercel.app/');
+  });
+
+  it('answers with a domain that serves though another’s configuration cannot be read', async () => {
+    expect(await setup([vercelDomain, domain('other.example'), domain('books.example')]).read()).toBe('https://books.example/');
   });
 
   it('fails when the domain’s configuration cannot be read, saying the project’s own address', async () => {
@@ -216,12 +238,21 @@ describe('Vercel', () => {
 });
 
 describe('the HTTPS check', () => {
-  it('asks the other names after one that gave no answer, and fails only when none serves', async () => {
+  it('takes the first name in order that serves, asking all at once, and fails only when none serves', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const asked: string[] = [];
     const probe = async (name: string) => {
+      asked.push(name);
       if (name === 'slow.example') throw new Error('no answer');
-      return name === 'ok.example';
+      if (name === 'first.example') await held;
+      return name !== 'pending.example';
     };
-    expect(await firstServing(['slow.example', 'ok.example'], probe)).toBe('ok.example');
+    const first = firstServing(['slow.example', 'first.example', 'second.example'], probe);
+    // The second is asked while the first has not answered yet.
+    expect(asked).toEqual(['slow.example', 'first.example', 'second.example']);
+    release();
+    expect(await first).toBe('first.example');
     await expect(firstServing(['slow.example', 'pending.example'], probe)).rejects.toThrow('no answer');
     expect(await firstServing(['pending.example'], probe)).toBeNull();
   });

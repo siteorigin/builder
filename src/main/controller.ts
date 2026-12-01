@@ -375,6 +375,8 @@ const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editio
 const CHECKS_END_MS = 10_000;
 /** The longest a host is given to say where a target is served (#2640). */
 const ADDRESS_MS = 20_000;
+/** Whether two bindings name the same target at the same host, published the same way. */
+const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
 const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
 
@@ -8474,7 +8476,7 @@ export class Controller {
     const now = await this.hostingBinding();
     if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
     if (!now.ok) return now;
-    if (now.binding?.id !== binding.id) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    if (!now.binding || now.binding.id !== binding.id || !sameHostingTarget(now.binding, binding)) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     return { ok: true, url };
   }
 
@@ -8484,7 +8486,15 @@ export class Controller {
    */
   private async readHostAddress(adapter: NonNullable<HostingProviders[HostingProviderId]>, token: string, binding: Pick<HostingBinding, 'accountId' | 'kind' | 'siteId'>, secrets: readonly string[], signal?: AbortSignal): Promise<string | null> {
     const limit = AbortSignal.timeout(ADDRESS_MS);
-    const said = await adapter.readProductionUrl?.(token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, signal ? AbortSignal.any([signal, limit]) : limit);
+    let said: string | null | undefined;
+    try {
+      said = await adapter.readProductionUrl?.(token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, signal ? AbortSignal.any([signal, limit]) : limit);
+    } catch (e) {
+      // Out of time is the host not answering, not something called off.
+      if (!limit.aborted || signal?.aborted) throw e;
+      const slow = new HostingError('failed', 'The host took too long to say where the site is served. Try again in a few minutes.');
+      throw e instanceof UnconfirmedAddressError ? new UnconfirmedAddressError(slow, e.hostUrl) : slow;
+    }
     if (said === null || said === undefined) return null;
     const url = siteAddress(said);
     if (!url || holdsSecretValue(url, secrets)) throw new HostingError('failed', 'The host’s answer about the site’s address could not be read. Try again.');
@@ -8610,7 +8620,7 @@ export class Controller {
       if (signal.aborted || this.session !== s) return stopped();
       const bound = binding;
       // The same target, by its binding and by what it names: an ID kept with another site (edited by hand) is not it.
-      const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
+      const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound);
       const job: SiteExportJob = {
         signal,
         stage: (stage) => {
@@ -8673,8 +8683,11 @@ export class Controller {
           const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
           return own && !holdsSecretValue(own, secretValues) ? own : null;
         });
-        const moved = !!address && address !== confirmed.url;
-        if (moved) confirmed = { ...confirmed, url: address };
+        // Kept before the check, so a project closed during it keeps this address too.
+        if (address && address !== confirmed.url && !run.closed.signal.aborted) {
+          confirmed = { ...confirmed, url: address };
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+        }
         let receipt = confirmed;
         if (built) {
           const endpoints = await listEndpoints(built.within).catch(() => []);
@@ -8684,8 +8697,6 @@ export class Controller {
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
           // other answer that could not be kept is said, as a receipt that could not be.
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
-        } else if (moved) {
-          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || receiptSaved;
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.

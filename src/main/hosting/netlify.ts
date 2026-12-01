@@ -435,9 +435,14 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const given = hostName(site.default_domain);
         const named = given?.endsWith('.netlify.app') ? given : NETLIFY_SITE_NAME_RE.test(site.name as string) ? `${site.name as string}.netlify.app` : null;
         fallback = named && `https://${named}/`;
-        // The primary domain, the one the site's other names lead to.
-        const own = hostName(site.custom_domain);
-        if (!own || own.endsWith('.netlify.app')) return fallback;
+        // The primary domain first, then its aliases, which serve the site too; not the primary's `www` or apex
+        // counterpart, which only leads to it.
+        const primary = hostName(site.custom_domain);
+        if (!primary) return fallback;
+        const counterpart = primary.startsWith('www.') ? primary.slice(4) : `www.${primary}`;
+        const aliases = Array.isArray(site.domain_aliases) ? site.domain_aliases.map(hostName).filter((d) => d !== counterpart) : [];
+        const own = [primary, ...aliases].filter((d): d is string => !!d && !d.endsWith('.netlify.app'));
+        if (!own.length) return fallback;
         // `ssl_url` names the domain from the moment it is added: only a certificate naming it says it serves HTTPS,
         // and Netlify issues one only once the domain's DNS leads to it.
         let certificate: unknown;
@@ -448,9 +453,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           throw e;
         }
         // The certificate stays when the domain's DNS is taken away, so the name is asked too.
-        return certificateCovers(certificate, own) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
+        const custom = await firstServing(own.filter((d) => certificateCovers(certificate, d)), probe, signal);
+        return custom ? `https://${custom}/` : fallback;
       } catch (e) {
-        throw new UnconfirmedAddressError(failure(e), fallback);
+        throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e), fallback);
       }
     },
 
