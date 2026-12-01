@@ -37,7 +37,7 @@
  */
 import { posix } from 'node:path';
 import { parse as parseModule } from 'acorn';
-import { HOSTING_CANCELLED, type HostingAccount, type HostingLiveDeployment, type HostingSite } from '@shared/hosting';
+import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingLiveDeployment, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
@@ -70,8 +70,6 @@ import {
   type CloudflareClient
 } from './cloudflare-api';
 
-/** A Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
-export const WORKER_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** An account's workers.dev subdomain: one label of the address too. */
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** The compatibility date a Worker gets when its build does not say one (the starter's adapter writes its own). */
@@ -128,17 +126,8 @@ export interface WorkerScript {
   name: string;
 }
 
-/** A Worker's name made of `name`: what Cloudflare and workers.dev accept, or '' when nothing of it is left. */
-export function workerName(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63)
-    .replace(/-+$/, '');
-}
+/** A Worker's name, and the one made of a name typed: shared with the editor, which shows it before it is made. */
+export { WORKER_NAME_RE, workerName };
 
 /** What a file served from a Worker's assets is served as: text says it is UTF-8, as wrangler sends it. */
 const assetType = (path: string): string => {

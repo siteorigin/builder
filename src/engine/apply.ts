@@ -42,7 +42,7 @@ import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
+import { newPageAt, pageParents, pageRows, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -1441,9 +1441,13 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
   applyArticle(page, { articleDate, byline: op.byline, excerpt: op.excerpt, newsHidden: op.newsHidden });
   state.pages[id] = page;
-  const after = op.afterPageId ? state.site.pageOrder.indexOf(op.afterPageId) : -1;
-  if (after >= 0) state.site.pageOrder.splice(after + 1, 0, id);
-  else state.site.pageOrder.push(id);
+  // Listed after the page named, else at the end of the section of the page it is inside (#2693), so the Pages list
+  // draws it there and not apart from it; a page inside none (or in one not listed) goes last.
+  const order = state.site.pageOrder;
+  const after = op.afterPageId ? order.indexOf(op.afterPageId) : -1;
+  const at = after >= 0 ? after + 1 : newPageAt(Object.values(state.pages), order, route);
+  if (at >= 0) order.splice(at, 0, id);
+  else order.push(id);
   const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
   return { pageId: id, route, ...nav };
 }
@@ -1721,13 +1725,7 @@ function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[
   const ids = order.filter((id) => moving.has(id));
   const block = pageRows(Object.fromEntries(ids.map((id) => [id, state.pages[id]])), ids).map((r) => r.id);
   const rest = order.filter((id) => !moving.has(id));
-  /** Where the section of the page `id` ends in the rest of the order: past the pages listed straight after it inside it. */
-  const sectionEnd = (id: string) => {
-    let end = rest.indexOf(id) + 1;
-    if (!end) return -1;
-    while (end < rest.length && routeWithin(state.pages[rest[end]]?.route ?? '', state.pages[id].route)) end++;
-    return end;
-  };
+  const sectionEnd = (id: string) => sectionEndOf(rest, (x) => state.pages[x]?.route, id);
   let at: number;
   if (stays) at = order.slice(0, order.indexOf(pageId)).filter((id) => !moving.has(id)).length;
   else {

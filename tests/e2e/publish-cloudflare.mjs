@@ -1,7 +1,10 @@
 // Cloudflare in the Publish dialog's Publish to web tab (#2499): its brand mark, connecting an API token, choosing the
 // account and a Pages project or making one, publishing through the shared banner to a live .pages.dev address, and
-// disconnecting. A fake Cloudflare stands in for the provider (src/main/hosting/test-hook.ts), so the token kept, the
-// build, its checks and the receipt are the app's own.
+// disconnecting. Then a full site (#2530): the card lists the account's Workers, says which permission a token without
+// Workers needs, picks one and makes another named as the Pages project is, publishes the full site, built with
+// Cloudflare's own adapter, to a live .workers.dev address, and switching between Static site and Full site keeps the
+// Pages project and the Worker bound apart. A fake Cloudflare stands in for the provider
+// (src/main/hosting/test-hook.ts), so the token kept, the build, its checks and the receipt are the app's own.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
@@ -10,6 +13,9 @@ const { WORK, cleanup } = scratch('publish-cloudflare');
 const { app, win, errors } = await launch(WORK);
 const TOKEN = 'cloudflare-e2e-token-0123456789';
 const LIVE = 'https://harbour-lane-web.pages.dev/';
+const WORKER_LIVE = 'https://harbour-lane.agency-team.workers.dev/';
+const HARBOUR = '0123456789abcdef0123456789abcdef';
+const AGENCY = 'fedcba9876543210fedcba9876543210';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
 const fake = () => app.evaluate(() => ({ ...globalThis.__fakeCloudflare, release: undefined }));
@@ -22,34 +28,39 @@ try {
     (_electron, { token }) => {
       const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
       if (!hook) throw new Error('an automated run has the hosting test hook');
-      const host = (globalThis.__fakeCloudflare = { held: false, deploys: 0, files: 0, release: null, tokens: [], made: [], deployedTo: [], live: {} });
+      const host = (globalThis.__fakeCloudflare = { held: false, deploys: 0, files: 0, release: null, tokens: [], made: [], deployedTo: [], servers: [], live: {} });
+      // The token may use Pages in both accounts, and Workers in the agency's alone.
       const accounts = [
-        { id: '0123456789abcdef0123456789abcdef', name: 'Harbour Lane' },
+        { id: '0123456789abcdef0123456789abcdef', name: 'Harbour Lane', denied: ['worker'] },
         { id: 'fedcba9876543210fedcba9876543210', name: 'Agency' }
       ];
       const sites = [
         { id: 'harbour-lane', name: 'harbour-lane', accountId: accounts[0].id, kind: 'pages', url: 'https://harbour-lane.pages.dev/' },
-        { id: 'agency-site', name: 'agency-site', accountId: accounts[1].id, kind: 'pages', url: 'https://agency-site.pages.dev/' }
+        { id: 'agency-site', name: 'agency-site', accountId: accounts[1].id, kind: 'pages', url: 'https://agency-site.pages.dev/' },
+        // A Worker has no address until a site is first published to it.
+        { id: 'agency-api', name: 'agency-api', accountId: accounts[1].id, kind: 'worker', url: null }
       ];
       const check = (t) => {
         host.tokens.push(t === token);
         if (t !== token) throw new hook.HostingError('auth-rejected', 'Cloudflare refused the API token.');
       };
       hook.use('cloudflare', {
-        capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } },
-        verifyToken: async (t) => (check(t), { accounts }),
+        // A static site in a Pages project, a full site in a Worker (#2529).
+        capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: false, domains: false } } },
+        verifyToken: async (t) => (check(t), { accounts: accounts.map(({ id, name }) => ({ id, name })) }),
         listSites: async (t) => (check(t), { accounts, sites }),
         createSite: async (t, { accountId, name, kind }) => {
           check(t);
-          if (sites.some((s) => s.accountId === accountId && s.name === name)) throw new hook.HostingError('invalid', `This Cloudflare account already has a Pages project named ${name}. Choose it from the list, or give the new project another name.`);
-          // Cloudflare gives a project whose subdomain is taken an address of its own.
-          const site = { id: name, name, accountId, kind, url: `https://${name}-web.pages.dev/` };
+          // A Pages project and a Worker may share a name: each is its own kind of target.
+          if (sites.some((s) => s.accountId === accountId && s.name === name && s.kind === kind)) throw new hook.HostingError('invalid', `This Cloudflare account already has a Pages project named ${name}. Choose it from the list, or give the new project another name.`);
+          // Cloudflare gives a project whose subdomain is taken an address of its own; a Worker has none yet.
+          const site = { id: name, name, accountId, kind, url: kind === 'worker' ? null : `https://${name}-web.pages.dev/` };
           sites.push(site);
           host.made.push(`${accountId}/${name}`);
           return site;
         },
-        // What each project serves: nothing until a publish, then the last one (#2656).
-        liveDeployment: async (_t, { accountId, siteId }) => host.live[`${accountId}/${siteId}`] ?? null,
+        // What each Pages project and Worker serves: nothing until a publish, then the last one (#2656).
+        liveDeployment: async (_t, { accountId, kind, siteId }) => host.live[`${accountId}/${kind}/${siteId}`] ?? null,
         // Each upload is held until the test lets it finish.
         deployFiles: async (t, { accountId, siteId, files, onProgress }) => {
           check(t);
@@ -63,14 +74,23 @@ try {
           onProgress?.(files.length, files.length);
           host.deploys++;
           const url = sites.find((s) => s.accountId === accountId && s.id === siteId).url;
-          host.live[`${accountId}/${siteId}`] = { deployId: `cf-dep-${host.deploys}`, deployedAt: new Date().toISOString(), url };
+          host.live[`${accountId}/pages/${siteId}`] = { deployId: `cf-dep-${host.deploys}`, deployedAt: new Date().toISOString(), url };
           return { deployId: `cf-dep-${host.deploys}`, url };
+        },
+        // A full site: the build of Cloudflare's own SvelteKit adapter, its Worker code among it, live on workers.dev.
+        deployServer: async (t, { accountId, siteId, kind, artifact }) => {
+          check(t);
+          host.servers.push({ to: `${accountId}/${kind}/${siteId}`, provider: artifact.provider, entries: artifact.server.entries.length, assets: artifact.assets.files.length });
+          const url = `https://${siteId}.agency-team.workers.dev/`;
+          host.live[`${accountId}/${kind}/${siteId}`] = { deployId: `cf-wrk-${host.servers.length}`, deployedAt: new Date().toISOString(), url };
+          return { deployId: `cf-wrk-${host.servers.length}`, url };
         }
       });
     },
     { token: TOKEN }
   );
-  assert.equal((await hosting('hostingBinding')).binding, null, 'the project publishes nowhere yet');
+  assert.equal((await hosting('hostingBinding', 'static')).binding, null, 'the project publishes nowhere yet');
+  assert.equal((await hosting('hostingBinding', 'full')).binding, null);
 
   step('Cloudflare shows its brand mark, named, and asks for a token with the permission it needs');
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
@@ -115,7 +135,7 @@ try {
   const target = dialog.getByTestId('publish-target');
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
   assert.deepEqual((await fake()).made, ['fedcba9876543210fedcba9876543210/harbour-lane'], 'made in the account picked, not the one with the same name');
-  const bound = (await hosting('hostingBinding')).binding;
+  const bound = (await hosting('hostingBinding', 'static')).binding;
   assert.deepEqual([bound.provider, bound.accountId, bound.kind, bound.siteId, bound.mode], ['cloudflare', 'fedcba9876543210fedcba9876543210', 'pages', 'harbour-lane', 'static']);
 
   step('a publish shows its upload in the shared banner, and goes live at its .pages.dev address');
@@ -137,10 +157,94 @@ try {
   assert.match(await outcome.innerText(), /Your website is live on Cloudflare\./);
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.deepEqual((await fake()).deployedTo, ['fedcba9876543210fedcba9876543210/harbour-lane']);
-  assert.equal((await hosting('hostingBinding')).binding.receipt?.url, LIVE, 'the receipt is kept with the target');
+  assert.equal((await hosting('hostingBinding', 'static')).binding.receipt?.url, LIVE, 'the receipt is kept with the target');
   const mark1 = await desktopCursor(app);
   await outcome.getByRole('button', { name: 'Open live site' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark1)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE]));
+
+  step('Full site: the card turns to Workers, and an account whose token may not use them says which permission to add');
+  const mode = dialog.getByTestId('publish-mode');
+  const radio = (name) => mode.getByRole('radio', { name });
+  const siteSettings = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.deployTarget ?? 'static';
+  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), null, 'Cloudflare takes a full site'));
+  await radio('Full site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
+  await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
+  // The static site's Pages project is kept, and named: never the full site's target.
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Cloudflare, kept for when you publish it that way\. Choose a worker for the full site below/));
+  assert.equal(await target.count(), 0, 'the full site has no target yet');
+  await panel.getByLabel('Account').selectOption({ label: 'Harbour Lane' });
+  const permission = panel.getByTestId('cloudflare-permission');
+  await eventually(async () => assert.match(await permission.innerText(), /This API token can’t use Workers in Harbour Lane\. Edit the token in Cloudflare to add the Account › Workers Scripts › Edit permission/));
+  assert.equal(await panel.getByLabel('New Worker').count(), 0, 'no Worker is offered to be made where the token may not');
+  const mark2 = await desktopCursor(app);
+  await permission.getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
+  await eventually(async () => assert.deepEqual((await desktopIntents(app, mark2)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://dash.cloudflare.com/profile/api-tokens']));
+
+  step('the agency’s Workers are listed: one is picked, then a Worker named as the Pages project is made and chosen in its place');
+  await panel.getByLabel('Account').selectOption({ label: 'Agency' });
+  const workers = panel.getByTestId('cloudflare-projects');
+  await eventually(async () => assert.match(await workers.innerText(), /agency-api/));
+  assert.doesNotMatch(await workers.innerText(), /agency-site/, 'Pages projects are not offered for a full site');
+  await workers.locator('li', { hasText: 'agency-api' }).getByRole('button', { name: 'Choose agency-api' }).click();
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to agency-api on Cloudflare/));
+  assert.match(await target.innerText(), /Not published from this project yet\./);
+  await panel.getByLabel('New Worker').fill('Harbour Lane');
+  assert.match(await panel.getByTestId('cloudflare-slug').innerText(), /harbour-lane\.<your-subdomain>\.workers\.dev/);
+  await panel.getByRole('button', { name: 'Make Worker' }).click();
+  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-made').innerText(), /Made harbour-lane\./));
+  assert.deepEqual((await fake()).made, [`${AGENCY}/harbour-lane`, `${AGENCY}/harbour-lane`], 'a Worker made beside the Pages project of the same name');
+  await workers.locator('li', { hasText: 'harbour-lane' }).getByRole('button', { name: 'Choose harbour-lane' }).click();
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  const workerBound = (await hosting('hostingBinding', 'full')).binding;
+  assert.deepEqual([workerBound.provider, workerBound.accountId, workerBound.kind, workerBound.siteId, workerBound.mode], ['cloudflare', AGENCY, 'worker', 'harbour-lane', 'full']);
+  const pagesBound = (await hosting('hostingBinding', 'static')).binding;
+  assert.deepEqual([pagesBound.id, pagesBound.kind, pagesBound.siteId, pagesBound.receipt?.url], [bound.id, 'pages', 'harbour-lane', LIVE], 'the Pages project is still the static site’s target, with its receipt');
+
+  step('the full site goes to the Worker, built with Cloudflare’s adapter and checked there, to a live .workers.dev address');
+  await app.evaluate(() =>
+    globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(async (url) => {
+      (globalThis.__fakeCloudflare.asked ??= []).push(String(url));
+      if (new URL(url).pathname === '/') return new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
+    })
+  );
+  await eventually(async () => assert.equal(await target.getByRole('button', { name: 'Publish' }).getAttribute('aria-disabled'), null, 'Publish is offered'));
+  await target.getByRole('button', { name: 'Publish' }).click();
+  await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live', `the full site went live: ${await outcome.innerText().catch(() => '')}`), 600000, 500);
+  assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), WORKER_LIVE);
+  const servers = (await fake()).servers;
+  assert.equal(servers.length, 1, 'one full site went to Cloudflare');
+  assert.equal(servers[0].to, `${AGENCY}/worker/harbour-lane`, 'to the Worker, never the Pages project of the same name');
+  assert.equal(servers[0].provider, 'cloudflare', 'built with Cloudflare’s adapter');
+  assert.ok(servers[0].entries > 0 && servers[0].assets > 0, 'its Worker code and assets went');
+  assert.deepEqual((await fake()).deployedTo, [`${AGENCY}/harbour-lane`], 'nothing more went to the Pages project');
+  const workerReceipt = (await hosting('hostingBinding', 'full')).binding.receipt;
+  assert.equal(workerReceipt?.url, WORKER_LIVE, 'the receipt is kept with the Worker');
+  assert.equal(workerReceipt.kind, 'worker');
+  assert.equal(workerReceipt.smoke?.status, 'passed', `checked at the host: ${JSON.stringify(workerReceipt.smoke)}`);
+  await eventually(async () => assert.match(await target.innerText(), /Last published today at/));
+  await app.evaluate(() => globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(null));
+
+  step('switching to Static site and back keeps the Pages project and the Worker, each with its own last publish');
+  await radio('Static site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'static'));
+  await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Pages/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE, 'the Pages project’s own live address'));
+  assert.equal(await outcome.count(), 0, 'the full site’s result is not said for the static site');
+  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').locator('li', { hasText: 'harbour-lane-web.pages.dev' }).innerText(), /Chosen/));
+  assert.equal((await hosting('hostingBinding', 'static')).binding.id, bound.id);
+  await radio('Full site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'node'));
+  await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.ok((await dialog.innerText()).includes(WORKER_LIVE), 'the Worker’s own live address'));
+  assert.equal((await hosting('hostingBinding', 'full')).binding.id, workerBound.id, 'the Worker is still the full site’s target');
+  assert.equal((await hosting('hostingBinding', 'full')).binding.receipt?.url, WORKER_LIVE);
+  await radio('Static site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'static'));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
 
   step('disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later');
   await panel.getByRole('button', { name: 'Disconnect' }).click();

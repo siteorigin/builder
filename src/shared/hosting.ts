@@ -61,6 +61,21 @@ export function pagesProjectName(name: string): string {
     .replace(/-+$/, '');
 }
 
+/** A Cloudflare Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
+export const WORKER_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A Worker's name made of `name`: what Cloudflare and workers.dev accept, or '' when nothing of it is left. */
+export function workerName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
+    .replace(/-+$/, '');
+}
+
 /** The shortest and longest API token kept: no provider issues one shorter, and a value this long is no token. */
 export const MIN_HOSTING_TOKEN = 16;
 export const MAX_HOSTING_TOKEN = 4096;
@@ -209,6 +224,11 @@ export function hostingDomainName(input: unknown): string | null {
 export interface HostingAccount {
   id: string;
   name: string;
+  /**
+   * The kinds of target the token may not use in this account, where the provider says (a Cloudflare token without
+   * Workers permission there): listed so the author is told which permission to add. Left out when it may use every kind.
+   */
+  denied?: HostingTargetKind[];
 }
 
 /** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */
@@ -319,6 +339,12 @@ export interface HostingLiveDeployment {
   url: string | null;
 }
 
+/**
+ * A project's targets, one for each way of publishing (#2530): its static site's and its full site's, each chosen and
+ * kept on its own, so switching between them never publishes to the other's target. Null where it has none.
+ */
+export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
+
 /** The stages of a publish run, in order. */
 export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'smoke' | 'finalize';
 /** `smoke`: a full site, live at the host, being checked there (#2524). */
@@ -339,6 +365,8 @@ export type HostingErrorCode =
   | 'not-connected'
   /** The provider refused the token. */
   | 'auth-rejected'
+  /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
+  | 'untrusted-server'
   /** The project has no deployment target. */
   | 'not-bound'
   /** The site, account, deployment or domain is not at the provider. */

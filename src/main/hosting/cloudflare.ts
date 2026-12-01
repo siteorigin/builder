@@ -269,7 +269,12 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       ...(r.projects ?? []).filter((p) => fresh(`${r.account.id}/pages/${p.name}`)).map((p) => siteOf(r.account.id, p)),
       ...(r.scripts ?? []).filter((s) => fresh(`${r.account.id}/worker/${s.name}`)).map((s) => workers.siteOf(r.account.id, s))
     ]);
-    return { accounts: reached.map((r) => r.account), sites };
+    // The kinds the token may not use in an account it reaches, so the author is told which permission to add (#2530).
+    const accountOf = (r: (typeof reached)[number]): HostingAccount => {
+      const denied: HostingTargetKind[] = [...(r.projects ? [] : (['pages'] as const)), ...(r.scripts ? [] : (['worker'] as const))];
+      return denied.length ? { ...r.account, denied } : r.account;
+    };
+    return { accounts: reached.map(accountOf), sites };
   }
 
   async function createSite(token: string, o: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite> {

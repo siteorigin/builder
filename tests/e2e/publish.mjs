@@ -234,10 +234,10 @@ try {
   await radio('Full site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
-  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choose a site for the full site below to publish it\./));
+  // The static site's target is kept, and named as its own: the full site has none yet, so there is nothing to publish.
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site for the full site below to publish it\./));
+  assert.equal(await target.count(), 0, 'the static site’s target takes no full site');
   const goButton = target.getByRole('button', { name: 'Publish' });
-  assert.equal(await goButton.getAttribute('aria-disabled'), 'true', 'the static site’s target takes no full site');
-  await goButton.click({ force: true });
   assert.equal((await fake()).deploys, 1, 'nothing more went to the host');
   const undone = await win.evaluate(() => window.builder.project.undo());
   assert.equal(undone.ok, true, `the choice is undone: ${undone.error?.message}`);
