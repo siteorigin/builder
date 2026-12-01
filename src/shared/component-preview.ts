@@ -61,6 +61,8 @@ export const PREVIEW_META = 'preview.json';
 export const PREVIEW_PROJECT_STYLES = ['src/lib/siteorigin/styles/tokens.css', 'src/lib/siteorigin/styles/theme.css'];
 /** The component stylesheet, from the preview's own folder: it also has the rules of a catalogue component the project does not have. */
 export const PREVIEW_COMPONENT_STYLES = 'src/lib/siteorigin/styles/components.css';
+/** The site's Custom CSS (SiteDoc.globalCss), from the project itself, loaded after every other stylesheet as the site's layout does. */
+export const PREVIEW_SITE_STYLES = 'src/lib/siteorigin/styles/global.css';
 
 /** A preview's key: made by the editor, letters and digits only, so it is always one safe path segment. */
 export const PREVIEW_KEY = /^[a-z0-9]{16,64}$/;

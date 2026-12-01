@@ -482,14 +482,15 @@ describe('serving an isolated preview', () => {
     expect(gone.headers['cache-control']).toBe('no-store');
   });
 
-  it('starts with the site’s tokens and base styles, then mounts the preview, then the bridge', async () => {
+  it('starts with the site’s tokens and base styles, then the component styles and the site’s Custom CSS, then mounts the preview, then the bridge', async () => {
     const { key, plugin } = await served();
     const id = (await plugin.resolveId(`virtual:siteorigin-component-preview/${key}.js`)) as string;
     expect(id).toBe(`\0virtual:siteorigin-component-preview/${key}.js`);
     expect(await plugin.resolveId('virtual:siteorigin-component-preview/../x.js')).toBeNull();
     const entry = plugin.load(id) as string;
     const base = `/.siteorigin/cache/dev/isolated/${key}`;
-    const order = ['"/src/lib/siteorigin/styles/tokens.css"', '"/src/lib/siteorigin/styles/theme.css"', `"${base}/${PREVIEW_COMPONENT_STYLES}"`, `import("${base}/${PREVIEW_MODULE}")`, "import('virtual:siteorigin-bridge')"].map((s) => entry.indexOf(s));
+    // The Custom CSS comes from the project, after every other stylesheet, as the site's layout loads it (#2612).
+    const order = ['"/src/lib/siteorigin/styles/tokens.css"', '"/src/lib/siteorigin/styles/theme.css"', `"${base}/${PREVIEW_COMPONENT_STYLES}"`, '"/src/lib/siteorigin/styles/global.css"', `import("${base}/${PREVIEW_MODULE}")`, "import('virtual:siteorigin-bridge')"].map((s) => entry.indexOf(s));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Form sends are held before anything of the component runs.

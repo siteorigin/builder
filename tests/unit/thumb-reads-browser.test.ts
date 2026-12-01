@@ -100,7 +100,7 @@ async function shown(state: ProjectState, specs: Array<{ name: string; spec: Par
   });
   const parts = brandParts(state);
   const rendered = await render(made.map((m) => m.files));
-  return made.map((m, i) => ({ name: m.name, body: rendered[i].body, tokens: parts.tokens, css: [getTheme(state.site.themeId).baseCss, m.files.get(PREVIEW_COMPONENT_STYLES) ?? '', rendered[i].scoped].join('\n'), colours: parts.colours }));
+  return made.map((m, i) => ({ name: m.name, body: rendered[i].body, tokens: parts.tokens, css: [getTheme(state.site.themeId).baseCss, m.files.get(PREVIEW_COMPONENT_STYLES) ?? '', rendered[i].scoped, parts.globalCss].join('\n'), colours: parts.colours }));
 }
 
 let browser: Browser | null = null;

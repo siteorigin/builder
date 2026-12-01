@@ -3,6 +3,7 @@
  * is photographed, the project's thumbnail cache, and the queue that answers the editor from memory, then the cache,
  * else a photograph, never keeping one of a component that changed while it was drawn.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
+import { generateGlobalCss } from '@generator/index';
 import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, readThumb, thumbCrop, thumbKey, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
 
 const apply = (state: ProjectState, operations: unknown[]) => applyOperations(state, operations as Parameters<typeof applyOperations>[1]);
@@ -213,6 +215,8 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
     hinted: [] as string[],
     ownStyles: true,
     showsStyles: true,
+    /** The stylesheets each showsStyles call was asked about. */
+    shown: [] as Array<Parameters<ThumbHost['showsStyles']>[0]>,
     scheme: 'light' as 'light' | 'dark',
     captured: 0,
     shots: opts.shots ?? [],
@@ -244,7 +248,7 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
       await writeThumbReads(root, base, reads);
     },
     ownStyles: () => host.ownStyles,
-    showsStyles: async () => host.showsStyles,
+    showsStyles: async (styles) => (host.shown.push(styles), host.showsStyles),
     scheme: () => host.scheme
   };
   return { host, thumbs: new ComponentThumbs(api) };
@@ -635,5 +639,57 @@ describe('pictures kept by the colours their page reads', () => {
     expect(brandFingerprint(parts, READS)).not.toBe(brandFingerprint(parts, [...READS, '--so-color-brand'].sort()));
     expect(brandFingerprint(parts)).not.toBe(brandFingerprint(changed));
     expect(thumbKey(state, card, brandFingerprint(parts, READS))).toBe(thumbKey(state, card, brandFingerprint(changed, READS)));
+  });
+});
+
+describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
+  const READS = ['--so-color-background', '--so-color-text'];
+  const styled = (state: ProjectState, css: string) => apply(state, [{ type: 'site.update', globalCss: css }]).state;
+  /** The fingerprint as it was before Custom CSS was part of it. */
+  const without = (b: ReturnType<typeof brandParts>, reads?: string[]) =>
+    createHash('sha256')
+      .update(JSON.stringify([b.theme, b.release, reads ? colourProjection(b.tokens, b.colours, new Set(reads)) : b.tokens, b.baseCss, b.fonts, reads ? [reads, 'light'] : null]))
+      .digest('hex');
+
+  it('draws every picture again when the Custom CSS changes, kept by its colours or not', () => {
+    const { state, card } = withCard();
+    const css = styled(state, '.so-heading { letter-spacing: 0.2em; }');
+    const other = styled(state, '.so-heading { letter-spacing: 0.4em; }');
+    expect(brandParts(css).globalCss).toBe('.so-heading { letter-spacing: 0.2em; }');
+    expect(thumbKey(css, card)).not.toBe(thumbKey(state, card));
+    expect(thumbKey(other, card)).not.toBe(thumbKey(css, card));
+    expect(brandFingerprint(css, READS)).not.toBe(brandFingerprint(state, READS));
+    expect(brandFingerprint(other, READS)).not.toBe(brandFingerprint(css, READS));
+    // The base a page's reads are kept under (every colour left out), and a picture drawn in the dark palette.
+    expect(brandFingerprint(css, [])).not.toBe(brandFingerprint(state, []));
+    expect(brandFingerprint(css, READS, 'dark')).not.toBe(brandFingerprint(state, READS, 'dark'));
+  });
+
+  it('keeps the keys of a site with no Custom CSS as they were', () => {
+    const { state, card } = withCard();
+    const parts = brandParts(state);
+    expect(parts.globalCss).toBe('');
+    expect(brandFingerprint(parts)).toBe(without(parts));
+    expect(brandFingerprint(parts, READS)).toBe(without(parts, READS));
+    expect(brandFingerprint(parts, [])).toBe(without(parts, []));
+    // Custom CSS added, then taken away, is the site as it was.
+    const cleared = styled(styled(state, 'body { color: red; }'), '');
+    expect(thumbKey(cleared, card)).toBe(thumbKey(state, card));
+  });
+
+  it('photographs a component again when only the Custom CSS changes, and checks the preview shows that stylesheet', async () => {
+    const root = tempDir();
+    const { state, card } = withCard();
+    const { host, thumbs } = fakeHost(state, { root, shots: [{ ok: true, png: PNG(1), reads: READS }, { ok: true, png: PNG(2), reads: READS }] });
+    const first = (await thumbs.get(card, 'open#1')) as { key: string };
+    expect(host.captured).toBe(1);
+    expect(host.shown.at(-1)).toEqual({ tokens: brandParts(state).tokens, baseCss: brandParts(state).baseCss, globalCss: generateGlobalCss(state) });
+    host.state = styled(state, '.so-heading { color: rebeccapurple; }');
+    const restyled = (await thumbs.get(card, 'open#1')) as { key: string; url: string };
+    expect(host.captured).toBe(2);
+    expect(restyled.key).not.toBe(first.key);
+    expect(restyled.url).toBe(`data:image/png;base64,${PNG(2).toString('base64')}`);
+    expect(host.shown.at(-1)!.globalCss).toBe(generateGlobalCss(host.state));
+    expect(host.shown.at(-1)!.globalCss).toContain('rebeccapurple');
   });
 });

@@ -20,8 +20,9 @@ import { articleRows } from '@shared/articles';
 import { entryRow, listsEntries, publishedEntries } from '@shared/entry-feed';
 import { getTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
-import { effectiveTokens, generateTokensCss } from '@generator/index';
+import { effectiveTokens, generateTokensCss, globalCssFile } from '@generator/index';
 import { tokenVar } from '@shared/styles';
+import { siteGlobalCss } from '@shared/site-code';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { atomicWrite } from '../project/fsutil';
 import { perf } from '../perf';
@@ -76,6 +77,8 @@ export interface BrandParts {
   /** The token stylesheet the preview loads from the project. */
   tokens: string;
   baseCss: string;
+  /** The site's Custom CSS the preview loads after every other stylesheet, or '' when it has none. */
+  globalCss: string;
   fonts: unknown[];
   /** The custom properties of the site's colours, as the token stylesheet names them. */
   colours: ReadonlySet<string>;
@@ -88,7 +91,7 @@ export function brandParts(state: ProjectState): BrandParts {
     .map((a) => [a.id, a.file, a.hash])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const colours = new Set(effectiveTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])));
-  return { theme: theme.id, release: theme.digest ?? theme.version ?? '', tokens: generateTokensCss(state), baseCss: theme.baseCss, fonts, colours };
+  return { theme: theme.id, release: theme.digest ?? theme.version ?? '', tokens: generateTokensCss(state), baseCss: theme.baseCss, globalCss: siteGlobalCss(state.site), fonts, colours };
 }
 
 /** A colour's declaration, one to a line as the token stylesheet writes them (light and dark): its indent, name and value. */
@@ -110,8 +113,8 @@ export function colourProjection(tokens: string, colours: ReadonlySet<string>, r
 
 /**
  * The site's brand as a preview shows it: its theme (and the release of it), the token stylesheet the preview loads
- * from the project (colours, type, spacing and the fonts' faces), the theme's base styles, and what is in the files
- * of the project's own fonts (a font replaced under the same name is a new look). With `reads`, the custom properties
+ * from the project (colours, type, spacing and the fonts' faces), the theme's base styles, the site's Custom CSS, and
+ * what is in the files of the project's own fonts (a font replaced under the same name is a new look). With `reads`, the custom properties
  * a component's page reads, only those of the site's colours count (see colourProjection), and they are part of it.
  */
 export function brandFingerprint(state: ProjectState | BrandParts, reads?: readonly string[] | null, scheme: 'light' | 'dark' = 'light'): string {
@@ -120,9 +123,10 @@ export function brandFingerprint(state: ProjectState | BrandParts, reads?: reado
   const tokens = reads ? colourProjection(b.tokens, b.colours, new Set(reads)) : b.tokens;
   // Kept by the colours it reads, a picture is also kept by the palette the window drew it in (light or dark), which
   // a site with a dark palette follows.
-  return createHash('sha256')
-    .update(JSON.stringify([b.theme, b.release, tokens, b.baseCss, b.fonts, reads ? [reads, scheme] : null]))
-    .digest('hex');
+  // Custom CSS is added only when the site has some, so a site without it keeps the keys it had before (#2612).
+  const parts: unknown[] = [b.theme, b.release, tokens, b.baseCss, b.fonts, reads ? [reads, scheme] : null];
+  if (b.globalCss) parts.push(b.globalCss);
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
 /** Whether a definition shows rows worked out from the site's pages (a list of articles), which its picture then shows too. */
@@ -321,13 +325,17 @@ export interface ThumbHost {
   /** Keep what a component's page was found to read (see writeThumbReads), while the project is still this app's. */
   persistReads(root: string, base: string, reads: readonly string[]): Promise<void>;
   /**
-   * Whether the stylesheets every preview loads from the project (its tokens and the theme's base styles) are, as
+   * Whether the stylesheets every preview loads from the project (its tokens, the theme's base styles and the site's
+   * Custom CSS) are, as
    * far as the app knows, the ones it generated (no file of them edited outside it, no private copy shown): only then
    * may a picture be found by the colours its page reads.
    */
   ownStyles(): boolean;
-  /** Whether the preview server shows exactly these stylesheets: the files read now, before a picture is kept by its colours. */
-  showsStyles(tokens: string, baseCss: string): Promise<boolean>;
+  /**
+   * Whether the preview server shows exactly these stylesheets (the tokens, the theme's base styles and the site's
+   * Custom CSS file): the files read now, before a picture is kept by its colours.
+   */
+  showsStyles(styles: { tokens: string; baseCss: string; globalCss: string }): Promise<boolean>;
   /** The palette the hidden window draws in now, as the system's appearance sets it. */
   scheme(): 'light' | 'dark';
 }
@@ -620,7 +628,7 @@ export class ComponentThumbs {
     // Kept by the colours its page read, when that could be told and may be trusted (drawn in the palette it is kept
     // by, from the stylesheets the app generated); else by its version alone.
     const parts = this.memo(now.state).parts;
-    const trusted = !!shot.reads && this.eligible(now.state, definitionId) && this.host.scheme() === scheme && (await this.host.showsStyles(parts.tokens, parts.baseCss).catch(() => false));
+    const trusted = !!shot.reads && this.eligible(now.state, definitionId) && this.host.scheme() === scheme && (await this.host.showsStyles({ tokens: parts.tokens, baseCss: parts.baseCss, globalCss: globalCssFile(parts.globalCss) }).catch(() => false));
     if (!same()) return gone;
     const reads = trusted ? shot.reads! : null;
     const picture = (reads && this.pictureKeyOf(now.state, definitionId, reads)) || key;
