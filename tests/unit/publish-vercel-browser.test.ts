@@ -23,7 +23,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__handover ? { ...window.__project, handover: window.__handover } : window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "let root;",
   "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h(ExportModal)));",
   "show();",
@@ -174,6 +174,34 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.locator('body').innerHTML()).not.toContain(TOKEN);
   });
 
+  it('shows the project the handover names first, marked, in the account that holds it (#2655)', async () => {
+    await open(`${CONNECTED}window.__handover = { schemaVersion: 1, note: '', published: { provider: 'vercel', kind: 'site', siteName: 'harbour-lane', accountName: 'Harbour Team' } };`);
+    const scope = card().getByLabel('Account or team');
+    await scope.waitFor();
+    // Not the first account the token reaches: the team that holds the project the handover names.
+    expect(await scope.inputValue()).toBe('team_harbour');
+    const projects = card().getByLabel('Project', { exact: true });
+    expect(await projects.locator('option').allInnerTexts()).toEqual(['harbour-lane (where this project was published)', 'harbour-docs']);
+    expect(await projects.inputValue()).toBe('prj_harbour');
+    expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
+  });
+
+  it('says a project the handover names may need an invitation when the token does not list it (#2655)', async () => {
+    await open(`${CONNECTED}window.__handover = { schemaVersion: 1, note: 'Hi', published: { provider: 'vercel', kind: 'site', siteName: 'old-shop', accountName: 'Harbour Team' } };`);
+    await card().getByLabel('Account or team').waitFor();
+    const missing = card().getByTestId('vercel-published-missing');
+    expect(await missing.innerText()).toContain('old-shop');
+    expect(await missing.innerText()).toContain('invited to the account that holds it');
+    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+  });
+
+  it('marks nothing and says nothing without a handover (#2655)', async () => {
+    await open(CONNECTED);
+    await card().getByLabel('Account or team').waitFor();
+    expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
+    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+  });
+
   it('keeps a refused token in the field and says why', async () => {
     await open("window.__connectFails = { ok: false, code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };");
     await card().getByLabel('Access token').fill(TOKEN);
@@ -196,7 +224,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await calls('bind')).toEqual([]);
     await button('Use this project').click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel');
-    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static' }]]);
+    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', accountName: 'Harbour Team' }]]);
     await expect.poll(() => button('In use').getAttribute('aria-disabled')).toBe('true');
   });
 

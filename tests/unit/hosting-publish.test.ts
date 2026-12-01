@@ -328,6 +328,40 @@ describe('publishing straight to a host', () => {
     expect(other.host.deploys).toEqual([]);
   });
 
+  it('says in an editable export’s handover note, and its README, where the site is published: names and address, never an ID or the token (#2655)', async () => {
+    const { c } = await bound();
+    expect(await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), accountName: 'Harbour Team' })).toMatchObject({ ok: true });
+    const bindingId = (await c.hostingBinding()) as { ok: true; binding: { id: string } };
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const unzip = async (name: string, options?: { publishedOnly?: boolean }) => {
+      const zip = join(temp(name), 'bookshop.zip');
+      expect(await c.exportSourceTo(zip, 'zip', undefined, options)).toMatchObject({ ok: true });
+      const found = await readProjectZip(zip);
+      if (found.kind !== 'project') throw new Error('not a project ZIP');
+      return unpackProject(zip, found, temp(`${name}-unzipped`), 'bookshop');
+    };
+    for (const options of [undefined, { publishedOnly: true }]) {
+      const unpacked = await unzip('zip', options);
+      const note = JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'));
+      expect(note.note).toBe('');
+      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//) });
+      const text = readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8') + readFileSync(join(unpacked, 'README.md'), 'utf8');
+      expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).toMatch(/- Published at: Netlify, account Harbour Team, site bookshop \(https:\/\//);
+      for (const secret of ['team_books', 'site-1', bindingId.binding.id, TOKEN]) expect(text).not.toContain(secret);
+    }
+  });
+
+  it('leaves the handover note and README alone when the project has no site it publishes to (#2655)', async () => {
+    const { c } = await site();
+    const zip = join(temp('zip'), 'bookshop.zip');
+    expect(await c.exportSourceTo(zip, 'zip')).toMatchObject({ ok: true });
+    const found = await readProjectZip(zip);
+    if (found.kind !== 'project') throw new Error('not a project ZIP');
+    const unpacked = await unpackProject(zip, found, temp('unzipped'), 'bookshop');
+    expect(existsSync(join(unpacked, 'siteorigin/handover.json'))).toBe(false);
+    expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).not.toContain('Published at');
+  });
+
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {
     const node = await bound({ node: true });
     expect(await publish(node.c, 'p', 'static')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('set to run as a server'), warnings: [] });

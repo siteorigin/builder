@@ -97,7 +97,7 @@ export function HandoverCard() {
             <strong>Where the site is published</strong>
             <span>
               {HOSTING_PROVIDER_LABELS[published.provider]}
-              {published.accountName ? `, account ${published.accountName}` : ''}, {HOSTING_KIND_LABELS[published.kind].toLowerCase()} {published.siteName}
+              {published.accountName ? `, account ${published.accountName}` : ''}, {published.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[published.kind]} {published.siteName}
               {published.url ? (
                 <>
                   {' · '}

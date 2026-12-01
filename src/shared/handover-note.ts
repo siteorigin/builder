@@ -35,7 +35,7 @@ export function handoverPublication(doc: Partial<ProjectHandoverDoc> | null | un
 
 /** One line for where the site is published: "Netlify, account Harbour Team, site harbour-pottery (https://…)". */
 export function publicationSummary(p: HandoverPublication): string {
-  const site = p.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[p.kind].toLowerCase();
+  const site = p.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[p.kind];
   return `${HOSTING_PROVIDER_LABELS[p.provider]}${p.accountName ? `, account ${p.accountName}` : ''}, ${site} ${p.siteName}${p.url ? ` (${p.url})` : ''}`;
 }
 
