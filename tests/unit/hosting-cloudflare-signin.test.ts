@@ -112,10 +112,12 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
     refresh: new Set<string>(),
     expiresIn: o.expiresIn ?? 3600,
     /** Answers the next token request in place of the fake, when set. */
-    tokenHook: null as null | ((form: Record<string, string>) => Promise<Response | undefined>),
+    tokenHook: null as null | ((form: Record<string, string>, signal: AbortSignal | null | undefined) => Promise<Response | undefined>),
     revokeStatus: 200,
     /** What the browser stand-in should do with a sign-in page: follow it back to the app (default), or nothing. */
     browser: 'follow' as 'follow' | 'ignore' | 'wrong-state-first' | 'deny',
+    /** The OAuth error a denying sign-in page sends back. */
+    denyError: 'access_denied',
     opened: [] as string[],
     callbacks: [] as number[]
   };
@@ -125,7 +127,7 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
     const refresh = `cfrt_issued_${n}_f9e8d7c6b5a4f3e2d1c0`;
     oauth.refresh.add(refresh);
     api.token = access;
-    return { access_token: access, refresh_token: refresh, expires_in: oauth.expiresIn, token_type: 'bearer', scope: SCOPES.join(' ') };
+    return { access_token: access, refresh_token: refresh, expires_in: oauth.expiresIn, token_type: 'Bearer', scope: SCOPES.join(' ') };
   };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -141,7 +143,7 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
       return new Response(null, { status: 200 });
     }
     oauth.tokenRequests.push(form);
-    const hooked = await oauth.tokenHook?.(form);
+    const hooked = await oauth.tokenHook?.(form, init?.signal);
     if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError');
     if (hooked) return hooked;
     if (form.client_id !== CLIENT_ID) return json(401, { error: 'invalid_client' });
@@ -168,7 +170,7 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
     const redirect = q.get('redirect_uri')!;
     const back = new URL(redirect);
     if (oauth.browser === 'deny') {
-      back.search = new URLSearchParams({ error: 'access_denied', state: q.get('state')! }).toString();
+      back.search = new URLSearchParams({ error: oauth.denyError, state: q.get('state')! }).toString();
     } else {
       const code = `code_${codes.size + 1}_${Math.random().toString(36).slice(2)}`;
       codes.set(code, { clientId: q.get('client_id')!, redirectUri: redirect, challenge: q.get('code_challenge')! });
@@ -262,6 +264,10 @@ describe('signing in to Cloudflare through the browser', () => {
     oauth.browser = 'deny';
     expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/declined/) });
     expect(oauth.tokenRequests).toEqual([]);
+    // Another refusal is not said to be the author's.
+    oauth.denyError = 'server_error';
+    const other = await c.hostingSignIn('cloudflare');
+    expect(other).toMatchObject({ ok: false, code: 'auth-rejected', message: 'Cloudflare did not sign the app in. Try again.' });
     expect(await c.hostingCredentials.list()).toEqual([]);
     expect(await listening(ports[0])).toBe(false);
   });
@@ -307,13 +313,20 @@ describe('signing in to Cloudflare through the browser', () => {
   it('can be called off while the code is traded, keeping nothing', async () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
-    let release!: () => void;
-    oauth.tokenHook = () => new Promise((r) => (release = () => r(undefined)));
+    let aborted = false;
+    // Cloudflare never answers: only the sign-in's own signal ends the request.
+    oauth.tokenHook = (_form, signal) =>
+      new Promise((_, reject) =>
+        signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        })
+      );
     const waiting = c.hostingSignIn('cloudflare');
     await vi.waitFor(() => expect(oauth.tokenRequests).toHaveLength(1));
     expect(await c.hostingSignInCancel()).toBe('requested');
-    release();
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(aborted).toBe(true);
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
 
@@ -321,6 +334,9 @@ describe('signing in to Cloudflare through the browser', () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
     oauth.browser = 'ignore';
+    // A few minutes unless a test says otherwise.
+    expect(c.hostingSignInTimeoutMs).toBeGreaterThanOrEqual(2 * 60_000);
+    expect(c.hostingSignInTimeoutMs).toBeLessThanOrEqual(10 * 60_000);
     c.hostingSignInTimeoutMs = 50;
     expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/took too long/) });
     expect(await listening(ports[0])).toBe(false);
@@ -335,6 +351,10 @@ describe('signing in to Cloudflare through the browser', () => {
     };
     expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/browser could not be opened/) });
     expect(await listening(ports[0])).toBe(false);
+    // Nothing is left under way: the next one starts.
+    c.hostingOpenBrowser = async () => undefined;
+    c.hostingSignInTimeoutMs = 20;
+    expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/took too long/) });
   });
 
   it('renews the sign-in when it is about to expire, keeping the rotated refresh token, and asks to sign in again once Cloudflare refuses it', async () => {
@@ -349,10 +369,12 @@ describe('signing in to Cloudflare through the browser', () => {
     expect(renewed).toEqual({ ok: true, token: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', expiresAt: expect.any(Number) });
     expect(oauth.tokenRequests[1]).toEqual({ grant_type: 'refresh_token', refresh_token: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', client_id: CLIENT_ID });
     expect(JSON.parse(fileText()).connections[0].auth).toMatchObject({ accessToken: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', refreshToken: 'cfrt_issued_2_f9e8d7c6b5a4f3e2d1c0' });
-    // A refresh token Cloudflare refuses outright (revoked in the dashboard): the connection is removed, once.
+    // A refresh token Cloudflare refuses outright (revoked in the dashboard): the connection is removed, once. It was
+    // asked with the rotated refresh token.
     oauth.tokenHook = async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
     expect(await c.hostingCredentials.access(conn.id, { minValidMs: 2 * 3600_000 })).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Cloudflare again/) });
     expect(oauth.tokenRequests).toHaveLength(3);
+    expect(oauth.tokenRequests[2].refresh_token).toBe('cfrt_issued_2_f9e8d7c6b5a4f3e2d1c0');
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
 
@@ -361,29 +383,161 @@ describe('signing in to Cloudflare through the browser', () => {
     const { c, oauth } = await signInController(ports, { expiresIn: 30 });
     await c.hostingSignIn('cloudflare');
     const [conn] = await c.hostingCredentials.list();
-    for (const status of [429, 503]) {
-      oauth.tokenHook = async () => new Response('{}', { status });
+    const answers: Array<() => Response | Promise<Response>> = [
+      () => new Response('{}', { status: 429 }),
+      () => new Response('{}', { status: 503 }),
+      // Busy or failing, whatever the body says.
+      () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 429 }),
+      () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 502 }),
+      // A success Cloudflare's answer does not make one of: no token type, another type, no expiry, not JSON.
+      () => new Response(JSON.stringify({ access_token: 'cfat_x_0123456789abcdef', refresh_token: 'cfrt_x_0123456789abcdef', expires_in: 3600 }), { status: 200 }),
+      () => new Response(JSON.stringify({ access_token: 'cfat_x_0123456789abcdef', expires_in: 3600, token_type: 'mac' }), { status: 200 }),
+      () => new Response(JSON.stringify({ access_token: 'cfat_x_0123456789abcdef', token_type: 'bearer' }), { status: 200 }),
+      () => new Response('<html>', { status: 200 }),
+      () => {
+        throw new TypeError('fetch failed');
+      }
+    ];
+    for (const answer of answers) {
+      oauth.tokenHook = async () => answer();
       expect(await c.hostingCredentials.access(conn.id)).toMatchObject({ ok: false, code: 'failed' });
       expect(await c.hostingCredentials.list()).toEqual([conn]);
     }
+    // Still the sign-in it was.
+    expect(JSON.parse(fileText()).connections[0].auth.refreshToken).toBe('cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0');
   });
 
   it('revokes the sign-in at Cloudflare as the author signs out, and signs out here even when Cloudflare cannot', async () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
     await c.hostingSignIn('cloudflare');
-    expect(await c.hostingDisconnect('cloudflare')).toMatchObject({ ok: true, connection: { connected: false } });
-    expect(oauth.revoked).toEqual([
-      { token: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID },
-      { token: 'cfat_issued_1_a1b2c3d4e5f6a7b8c9d0', token_type_hint: 'access_token', client_id: CLIENT_ID }
-    ]);
+    const out = await c.hostingDisconnect('cloudflare');
+    expect(out).toMatchObject({ ok: true, connection: { connected: false } });
+    expect(out).not.toHaveProperty('warning');
+    expect(oauth.revoked).toEqual([{ token: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]);
     expect(oauth.refresh.size).toBe(0);
     expect(fileText()).not.toMatch(/cfat_|cfrt_/);
 
+    // Renewed since: the refresh token revoked is the one it has now.
     await c.hostingSignIn('cloudflare');
+    const [conn] = await c.hostingCredentials.list();
+    await c.hostingCredentials.access(conn.id, { minValidMs: 2 * 3600_000 });
+    expect(JSON.parse(fileText()).connections[0].auth.refreshToken).toBe('cfrt_issued_3_f9e8d7c6b5a4f3e2d1c0');
+    oauth.revoked.length = 0;
     oauth.revokeStatus = 503;
     expect(await c.hostingDisconnect('cloudflare')).toMatchObject({ ok: true, connection: { connected: false }, warning: expect.stringMatching(/could not confirm the sign-in was revoked/) });
+    expect(oauth.revoked).toEqual([{ token: 'cfrt_issued_3_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]);
     expect(await c.hostingCredentials.list()).toEqual([]);
+  });
+});
+
+describe('a sign-in through the browser among the app’s other changes', () => {
+  it('uses a new state, verifier and challenge for every sign-in', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    await c.hostingSignIn('cloudflare');
+    await c.hostingDisconnect('cloudflare');
+    await c.hostingSignIn('cloudflare');
+    const [a, b] = oauth.opened.map((u) => new URL(u).searchParams);
+    expect(a.get('state')).not.toBe(b.get('state'));
+    expect(a.get('code_challenge')).not.toBe(b.get('code_challenge'));
+    const [x, y] = oauth.tokenRequests.map((f) => f.code_verifier);
+    expect(x).not.toBe(y);
+    // Each verifier is the one its own challenge was made from.
+    expect(createHash('sha256').update(x).digest('base64url')).toBe(a.get('code_challenge'));
+    expect(createHash('sha256').update(y).digest('base64url')).toBe(b.get('code_challenge'));
+  });
+
+  it('is called off by a sign-out while the code is traded, and never brings the connection back', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    let release!: () => void;
+    oauth.tokenHook = () => new Promise((r) => (release = () => r(undefined)));
+    const waiting = c.hostingSignIn('cloudflare');
+    await vi.waitFor(() => expect(oauth.tokenRequests).toHaveLength(1));
+    expect(await c.hostingDisconnect('cloudflare')).toMatchObject({ ok: true, connection: { connected: false } });
+    release();
+    expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(await c.hostingCredentials.list()).toEqual([]);
+  });
+
+  it('is called off at once while it waits its turn behind another connection, and keeps nothing once that one ends', async () => {
+    const ports = await freePorts(1);
+    const { c } = await signInController(ports);
+    // Another host's token being checked holds the hosting queue.
+    let releaseOther!: () => void;
+    c.hostingProviders.netlify = {
+      ...c.hostingProviders.cloudflare!,
+      id: 'netlify',
+      signIn: undefined,
+      verifyToken: () => new Promise((r) => (releaseOther = () => r({ accounts: [{ id: 'team', name: 'Team' }] })))
+    };
+    const other = c.hostingConnect('netlify', 'nfp_0123456789abcdefghij');
+    await vi.waitFor(() => expect(releaseOther).toBeTypeOf('function'));
+    const waiting = c.hostingSignIn('cloudflare');
+    // The code is traded, and the sign-in waits for the queue.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await c.hostingSignInCancel()).toBe('requested');
+    expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
+    // Nothing is left under way: another one starts at once (and is called off in turn).
+    const next = c.hostingSignIn('cloudflare');
+    expect(await c.hostingSignInCancel()).toBe('requested');
+    expect(await next).toMatchObject({ ok: false, code: 'cancelled' });
+    releaseOther();
+    expect(await other).toMatchObject({ ok: true });
+    expect((await c.hostingCredentials.list()).map((x) => x.provider)).toEqual(['netlify']);
+  });
+
+  it('ends when the listener does, and never opens the browser, should a sign-in take longer to begin than it may wait', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    const cf = c.hostingProviders.cloudflare!;
+    const slow = cf.signIn!;
+    let release!: () => void;
+    c.hostingProviders.cloudflare = { ...cf, signIn: { ...slow, begin: async (uri, signal) => (await new Promise<void>((r) => (release = r)), slow.begin(uri, signal)) } };
+    c.hostingSignInTimeoutMs = 50;
+    expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/took too long/) });
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(oauth.opened).toEqual([]);
+    expect(await listening(ports[0])).toBe(false);
+  });
+
+  it('counts a token’s lifetime from when it was asked for, not from when the answer arrived', async () => {
+    const clock = { t: Date.UTC(2026, 11, 1, 9) };
+    const t0 = clock.t;
+    const oauth = createCloudflareOAuth(
+      { enabled: true, clientId: CLIENT_ID, ports: [45890], scopes: SCOPES },
+      {
+        now: () => clock.t,
+        fetch: (async () => {
+          clock.t += 25_000;
+          return new Response(JSON.stringify({ access_token: 'cfat_late_0123456789abcdef', expires_in: 70, token_type: 'bearer' }), { status: 200 });
+        }) as typeof fetch
+      }
+    );
+    expect(await oauth.renew!('cfrt_old_0123456789abcdef', new AbortController().signal)).toEqual({ accessToken: 'cfat_late_0123456789abcdef', expiresAt: t0 + 70_000 });
+  });
+
+  it('waits for a renewal longer than the credential store does, so a late rotated token is still kept', async () => {
+    const { HOSTING_RENEW_TIMEOUT_MS } = await import('../../src/main/hosting/credentials');
+    const { CLOUDFLARE_OAUTH_RENEW_MS } = await import('../../src/main/hosting/cloudflare-oauth');
+    expect(CLOUDFLARE_OAUTH_RENEW_MS).toBeGreaterThan(HOSTING_RENEW_TIMEOUT_MS);
+    let signal: AbortSignal | null | undefined;
+    const oauth = createCloudflareOAuth({ enabled: false, clientId: CLIENT_ID, ports: [], scopes: [] }, { renewMs: 40, requestMs: 10, fetch: (async (_u: unknown, init?: RequestInit) => ((signal = init?.signal), await new Promise((r) => setTimeout(r, 25)), new Response(JSON.stringify({ access_token: 'cfat_slow_0123456789abcdef', expires_in: 3600, token_type: 'bearer' }), { status: 200 }))) as typeof fetch });
+    // Past the ordinary request deadline, within the renewal's own.
+    expect(await oauth.renew!('cfrt_old_0123456789abcdef', new AbortController().signal)).toMatchObject({ accessToken: 'cfat_slow_0123456789abcdef' });
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it('never repeats what Cloudflare said of a failure', async () => {
+    const secret = 'cfrt_echoed_secret_value';
+    const oauth = createCloudflareOAuth({ enabled: false, clientId: CLIENT_ID, ports: [], scopes: [] }, { fetch: (async () => new Response(JSON.stringify({ error: secret, error_description: secret }), { status: 500 })) as typeof fetch });
+    const e = await oauth.revoke!({ kind: 'cloudflare-oauth', accessToken: 'cfat_0123456789abcdef', refreshToken: secret, expiresAt: Date.now() + 1000 }, new AbortController().signal).catch((x) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(String(e.message)).not.toContain(secret);
+    const r = await oauth.renew!(secret, new AbortController().signal).catch((x) => x);
+    expect(String(r.message)).not.toContain(secret);
   });
 });
 
@@ -407,8 +561,12 @@ describe('browser sign-in switched off', () => {
     expect(createCloudflareOAuth({ ...on, clientId: '' })).toEqual({});
     expect(createCloudflareOAuth({ ...on, ports: [] }).signIn).toBeUndefined();
     expect(createCloudflareOAuth({ ...on, scopes: ['account:read'] }).signIn).toBeUndefined();
+    expect(createCloudflareOAuth({ ...on, enabled: false }).signIn).toBeUndefined();
     // Renewing and revoking a kept sign-in need only the client.
     expect(createCloudflareOAuth({ ...on, enabled: false }).renew).toBeDefined();
+    expect(createCloudflareOAuth({ ...on, enabled: false }).revoke).toBeDefined();
+    // Shipped with no scopes until #2628 records them, so it cannot be switched on with unchecked ones.
+    expect(createCloudflareOAuth({ ...CLOUDFLARE_OAUTH, enabled: true, clientId: CLIENT_ID }).signIn).toBeUndefined();
   });
 
   it('prefills the API-token page with every permission publishing needs, for every account and zone', () => {
@@ -417,6 +575,8 @@ describe('browser sign-in switched off', () => {
     expect(url.searchParams.get('accountId')).toBe('*');
     expect(url.searchParams.get('zoneId')).toBe('all');
     expect(url.searchParams.get('name')).toBe('SiteOrigin Builder');
+    for (const k of ['permissionGroupKeys', 'accountId', 'zoneId', 'name']) expect(url.searchParams.getAll(k)).toHaveLength(1);
+    expect([...url.searchParams.keys()].sort()).toEqual(['accountId', 'name', 'permissionGroupKeys', 'zoneId']);
     expect(JSON.parse(url.searchParams.get('permissionGroupKeys')!)).toEqual([
       { key: 'account_settings', type: 'read' },
       { key: 'user_details', type: 'read' },

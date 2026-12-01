@@ -14,7 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
-import { HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -2994,8 +2994,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
       // And the ones custom domains on Cloudflare's DNS need (#2646).
       expect(await host().innerText()).toMatch(/Zone › Zone › Read and Zone › DNS › Edit for their zones/);
+      // The token page with every permission publishing needs filled in (#2632).
       await host().getByRole('button', { name: 'Create an API token' }).click();
-      await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
+      await expect.poll(calls).toContainEqual(['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]);
       const field = host().getByLabel('API token', { exact: true });
       expect(await field.getAttribute('type')).toBe('password');
 

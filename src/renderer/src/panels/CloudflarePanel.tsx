@@ -11,14 +11,14 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingPublishMode, type HostingSite } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingPublishMode, type HostingSite } from '@shared/hosting';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
 import type { HostPanelProps } from './PublishPanel';
 
-/** Where a Cloudflare API token is made. */
+/** Where the author's Cloudflare API tokens are listed and edited. */
 export const CLOUDFLARE_TOKEN_URL = 'https://dash.cloudflare.com/profile/api-tokens';
 /** The permission a token needs to publish a static website to a Pages project. */
 export const CLOUDFLARE_PAGES_PERMISSION = 'Account › Cloudflare Pages › Edit';
@@ -396,7 +396,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               <button type="submit" className="btn btn-sm btn-primary" aria-disabled={anyBusy || undefined}>
                 Connect
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => void api.app.openExternal(CLOUDFLARE_TOKEN_URL)}>
+              {/* A new token, with every permission publishing needs filled in (#2632). */}
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => void api.app.openExternal(CLOUDFLARE_TOKEN_TEMPLATE_URL)}>
                 <ExternalLink size={13} aria-hidden /> Create an API token
               </button>
               <HostSignUp provider="cloudflare" />

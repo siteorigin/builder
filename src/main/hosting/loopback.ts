@@ -25,8 +25,10 @@ export const LOOPBACK_TIMEOUT_MS = 5 * 60_000;
 /** How long the browser has to read the page it is answered with before its connection is cut off. */
 const PAGE_GRACE_MS = 2000;
 
-/** What `code` and `state` may be: one line of URL-safe characters, as hosts issue them, and never enormous. */
+/** What `state` may be: one line of URL-safe characters, and never enormous. */
 const PARAM_RE = /^[A-Za-z0-9._~+/=-]{1,2048}$/;
+/** What a code may be: printable, with no spaces, and never enormous (a sign-in service's may hold any of those). */
+const CODE_RE = /^[\x21-\x7e]{1,2048}$/;
 
 /** Why a sign-in through the browser ended without a code. */
 export type LoopbackEnd =
@@ -161,25 +163,29 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
       return page(res, 400, 'This sign-in link is not the app’s', `This page did not come from the sign-in the app started, so nothing was signed in. ${back}`);
     const error = params.get('error');
     const got = params.get('code');
-    if (error !== null || got === null || params.getAll('code').length !== 1 || !PARAM_RE.test(got)) {
+    if (error !== null || got === null || params.getAll('code').length !== 1 || !CODE_RE.test(got)) {
       const hostError = error !== null && /^[a-z_]{1,64}$/.test(error) ? error : undefined;
       page(res, 400, `Not signed in to ${o.hostLabel}`, `${o.hostLabel} did not sign the app in${hostError === 'access_denied' ? ', as access was declined' : ''}. ${back}`);
       finish(new LoopbackError('denied', hostError === 'access_denied' ? `Access to ${o.hostLabel} was declined in the browser.` : `${o.hostLabel} did not sign the app in. Try again.`, hostError), true);
       return;
     }
-    page(res, 200, `Signed in to ${o.hostLabel}`, `You can close this tab. ${back}`);
+    // Received, not yet signed in: the app still trades the code and checks the account, and says how that went.
+    page(res, 200, `${o.hostLabel} sign-in received`, `You can close this tab and return to SiteOrigin Builder to finish signing in.`);
     finish(got, true);
   };
 
   let server: Server | null = null;
   for (const p of o.ports) {
     if (!Number.isInteger(p) || p < 1024 || p > 65535) continue;
+    // Called off while the ports are tried: no more are tried, and the sign-in ends called off, not busy.
+    if (o.signal?.aborted) throw cancelled();
     server = await listenOn(p, handler);
     if (server) {
       port = p;
       break;
     }
   }
+  if (!server && o.signal?.aborted) throw cancelled();
   if (!server) throw new LoopbackError('ports-busy', `Other programs are using every port the ${o.hostLabel} sign-in can come back to.`);
   const listening = server;
   // An abort that came while the ports were tried closes what was opened.
@@ -203,8 +209,12 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     // shortly after, so nothing is left open either way.
     listening.close();
     listening.closeIdleConnections();
-    if (answering) setTimeout(() => listening.closeAllConnections(), PAGE_GRACE_MS).unref();
-    else listening.closeAllConnections();
+    if (answering) {
+      const grace = setTimeout(() => listening.closeAllConnections(), PAGE_GRACE_MS);
+      grace.unref();
+      // Every connection ended by itself: nothing is left to cut off.
+      listening.once('close', () => clearTimeout(grace));
+    } else listening.closeAllConnections();
     if (typeof outcome === 'string') settle!.resolve(outcome);
     else settle!.reject(outcome);
   }

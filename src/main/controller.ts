@@ -8622,6 +8622,7 @@ export class Controller {
       if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
+      this.hostingSignInSuperseded(provider);
       return this.hostingKeep(provider, adapter, { kind: 'token', token: typed });
     });
   }
@@ -8688,8 +8689,11 @@ export class Controller {
         if (e instanceof LoopbackError && e.reason === 'ports-busy') return fallback(`Other programs are using every port the ${label} sign-in can come back to. Connect with an API token instead.`);
         throw e;
       }
-      const begun = await signIn.begin(loopback.redirectUri, signal);
-      loopback.expectState(begun.state);
+      // Begun while the listener waits: should it end first (called off, timed out), so does the sign-in, and the
+      // browser is never sent to a redirect no one is listening on. No callback is taken before its state is set.
+      const listener = loopback;
+      const begun = await Promise.race([signIn.begin(listener.redirectUri, signal), listener.code.then(() => new Promise<never>(() => undefined))]);
+      listener.expectState(begun.state);
       if (signal.aborted) return cancelled;
       // The browser may fail to open, or never say: the listener's own timeout still ends the sign-in.
       const opened = this.hostingOpenBrowser(begun.url).then(
@@ -8700,8 +8704,10 @@ export class Controller {
       loopback.close();
       const auth = await begun.finish(code, signal);
       if (signal.aborted) return cancelled;
-      // Checked and kept in the hosting queue, as a pasted token is: called off up to the moment it is kept.
-      return await this.hostingOne(() =>
+      // Checked and kept in the hosting queue, as a pasted token is: called off up to the moment it is kept, even while
+      // it waits its turn behind another connection (which then finds it called off, and keeps nothing).
+      const whenCancelled = new Promise<HostingFailure>((resolve) => signal.addEventListener('abort', () => resolve(cancelled), { once: true }));
+      const kept = this.hostingOne(() =>
         signal.aborted
           ? Promise.resolve(cancelled)
           : this.hostingKeep(provider, adapter, auth, {
@@ -8713,6 +8719,7 @@ export class Controller {
               }
             })
       );
+      return await Promise.race([kept, whenCancelled]);
     } catch (e) {
       if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
       if (e instanceof LoopbackError) return { ok: false, code: e.reason === 'denied' ? 'auth-rejected' : 'failed', message: e.message };
@@ -8721,6 +8728,16 @@ export class Controller {
       loopback?.close();
       if (this.hostingSigningIn === attempt) this.hostingSigningIn = null;
     }
+  }
+
+  /**
+   * Call off a sign-in through the browser to `provider` not yet being kept, as another change to its connections is
+   * made (a token pasted, a sign-out): the latest thing the author did wins, and a sign-in finishing later never brings
+   * back a connection they just removed. In the hosting queue, so one being kept is kept first.
+   */
+  private hostingSignInSuperseded(provider: HostingProviderId) {
+    const attempt = this.hostingSigningIn;
+    if (attempt && attempt.provider === provider && !attempt.saving) attempt.abort.abort();
   }
 
   /** Call off the sign-in through the browser under way, unless it is already being kept. */
@@ -8741,6 +8758,7 @@ export class Controller {
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
       if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then disconnect.' };
+      this.hostingSignInSuperseded(provider);
       let forgotten: HostingAuth | null = null;
       try {
         const latest = latestConnection(provider, await this.hostingCredentials.list());
