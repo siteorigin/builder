@@ -27,28 +27,43 @@ const ENTRY = [
   `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
   `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
   `import { openMenus } from ${renderer('components/ui')};`,
+  `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
   `import { useStore } from ${renderer('store')};`,
   'const state = window.__project;',
   'window.sent = [];',
+  'window.historyCalls = [];',
   'window.__openMenus = openMenus;',
+  'window.__setOpenWriter = setOpenWriter;',
   // Main's side of an edit: the batch applied to the project, which the editor is then sent as its new snapshot.
   'window.__apply = async (batch, opts) => {',
+  '  if (window.__delayApply) await new Promise((r) => setTimeout(r, window.__delayApply));',
   '  window.sent.push({ operations: batch.operations, label: opts?.label });',
   '  const snap = useStore.getState().snapshot;',
   '  const next = applyOperations(snap.state, batch.operations).state;',
   '  useStore.setState({ snapshot: { ...snap, state: next, revision: snap.revision + 1 } });',
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
   '};',
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], ...(window.__readOnly ? { readOnly: { reason: 'Another window has this project open.' } } : {}) }, notes: { notes: [], guestNotes: true, opening: 'w1' }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h('div', { className: 'toolbar-end' }, h(NotesControl)))));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', history: { canUndo: true, canRedo: true, entries: [] }, conflicts: [], recentExports: [], diagnostics: [], ...(window.__readOnly ? { readOnly: { reason: 'Another window has this project open.' } } : {}) }, notes: { notes: [], guestNotes: true, opening: 'w1' }, selection: null }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'project-title' }, 'Home'), h('div', { className: 'toolbar-end' }, h(NotesControl)))));",
   'window.store = useStore;'
 ].join('\n');
 
-/** The preload bridge: an edit goes to `window.__apply`; notes.list answers empty; every other call answers nothing. */
+/** The preload bridge: edits go to `window.__apply`; history calls are recorded on `window.historyCalls`. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (path === 'project.apply' ? window.__apply(...args) : path === 'notes.list' ? Promise.resolve({ notes: [], guestNotes: true }) : any(''))
+    apply: (_, __, args) => {
+      if (path === 'project.apply') return window.__apply(...args);
+      if (path === 'project.undo' || path === 'project.redo') {
+        window.historyCalls.push(path);
+        const snap = window.store.getState().snapshot;
+        const revision = snap.revision + 1;
+        window.store.setState({ snapshot: { ...snap, revision } });
+        return Promise.resolve({ ok: true, revision });
+      }
+      if (path === 'notes.list') return Promise.resolve({ notes: [], guestNotes: true });
+      return any('');
+    }
   });
   window.builder = any('');
 `;
@@ -276,12 +291,79 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await expect.poll(() => page.evaluate('document.activeElement === document.querySelector(".notes-btn")')).toBe(true);
     expect(await page.evaluate('window.__openMenus.count')).toBe(0);
 
-    // Clicking a valid task link navigates to the page and closes the popover without pulling focus back to the toolbar.
+    // Clicking a valid task link navigates to the page and closes the popover without dropping focus to body.
     await page.locator('.notes-btn').click();
     await page.locator(`[data-task="${A}"] .task-link`).click();
     await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
     expect(await page.evaluate('window.store.getState().pageId')).toBe(otherPageId);
     expect(await page.evaluate('window.__openMenus.count')).toBe(0);
-    expect(await page.evaluate('document.activeElement === document.querySelector(".notes-btn")')).toBe(false);
+    await expect.poll(() => page.evaluate('document.activeElement?.className ?? ""')).toBe('project-title');
+  });
+
+  it('commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)', async () => {
+    const start = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'First post' } as EditOperation,
+      { type: 'task.add', taskId: A, title: 'Alpha task', target: { kind: 'entry', entryId: 'en_one' } },
+      { type: 'task.add', taskId: B, title: 'Beta task' }
+    ]).state;
+    await open(start);
+
+    // Move up via More menu with a delayed save restores focus to the moved row's checkbox (not More).
+    await page.evaluate('window.__delayApply = 40');
+    await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
+    await page.getByRole('menuitem', { name: 'Move up' }).click();
+    await expect.poll(() => titles('To do')).toEqual(['Beta task', 'Alpha task']);
+    await expect.poll(focused).toEqual({ label: 'To do: Beta task', task: B });
+    await page.evaluate('window.__delayApply = 0');
+
+    // Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z from a task checkbox call project undo/redo; from a text input they do not.
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.press(`${mod}+z`);
+    await page.keyboard.press(`Shift+${mod}+z`);
+    expect(await page.evaluate('window.historyCalls')).toEqual(['project.undo', 'project.redo']);
+    await page.locator(`[data-task="${B}"] .task-title`).focus();
+    await page.keyboard.press(`${mod}+z`);
+    expect(await page.evaluate('window.historyCalls')).toEqual(['project.undo', 'project.redo']);
+
+    // Refused openPost keeps the popover open with focus on the task link.
+    await page.evaluate('window.__unregFlush = window.__setOpenWriter(() => Promise.resolve(false))');
+    await page.locator(`[data-task="${A}"] .task-link`).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(40);
+    expect(await page.locator('.notes-popover').count()).toBe(1);
+    expect(await page.evaluate(`document.activeElement === document.querySelector('[data-task="${A}"] .task-link')`)).toBe(true);
+    await page.evaluate('window.__unregFlush()');
+
+    // First outside click while an owned child menu is open closes only the menu; the second closes the popover.
+    await page.locator(`[data-task="${A}"]`).getByRole('button', { name: 'Task actions' }).click();
+    await page.getByRole('menu', { name: 'Task actions' }).waitFor();
+    await page.waitForTimeout(20);
+    await page.mouse.click(800, 400);
+    await expect.poll(() => page.getByRole('menu', { name: 'Task actions' }).count()).toBe(0);
+    expect(await page.locator('.notes-popover').count()).toBe(1);
+
+    // Editing a task title then clicking outside commits the edit once before dismissing.
+    const beforeEdits = (await sent()).length;
+    const titleInput = page.locator(`[data-task="${B}"] .task-title`);
+    await titleInput.fill('Beta edited on outside click');
+    await page.mouse.click(800, 400);
+    await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
+    await expect.poll(async () => (await sent()).length).toBe(beforeEdits + 1);
+    expect((await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: B, title: 'Beta edited on outside click' }]);
+
+    // Switching opening clears an unsubmitted composer draft.
+    await page.locator('.notes-btn').click();
+    await page.getByLabel('New task', { exact: true }).fill('Draft for w1');
+    await page.evaluate(`window.store.setState((s) => ({ notesOpen: false, snapshot: { ...s.snapshot, workspaceKey: 'w2' } }))`);
+    await page.locator('.notes-btn').click();
+    expect(await page.getByLabel('New task', { exact: true }).inputValue()).toBe('');
+
+    // Opening the popover for the first time after a writable opening became read-only shows read-only controls.
+    await page.evaluate(`window.store.setState((s) => ({ notesOpen: false, snapshot: { ...s.snapshot, workspaceKey: 'w3', readOnly: null } }))`);
+    await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Taken over before opening.' } } }))`);
+    await page.locator('.notes-btn').click();
+    await page.locator('.notes-popover [data-tasks]').waitFor();
+    expect(await page.getByLabel('New task', { exact: true }).count()).toBe(0);
   });
 });

@@ -24,12 +24,14 @@ const ENTRY = [
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
   `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
+  `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // The packs the editor receives before it first renders (src/renderer/src/main.tsx).
   'registerPacks(window.__packs);',
   'const state = window.__project;',
   'window.__store = useStore;',
+  'window.__showProjectTasks = showProjectTasks;',
   "flushSync(() => useStore.setState({ screen: 'editor', rightTab: 'inspect', dockOpen: true, modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // Every dialog the store names from here on, for the test to read.
   'window.__modals = [];',
@@ -143,11 +145,17 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
 
-    // Read-only projects hide "Add a project task…" and keep "Project tasks".
-    await page.evaluate(`window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.' } } }))`);
+    // Read-only projects hide "Add a project task…" and keep "Project tasks", and leave a closed dock closed.
+    await page.evaluate(`window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, dockOpen: false, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, workspaceKey: 'w-ro', readOnly: { reason: 'Another window has this project open.' } } }))`);
     await search.fill('project task');
     await expect.poll(() => page.locator('[role="option"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
     expect((await page.locator('[role="option"]').allTextContents()).some((t) => t.includes('Add a project task'))).toBe(false);
+    // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the heading without a composer.
+    await page.evaluate(`window.__store.setState({ modal: null }); window.__showProjectTasks(true)`);
+    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.locator('[data-task-composer]').count()).toBe(0);
+    expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(false);
     expect(errors).toEqual([]);
   });
 });

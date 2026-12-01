@@ -13,6 +13,7 @@ import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, noteWidthLabel, openNotes, resolveNote } from '../lib/notes';
 import { noteHandoff } from '../lib/noteHandoff';
+import { isImeComposing } from '../lib/ime';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { ProjectTasks, type TaskDraft } from './ProjectTasks';
 
@@ -47,8 +48,8 @@ export function NotesControl({ compact }: { compact?: boolean }) {
   const pendingAddByOpening = useRef<{ opening: string | null; ref: MutableRefObject<boolean> }>({ opening: null, ref: { current: false } });
   if (pendingAddByOpening.current.opening !== opening) pendingAddByOpening.current = { opening, ref: { current: false } };
   const writableByOpening = useRef<{ opening: string | null; writable: boolean }>({ opening: null, writable: false });
-  if (writableByOpening.current.opening !== opening) writableByOpening.current = { opening, writable: !readOnly };
-  else if (!readOnly) writableByOpening.current.writable = true;
+  if (writableByOpening.current.opening !== opening) writableByOpening.current = { opening, writable: open && !readOnly };
+  else if (open && !readOnly) writableByOpening.current.writable = true;
 
   useEffect(
     () => () => {
@@ -57,16 +58,20 @@ export function NotesControl({ compact }: { compact?: boolean }) {
     []
   );
 
-  const dismiss = useCallback((back: boolean) => {
+  const dismiss = useCallback((mode: 'none' | 'trigger' | 'destination') => {
     const fromOpening = getState().snapshot?.workspaceKey ?? null;
     setState({ notesOpen: false, notesFocusRequest: null });
-    if (!back) return;
+    if (mode === 'none') return;
     if (returnFocusFrame.current !== null) cancelAnimationFrame(returnFocusFrame.current);
     returnFocusFrame.current = requestAnimationFrame(() => {
       returnFocusFrame.current = null;
       const s = getState();
       if (s.notesOpen || openDialogs.length || (s.snapshot?.workspaceKey ?? null) !== fromOpening) return;
-      trigger.current?.focus();
+      if (mode === 'trigger') {
+        trigger.current?.focus();
+      } else if (!document.activeElement || document.activeElement === document.body) {
+        (document.querySelector<HTMLElement>('.canvas [tabindex], .toolbar .project-title') ?? trigger.current)?.focus();
+      }
     });
   }, []);
 
@@ -89,7 +94,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
         aria-label={label}
         title={`${heading}, ${count === 0 ? 'none open' : `${count} open`}`}
         onClick={() => {
-          if (open) return dismiss(false);
+          if (open) return dismiss('none');
           refreshNotes();
           setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: 'notes' } : null });
         }}
@@ -97,7 +102,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
         <StickyNote aria-hidden="true" />
         {!compact && <span className="notes-text">{heading}</span>}
         {count > 0 && (
-          <span className="notes-badge" aria-hidden="true">
+          <span className="notes-badge" data-wide={count >= 100 || undefined} aria-hidden="true">
             {count}
           </span>
         )}
@@ -128,7 +133,7 @@ function NotesPopover({
 }: {
   id: string;
   trigger: React.RefObject<HTMLButtonElement | null>;
-  dismiss: (back: boolean) => void;
+  dismiss: (mode: 'none' | 'trigger' | 'destination') => void;
   taskDraft: TaskDraft;
   onTaskDraftChange: (next: TaskDraft | ((cur: TaskDraft) => TaskDraft)) => void;
   pendingAdd: MutableRefObject<boolean>;
@@ -144,15 +149,39 @@ function NotesPopover({
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
   const asking = useDialogOpen();
+  const wasAsking = useRef(asking);
   const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
   const didInitialFocus = useRef(false);
   const blurFrame = useRef<number | null>(null);
 
-  // While a modal dialog covers the popover, wait behind the scrim and suspend the editor shortcut hold (as SharePopover does).
+  // Flush any active DraftInput inside the popover before unmounting it on outside press, Escape, or Close.
+  const closeWithFlush = useCallback(
+    (mode: 'none' | 'trigger' | 'destination') => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && box.current?.contains(active)) active.blur();
+      dismiss(mode);
+    },
+    [dismiss]
+  );
+
+  // While a modal dialog covers the popover, wait behind the scrim and suspend the editor shortcut hold (as SharePopover
+  // does). When the modal closes and focus fell to body, return focus to a connected control in the popover.
   useEffect(() => {
-    if (!asking) return;
-    openMenus.count--;
-    return () => void openMenus.count++;
+    if (asking) {
+      wasAsking.current = true;
+      openMenus.count--;
+      return () => void openMenus.count++;
+    }
+    if (!wasAsking.current) return;
+    wasAsking.current = false;
+    const frame = requestAnimationFrame(() => {
+      const el = box.current;
+      if (!el?.isConnected || openDialogs.length) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const first = el.querySelector<HTMLElement>('textarea:not(:disabled), input:not(:disabled), button:not(:disabled)') ?? el;
+      first.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [asking]);
 
   // The editor's own shortcuts stay out of the way while the popover is open, as for a menu.
@@ -220,13 +249,13 @@ function NotesPopover({
       if (t instanceof Element && (t.closest('.overlay-backdrop') || t.closest(ownedMenu))) return;
       // While a modal child menu of this popover is open, let the first outside press close only the menu.
       if (document.querySelector(ownedMenu)) return;
-      dismiss(false);
+      closeWithFlush('none');
     };
     const intoFrame = () => {
       if (frameTimer !== null) clearTimeout(frameTimer);
       frameTimer = setTimeout(() => {
         frameTimer = null;
-        if (document.activeElement instanceof HTMLIFrameElement) dismiss(false);
+        if (document.activeElement instanceof HTMLIFrameElement) dismiss('none');
       });
     };
     document.addEventListener('pointerdown', away, true);
@@ -236,7 +265,7 @@ function NotesPopover({
       window.removeEventListener('blur', intoFrame);
       if (frameTimer !== null) clearTimeout(frameTimer);
     };
-  }, [trigger, dismiss, ownedMenu]);
+  }, [trigger, dismiss, closeWithFlush, ownedMenu]);
 
   // Below the toolbar button, its right edge with the button's, kept 8px inside the window. Follows resize, toolbar
   // wrapping, and changing widths of neighbouring controls (Share, Publish).
@@ -279,14 +308,14 @@ function NotesPopover({
   ) : (
     <>
       <ul className="notes-list" aria-label="Open notes">
-        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss(false)} />)}
+        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />)}
       </ul>
       {done.length > 0 && (
         <details className="notes-done">
           <summary>Resolved ({done.length})</summary>
           <ul className="notes-list" aria-label="Resolved notes">
             {done.map((n) => (
-              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss(false)} />
+              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />
             ))}
           </ul>
         </details>
@@ -319,18 +348,18 @@ function NotesPopover({
         }
         // Tabbing or clicking away into the editor puts it away, so the editor's shortcuts work again; the trigger and
         // any menu owned by this popover stay part of it.
-        if (!e.currentTarget.contains(to) && !trigger.current?.contains(to) && !(to instanceof Element && (to.closest('.overlay-backdrop') || to.closest(ownedMenu)))) dismiss(false);
+        if (!e.currentTarget.contains(to) && !trigger.current?.contains(to) && !(to instanceof Element && (to.closest('.overlay-backdrop') || to.closest(ownedMenu)))) dismiss('none');
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e) || e.repeat) return;
         e.preventDefault();
         e.stopPropagation();
-        dismiss(true);
+        closeWithFlush('trigger');
       }}
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => dismiss(true)}>
+        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => closeWithFlush('trigger')}>
           <X />
         </button>
       </div>
@@ -356,7 +385,7 @@ function NotesPopover({
             <ProjectTasks
               heading="Project tasks"
               portalOwner={id}
-              onNavigate={() => dismiss(false)}
+              onNavigate={() => dismiss('destination')}
               draft={taskDraft}
               onDraftChange={onTaskDraftChange}
               pendingAdd={pendingAdd}

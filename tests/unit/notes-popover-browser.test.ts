@@ -284,7 +284,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.locator('.notes-popover').waitFor();
     await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
-    // Late notes arriving update the count and notes list without stealing focus from the task composer.
+    // Late notes from a mismatched opening are ignored by both the badge and the list.
+    await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w-stale' } })`);
+    expect(await page.locator('.notes-badge').count()).toBe(0);
+    expect(await page.locator('.notes-popover .notes-empty').innerText()).toContain('Reading the notes');
+    // Late notes for the active opening update the count and notes list without stealing focus from the task composer.
     await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })`);
     expect(await page.textContent('.notes-badge')).toBe('1');
     expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
@@ -327,11 +331,39 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       await page.click('.notes-btn');
       await page.locator('.notes-popover').waitFor();
       expect(await page.locator('.notes-popover h2').textContent()).toBe('Notes');
+      expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-body').textContent()).toBe('Swap this hero photo');
       expect(await page.locator('[data-tasks]').count()).toBe(0);
       expect(await page.locator('[data-task-composer]').count()).toBe(0);
       expect(await page.locator('.notes-popover').innerText()).not.toContain('Private host task');
       await page.keyboard.press('Escape');
       await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
     }
+  });
+
+  it('keeps a three-digit combined badge clear of the button icon and label (#2890)', async () => {
+    await open();
+    const manyNotes = Array.from({ length: 105 }, (_, i) => ({
+      id: `n_${i}`,
+      text: `Note ${i}`,
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      createdAt: Date.now() - 60_000,
+      pageId: home,
+      target: null,
+      resolved: false
+    }));
+    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(manyNotes)}, guestNotes: true, opening: 'w1' } })`);
+    expect(await page.textContent('.notes-badge')).toBe('105');
+    const boxes = await page.evaluate<{ iconRight: number; textRight: number; badgeLeft: number; badgeRight: number; btnRight: number }>(`(() => {
+      const btn = document.querySelector('.notes-btn');
+      const icon = btn.querySelector('svg').getBoundingClientRect();
+      const text = btn.querySelector('.notes-text').getBoundingClientRect();
+      const badge = btn.querySelector('.notes-badge').getBoundingClientRect();
+      const r = btn.getBoundingClientRect();
+      return { iconRight: icon.right, textRight: text.right, badgeLeft: badge.left, badgeRight: badge.right, btnRight: r.right };
+    })()`);
+    expect(boxes.badgeLeft).toBeGreaterThanOrEqual(boxes.textRight);
+    expect(boxes.badgeLeft).toBeGreaterThanOrEqual(boxes.iconRight);
+    expect(boxes.badgeRight).toBeLessThanOrEqual(boxes.btnRight + 6);
   });
 });

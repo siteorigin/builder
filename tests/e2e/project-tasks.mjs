@@ -46,7 +46,7 @@ await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-labe
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
-// Cmd/Ctrl+K -> Project tasks focuses the Project tasks heading and keeps Inspector active.
+// Cmd/Ctrl+K -> Project tasks focuses the Project tasks heading, lists the added task, and keeps Inspector active.
 await win.keyboard.press(`${MOD}+k`);
 await cmdSearch.waitFor();
 await cmdSearch.fill('project tasks');
@@ -55,20 +55,53 @@ await win.keyboard.press('Enter');
 await tasksHeading.waitFor();
 await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Project tasks focuses the tasks heading'));
 assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+assert.equal(await popover.locator('.task-title').first().inputValue(), 'Double-check the launch checklist');
+
+// Completing a task and pressing Undo / Redo from its checkbox works with the popover open.
+const taskCheck = popover.locator('.task-check').first();
+await taskCheck.focus();
+await win.keyboard.press('Space');
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
+await win.keyboard.press(`Shift+${MOD}+z`);
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
-// Publish -> Before you publish -> View tasks closes Publish and opens the popover at Project tasks.
+// Seed pinned notes so Project tasks sits below the scroll fold, then prove Publish -> View tasks scrolls it into view.
+const snap = await win.evaluate(() => window.builder.project.snapshot());
+const homePageId = snap.state.site.homePageId;
+for (let i = 1; i <= 10; i++) {
+  await win.evaluate(([key, pid, n]) => window.builder.notes.add(key, { text: `Pinned feedback note ${n}`, pageId: pid, target: null }), [snap.workspaceKey, homePageId, i]);
+}
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 11 open'));
+
+// Publish -> Before you publish -> View tasks closes Publish and opens the popover scrolled to Project tasks.
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await modal.waitFor();
 const checksToggle = modal.getByTestId('publish-checks').locator('.publish-checks-toggle');
 if ((await checksToggle.getAttribute('aria-expanded')) !== 'true') await checksToggle.click();
 const tasksLine = modal.getByTestId('export-tasks-summary');
 await tasksLine.waitFor();
+assert.match(await tasksLine.locator('span').first().innerText(), /1 open task is still on your project to-do list\./);
 await tasksLine.getByRole('button', { name: 'View tasks' }).click();
 await modal.waitFor({ state: 'detached' });
 await tasksHeading.waitFor();
 await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Publish View tasks focuses the tasks heading'));
+await eventually(async () => {
+  const visible = await popover.evaluate((el) => {
+    const scroller = el.querySelector('.notes-combined-scroll');
+    const head = el.querySelector('[data-tasks-heading]');
+    if (!scroller || !head) return false;
+    const sr = scroller.getBoundingClientRect();
+    const hr = head.getBoundingClientRect();
+    return hr.top >= sr.top - 1 && hr.bottom <= sr.bottom + 1;
+  });
+  assert.equal(visible, true, 'Project tasks heading is scrolled into the popover viewport');
+});
 assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });

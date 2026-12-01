@@ -332,7 +332,7 @@ describe('pinned notes in the remote shell (#770)', () => {
   });
 
   it('closes the Notes & tasks popover and clears focus requests when switching openings, ignoring late replies', async () => {
-    const notesApi = (window as unknown as { builder: { notes: { list: () => Promise<unknown> } } }).builder.notes;
+    const notesApi = (globalThis as unknown as { window: { builder: { notes: { list: () => Promise<unknown> } } } }).window.builder.notes;
     const origList = notesApi.list;
     let settleFirst!: (v: typeof NOTES) => void;
     let listCalls = 0;
@@ -343,8 +343,12 @@ describe('pinned notes in the remote shell (#770)', () => {
     };
     try {
       const snap = (workspaceKey: string) => ({ dir: '/p', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'stopped' }, workspaceKey }) as never;
-      store.setState({ snapshot: snap('open-a'), notesOpen: true, notesFocusRequest: { opening: 'open-a', target: 'tasks' } });
+      store.setState({ snapshot: snap('open-a') });
       offs.push(notesFeed.followNotes());
+      // Open the popover after followNotes has subscribed to open-a so the switch below exercises a real opening change.
+      store.setState({ notesOpen: true, notesFocusRequest: { opening: 'open-a', target: 'tasks' } });
+      expect(store.getState().notesOpen).toBe(true);
+      expect(store.getState().notesFocusRequest).toEqual({ opening: 'open-a', target: 'tasks' });
       // Switching to another opening closes the popover and clears any pending focus request.
       store.setState({ snapshot: snap('open-b') });
       expect(store.getState().notesOpen).toBe(false);

@@ -14,11 +14,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRef
 import { ArrowDown, ArrowUp, ArrowUpRight, Ellipsis, Link2, ListTodo, StickyNote, Trash2, Unlink, X } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
-import { MAX_TASKS, newTaskId, projectTasks, taskTargetFound } from '@shared/tasks';
+import { MAX_TASKS, newTaskId, projectTasks } from '@shared/tasks';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
-import { applyOps, toast, useStore } from '../store';
+import { applyOps, projectHistory, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
-import { DraftInput, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, openDialogs, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
+import { focusedSurface } from '../lib/history';
 import { isImeComposing } from '../lib/ime';
 import { openTaskTarget, taskGroups, taskLinkChoices, taskTargetLabel } from '../lib/project-tasks';
 
@@ -26,6 +27,8 @@ import { openTaskTarget, taskGroups, taskLinkChoices, taskTargetLabel } from '..
 export interface TaskDraft {
   text: string;
   target?: ProjectTaskTarget;
+  textRev?: number;
+  targetRev?: number;
 }
 
 export interface ProjectTasksProps {
@@ -65,6 +68,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   const items = state ? projectTasks(state) : [];
   const { open, done } = taskGroups(items);
   const menu = useMenu();
+  const asking = useDialogOpen();
   const sectionRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLInputElement>(null);
   const focusFrame = useRef<number | null>(null);
@@ -74,6 +78,10 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   // Why each task's title as typed can't be saved (it is empty), by task, shown under it.
   const [titleProblems, setTitleProblems] = useState<Record<string, string>>({});
   const titleId = useId();
+  // A modal taking over the window must also dismiss any portalled child menu opened from inside the popover.
+  useEffect(() => {
+    if (asking) menu.close();
+  }, [asking, menu.close]);
   useEffect(
     () => () => {
       if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
@@ -90,7 +98,8 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   /**
    * Focus a task's checkbox (or the field for a new task) once a change to the list has landed: the row it was on has
    * moved to the other group, or gone. Only while focus is where the change was asked from (`from`), or was dropped with
-   * its row, never taken back from wherever the author went meanwhile, in the list or out of it.
+   * its row (including to the enclosing dialog fallback when a child menu closes over a removed row), never taken back
+   * from wherever the author went meanwhile, in the list or out of it.
    */
   const focusTask = (id: string | undefined, from: Element | null) => {
     if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
@@ -99,7 +108,8 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
       const root = sectionRef.current;
       if (!root?.isConnected) return;
       const at = document.activeElement;
-      if (at && at !== document.body && at !== from) return;
+      const dialog = root.closest('[role="dialog"]');
+      if (at && at !== document.body && at !== from && at !== dialog) return;
       const el = id ? root.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-check`) : null;
       (el ?? composerRef.current)?.focus();
     });
@@ -111,21 +121,21 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
     void run();
   };
 
-  const move = (task: ProjectTask, by: -1 | 1) => {
+  const move = (task: ProjectTask, by: -1 | 1, opener?: Element | null) => {
     const group = task.done ? done : open;
     const i = group.findIndex((t) => t.id === task.id);
     const anchor = group[i + by];
     if (!anchor) return;
-    const from = document.activeElement;
+    const from = opener ?? document.activeElement;
     gesture(async () => {
       if (await change([{ type: 'task.move', taskId: task.id, anchorId: anchor.id, side: by < 0 ? 'before' : 'after' }], 'Move project task')) focusTask(task.id, from);
     });
   };
-  const remove = (task: ProjectTask) => {
+  const remove = (task: ProjectTask, opener?: Element | null) => {
     const group = task.done ? done : open;
     const i = group.findIndex((t) => t.id === task.id);
     const next = group[i + 1] ?? group[i - 1];
-    const from = document.activeElement;
+    const from = opener ?? document.activeElement;
     gesture(async () => {
       if (await change([{ type: 'task.remove', taskId: task.id }], 'Remove project task')) focusTask(next?.id, from);
     });
@@ -137,8 +147,8 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
     const group = task.done ? done : open;
     const i = group.findIndex((t) => t.id === task.id);
     const items: MenuItem[] = [
-      { label: 'Move up', icon: <ArrowUp />, shortcut: '⌥↑', disabled: i <= 0, onSelect: () => move(task, -1) },
-      { label: 'Move down', icon: <ArrowDown />, shortcut: '⌥↓', disabled: i >= group.length - 1, onSelect: () => move(task, 1) },
+      { label: 'Move up', icon: <ArrowUp />, shortcut: '⌥↑', disabled: i <= 0, onSelect: () => move(task, -1, el) },
+      { label: 'Move down', icon: <ArrowDown />, shortcut: '⌥↓', disabled: i >= group.length - 1, onSelect: () => move(task, 1, el) },
       { separator: true },
       ...(task.note || noteFor === task.id
         ? []
@@ -156,7 +166,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
               }
             }
           ]),
-      { label: 'Remove task', icon: <Trash2 />, danger: true, onSelect: () => remove(task) }
+      { label: 'Remove task', icon: <Trash2 />, danger: true, onSelect: () => remove(task, el) }
     ];
     menu.openAt(el, items, 'Task actions', menuOpts);
   };
@@ -254,10 +264,11 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
               type="button"
               className={`task-link${link.gone ? ' gone' : ''}`}
               title={link.gone ? undefined : `Open ${link.text}`}
-              onClick={() => {
-                if (state && taskTargetFound(state, task.target!)) onNavigate?.();
-                openTaskTarget(task.target!);
-              }}
+              onClick={() =>
+                void openTaskTarget(task.target!).then((ok) => {
+                  if (ok) onNavigate?.();
+                })
+              }
             >
               {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
               <span>{link.text}</span>
@@ -287,8 +298,21 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
     );
   };
 
+  // Undo and Redo from non-text task controls (checkboxes, buttons, links) undo the project even while hosted inside
+  // the toolbar popover, where `openMenus.count` suppresses Editor's global listener. Text fields keep native Undo.
+  const onSectionKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || isImeComposing(e) || menu.isOpen || openDialogs.length) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    if (!mod || e.altKey || (key !== 'z' && key !== 'y')) return;
+    if (focusedSurface(e.target as HTMLElement) === 'text') return;
+    e.preventDefault();
+    e.stopPropagation();
+    projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+  };
+
   return (
-    <section ref={sectionRef} className="tasks" aria-labelledby={titleId} data-tasks>
+    <section ref={sectionRef} className="tasks" aria-labelledby={titleId} data-tasks onKeyDown={onSectionKeyDown}>
       <div className="tasks-head">
         <ListTodo aria-hidden="true" />
         <h3 id={titleId} tabIndex={-1} data-tasks-heading>
@@ -374,7 +398,7 @@ function Composer({
     if (full) return setProblem(`The to-do list holds at most ${MAX_TASKS} tasks. Clear completed ones or remove some first.`);
     if (title.length > TEXT_LIMITS.taskTitle) return setProblem(tooLongMessage(title.length, TEXT_LIMITS.taskTitle));
     pending.current = true;
-    const sent = { text, target };
+    const sent = { textRev: draft.textRev ?? 0, targetRev: draft.targetRev ?? 0 };
     const sentOpening = useStore.getState().snapshot?.workspaceKey;
     const from = document.activeElement;
     let r: unknown;
@@ -384,10 +408,11 @@ function Composer({
       pending.current = false;
     }
     if (!r || useStore.getState().snapshot?.workspaceKey !== sentOpening) return;
-    // Only what was sent is cleared: a task typed, or a link chosen, while it was being added stays.
+    // Only the revision that was sent is cleared: a task typed or retyped, or a link chosen, while it was being added stays.
     setDraft((cur) => ({
-      text: cur.text === sent.text ? '' : cur.text,
-      target: cur.target === sent.target ? undefined : cur.target
+      ...cur,
+      text: (cur.textRev ?? 0) === sent.textRev ? '' : cur.text,
+      target: (cur.targetRev ?? 0) === sent.targetRev ? undefined : cur.target
     }));
     setProblem(null);
     // Added with the Add button: the field takes focus for the next task, as Enter leaves it there. Not when the author
@@ -412,7 +437,7 @@ function Composer({
           aria-describedby={[problem ? problemId : '', held ?? ''].filter(Boolean).join(' ') || undefined}
           onChange={(e) => {
             const value = e.currentTarget.value.replace(/[\r\n]+/g, ' ');
-            setDraft((cur) => ({ ...cur, text: value }));
+            setDraft((cur) => ({ ...cur, text: value, textRev: (cur.textRev ?? 0) + 1 }));
             if (problem) setProblem(null);
           }}
           onKeyDown={(e) => {
@@ -422,7 +447,7 @@ function Composer({
             } else if (e.key === 'Escape' && !isImeComposing(e) && (text || target)) {
               e.preventDefault();
               e.stopPropagation();
-              setDraft({ text: '', target: undefined });
+              setDraft((cur) => ({ text: '', target: undefined, textRev: (cur.textRev ?? 0) + 1, targetRev: (cur.targetRev ?? 0) + 1 }));
               setProblem(null);
             }
           }}
@@ -433,7 +458,7 @@ function Composer({
           aria-label={target ? 'Change the new task’s link' : 'Link the new task to a page, post or setting'}
           title="Link"
           {...triggerProps('link:new')}
-          onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined })))}
+          onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined, targetRev: (cur.targetRev ?? 0) + 1 })))}
         >
           <Link2 />
         </button>
@@ -445,7 +470,7 @@ function Composer({
         <div className="task-composer-link">
           <ArrowUpRight aria-hidden="true" />
           <span>{link.text}</span>
-          <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" title="Remove link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined }))}>
+          <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" title="Remove link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined, targetRev: (cur.targetRev ?? 0) + 1 }))}>
             <X />
           </button>
         </div>

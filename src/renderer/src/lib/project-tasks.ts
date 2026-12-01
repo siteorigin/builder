@@ -52,26 +52,32 @@ export function taskTargetLabel(state: ProjectState, target: ProjectTaskTarget):
 }
 
 /** Open where a task leads, as the editor's own controls for it do; a place that has gone since is said, and nothing moves. */
-export function openTaskTarget(target: ProjectTaskTarget): void {
+export async function openTaskTarget(target: ProjectTaskTarget): Promise<boolean> {
   const s = getState();
   const state = s.snapshot?.state;
-  if (!state) return;
-  if (!taskTargetFound(state, target)) return toast(GONE_TOAST[target.kind], 'info');
+  if (!state) return false;
+  if (!taskTargetFound(state, target)) {
+    toast(GONE_TOAST[target.kind], 'info');
+    return false;
+  }
   switch (target.kind) {
     case 'page':
       if (s.mode !== 'edit') setMode('edit');
-      return selectPage(target.pageId, null);
+      selectPage(target.pageId, null);
+      return true;
     case 'section': {
       if (s.mode !== 'edit') setMode('edit');
       const ref: ElementRef = { owner: { kind: 'page', id: target.pageId }, instancePath: [], nodeId: target.nodeId };
-      return revealSection(target.pageId, ref);
+      revealSection(target.pageId, ref);
+      return true;
     }
     case 'entry': {
       const found = findEntry(state, target.entryId)!;
-      return void openPost(found.collection.settings.id, target.entryId);
+      return openPost(found.collection.settings.id, target.entryId);
     }
     case 'site':
-      return openEditorDestination({ kind: 'site', field: target.field });
+      openEditorDestination({ kind: 'site', field: target.field });
+      return true;
   }
 }
 
