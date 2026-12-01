@@ -832,12 +832,12 @@ describe('posts in an AI turn', () => {
       const label = caps.toolCalling ?? 'native';
       expect(system, label).toMatch(/read-only/);
       expect(system, label).toMatch(/keeps itself up to date from posts or another collection is built in and works with Developer mode off, without code/);
-      expect(system, label).toMatch(/choose A collection for where the Inspector shows its items from/);
-      expect(system, label).toMatch(/add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector/);
+      expect(system, label).toMatch(/choose A collection where the Inspector asks what it shows its items from, then pick which entry field fills each item field/);
+      expect(system, label).toMatch(/add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector while it is selected \(later, select it in Layers, where it is called Repeated items unless renamed\)/);
       expect(system, label).toMatch(/\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/);
       expect(system, label).toMatch(/Drafts are always left out/);
-      expect(system, label).toMatch(/on the published website, the next time it is published/);
-      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, category or tag and how many, newest first/);
+      expect(system, label).toMatch(/the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/);
+      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many, newest first/);
       expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
       await env.session.close();
     }
@@ -847,29 +847,51 @@ describe('posts in an AI turn', () => {
     for (const caps of MODELS) {
       const label = caps.toolCalling ?? 'native';
       const env = await setup([
-        (req) => {
-          expect(req.system, label).toMatch(/one post/);
-          expect(req.system, label).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or any field, sorted oldest or newest first, drafts left out\), is built in and works with Developer mode off, without code/);
-          expect(req.system, label).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code/);
-          expect(req.tools.map((t) => t.name), label).not.toContain('connect_collection_list');
-          return [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })];
-        },
-        (req) => (expect(req.tools.map((t) => t.name), label).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections'])), finish('Allowed.'))
+        () => [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })],
+        () => finish('Allowed.')
       ], caps, blog(), false);
       await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
-      expect(env.adapter.requests, label).toHaveLength(2);
+      // Checked here, not inside the fake model, where a failed expectation only ends the run.
+      const [first, widened] = env.adapter.requests;
+      expect(first.system, label).toMatch(/one post/);
+      expect(first.system, label).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or another entry field, sorted oldest or newest first, drafts left out\), is built in and works with Developer mode off, without code/);
+      expect(first.system, label).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code\./);
+      expect(first.tools.map((t) => t.name), label).not.toContain('connect_collection_list');
       expect(env.events.some((e) => e.message?.questions?.length), label).toBe(true);
+      expect(env.adapter.requests, label).toHaveLength(2);
+      expect(widened.tools.map((t) => t.name), label).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections']));
+      expect(result(widened), label).not.toMatch(/"isError":true/);
       await env.session.close();
     }
   });
 
-  it('tells a page or site run that connects lists how to filter and sort one oldest first (#2816)', async () => {
+  it('says Content mode protects the design rather than asking to widen for a page of posts from an open post (#2816)', async () => {
+    const start = blog();
+    start.manifest = { ...start.manifest, editingMode: 'content' };
+    const env = await setup([() => finish('The design is protected.')], {}, start, false);
+    await env.send('Build /issue-12/ with a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/is built in and needs no code, but Content mode is on: the site's design is protected, so no request can build it now\. Say so, and that the site's owner can unlock design editing; do not ask to widen for it\./);
+    expect(system).not.toMatch(/come once the author allows more/);
+    await env.session.close();
+  });
+
+  it('tells a page or site run that connects lists how to filter and sort one oldest first, and only one offered the tool (#2816)', async () => {
     const env = await setup([() => finish('Answered.')], {}, blog(), false);
     await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
     const req = env.adapter.requests[0];
     expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
-    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), connect a placed list or a collection loop with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.grid, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
     await env.session.close();
+    const locked = blog();
+    locked.manifest = { ...locked.manifest, editingMode: 'content' };
+    const without = await setup([() => finish('Answered.')], {}, locked, false);
+    await without.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const plain = without.adapter.requests[0];
+    expect(plain.tools.map((t) => t.name)).not.toContain('connect_collection_list');
+    expect(plain.system).toMatch(/A feed of posts on a page/);
+    expect(plain.system).not.toMatch(/For other filters or an order of its own/);
+    await without.session.close();
   });
 
   it('keeps a request sent from an open post to that post until the author allows more', async () => {
