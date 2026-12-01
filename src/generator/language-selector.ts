@@ -58,19 +58,20 @@ export function languageChoice(version: { language: string; route: string }, id:
 /**
  * The bar's rules, appended to site.css while some page shows it: a wrapping row of small links in the page's text
  * colour, the current language marked by its weight and an underline as well as by colour, with the theme's focus
- * outline. Below tablet width each choice expands to a 44px tap target and wraps long labels within its row. They add
- * no weight (`:where`), so a theme's own rules for the bar win; the list's weighs as much as a theme's reset of every
- * list (`ul, ol`), which it follows, so the reset never takes its spacing. Print leaves it out.
+ * outline. Below tablet width each choice expands to a 44px tap target and wraps long labels within its row, with a
+ * single class of weight so generic element rules (`nav a`) cannot shrink it while targeted selector rules still win.
+ * The base rules add no weight (`:where`), so a theme's own rules for the bar win; the list's weighs as much as a
+ * theme's reset of every list (`ul, ol`), which it follows, so the reset never takes its spacing. Print leaves it out.
  */
 export const LANGUAGE_SELECTOR_CSS = `/* The visitor's language selector, above the shared header (Site details > Language and direction). */
 :where(.so-language-selector) { background: var(--so-color-surface-alt, transparent); color: var(--so-color-text, inherit); border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 14%, transparent)); font-size: var(--so-text-small-size, 0.875rem); line-height: 1.4; }
-ul:where(.so-language-selector__list) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; max-width: var(--so-container-content, 1200px); margin: 0 auto; padding: 4px var(--so-container-gutter, 16px); list-style: none; }
+ul:where(.so-language-selector__list) { box-sizing: border-box; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; max-width: var(--so-container-content, 1200px); margin: 0 auto; padding: 4px var(--so-container-gutter, 16px); list-style: none; }
 :where(.so-language-selector__list > li) { margin: 0; }
 :where(.so-language-selector a, .so-language-selector__current) { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; border-radius: var(--so-radius-sm, 4px); color: inherit; text-decoration: none; }
 :where(.so-language-selector a:hover) { background: color-mix(in srgb, currentColor 8%, transparent); text-decoration: underline; }
 :where(.so-language-selector a:focus-visible) { outline: 2px solid var(--so-color-focus, currentColor); outline-offset: 2px; }
 :where(.so-language-selector__current) { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
-@media ${MEDIA_QUERIES.phone} { :where(.so-language-selector__list > li) { max-inline-size: 100%; } :where(.so-language-selector a, .so-language-selector__current) { box-sizing: border-box; min-width: 44px; min-height: 44px; max-inline-size: 100%; justify-content: center; text-align: center; overflow-wrap: anywhere; } }
+@media ${MEDIA_QUERIES.phone} { .so-language-selector :where(.so-language-selector__list > li) { max-inline-size: 100%; } .so-language-selector :where(a, .so-language-selector__current) { box-sizing: border-box; min-width: 44px; min-height: 44px; max-inline-size: 100%; justify-content: center; text-align: center; white-space: normal; overflow-wrap: anywhere; } }
 @media print { .so-language-selector { display: none !important; } }
 `;
 

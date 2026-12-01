@@ -1,10 +1,10 @@
 /**
- * The visitor's built-in language selector at phone and desktop widths (#2836), in a real browser as the exported site
- * prerenders it, measured by the preview's own readability checks (bridge.client.js): every link in `.so-language-selector`
- * meets the 44×44px tap-target minimum below 768px without horizontal overflow or overlapping boxes, in LTR and RTL,
- * while staying compact (32px minimum height) at tablet and desktop widths.
+ * The visitor's built-in language selector at phone and desktop widths (#2836), in a real browser as the instrumented
+ * layout prerenders it, measured by the preview's own readability checks (bridge.client.js): every link in
+ * `.so-language-selector` meets the 44×44px tap-target minimum below 768px without horizontal overflow or overlapping
+ * boxes, in LTR and RTL, while staying compact (32px minimum height) at tablet and desktop widths.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -15,24 +15,24 @@ import type { ProjectState } from '@shared/types';
 import type { InspectionChecks, InspectionIssue } from '../../src/shared/inspection';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { STYLES_DIR, generateProject, routeId } from '@generator/index';
+import { generateProject, routeId } from '@generator/index';
 import { pageDirection } from '@shared/languages';
+import bridge from '../../src/runtime/bridge.client.js?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://lang-selector.test';
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
-/** The preview's minimum tap target, and the half pixel it forgives (bridge.client.js TAP_TARGET_PX). */
-const TAP = 44 - 0.5;
+const TARGET_DESC = { ctx: 'page:p', node: 'lang-selector', items: '' } as const;
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 
-/** Prerender `+layout.svelte` for any route ID and collect the exported stylesheet bundle. */
-async function exportedSite(state: ProjectState, extraCss = ''): Promise<{ renderRoute: (route: string, lang: string, dir: 'ltr' | 'rtl') => string }> {
-  const files = generateProject(state);
+/** Prerender the instrumented `+layout.svelte` and collect only the CSS files it actually imports. */
+async function exportedSite(state: ProjectState, opts: { beforeCss?: string; afterCss?: string } = {}): Promise<{ renderRoute: (route: string, lang: string, dir: 'ltr' | 'rtl') => string }> {
+  const files = generateProject(state, { instrument: true });
   mkdirSync(resolve('.tmp'), { recursive: true });
   const GEN = '\0gen:';
+  const importedCss: string[] = [];
   const entry = `export { render } from 'svelte/server';\nexport { createRawSnippet } from 'svelte';\nexport { default as Layout } from ${JSON.stringify(GEN + 'src/routes/+layout.svelte')};`;
   const out = (await build({
     configFile: false,
@@ -45,7 +45,7 @@ async function exportedSite(state: ProjectState, extraCss = ''): Promise<{ rende
         resolveId(id, importer) {
           if (id === '\0entry' || id.startsWith(GEN)) return id;
           if (id === '$app/paths' || id === '$app/state' || id === '$app/navigation') return `\0${id}`;
-          if (id.startsWith('@fontsource')) return '\0empty';
+          if (id.startsWith('@fontsource') || id === 'virtual:siteorigin-bridge') return '\0empty';
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
             if (files.has(path)) return GEN + path;
@@ -61,7 +61,10 @@ async function exportedSite(state: ProjectState, extraCss = ''): Promise<{ rende
           if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
-          if (path.endsWith('.css')) return { code: '', moduleType: 'js' };
+          if (path.endsWith('.css')) {
+            importedCss.push(files.get(path) ?? '');
+            return { code: '', moduleType: 'js' };
+          }
           const source = files.get(path)!;
           if (!path.endsWith('.svelte')) return { code: source, moduleType: 'js' };
           return { code: compile(source, { filename: path, generate: 'server', runes: true, css: 'external' }).js.code, moduleType: 'js' };
@@ -75,7 +78,7 @@ async function exportedSite(state: ProjectState, extraCss = ''): Promise<{ rende
   const scoped = [...files]
     .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
     .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), ...scoped, extraCss].join('\n');
+  const css = [opts.beforeCss ?? '', ...importedCss, ...scoped, opts.afterCss ?? ''].join('\n');
   const tmp = mkdtempSync(join(resolve('.tmp'), 'language-selector-browser-'));
   try {
     const file = join(tmp, 'layout.mjs');
@@ -87,7 +90,9 @@ async function exportedSite(state: ProjectState, extraCss = ''): Promise<{ rende
     };
     const renderRoute = (route: string, lang: string, dir: 'ltr' | 'rtl') => {
       (globalThis as unknown as { __langSelRoute: string }).__langSelRoute = route;
-      const body = mod.render(mod.Layout, { props: { children: mod.createRawSnippet(() => ({ render: () => '<section style="padding:24px"><h1>Page</h1></section>' })) } }).body;
+      const body = mod
+        .render(mod.Layout, { props: { children: mod.createRawSnippet(() => ({ render: () => '<section style="padding:24px"><h1>Page</h1></section>' })) } })
+        .body.replace('<nav class="so-language-selector"', `<nav data-so-ctx="${TARGET_DESC.ctx}" data-so-node="${TARGET_DESC.node}" class="so-language-selector"`);
       return `<!doctype html><html lang="${lang}" dir="${dir}" class="so-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="app">${body}</div><script type="module" src="/bridge.js"></script></body></html>`;
     };
     return { renderRoute };
@@ -117,7 +122,7 @@ function multilingualSite(): ProjectState {
 
 /**
  * Stress fixture: 2-character fallback code (`zz`), short RTL name (`ur` -> اردو), long regional name (`pt-BR` ->
- * Português (Brasil)), Arabic (`ar`), and a 20-character unbroken fallback tag (`zz-WWWWWWWW-MMMMMMMM`).
+ * Português (Brasil)), Arabic (`ar`), and a 20-character fallback tag (`zz-WWWWWWWW-MMMMMMMM`).
  */
 function stressSite(): ProjectState {
   let s = fresh();
@@ -145,7 +150,10 @@ function stressSite(): ProjectState {
 
 interface Box {
   text: string;
-  tag: string;
+  lang: string | null;
+  dir: string | null;
+  href: string | null;
+  hreflang: string | null;
   left: number;
   right: number;
   top: number;
@@ -154,13 +162,18 @@ interface Box {
   height: number;
   minWidth: string;
   minHeight: string;
+  lineRects: Array<{ left: number; right: number; top: number; bottom: number }>;
 }
 
 interface InspectResult {
+  viewportWidth: number;
+  docDir: string;
   checks: InspectionChecks;
   issues: InspectionIssue[];
   links: Box[];
+  currentCount: number;
   current: Box | null;
+  itemTops: number[];
   sideways: number;
 }
 
@@ -181,10 +194,21 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     ] as const) {
       pages.set(key, standardSite.renderRoute(route, lang, pageDirection(standard.site, { language: lang })));
     }
+    // Negative control: a page that overrides one link back to 32px proves bridge inspection catches selector regressions.
+    const shrunk = await exportedSite(standard, { afterCss: '.so-language-selector a[hreflang="fr"] { min-height: 32px; height: 32px; }' });
+    pages.set('shrunk-en', shrunk.renderRoute(routeId('/about/'), 'en', 'ltr'));
+    // Theme override control: targeted `.so-language-selector a` after `site.css` still wins over the phone rule.
+    const themed = await exportedSite(standard, { afterCss: '.so-language-selector a { min-height: 52px; }' });
+    pages.set('themed-en', themed.renderRoute(routeId('/about/'), 'en', 'ltr'));
+    // Stress fixture: hostile generic nav/reset rules before `site.css`, `overflow-wrap: normal` on body, and 48px
+    // selector text on `zz-WWWWWWWW-MMMMMMMM` so a single 8-char segment exceeds the 320px row and requires wrapping.
     const stress = stressSite();
-    const enlarged = await exportedSite(stress, '.so-language-selector { font-size: 24px; }');
-    pages.set('stress-ar', enlarged.renderRoute(routeId('/ar/about/'), 'ar', 'rtl'));
-    pages.set('stress-zz', enlarged.renderRoute(routeId('/zz/about/'), 'zz', 'ltr'));
+    const stressRendered = await exportedSite(stress, {
+      beforeCss: '*, *::before, *::after { box-sizing: content-box; } nav ul { width: 100%; } nav { white-space: nowrap; } nav a { min-height: 32px; }',
+      afterCss: 'body { overflow-wrap: normal; } .so-language-selector { font-family: monospace; } .so-language-selector [lang="zz-WWWWWWWW-MMMMMMMM"] { font-size: 48px; }'
+    });
+    pages.set('stress-ar', stressRendered.renderRoute(routeId('/ar/about/'), 'ar', 'rtl'));
+    pages.set('stress-zz', stressRendered.renderRoute(routeId('/zz/about/'), 'zz', 'ltr'));
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
 
@@ -193,64 +217,84 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     await browser?.close();
   });
 
-  async function inspect(key: string, width: number): Promise<InspectResult> {
+  async function inspect(key: string, width: number, scoped = true): Promise<InspectResult> {
     const page = await browser.newPage();
     try {
       await page.route(`${ORIGIN}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
         if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: pages.get(key)! });
-        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
+        if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
+        return route.fulfill({ status: 404, body: '' });
       });
+      const payload = scoped ? { requestId: 'r', targets: [TARGET_DESC] } : { requestId: 'r' };
+      const errors: string[] = [];
+      page.on('pageerror', (err) => errors.push(err.message));
       await page.goto(`${ORIGIN}/`);
-      return await page.evaluate<InspectResult>(`new Promise((done, fail) => {
+      const res = await page.evaluate<InspectResult>(`new Promise((done, fail) => {
         const frame = document.createElement('iframe');
         frame.name = 'so-test';
         frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
         Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: '${width}px', height: '900px', border: '0', visibility: 'hidden', pointerEvents: 'none' });
-        window.addEventListener('message', (e) => {
-          if (e.data?.sessionId !== 'so-test') return;
-          if (e.data.type === 'ready') frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'inspect', payload: { requestId: 'r' } }, '*');
-          if (e.data.type !== 'inspectResult') return;
+        const finish = (fn, arg) => { clearTimeout(timer); window.removeEventListener('message', onMsg); fn(arg); };
+        const onMsg = (e) => {
+          if (e.source !== frame.contentWindow || e.data?.sessionId !== 'so-test') return;
+          if (e.data.type === 'ready') frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'inspect', payload: ${JSON.stringify(payload)} }, '*');
+          if (e.data.type !== 'inspectResult' || e.data.payload?.requestId !== 'r') return;
+          const report = e.data.payload.report;
+          if (report?.error) return finish(fail, new Error(report.error));
           const doc = frame.contentDocument;
           const win = frame.contentWindow;
           const box = (el) => {
             const r = el.getBoundingClientRect();
             const s = win.getComputedStyle(el);
-            return { text: el.textContent.trim(), tag: el.tagName, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, minWidth: s.minWidth, minHeight: s.minHeight };
+            const range = doc.createRange();
+            range.selectNodeContents(el);
+            const lineRects = [...range.getClientRects()].map((lr) => ({ left: lr.left, right: lr.right, top: lr.top, bottom: lr.bottom }));
+            return { text: el.textContent.trim(), lang: el.getAttribute('lang'), dir: el.getAttribute('dir'), href: el.getAttribute('href'), hreflang: el.getAttribute('hreflang'), left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, minWidth: s.minWidth, minHeight: s.minHeight, lineRects };
           };
-          const currentEl = doc.querySelector('.so-language-selector__current');
-          done({
-            checks: e.data.payload.report.checks,
-            issues: e.data.payload.report.issues,
+          const currents = [...doc.querySelectorAll('.so-language-selector [aria-current="page"]')];
+          finish(done, {
+            viewportWidth: report.viewportWidth,
+            docDir: doc.documentElement.dir,
+            checks: report.checks,
+            issues: report.issues,
             links: [...doc.querySelectorAll('.so-language-selector a')].map(box),
-            current: currentEl ? box(currentEl) : null,
+            currentCount: currents.length,
+            current: currents[0] ? box(currents[0]) : null,
+            itemTops: [...doc.querySelectorAll('.so-language-selector__list > li')].map((li) => Math.round(li.getBoundingClientRect().top)),
             sideways: doc.documentElement.scrollWidth - doc.documentElement.clientWidth
           });
-        });
-        setTimeout(() => fail(new Error('No inspection result.')), 15000);
+        };
+        const timer = setTimeout(() => finish(fail, new Error('No inspection result.')), 15000);
+        window.addEventListener('message', onMsg);
         frame.src = '/frame';
         document.body.appendChild(frame);
       })`);
+      expect(errors).toEqual([]);
+      return res;
     } finally {
       await page.close();
     }
   }
 
   it.each([
-    ['en', 320],
-    ['en', 390],
-    ['en', 767],
-    ['fr', 390],
-    ['ar', 390]
-  ] as const)('gives every language link and current marker a 44×44px target without overflow on %s at %ipx', async (lang, width) => {
+    ['en', 320, 'ltr', 'English', ['/ar/about/', '/fr/a-propos/']],
+    ['en', 390, 'ltr', 'English', ['/ar/about/', '/fr/a-propos/']],
+    ['en', 767, 'ltr', 'English', ['/ar/about/', '/fr/a-propos/']],
+    ['fr', 390, 'ltr', 'Français', ['/about/', '/ar/about/']],
+    ['ar', 390, 'rtl', 'العربية', ['/about/', '/fr/a-propos/']]
+  ] as const)('gives every language link and current marker a 44×44px target without overflow on %s at %ipx', async (lang, width, dir, currentLabel, expectedHrefs) => {
     const result = await inspect(lang, width);
-    expect(result.links).toHaveLength(2);
-    expect(result.current).not.toBeNull();
+    expect(result.viewportWidth).toBe(width);
+    expect(result.docDir).toBe(dir);
+    expect(result.currentCount).toBe(1);
+    expect(result.current).toMatchObject({ text: currentLabel, lang, dir });
+    expect(result.links.map((l) => l.href).sort()).toEqual([...expectedHrefs]);
     const all = [...result.links, result.current!];
     for (const item of all) {
-      expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(TAP);
-      expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(TAP);
+      expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(44);
+      expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(44);
       expect(item.left, `${item.text} left`).toBeGreaterThanOrEqual(-0.5);
       expect(item.right, `${item.text} right`).toBeLessThanOrEqual(width + 0.5);
     }
@@ -260,13 +304,25 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
       }
     }
     expect(result.sideways).toBeLessThanOrEqual(0);
-    expect(result.checks.tapTargets.checked).toBeGreaterThanOrEqual(result.links.length);
+    expect(result.checks.tapTargets.checked).toBe(result.links.length);
     expect(result.checks.tapTargets.failed).toBe(0);
+    expect(result.checks.tapTargets.skipped).toBeUndefined();
+    expect(result.checks.tapTargets.incomplete).toBeUndefined();
     expect(result.issues.filter((i) => i.kind === 'small-tap-target' || i.kind === 'horizontal-overflow')).toEqual([]);
+  }, 30_000);
+
+  it('catches a 32px selector link regression through the bridge and still lets targeted theme CSS override height', async () => {
+    const shrunk = await inspect('shrunk-en', 390);
+    expect(shrunk.checks.tapTargets.checked).toBe(2);
+    expect(shrunk.checks.tapTargets.failed).toBe(1);
+    expect(shrunk.issues.filter((i) => i.kind === 'small-tap-target')).toHaveLength(1);
+    const themed = await inspect('themed-en', 390);
+    for (const link of themed.links) expect(link.height).toBeGreaterThanOrEqual(52);
   }, 30_000);
 
   it.each([768, 1280])('keeps the compact 32px minimum height at %ipx', async (width) => {
     const result = await inspect('en', width);
+    expect(result.viewportWidth).toBe(width);
     expect(result.links).toHaveLength(2);
     expect(result.current).not.toBeNull();
     for (const item of [...result.links, result.current!]) {
@@ -275,31 +331,45 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     }
   }, 30_000);
 
-  it.each(['stress-ar', 'stress-zz'] as const)('handles short fallback codes and enlarged unbroken labels at 320px (%s) without overflow', async (key) => {
-    const result = await inspect(key, 320);
-    expect(result.links).toHaveLength(5);
-    expect(result.current).not.toBeNull();
-    const all = [...result.links, result.current!];
-    // Short codes (`zz`, `اردو`) and the current marker still reach 44×44px, and the 20-char fallback wraps inside 320px.
-    for (const item of all) {
-      expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(TAP);
-      expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(TAP);
-      expect(item.left, `${item.text} left`).toBeGreaterThanOrEqual(-0.5);
-      expect(item.right, `${item.text} right`).toBeLessThanOrEqual(320.5);
-    }
-    const longItem = all.find((item) => item.text === 'zz-WWWWWWWW-MMMMMMMM')!;
-    expect(longItem).toBeDefined();
-    expect(longItem.height, 'enlarged unbroken fallback wraps across lines').toBeGreaterThan(44);
-    // Multiple rows are used when 6 items wrap at 320px.
-    const rows = new Set(all.map((item) => Math.round(item.top / 10)));
-    expect(rows.size).toBeGreaterThan(1);
-    for (let i = 0; i < all.length; i++) {
-      for (let j = i + 1; j < all.length; j++) {
-        expect(boxesOverlap(all[i], all[j]), `${all[i].text} vs ${all[j].text}`).toBe(false);
+  it('expands narrow codes (`zz`), resists generic nav rules, and wraps enlarged unbroken segments at 320px without overflow', async () => {
+    // Precondition: at tablet width `zz` is naturally narrower than 43.5px, so 44px on phone depends on `min-width: 44px`.
+    const tablet = await inspect('stress-ar', 768);
+    const naturalZz = tablet.links.find((l) => l.text === 'zz')!;
+    expect(naturalZz.width).toBeLessThan(43.5);
+
+    for (const key of ['stress-ar', 'stress-zz'] as const) {
+      const result = await inspect(key, 320);
+      expect(result.viewportWidth).toBe(320);
+      expect(result.links).toHaveLength(5);
+      expect(result.currentCount).toBe(1);
+      const all = [...result.links, result.current!];
+      for (const item of all) {
+        expect(item.minWidth, `${item.text} min-width`).toBe('44px');
+        expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(44);
+        expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(44);
+        expect(item.left, `${item.text} left`).toBeGreaterThanOrEqual(-0.5);
+        expect(item.right, `${item.text} right`).toBeLessThanOrEqual(320.5);
       }
+      // Enlarged `zz-WWWWWWWW-MMMMMMMM` must break across multiple lines inside its box even with `body { overflow-wrap: normal }` and `nav { white-space: nowrap }`.
+      const longItem = all.find((item) => item.text === 'zz-WWWWWWWW-MMMMMMMM')!;
+      expect(longItem.lineRects.length, 'enlarged label wraps across lines').toBeGreaterThan(1);
+      for (const rect of longItem.lineRects) {
+        expect(rect.left).toBeGreaterThanOrEqual(longItem.left - 0.5);
+        expect(rect.right).toBeLessThanOrEqual(longItem.right + 0.5);
+      }
+      // List items wrap across multiple rows.
+      expect(new Set(result.itemTops).size).toBeGreaterThan(1);
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          expect(boxesOverlap(all[i], all[j]), `${all[i].text} vs ${all[j].text}`).toBe(false);
+        }
+      }
+      expect(result.sideways).toBeLessThanOrEqual(0);
+      expect(result.checks.tapTargets.checked).toBe(result.links.length);
+      expect(result.checks.tapTargets.failed).toBe(0);
+      expect(result.checks.tapTargets.skipped).toBeUndefined();
+      expect(result.checks.tapTargets.incomplete).toBeUndefined();
+      expect(result.issues.filter((i) => i.kind === 'small-tap-target' || i.kind === 'horizontal-overflow')).toEqual([]);
     }
-    expect(result.sideways).toBeLessThanOrEqual(0);
-    expect(result.checks.tapTargets.failed).toBe(0);
-    expect(result.issues.filter((i) => i.kind === 'small-tap-target' || i.kind === 'horizontal-overflow')).toEqual([]);
   }, 30_000);
 });
