@@ -875,6 +875,21 @@ describe('publishing straight to a host', () => {
     expect(host.deploys).toEqual([]);
   });
 
+  it('builds nothing with another Public URL than the one the editor asked with (#2641)', async () => {
+    const { c, host, binding } = await bound();
+    const ask = (publicUrl: unknown, id: string) => c.hostingPublish({ bindingId: binding.id, mode: 'static', id, publicUrl });
+    // Nor is another target's address answered for the one the editor shows.
+    expect(await c.hostingProductionUrl(undefined, `hb_${'1'.repeat(24)}`)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await ask(7, 'p0')).toMatchObject({ ok: false, code: 'invalid' });
+    // Changed on disk since the editor read it, say: "https://books.example" is what the website would be built with.
+    for (const [i, other] of ['', 'https://books.shop'].entries())
+      expect(await ask(other, `p${i + 1}`)).toMatchObject({ ok: false, message: expect.stringContaining('The Public URL changed before the website was built') });
+    expect(env.builds).toBe(0);
+    expect(host.deploys).toEqual([]);
+    expect(await ask('https://books.example', 'p3')).toMatchObject({ ok: true });
+    expect(host.deploys).toHaveLength(1);
+  });
+
   it('uploads nothing when the target changes while the website is built, and keeps no receipt on a target replaced during the upload', async () => {
     const { c, dir, host, binding } = await bound();
     const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };

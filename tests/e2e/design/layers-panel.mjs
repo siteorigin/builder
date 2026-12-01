@@ -131,8 +131,8 @@ const openRail = async (name) => {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await pause(300);
 };
-const row = (text) => win.locator('[role="tree"] [role="treeitem"]', { hasText: text }).first();
-const nodeRow = (id) => win.locator(`[role="tree"] [role="treeitem"][data-node="${id}"]`);
+const row = (text) => win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]', { hasText: text }).first();
+const nodeRow = (id) => win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-node="${id}"]`);
 const toastGone = () => win.locator('.toast').first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
 const previewAt = async (size) => {
   await win.getByRole('button', { name: size, exact: true }).first().click();
@@ -164,14 +164,14 @@ const clearSelection = async () => {
 
 // 1. Rest: the page's outline, nothing selected, every branch closed.
 await openRail('Layers');
-await win.locator('[role="tree"]').waitFor();
+await win.locator('[role="tree"][aria-label="Layers"]').waitFor();
 await clearSelection();
-await shot('layers-rest', '[role="tree"] [role="treeitem"]');
+await shot('layers-rest', '[role="tree"][aria-label="Layers"] [role="treeitem"]');
 
 // 2. A section selected, another row hovered (its actions showing).
 await row('Services grid').click();
 await pause(500);
-await shot('layers-selected-hover', '[role="tree"] [aria-selected="true"]', {
+await shot('layers-selected-hover', '[role="tree"][aria-label="Layers"] [aria-selected="true"]', {
   prepare: async () => {
     await row('Logo strip').hover();
     await pause(200);
@@ -182,7 +182,7 @@ await shot('layers-selected-hover', '[role="tree"] [aria-selected="true"]', {
 await expand('Services grid');
 await row('Card title').click();
 await pause(600);
-await shot('layers-part-selected', '[role="tree"] [aria-selected="true"]');
+await shot('layers-part-selected', '[role="tree"][aria-label="Layers"] [aria-selected="true"]');
 await row('Services grid').locator('.tree-toggle').click();
 await pause(200);
 
@@ -194,20 +194,20 @@ await expand('Row');
 await expand('Grid');
 await expand('Kitchen and dining');
 await row('Button').click().catch(() => {});
-await win.locator('[role="tree"] [role="treeitem"]', { hasText: 'See the project' }).first().click().catch(() => {});
+await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]', { hasText: 'See the project' }).first().click().catch(() => {});
 await pause(600);
-await shot('layers-deep', '[role="tree"] [aria-selected="true"]');
+await shot('layers-deep', '[role="tree"][aria-label="Layers"] [aria-selected="true"]');
 
 // 4b. The same at the narrowest sidebar (200px): the resizer dragged 60px to the left, then back.
 await resizeSidebar(-60);
-await shot('layers-deep-narrow', '[role="tree"] [aria-selected="true"]', { themes: ['light'] });
+await shot('layers-deep-narrow', '[role="tree"][aria-label="Layers"] [aria-selected="true"]', { themes: ['light'] });
 await resizeSidebar(60);
 
 // 5. Keyboard focus moved off the selection (focus ring on a different row from the selected one).
-await shot('layers-keyboard-focus', '[role="tree"] [role="treeitem"]:focus-visible', {
+await shot('layers-keyboard-focus', '[role="tree"][aria-label="Layers"] [role="treeitem"]:focus-visible', {
   themes: ['light'],
   prepare: async () => {
-    await win.locator('[role="tree"] [aria-selected="true"]').first().focus();
+    await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').first().focus();
     await win.keyboard.press('ArrowUp');
     await win.keyboard.press('ArrowUp');
     await pause(200);
@@ -219,10 +219,10 @@ await shot('layers-keyboard-focus', '[role="tree"] [role="treeitem"]:focus-visib
 // 6. The shared header selected (green, shared across pages).
 await clearSelection();
 await row('Header').click().catch(async () => {
-  await win.locator('[role="tree"] [role="treeitem"]').first().click();
+  await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first().click();
 });
 await pause(500);
-await shot('layers-shell-selected', '[role="tree"] [aria-selected="true"]');
+await shot('layers-shell-selected', '[role="tree"][aria-label="Layers"] [aria-selected="true"]');
 
 // 7. Row options menu, from the hover button.
 await shot('layers-row-menu', '.menu', {
@@ -240,7 +240,7 @@ await pause(200);
 // 8. Inline rename.
 await row('Logo strip').dblclick();
 await pause(300);
-await shot('layers-rename', '[role="tree"] input', { themes: ['light'], prepare: async () => {} });
+await shot('layers-rename', '[role="tree"][aria-label="Layers"] input', { themes: ['light'], prepare: async () => {} });
 await win.keyboard.press('Escape');
 await pause(300);
 
@@ -262,21 +262,21 @@ async function dragEnd({ src, dst, dt }) {
 }
 {
   let d;
-  await shot('layers-drag-between', '[role="tree"] .drop-before, [role="tree"] .drop-after', {
+  await shot('layers-drag-between', '[role="tree"][aria-label="Layers"] .drop-before, [role="tree"][aria-label="Layers"] .drop-after', {
     themes: ['light'],
     prepare: async () => {
       d = await dragOver('Logo strip', 'Split hero', 0.1);
     }
   });
   await dragEnd(d);
-  await shot('layers-drag-into', '[role="tree"] [role="treeitem"][data-drop="inside"], [role="tree"] .drop-inside, [role="tree"] [role="treeitem"][style*="solid"]', {
+  await shot('layers-drag-into', '[role="tree"][aria-label="Layers"] [role="treeitem"][data-drop="inside"], [role="tree"][aria-label="Layers"] .drop-inside, [role="tree"][aria-label="Layers"] [role="treeitem"][style*="solid"]', {
     themes: ['light'],
     prepare: async () => {
       d = await dragOver('Logo strip', 'Spring 2026', 0.5);
     }
   });
   await dragEnd(d);
-  await shot('layers-drag-first', '[role="tree"] .drop-after', {
+  await shot('layers-drag-first', '[role="tree"][aria-label="Layers"] .drop-after', {
     themes: ['light'],
     prepare: async () => {
       d = await dragOver('Logo strip', 'Project gallery wrapper', 0.85);
@@ -294,7 +294,7 @@ const pickSections = async () => {
   await nodeRow(seeded.roots[2]).click();
   await nodeRow(seeded.roots[4]).click({ modifiers: ['Shift'] });
   await pause(400);
-  if ((await win.locator('[role="tree"] [aria-selected="true"]').count()) !== 3) throw new Error('three sections were not selected together');
+  if ((await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').count()) !== 3) throw new Error('three sections were not selected together');
 };
 await pickSections();
 await shot('layers-multi-sections', PICKED);
@@ -338,7 +338,7 @@ await pause(200);
 // :focus-visible: after a mouse pick Chromium does not count a modified key as keyboard use, and the image must show
 // whether the row is marked anyway.
 await pickSections();
-await shot('layers-multi-focus', '[role="tree"] [role="treeitem"]:focus', {
+await shot('layers-multi-focus', '[role="tree"][aria-label="Layers"] [role="treeitem"]:focus', {
   themes: ['light'],
   prepare: async () => {
     await nodeRow(seeded.roots[4]).focus();
@@ -375,7 +375,7 @@ await toastGone();
 await pickSections();
 {
   let d;
-  await shot('layers-multi-drag', '.toast, [role="tree"] .layer-row[data-dragging]', {
+  await shot('layers-multi-drag', '.toast, [role="tree"][aria-label="Layers"] .layer-row[data-dragging]', {
     themes: ['light'],
     prepare: async () => {
       d = await dragOver(nodeRow(seeded.roots[3]), nodeRow(seeded.roots[0]), 0.1);
@@ -389,7 +389,7 @@ await pickSections();
 await clearSelection();
 await previewAt('Phone');
 await nodeRow(seeded.grid).scrollIntoViewIfNeeded();
-await shot('layers-visibility-phone', `[role="tree"] [data-node="${seeded.grid}"].is-hidden`);
+await shot('layers-visibility-phone', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`);
 await shot('layers-visibility-menu', '.menu', {
   themes: ['light'],
   prepare: async () => {
@@ -416,10 +416,10 @@ await win.getByRole('button', { name: /Make a copy and edit|Edit everywhere/ }).
 await pause(1800);
 await openRail('Layers');
 {
-  const first = win.locator('[role="tree"] [role="treeitem"]').first();
+  const first = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
   if ((await first.getAttribute('aria-expanded')) === 'false') await first.locator('.tree-toggle').click();
   await pause(200);
-  const rows = win.locator('[role="tree"] [role="treeitem"]');
+  const rows = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]');
   if ((await rows.count()) > 2) await rows.nth(2).click();
   await pause(500);
 }
@@ -444,7 +444,7 @@ const empty = await win.evaluate(async () => {
 });
 await pause(800);
 await openRail('Layers');
-if (empty) await shot('layers-empty-page', '[role="tree"] .faint, [role="tree"] .layers-empty', { themes: ['light'] });
+if (empty) await shot('layers-empty-page', '[role="tree"][aria-label="Layers"] .faint, [role="tree"][aria-label="Layers"] .layers-empty', { themes: ['light'] });
 else console.log('skipped layers-empty-page: no page was created');
 
 await app.close();

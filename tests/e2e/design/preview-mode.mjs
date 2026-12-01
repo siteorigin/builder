@@ -122,8 +122,8 @@ if ((await frame.locator('form.so-form__form').count()) === 0) {
   await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await win.getByRole('button', { name: 'Contact form' }).click();
 } else {
-  if (!(await win.locator('[role="tree"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
-  await win.locator('[role="tree"] .list-item', { hasText: 'Contact form' }).first().click();
+  if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
+  await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Contact form' }).first().click();
 }
 await openInspector(win);
 await inspector.locator('.insp-name h3', { hasText: 'Contact form' }).waitFor({ timeout: 30000 });

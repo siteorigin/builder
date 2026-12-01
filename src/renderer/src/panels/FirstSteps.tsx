@@ -140,6 +140,8 @@ export function GetStartedStatus() {
 export function FirstSteps() {
   const record = useStore((s) => s.firstSteps);
   const state = useStore((s) => s.snapshot?.state);
+  // A project open read-only takes no new page (see PagesPanel).
+  const held = useStore((s) => !!s.snapshot?.readOnly);
   const listId = useId();
   const done = record && state ? firstStepsDone(state, record) : null;
   const count = done ? FIRST_STEPS.filter((id) => done[id]).length : 0;
@@ -206,6 +208,7 @@ export function FirstSteps() {
                     type="button"
                     className={`gs-step${isDone ? ' done' : ''}${isNext ? ' next' : ''}`}
                     onClick={() => go(id)}
+                    disabled={id === 'page' && held}
                     aria-labelledby={`${listId}-${id}`}
                     aria-describedby={isNext ? `${listId}-${id}-hint` : undefined}
                   >

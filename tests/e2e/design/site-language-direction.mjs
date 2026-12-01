@@ -169,7 +169,7 @@ const width = async (name) => {
   await pause(900);
 };
 const page = async (title) => {
-  await win.locator('.pages-list [role="option"]', { hasText: new RegExp(`^${title}`) }).first().click();
+  await win.locator('.pages-list [data-page]', { hasText: new RegExp(`^${title}`) }).first().click();
   await pause(1200);
 };
 const clearSelection = async () => {

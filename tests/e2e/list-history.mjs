@@ -29,10 +29,10 @@ const labels = () =>
 const last = async () => (await labels()).at(-1);
 
 step("select the services cards");
-if (!(await win.locator('[role="tree"]').first().isVisible()))
+if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible()))
   await win.locator('.rail [aria-label="Layers"]').click();
 await win
-  .locator('[role="tree"] .list-item', { hasText: "Services grid" })
+  .locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: "Services grid" })
   .first()
   .click();
 await openInspector(win);

@@ -66,7 +66,7 @@ const row = (slot) => inspector.locator(`[data-instance-slot="${slot}"]`);
 const addTo = (label) => inspector.getByRole('button', { name: `Add to ${label}`, exact: true });
 const list = win.getByTestId('quick-insert');
 const offered = () => list.getByRole('option').locator('.qi-name').allInnerTexts();
-const layer = (nodeId) => win.locator(`[role="tree"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
+const layer = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
 const openLayers = async () => {
   if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
 };

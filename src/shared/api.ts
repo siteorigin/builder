@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -541,6 +541,11 @@ export interface LocalWorkspaceState {
   chatMode?: 'edit' | 'ask';
   /** The starter's sample contact details the author chose to keep, which the export no longer reviews. */
   keptSamples?: string[];
+  /**
+   * The Public URL the author chose to keep while the site is published at another address (#2641), with that address:
+   * either changing asks again. Null once the choice is reviewed again.
+   */
+  keptPublicUrl?: { url: string; live: string } | null;
   /**
    * The sample content Project health names that the author chose to keep as it is, each at its own place with its own
    * value (engine/sample-content.ts, keptSampleKey).
@@ -2442,6 +2447,14 @@ export interface BuilderApi {
     hostingConnect(provider: HostingProviderId, token: string): Promise<HostingConnectResult>;
     /** Forget the token kept for `provider`. Projects keep the sites they publish to. */
     hostingDisconnect(provider: HostingProviderId): Promise<HostingConnectResult>;
+    /**
+     * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
+     * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off
+     * (hostingSignInCancel), or no answer came in a few minutes.
+     */
+    hostingSignIn(provider: HostingProviderId): Promise<HostingSignInResult>;
+    /** Call off the sign-in through the browser under way: `too-late` once it is being kept, `not-found` when there is none. */
+    hostingSignInCancel(): Promise<HostingCancelResult>;
     /** The accounts the saved token for `provider` reaches, every one of them, and their sites of every kind. */
     hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
     /**
@@ -2460,6 +2473,11 @@ export interface BuilderApi {
      * other way's target as it is; or none for either way (null).
      */
     hostingSetBinding(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
+    /**
+     * The address visitors reach the open project's target at, read from the host without publishing (#2640): null when
+     * the host has none for it yet. With `bindingId`, only of that target.
+     */
+    hostingProductionUrl(bindingId?: string): Promise<HostingProductionUrlResult>;
     /**
      * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
      * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).

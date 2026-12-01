@@ -26,7 +26,10 @@ const host = {
   releaseEndpoints: null as null | (() => void),
   publishes: [] as HostingPublishRequest[],
   settle: null as null | ((r: HostingPublishResult) => void),
-  cancels: [] as string[]
+  cancels: [] as string[],
+  /** What the host says of the target's address (#2641), and the targets it was asked about. */
+  production: { ok: true, url: 'https://bookshop.netlify.app/' } as unknown,
+  productionReads: [] as string[]
 };
 
 vi.stubGlobal('window', {
@@ -47,6 +50,7 @@ vi.stubGlobal('window', {
           else answer();
         }),
       hostingEnv: async () => host.env,
+      hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
           const answer = () => resolve({ ok: true, routes: host.routes, complete: true });
@@ -74,7 +78,7 @@ vi.mock('../../src/renderer/src/lib/leave', async (original) => ({ ...(await ori
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
 type Outcome = { kind: string; code?: string; message?: string; details?: string; [k: string]: unknown };
 type RunView = { id: string; opening: string; source: string; busy: boolean; host: string; provider: string | null; stopping: boolean; progress: { stage: string; done?: number } | null; outcome: Outcome | null };
-type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingRun: RunView | null; snapshot: any; keptSamples: string[] };
+type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingRun: RunView | null; snapshot: any; keptSamples: string[]; keptPublicUrl: { url: string; live: string } | null };
 type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
@@ -95,6 +99,8 @@ beforeAll(async () => {
   changes = await load('../../src/renderer/src/lib/publish-changes');
   readiness = await load('../../src/renderer/src/lib/publish-readiness');
   clean = createStarterState('blank', 'Bookshop', false);
+  // Its Public URL is the site's address, as the dialog sets it on the first publish (#2641).
+  clean.site.baseUrl = 'https://bookshop.netlify.app';
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -110,6 +116,7 @@ const open = (state: ProjectState = clean, extra: Record<string, unknown> = {}) 
     publishOpen: false,
     hostingRun: null,
     keptSamples: [],
+    keptPublicUrl: null,
     runStatus: null,
     runtime: { state: 'ready' },
     snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' } }, ...extra }
@@ -123,7 +130,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [] });
+  Object.assign(host, { binding: BINDING, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -354,6 +361,49 @@ describe('Publish changes', () => {
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
     expect(host.publishes[0].checked).toBe(7);
+  });
+
+  it('opens the dialog at the Public URL when there is none, or it isn’t the site’s address, and never changes it (#2641)', async () => {
+    const withUrl = (baseUrl?: string) => ({ ...clean, site: { ...clean.site, baseUrl } });
+    const stopsAt = async (state: ProjectState, extra: Record<string, unknown> = {}) => {
+      open(state, extra);
+      changes.publishChanges();
+      await until(() => store.getState().modal !== null);
+      expect(store.getState().modal).toEqual({ kind: 'export', focus: 'public-url' });
+      expect(store.getState().hostingRun).toBeNull();
+      expect(store.getState().snapshot.state.site.baseUrl).toBe(state.site.baseUrl);
+    };
+    // None, or a placeholder: the dialog sets it to the site's address and says so, or asks for it.
+    await stopsAt(withUrl(undefined));
+    await stopsAt(withUrl('https://example.com'));
+    // Nothing to read for one that isn't set.
+    expect(host.productionReads).toEqual([]);
+    // Another address than the one the site is served at, not kept on purpose: said in the dialog first.
+    await stopsAt(withUrl('https://old.bookshop.org'));
+    expect(host.productionReads).toEqual([BINDING.id]);
+    expect(host.publishes).toHaveLength(0);
+    // Kept on purpose for this address: it publishes, with that Public URL.
+    open(withUrl('https://old.bookshop.org'), {});
+    store.setState({ keptPublicUrl: { url: 'https://old.bookshop.org', live: 'https://bookshop.netlify.app' } });
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0].publicUrl).toBe('https://old.bookshop.org');
+    host.settle!({ ok: false, code: 'failed', message: 'done', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    // The host couldn't say: a Public URL already set goes as it is, as it does from the dialog.
+    host.production = { ok: false, code: 'failed', message: 'The host took too long.' };
+    open(withUrl('https://old.bookshop.org'));
+    changes.publishChanges();
+    await until(() => host.publishes.length === 2);
+    expect(host.publishes[1].publicUrl).toBe('https://old.bookshop.org');
+    expect(store.getState().modal).toBeNull();
+  });
+
+  it('builds with the Public URL its checks saw (#2641)', async () => {
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0].publicUrl).toBe('https://bookshop.netlify.app');
   });
 
   it('says it was called off when Cancel publish came while the target was read, whatever the read found', async () => {

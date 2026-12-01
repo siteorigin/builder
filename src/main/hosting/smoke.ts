@@ -11,6 +11,10 @@
  * A site in Maintenance whose host answers it with HTTP 503 (#2617, shared/site-visibility.ts answersUnavailable) is
  * checked for that instead: its home page and an address it does not have each answer 503 with Retry-After and the
  * holding page, and nothing else is asked, since every address answers the same.
+ *
+ * A Password protected site (#2618) on a host that checks its password is checked as a visitor without it: its home
+ * page, an address it does not have, and one of its endpoints each answer HTTP 401 with the lock page, which no cache
+ * may keep and no search engine list.
  */
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
@@ -20,7 +24,8 @@ import { routeUrl } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
 import { maintenanceAnswerProblem } from '../maintenance';
-import { holdingMode } from '@shared/site-visibility';
+import { lockAnswerProblem } from '../password-gate';
+import { holdingMode, passwordProtected } from '@shared/site-visibility';
 
 export interface SmokeOptions {
   /** Where the provider says the deployment is served: only its origin is used, with the site's base path. */
@@ -31,6 +36,8 @@ export interface SmokeOptions {
   endpoints: readonly EndpointFile[];
   /** Whether the site is in Maintenance on a host that answers it with HTTP 503 (#2617). */
   unavailable?: boolean;
+  /** Whether the site is Password protected on a host that checks its password (#2618): every address asks for it. */
+  locked?: boolean;
   /** Ends the check: what has not finished is `interrupted`. */
   signal: AbortSignal;
   fetch?: typeof fetch;
@@ -133,9 +140,16 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     const problem = await maintenanceAnswerProblem(res, () => res.text());
     return problem ? { ok: false, answer: problem } : { ok: true };
   };
+  // Password protected on a host that checks it (#2618): a visitor without the password gets the lock page everywhere.
+  const locked = !held && opts.locked === true && passwordProtected(live.site);
+  const lock = async (res: Response): Promise<Verdict> => {
+    const problem = await lockAnswerProblem(res, () => res.text());
+    return problem ? { ok: false, answer: problem } : { ok: true };
+  };
   if (home !== undefined)
     await probe('page', mount + routeUrl(home), async (res) => {
       if (unavailable) return maintenance(res);
+      if (locked) return lock(res);
       if (res.status !== 200) return { ok: false, answer: status(res) };
       if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return { ok: false, answer: 'HTTP 200 without a page' };
       if (held && !new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(await res.text())) return { ok: false, answer: NOT_HOLDING };
@@ -144,10 +158,11 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   else checks.push({ kind: 'page', result: 'skipped' });
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
-  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res) => (unavailable ? maintenance(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
+  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res) => (unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
-  const redirect = unavailable ? undefined : liveRedirects(live).find((r) => !r.temporary);
+  // Behind the password, an old address answers with the lock page like any other: there is no redirect to see.
+  const redirect = unavailable || locked ? undefined : liveRedirects(live).find((r) => !r.temporary);
   if (interrupted) {
     // Nothing more is asked.
   } else if (redirect)
@@ -167,6 +182,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     const path = mount + routeUrl(endpoint.route);
     const answered = (res: Response): Verdict => (res.status < 300 || (res.status >= 400 && res.status < 500 && ![404, 405, 429].includes(res.status)) ? { ok: true } : { ok: false, answer: status(res) });
     await probe('endpoint', path, async (res, asked) => {
+      // Behind the password, the endpoint is never reached: the lock page answers for it.
+      if (locked) return lock(res);
       if (res.status < 300 || res.status >= 400) return answered(res);
       const to = res.headers.get('location');
       const slashed = path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
@@ -185,26 +202,30 @@ const NOT_HOLDING = 'another page';
 
 /** What Maintenance answers with on a host that says so (#2617). */
 const MAINTENANCE_ANSWER = 'HTTP 503 with Retry-After and the holding page';
+/** What a Password protected site answers a visitor without its password with (#2618). */
+const LOCK_ANSWER = 'HTTP 401 and the lock page';
 
 /**
- * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` as
- * the check was given it (SmokeOptions).
+ * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` and
+ * `locked` as the check was given them (SmokeOptions).
  */
-export function smokeMessage(smoke: HostingSmoke, unavailable = false): string {
+export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false): string {
   if (smoke.status === 'interrupted') return 'The new version is live at the host, but the project was closed before it could be checked there. Check the site at the host.';
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':
         if (unavailable) return `${c.path ?? 'the home page'} answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
+        if (locked) return `${c.path ?? 'the home page'} answered ${c.answer} instead of ${LOCK_ANSWER}`;
         return c.answer === NOT_HOLDING ? `${c.path ?? 'the home page'} answered with another page instead of the holding page` : `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
       case 'not-found':
         if (unavailable) return `an address the site does not have answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
+        if (locked) return `an address the site does not have answered ${c.answer} instead of ${LOCK_ANSWER}`;
         return `an address the site does not have answered ${c.answer} instead of its not-found page (HTTP 404)`;
       case 'redirect':
         return `the old address ${c.path ?? ''}${c.path ? ' ' : ''}answered ${c.answer} instead of a permanent redirect to where it leads now`;
       default:
-        return `the API endpoint${c.path ? ` at ${c.path}` : ''} answered ${c.answer}`;
+        return `the API endpoint${c.path ? ` at ${c.path}` : ''} answered ${c.answer}${locked ? ` instead of ${LOCK_ANSWER}` : ''}`;
     }
   });
   return `The new version is live at the host, but it does not answer as it should: ${said.join('; ')}. Check the site at the host, then publish again.`;

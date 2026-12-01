@@ -82,7 +82,7 @@ try {
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
   assert.equal(await band.locator('[data-studio-state]').count(), 0, 'no UI state to preview yet');
   await openRail('Layers');
-  const row = (nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+  const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
   /**
    * Select a node of the design: by its Layers row when the tree shows it, else by a click on it in the preview, which
    * reveals its row. A click on a preview still catching up with a change is dropped when the new preview arrives

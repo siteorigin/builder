@@ -196,6 +196,25 @@ export interface HostingProviderAdapter {
   renew?(refreshToken: string, signal: AbortSignal): Promise<HostingRenewal>;
   /** Revoke a sign-in at the host as the author signs out: the connection is already forgotten here, whatever it answers. */
   revoke?(auth: HostingAuth, signal: AbortSignal): Promise<void>;
+  /**
+   * Signing in through the system browser (#2632), only where the host's sign-in is switched on: the browser comes back
+   * to the app's loopback listener (loopback.ts) on one of `ports`, at `callbackPath`.
+   */
+  signIn?: HostingBrowserSignIn;
+}
+
+/** A host's sign-in through the browser, as the controller drives it (hostingSignIn). */
+export interface HostingBrowserSignIn {
+  /** The registered loopback ports, in the order they are tried. */
+  ports: readonly number[];
+  /** The registered callback path on them. */
+  callbackPath: string;
+  /**
+   * Begin one sign-in that comes back to `redirectUri`: the page the browser opens, the `state` the callback must bring
+   * back, and how the code it brings is traded for the sign-in that is kept. `finish` throws a HostingError when the
+   * host refuses the code or cannot be asked.
+   */
+  begin(redirectUri: string, signal: AbortSignal): Promise<{ url: string; state: string; finish(code: string, signal: AbortSignal): Promise<HostingAuth> }>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */

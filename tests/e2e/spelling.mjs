@@ -175,7 +175,7 @@ await headingField.press('Enter');
 await eventually(async () => assert.ok((await pages()).includes(JSON.stringify(fieldFix)), 'the corrected heading is saved'));
 await eventually(async () => assert.equal(await h1.innerText(), fieldFix, 'the preview shows the correction'));
 await win.locator('.rail [aria-label="Layers"]').click();
-const row = win.locator('[role="tree"] [role="treeitem"]').first();
+const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
 await row.click();
 await row.focus();
 await editMenu('edit-undo');
@@ -185,7 +185,7 @@ await eventually(async () => assert.equal(await h1.innerText(), 'recieve confirm
 
 step('a layer’s name field keeps its right-click for the name being typed');
 await row.press('F2');
-const rename = win.locator('[role="tree"] input[aria-label^="Rename"]');
+const rename = win.locator('[role="tree"][aria-label="Layers"] input[aria-label^="Rename"]');
 await rename.waitFor();
 const renameBox = await rename.boundingBox();
 const renameMenu = await nextWritingMenu(() => win.mouse.click(renameBox.x + renameBox.width / 2, renameBox.y + renameBox.height / 2, { button: 'right' }));

@@ -46,12 +46,12 @@ async function settledScroll() {
 async function ctaSelected(where) {
   await eventually(async () => assert.match(await crumbs.innerText(), /Call to action/, `${where}: the crumbs name the call to action`));
   await showTab('Layers');
-  await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-node="${cta}"]`).getAttribute('aria-selected'), 'true', `${where}: Layers selects it`));
+  await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${cta}"]`).getAttribute('aria-selected'), 'true', `${where}: Layers selects it`));
 }
 async function nothingSelected(where) {
   await eventually(async () => assert.equal(await crumbs.count(), 0, `${where}: nothing is selected`));
   await showTab('Layers');
-  assert.equal(await win.locator('[role="tree"] [aria-selected="true"]').count(), 0, `${where}: no layer is selected`);
+  assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').count(), 0, `${where}: no layer is selected`);
 }
 async function openPage(title) {
   await showTab('Pages');
@@ -72,7 +72,7 @@ const applied = (snap) => snap.history.entries.filter((e) => e.applied).length;
 
 step('select the last call to action on Home: it is scrolled into view');
 await showTab('Layers');
-await win.locator(`[role="tree"] [data-node="${cta}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${cta}"]`).click();
 await ctaSelected('selected');
 await eventually(async () => assert.equal(await inView(cta), true, 'the call to action is in view'), 15000);
 const atCta = await settledScroll();
@@ -154,13 +154,13 @@ step('a section removed meanwhile selects nothing in its place');
 await openPage('About');
 const section = (await snapshot()).state.pages[about].rootIds[0];
 await showTab('Layers');
-await win.locator(`[role="tree"] [data-node="${section}"]`).click();
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true'));
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).click();
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true'));
 await openPage('Home');
 await ctaSelected('Home, before the removal');
 await openPage('About');
 await showTab('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true', 'About resumes at its section'));
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true', 'About resumes at its section'));
 await openPage('Home');
 await ctaSelected('Home again, before the removal');
 const removed = await apply([{ type: 'node.remove', owner: { kind: 'page', id: about }, nodeId: section }], 'Remove');

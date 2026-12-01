@@ -1,7 +1,9 @@
 /**
- * Who can see the site (Site styles › Site visibility, #2616): Public, or one of the two holding modes, Coming soon and
- * Maintenance, in which the website holds only its holding page (generator/holding.ts). The holding page's title and
- * message are the author's, shared by both modes, with defaults that suit the mode while they are left empty.
+ * Who can see the site (Site styles › Site visibility, #2616): Public, one of the two holding modes, Coming soon and
+ * Maintenance, in which the website holds only its holding page (generator/holding.ts), or Password protected (#2618),
+ * in which the whole website is delivered behind a password its server checks (main/password-gate.ts). The holding
+ * page's title and message are the author's, shared by every mode that shows a page in its place (the lock page too),
+ * with defaults that suit the mode while they are left empty.
  *
  * Plain data, read alike by the editor, the generator, the export and the AI tools.
  */
@@ -11,34 +13,43 @@ import type { SiteDoc } from './types';
 export const HOLDING_MODES = ['coming-soon', 'maintenance'] as const;
 export type HoldingMode = (typeof HOLDING_MODES)[number];
 /** Who can see the site, as the section and the site.update operation name it. */
-export type SiteVisibilityMode = 'public' | HoldingMode;
-export const SITE_VISIBILITY_MODES: readonly SiteVisibilityMode[] = ['public', ...HOLDING_MODES];
+export type SiteVisibilityMode = 'public' | HoldingMode | 'password';
+export const SITE_VISIBILITY_MODES: readonly SiteVisibilityMode[] = ['public', ...HOLDING_MODES, 'password'];
 
 /** Each mode's name, as the section, its closed heading and the export's status line say it. */
-export const SITE_VISIBILITY_LABELS: Record<SiteVisibilityMode, string> = { public: 'Public', 'coming-soon': 'Coming soon', maintenance: 'Maintenance' };
+export const SITE_VISIBILITY_LABELS: Record<SiteVisibilityMode, string> = { public: 'Public', 'coming-soon': 'Coming soon', maintenance: 'Maintenance', password: 'Password protected' };
 
 /** The longest holding page title and message the section and the operation take. */
 export const HOLDING_TITLE_MAX = 120;
 export const HOLDING_MESSAGE_MAX = 600;
 
-/** What the holding page says while the author has not written its title or message, by mode. */
-export const HOLDING_DEFAULTS: Record<HoldingMode, { title: string; message: string }> = {
+/** The modes that show a page of their own in the site's place: the holding page, or the lock page. */
+export type ShownPageMode = HoldingMode | 'password';
+
+/** What the holding page (or the lock page) says while the author has not written its title or message, by mode. */
+export const HOLDING_DEFAULTS: Record<ShownPageMode, { title: string; message: string }> = {
   'coming-soon': { title: 'Something new is on the way', message: 'We’re getting the site ready. Please check back soon.' },
-  maintenance: { title: 'We’ll be back soon', message: 'The site is down for maintenance. Please check back shortly.' }
+  maintenance: { title: 'We’ll be back soon', message: 'The site is down for maintenance. Please check back shortly.' },
+  password: { title: 'This site is private', message: 'Enter the password to see it.' }
 };
 
 type VisibilityFields = Pick<SiteDoc, 'visibility' | 'holdingPage'>;
 
-/** Who can see the site: Public unless a holding mode is stored. */
+/** Who can see the site: Public unless another mode is stored. */
 export function siteVisibility(site: Partial<VisibilityFields> | undefined): SiteVisibilityMode {
   const mode = site?.visibility;
-  return mode === 'coming-soon' || mode === 'maintenance' ? mode : 'public';
+  return mode === 'coming-soon' || mode === 'maintenance' || mode === 'password' ? mode : 'public';
 }
 
-/** The holding mode the site is in, or null while it is Public. */
+/** Whether the site is Password protected (#2618): delivered whole, behind the password its server checks. */
+export function passwordProtected(site: Partial<VisibilityFields> | undefined): boolean {
+  return siteVisibility(site) === 'password';
+}
+
+/** The holding mode the site is in, or null while it is Public or Password protected (the whole site is delivered). */
 export function holdingMode(site: Partial<VisibilityFields> | undefined): HoldingMode | null {
   const mode = siteVisibility(site);
-  return mode === 'public' ? null : mode;
+  return mode === 'public' || mode === 'password' ? null : mode;
 }
 
 /** The author's own holding page text ('' while left to the default). */
@@ -47,34 +58,44 @@ export function ownHoldingText(site: Partial<VisibilityFields> | undefined): { t
   return { title: typeof page?.title === 'string' ? page.title : '', message: typeof page?.message === 'string' ? page.message : '' };
 }
 
-/** What the holding page says in `mode` (the site's own mode by default): the author's words, or the mode's defaults. */
-export function holdingText(site: Partial<VisibilityFields> | undefined, mode: HoldingMode = holdingMode(site) ?? 'coming-soon'): { title: string; message: string } {
+/**
+ * What the holding page says in `mode` (the site's own mode by default; the lock page's in Password protected): the
+ * author's words, or the mode's defaults.
+ */
+export function holdingText(site: Partial<VisibilityFields> | undefined, mode: ShownPageMode = shownPageMode(site) ?? 'coming-soon'): { title: string; message: string } {
   const own = ownHoldingText(site);
   const fallback = HOLDING_DEFAULTS[mode];
   return { title: own.title.trim() || fallback.title, message: own.message.trim() || fallback.message };
 }
 
+/** The mode whose page the section's Title and Message fields write (holding or lock page), or null while Public. */
+export function shownPageMode(site: Partial<VisibilityFields> | undefined): ShownPageMode | null {
+  const mode = siteVisibility(site);
+  return mode === 'public' ? null : mode;
+}
+
 /**
- * Whether the site, in a holding mode, asks search engines not to list it: on unless the author turned it off for the
- * holding modes (holdingPage.noindex false). The Public setting (SiteDoc.noindex) is kept apart, so returning to Public
- * gives back the site as it was listed.
+ * Whether the site, in a holding mode or Password protected, asks search engines not to list it: on unless the author
+ * turned it off for those modes (holdingPage.noindex false). The Public setting (SiteDoc.noindex) is kept apart, so
+ * returning to Public gives back the site as it was listed.
  */
 export function holdingNoindex(site: Partial<VisibilityFields> | undefined): boolean {
   return site?.holdingPage?.noindex !== false;
 }
 
 /**
- * Hide from search engines as the section shows and sets it: the holding modes' own setting while the site is held,
- * else Public's (SiteDoc.noindex, shared/seo.ts siteNoindex).
+ * Hide from search engines as the section shows and sets it: the other modes' own setting while the site is held or
+ * Password protected, else Public's (SiteDoc.noindex, shared/seo.ts siteNoindex).
  */
 export function visibilityNoindex(site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean {
-  return holdingMode(site) ? holdingNoindex(site) : site?.noindex === true;
+  return shownPageMode(site) ? holdingNoindex(site) : site?.noindex === true;
 }
 
 /** The status line the Export and Publish tabs show while the site is not Public. */
 export function holdingStatus(site: Partial<VisibilityFields> | undefined): string | null {
-  const mode = holdingMode(site);
-  return mode ? `${SITE_VISIBILITY_LABELS[mode]} is on: visitors see one page.` : null;
+  const mode = siteVisibility(site);
+  if (mode === 'password') return `${SITE_VISIBILITY_LABELS.password} is on: visitors need the password to see the site.`;
+  return mode === 'public' ? null : `${SITE_VISIBILITY_LABELS[mode]} is on: visitors see one page.`;
 }
 
 /**
@@ -107,4 +128,94 @@ export function maintenanceSignalNote(site: Partial<VisibilityFields & Pick<Site
   if (site?.deployTarget !== 'node')
     return 'Visitors see the holding page, but search engines get no “come back later” signal: a static site can’t answer HTTP 503, so they see the holding page as the site. Choose Full site under Deployment and export it as a Node.js server, or publish it to Cloudflare Workers, to send one.';
   return 'Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later rather than drop the site’s listings. Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.';
+}
+
+/**
+ * The site's password while it is Password protected (#2618), as the project keeps it: never the password itself, only
+ * a salted PBKDF2-SHA256 hash of it (base64url, no padding). The iteration count stays within what a Cloudflare Worker's
+ * WebCrypto derives (#2619), so every host that checks it reads the same record.
+ */
+export interface SitePassword {
+  iterations: number;
+  salt: string;
+  hash: string;
+}
+
+/** How a new password is hashed: PBKDF2-SHA256 over a random salt. */
+export const PASSWORD_ITERATIONS = 100_000;
+export const PASSWORD_SALT_BYTES = 16;
+export const PASSWORD_HASH_BYTES = 32;
+/** The shortest and longest password the section takes. */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 200;
+
+const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+/** The length of `bytes` bytes written as unpadded base64url. */
+const b64Length = (bytes: number) => Math.ceil((bytes * 4) / 3);
+/**
+ * Whether `v` is `bytes` bytes written as unpadded base64url, exactly as an encoder writes them: the bits past the last
+ * byte are zero, so it decodes and encodes back to itself (as the server reads it, main/password-gate.ts).
+ */
+const canonicalB64 = (v: unknown, bytes: number): boolean => {
+  if (typeof v !== 'string' || v.length !== b64Length(bytes) || [...v].some((c) => !B64URL_ALPHABET.includes(c))) return false;
+  const spare = (v.length * 6) % 8;
+  return spare === 0 || (B64URL_ALPHABET.indexOf(v[v.length - 1]) & ((1 << spare) - 1)) === 0;
+};
+
+/** Whether `value` is a password record a server can check (its salt and hash the sizes a new one has). */
+export function isSitePassword(value: unknown): value is SitePassword {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    Object.keys(v).length === 3 &&
+    Number.isInteger(v.iterations) &&
+    (v.iterations as number) >= 10_000 &&
+    (v.iterations as number) <= PASSWORD_ITERATIONS &&
+    canonicalB64(v.salt, PASSWORD_SALT_BYTES) &&
+    canonicalB64(v.hash, PASSWORD_HASH_BYTES)
+  );
+}
+
+/** The site's password record, or null while none is set (or what is stored is not one). */
+export function sitePassword(site: Partial<Pick<SiteDoc, 'password'>> | undefined): SitePassword | null {
+  return isSitePassword(site?.password) ? site!.password! : null;
+}
+
+const toB64Url = (bytes: Uint8Array) => {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+/**
+ * Hash `password` as the project keeps it, with WebCrypto (the editor and the main process alike). The password itself
+ * goes nowhere else.
+ */
+export async function hashSitePassword(password: string, salt: Uint8Array = crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES))): Promise<SitePassword> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt), iterations: PASSWORD_ITERATIONS }, key, PASSWORD_HASH_BYTES * 8);
+  return { iterations: PASSWORD_ITERATIONS, salt: toB64Url(salt), hash: toB64Url(new Uint8Array(bits)) };
+}
+
+/** What a password-protected site's lock page is known by: the export, the server's checks and the host's smoke check. */
+export const LOCK_PAGE_CLASS = 'so-lock';
+
+/**
+ * Why the website can't be delivered as asked while it is Password protected (#2618), or null when it can: only a
+ * Node.js server checks the password so far, and only once one is set. `how`: a static website export, a Node.js server
+ * export, a publish to a host (`host` names it), or a publication to a Git repository a host builds from.
+ */
+export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: string): string | null {
+  if (!passwordProtected(site)) return null;
+  if (how === 'static') return 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, or make the site Public under Site visibility.';
+  if (how === 'host') return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ?? 'this host'} yet, so nothing was published. Export the site as a Node.js server, or make the site Public under Site visibility.`;
+  if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Export the site as a Node.js server, or make the site Public under Site visibility.';
+  return sitePassword(site) ? null : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
+}
+
+/** What Site visibility says about where a password is checked, by how the site is built (SiteDoc.deployTarget). */
+export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
+  if (!passwordProtected(site)) return null;
+  if (site?.deployTarget !== 'node') return 'A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.';
+  return 'Exported as a Node.js server, the website asks for the password before it sends any page, file or API endpoint. Publishing to Vercel, Netlify or Cloudflare waits until the site is Public.';
 }

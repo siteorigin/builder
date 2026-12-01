@@ -116,7 +116,7 @@ await pause(1200);
 // ---- Copy style: what the editor shows once a style is held ----
 await win.locator('.rail [aria-label="Layers"]').click();
 await pause(500);
-const row = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+const row = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 await row('Split hero').click();
 await pause(500);
 await row('Split hero').click({ button: 'right' });

@@ -747,7 +747,8 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
                 OPERATION_SCHEMAS[t].omit({ allowDrops: true })
               : t === 'site.update'
               ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
-                OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true })
+                // The site's password is the author's alone, set in Site visibility (#2618).
+                OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
               : t === 'page.update'
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
                   // Marking a translation up to date is the author's word that it was checked (#2127).
@@ -2524,6 +2525,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (ops.some((o) => o.type === 'asset.replace' && o.keepAlt !== undefined)) return toolError('INVALID_ARGUMENT', 'asset.replace does not take keepAlt: uses with the old image’s suggested alt text take the new one’s, and its result lists the uses whose alt text to check.');
       // Choosing some uses is the author's, from the places Assets lists; the AI replaces an image everywhere.
       if (ops.some((o) => o.type === 'asset.replace' && o.uses !== undefined)) return toolError('INVALID_ARGUMENT', 'asset.replace does not take uses: it replaces the image wherever it is used. To change one place, set that image value instead.');
+      // A Password protected site's password is set by the author alone, in Site visibility (#2618).
+      if (ops.some((o) => o.type === 'site.update' && o.password !== undefined))
+        return toolError('INVALID_ARGUMENT', 'site.update does not take password: only the author sets the site’s password, under Site visibility. Turn Password protected on if asked, and tell the user to set the password there.');
       // Only the author, having checked a page against its newer versions in other languages, marks it up to date (#2127).
       if (ops.some((o) => o.type === 'page.update' && o.translationUpToDate !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.update does not take translationUpToDate: only the author marks a translation up to date, from its Translation review once they have checked it. Bring the page in line with its other versions instead, or tell the user which ones changed.');

@@ -6,6 +6,7 @@
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
 import type { HostingBinding, HostingProviderId } from '@shared/hosting';
+import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { publishStopsNow, type PublishFocus } from './publish-readiness';
@@ -50,6 +51,26 @@ async function envMissing(bindingId: string): Promise<boolean> {
 }
 
 /**
+ * The address the target is served at, read from its host as the dialog reads it (#2641): null when the host has none,
+ * or couldn't say.
+ */
+async function liveAddress(bindingId: string): Promise<string | null> {
+  const r = await api.project.hostingProductionUrl(bindingId).catch(() => null);
+  return r?.ok ? hostPublicUrl(r.url) : null;
+}
+
+/**
+ * Whether the Public URL is to be seen to in the dialog before the website is built with it (#2641): none set, where
+ * the dialog sets it to the site's address and says so, or asks for it; or another address than the one the host
+ * serves the site at, not kept on purpose, which the dialog says first. Publish changes never changes it unsaid.
+ */
+function publicUrlStops(s: Pick<State, 'snapshot' | 'keptPublicUrl'>, live: string | null): boolean {
+  const saved = s.snapshot?.state.site.baseUrl ?? '';
+  if (publicUrlUnset(saved)) return true;
+  return !!live && publicUrlStanding(saved, live) === 'other' && !(s.keptPublicUrl?.url === saved && s.keptPublicUrl.live === live);
+}
+
+/**
  * The toolbar's Publish changes, its shortcut, the menu and the command menu: publish to the bound host now, or open
  * the dialog. While a publish is under way, it shows that one.
  */
@@ -87,19 +108,23 @@ export function publishChanges(): void {
       return t;
     },
     // Checked again once the edits are saved, as the dialog's Publish does: for a full site its variables on the host,
-    // for a static site the endpoints of the site's own that need a server, which its build would stop at; then, last,
-    // with nothing more to wait for, everything the dialog shows, on the revision the build must then be made from.
+    // for a static site the endpoints of the site's own that need a server, which its build would stop at; the Public
+    // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
+    // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       if (mode === 'static') {
         const r = await api.project.staticExportEndpoints(opening).catch(() => null);
         if (r?.ok && r.routes.length) return { stop: 'endpoints' };
       }
+      // None set needs no read: the dialog sets or asks for it.
+      const live = publicUrlUnset(getState().snapshot?.state.site.baseUrl) ? null : await liveAddress(bindingId);
       const now = getState();
       const stop = publishStopsNow(now, provider)[0];
       if (stop) return { stop: stop.at };
+      if (publicUrlStops(now, live)) return { stop: 'public-url' };
       checked = now.snapshot?.revision;
-      return true;
+      return { publicUrl: now.snapshot?.state.site.baseUrl ?? '' };
     },
     checked: () => checked,
     published: () => {

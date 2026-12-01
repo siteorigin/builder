@@ -125,7 +125,7 @@ const openRail = async (name) => {
 };
 async function select(name) {
   await openRail('Layers');
-  await win.locator('[role="tree"] .list-item', { hasText: name }).first().click();
+  await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first().click();
   await insp.locator('.insp-name h3').first().waitFor({ timeout: 30000 });
   await pause(450);
 }
@@ -167,7 +167,7 @@ await setProp(header, 'links', [
 
 // ---- 1. The header menu: its order, a submenu, a long label ----
 await openRail('Layers');
-const headerRow = win.locator('[role="tree"] .list-item', { hasText: /header/i }).first();
+const headerRow = win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: /header/i }).first();
 await headerRow.click();
 await insp.locator('[data-list="links"]').first().waitFor({ timeout: 30000 });
 await pause(500);
@@ -219,7 +219,7 @@ const footer = await shellNode('footer');
 const contact = footer.node.props.contact ?? [];
 await setProp(footer, 'contact', [{ ...contact[0], label: 'hello@harbourlane.studio', link: { type: 'email', target: 'studio@harbour.example' } }, ...contact.slice(1)]);
 await openRail('Layers');
-await win.locator('[role="tree"] .list-item', { hasText: /footer/i }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: /footer/i }).first().click();
 await insp.locator('[data-list="contact"]').first().waitFor({ timeout: 30000 });
 await pause(500);
 const contacts = list('contact');

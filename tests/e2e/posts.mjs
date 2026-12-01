@@ -43,7 +43,7 @@ const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
 const placeShown = win.locator('.toolbar .project-title .page');
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator(`[role="tree"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
+await win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
 await openInspector(win);
 const sectionName = await eventually(async () => {
   const t = await inspected.innerText();

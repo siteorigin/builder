@@ -1,11 +1,12 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
 import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
+import type { EditorDestination } from '@shared/api';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { CollectionIndexLayout, confirmReadyMade } from './CollectionIndexLayout';
@@ -15,14 +16,15 @@ import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft,
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, SwitchRow, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
-import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
+import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
+import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
 import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -34,9 +36,11 @@ import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
-import { ancestorsOf, blockOf, dropOn, isInside, moved, outline, stepped, visiblePages, type Place } from '../lib/page-outline';
+import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
+import { routeWithin } from '@shared/page-tree';
 import { reviewPostImport } from './PostImportReview';
-import { isRemoteShell } from '../lib/remote-session';
+import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
+import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
 
 /**
  * The pages whose subpages are folded away, remembered for this viewer and project (a convenience, so it may be lost).
@@ -70,8 +74,8 @@ function pageMatches(page: { title: string; route: string } | undefined, query: 
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
 const MAX_DEPTH = 4;
-/** From this many pages the panel offers a find field; below it the whole list fits on screen. */
-const FIND_FROM = 8;
+/** From this many pages the panel offers a find field: a single page has nothing to find among. */
+const FIND_FROM = 2;
 
 /**
  * The address a new page with this title gets inside `parent` (an address such as "/services/", or "/" for the top
@@ -89,9 +93,9 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
 }
 
 const levels = (route: string) => route.split('/').filter(Boolean).length;
-/** Whether a row cuts its title or its address short. */
+/** Whether a row cuts its title, its address or its date short. */
 const rowClipped = (row: HTMLElement) =>
-  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-date')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
 
 /** What Add page can start a page with, in the order it offers them. */
 const PAGE_STARTERS: Array<[PageStarter, string]> = [
@@ -110,14 +114,6 @@ function starterNote(st: ProjectState, starter: PageStarter): string {
   const names = pageStarterComponents(st, starter).map((id) => catalogueComponent(st.site.themeId, id)?.name ?? id);
   return names.length ? names.join(', ') : 'No sections: this theme has none of them';
 }
-/** The section page an address belongs under (the page with the longest address containing it), if there is one. */
-function sectionFor(st: ProjectState, order: string[], id: string): string | undefined {
-  const route = st.pages[id]?.route ?? '';
-  let best: string | undefined;
-  for (const x of order) if (isInside(route, st.pages[x].route) && (!best || st.pages[x].route.length > st.pages[best].route.length)) best = x;
-  return best;
-}
-
 /**
  * A page's address. A long one shortens its parent folders from their start and keeps the page's own segment with
  * its slash ("…tfolio/kowhai-street-apartment/"); a segment too long even then ends in an ellipsis, keeping its start
@@ -126,15 +122,17 @@ function sectionFor(st: ProjectState, order: string[], id: string): string | und
  * worked out on the whole address, and an address matched only in its folders keeps its start in view instead.
  */
 function RouteText({ route, words, within }: { route: string; words: string[]; within?: string }) {
-  const shown = within && route.startsWith(within) && route !== within ? `…${route.slice(within.length - 1)}` : route;
+  const shown = within && routeWithin(route, within) ? `…${route.slice(within.length - 1)}` : route;
   const chars = [...shown];
   const hit = found(shown, words);
   const cut = chars.length > 1 ? chars.lastIndexOf('/', chars.length - 2) : 0;
   const folderOnly = hit.some(Boolean) && !hit.slice(cut).some(Boolean);
+  // Its length is on it, so a long address keeps some of its line whatever shares it, and a short one needs only its own.
+  const sized = { '--route-ch': chars.length } as React.CSSProperties;
   // A relative address ("…/team/") has no folders of its own to shorten.
   if (cut <= (shown.startsWith('…') ? 1 : 0) || folderOnly)
     return (
-      <span className="page-route">
+      <span className="page-route" style={sized}>
         <span className="page-route-leaf">
           <bdi dir="ltr">
             <Runs chars={chars} hit={hit} />
@@ -144,7 +142,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
     );
   return (
     // The folders' length is on the pair, so the page's own segment leaves the same room the folders keep.
-    <span className="page-route" style={{ '--dir-ch': cut } as React.CSSProperties}>
+    <span className="page-route" style={{ ...sized, '--dir-ch': cut } as React.CSSProperties}>
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
@@ -162,8 +160,8 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 
 
 /**
- * The site's pages, in page order, drawn as an outline: a page sits under the section page before it whose address
- * contains its own. Each row is the page's title over a line with its status and address; the current page carries
+ * The site's pages drawn as an outline (a tree to assistive technology): each under the page its address is inside,
+ * siblings in page order (lib/page-outline.ts). Each row is the page's title over a line with its status, address and any date; the current page carries
  * a filled glyph tile (and the ring while the page itself is in the inspector). Row actions live in the … menu, which
  * shows on the current, hovered, focused and menu-open rows, and is reachable from any row by keyboard (Shift+F10).
  * Type a page's first letters to jump to it; on a long site, the find field matches words anywhere in a title or
@@ -182,6 +180,13 @@ export function PagesPanel() {
   // Counts the pages brought out of a fold, so the one gone to is scrolled to once its row is there.
   const [revealed, setRevealed] = useState(0);
   const guest = useStore(isRemoteShell);
+  // What this person may change here. A read-only project, a viewer, a copy editor (whose words are on the pages, not
+  // in this list: shared/live/copy-editor.ts) and a collaborator whose editing is paused all browse only.
+  const canEdit = !!snap && !snap.readOnly;
+  // Whether a page is published, and the site's own settings, stay with the host (shared/live/capabilities.ts).
+  const hostOnly = canEdit && !guest;
+  const aiOffered = useStore(aiHandoffOffered);
+  const role = useStore(shellRole);
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
   const [importing, setImporting] = useState(false);
   const importHeld = useRef(false);
@@ -247,6 +252,7 @@ export function PagesPanel() {
     setLastMove(null);
   }, [lastMove, snap]);
   const menu = useMenu();
+  const endDrag = () => (setDragId(null), setDropAt(null));
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -260,7 +266,7 @@ export function PagesPanel() {
   const typeahead = useRef({ text: '', at: 0 });
   // The row whose menu opened Add page inside, so Cancel can go back to it.
   const addFrom = useRef<string | null>(null);
-  /** The row keyboard focus was last on: it holds the list's tab stop (APG listbox), so Tab out of the list,
+  /** The row keyboard focus was last on: it holds the list's tab stop (APG tree), so Tab out of the list,
    *  or out of a row's menu, continues from it. Opening a page moves the stop to that page. */
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
   useEffect(() => setFocusedRow(null), [pageId]);
@@ -300,16 +306,36 @@ export function PagesPanel() {
     if (!navChosen.current) setAddToNav(!id);
   };
   useEffect(() => {
-    const open = () => openForm();
+    const open = () => {
+      const held = getState().snapshot?.readOnly;
+      if (held) return toast(held.reason, 'info');
+      openForm();
+    };
     window.addEventListener('builder-add-page', open);
     return () => window.removeEventListener('builder-add-page', open);
   }, []);
+  // Editing paused or ended with the form open: an empty form goes, a typed title waits for editing to come back.
+  useEffect(() => {
+    if (canEdit || !adding || title.trim()) return;
+    const focusWasIn = !!formRef.current?.contains(document.activeElement);
+    closeForm();
+    // Focus goes back to the list rather than to nothing.
+    if (focusWasIn) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
+  }, [canEdit, adding]);
+  // A drag under way is over: editing coming back before the drop must not bring it back to life.
+  useEffect(() => {
+    if (!canEdit) endDrag();
+  }, [canEdit]);
+  // An open row menu was built for what could be changed then.
+  useEffect(() => {
+    if (menu.isOpen && menuFor) menu.close();
+  }, [canEdit, hostOnly, aiOffered, role]);
   useEffect(() => {
     if (!justAdded) return;
     const t = setTimeout(() => setJustAdded(null), 1600);
     return () => clearTimeout(t);
   }, [justAdded]);
-  // The rename field sits over the row's title but outside the listbox, so it is an ordinary text field. It is placed
+  // The rename field sits over the row's title but outside the tree, so it is an ordinary text field. It is placed
   // again each time the list is drawn (a page moved or added above it) and as the sidebar or the rows change size.
   // Scrolling moves it with its row, since both are in the panel's scroller.
   const placeRename = () => {
@@ -385,21 +411,22 @@ export function PagesPanel() {
       clicks.drop();
     };
   }, [clicks, opening]);
-  const place = snap ? outline(snap.state, snap.state.site.pageOrder) : new Map<string, Place>();
+  // The pages as listed: each under the page its address is inside, which the saved order may hold apart.
+  const { order, place }: Outline = snap ? outline(snap.state, snap.state.site.pageOrder) : { order: [], place: new Map() };
   const setFolded = (change: (ids: Set<string>) => void) =>
     setFolds((was) => {
       const before = was.dir === dir ? was.ids : readFolded(dir);
       const ids = new Set(before);
       change(ids);
-      // Each change only adds or only removes, so one that leaves as many changes nothing.
-      if (ids.size === before.size) return was;
+      // A change can add some marks and remove as many (Collapse all), so the marks are compared, not just counted.
+      if (ids.size === before.size && [...ids].every((id) => before.has(id))) return was;
       saveFolded(dir, ids);
       return { dir, ids };
     });
   /** Unfold what `id` is drawn under, so its row is in the list. */
-  const unfoldTo = (id: string, within = place) => {
-    const over = ancestorsOf(within, id);
-    // Worked out against the folds as they are when it applies: a move asks after its save, and they may have changed.
+  const unfoldTo = (id: string) => {
+    const over = ancestorsOf(place, id);
+    // Worked out against the folds as they are when it applies, which may have changed since this render.
     if (over.length) setFolded((ids) => over.forEach((a) => ids.delete(a)));
   };
   // The current page is never left folded away by going to it (pageReveal), by the editor moving to another page, or
@@ -424,7 +451,7 @@ export function PagesPanel() {
   }, [snap?.workspaceKey, pageId, above, reveal]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
   // while drawing, when the row focus is on is still there.
-  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-listbox [data-page]')?.dataset.page;
+  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-tree [data-page]')?.dataset.page;
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!focusedNow || !list || (document.activeElement && document.activeElement !== document.body)) return;
@@ -446,7 +473,6 @@ export function PagesPanel() {
   const st = snap.state;
   // The modifier this platform's keys use, as the row's shortcuts are announced.
   const mac = api.platform === 'darwin';
-  const order = st.site.pageOrder;
   const homeId = st.site.homePageId;
   const depthOf = (id: string) => place.get(id)?.depth ?? 0;
   const words = fold(query).split(/\s+/).filter(Boolean);
@@ -457,13 +483,47 @@ export function PagesPanel() {
   /** The page's row, or that of the nearest page it is folded away under. */
   const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
   const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
+  // The rows listed under one page (or at the top level), for each row's place among them. What a find shows is one
+  // flat list. A page's siblings are shown whenever it is, so these are all of them.
+  const setKey = (id: string) => (finding ? undefined : place.get(id)?.parent);
+  const sets = new Map<string | undefined, string[]>();
+  for (const id of shown) {
+    const set = sets.get(setKey(id));
+    if (set) set.push(id);
+    else sets.set(setKey(id), [id]);
+  }
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
+  const hasSubpages = order.some((id) => !!place.get(id)?.parent);
+  /** The date a page's row may cut short, for its card. */
+  const peekNote = (id: string) => {
+    const article = pageArticle(st.pages[id]);
+    return article ? shortDate(article.date, st.pages[id].language ?? st.site.language, { withYear: true }) : '';
+  };
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
     setPeek(null);
     setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
     setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(subpages(id))}`);
+  };
+
+  /** Show every page, a mark kept for a page with no subpages for now included. */
+  const expandAll = () => {
+    setPeek(null);
+    setFolded((ids) => ids.clear());
+    setAnnounce('All subpages expanded');
+  };
+  /** Fold every page that has subpages, except those the open page is under: it stays, or comes back, in the list. */
+  const collapseAll = () => {
+    setPeek(null);
+    const keep = new Set(pageId ? ancestorsOf(place, pageId) : []);
+    // A page that was folded away comes back, and its row is brought into view.
+    if ([...keep].some((id) => folded.has(id))) setRevealed((n) => n + 1);
+    setFolded((ids) => {
+      for (const id of order) if (subpages(id)) ids.add(id);
+      for (const id of keep) ids.delete(id);
+    });
+    setAnnounce(keep.size ? 'Subpages collapsed, except around the open page' : 'All subpages collapsed');
   };
 
   // After an inline edit ends, keyboard focus goes back to what it was about, unless the user has
@@ -491,7 +551,11 @@ export function PagesPanel() {
     });
   };
   // A page clicked a moment ago opens only while it is still in the project.
-  clickActions.current = { open: (id) => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id) && open(id), rename: setRenaming };
+  clickActions.current = {
+    open: (id) => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id) && open(id),
+    // With nothing to rename, a double click opens the page.
+    rename: (id) => (getState().snapshot?.readOnly ? clickActions.current.open(id) : setRenaming(id))
+  };
   renameGone.current = (id) => {
     // Still a page, no longer matching the find (the AI changed its address) or now under a folded page: the find
     // clears and the fold opens, so its row comes back under the field, brought into view, and the author goes on typing.
@@ -521,17 +585,17 @@ export function PagesPanel() {
     const from = addFrom.current;
     closeForm();
     if (from && order.includes(from)) requestAnimationFrame(() => (rowEl(from)?.scrollIntoView({ block: 'nearest' }), rowEl(from)?.focus({ preventScroll: true })));
-    else refocus('.pages-head-add');
+    else refocus(canEdit ? '.pages-head-add' : `[data-page="${tabStop}"]`);
   };
   const parent = parentId && st.pages[parentId] && levels(st.pages[parentId].route) < MAX_DEPTH ? st.pages[parentId] : null;
   const { route: newRoute, base: newBase, reserved: newReserved } = newPageRoute(st, title, parent?.route ?? '/');
-  /** Where a new page goes in the order: after the last page of its section, or at the end of the list. */
-  const placeAfter = (() => {
-    if (!parent) return undefined;
-    let i = order.indexOf(parent.id);
-    while (i + 1 < order.length && isInside(st.pages[order[i + 1]]?.route ?? '', parent.route)) i++;
-    return order[i];
-  })();
+  // A new page inside another is listed last there: after the last page directly inside it that stays so (the new
+  // address can take pages in), and that page's own. In the saved order it follows the last of just those: a page
+  // further down an earlier one, saved later, would put it too early once that page is back in its section.
+  const sibling = parent ? order.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop() : undefined;
+  const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
+  const placeAfter = follows[follows.length - 1];
+  const savedAfter = st.site.pageOrder.filter((id) => follows.includes(id)).pop();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
   const sections = order.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
   // A page added inside another in a language of its own is in that language too, and its link joins the menu of
@@ -540,7 +604,7 @@ export function PagesPanel() {
   // The shared header's menu: its instance, when it has a navigation list a page link can join.
   const menuOf = findHeaderMenu(st, newLanguage);
   const headerMenu = menuOf ? { id: menuOf.node.id } : null;
-  // Pages > Menu edits the menu of the header the page on screen shows, any language's.
+  // Pages options > Edit header menu… edits the menu of the header the page on screen shows, any language's.
   const anyHeaderMenu = shellMenus(st, 'header').length > 0;
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
@@ -559,35 +623,15 @@ export function PagesPanel() {
   const toHeader = !!room && !menuFull;
   const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
-  /** Select the shared header and land on its navigation list, ready to edit. */
-  // `chosen`: the menu a new page's link was to join; else the menu of the header the page on screen shows, in its
-  // language (shared/shell-languages.ts).
-  const editMenu = (chosen?: typeof menuOf) => {
-    const viewed = getState().pageId;
-    const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
-    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
-    if (!menu) return;
-    // Its menu is edited on a page that shows the header.
-    if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
-    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
-    setTimeout(() => {
-      openSection('content');
-      setTimeout(() => {
-        const list = document.querySelector<HTMLElement>('#dock-panel-inspect [data-list="links"]');
-        list?.scrollIntoView({ block: 'nearest' });
-        (list?.querySelector<HTMLElement>('.list-editor-head .title') ?? list?.querySelector<HTMLElement>('.insp-add'))?.focus();
-      }, 250);
-    }, 50);
-  };
   const add = async () => {
     const t = title.trim();
-    if (!t || creating || titleOver) return;
+    if (!t || creating || titleOver || !canEdit) return;
     setCreating(true);
     const nav = addToNav && (toHeader || toFooter);
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, starter, ...(placeAfter ? { afterPageId: placeAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
+      [{ type: 'page.create', title: t, route: newRoute, starter, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
       `Add page ${t}`,
       undefined,
       snap?.revision
@@ -598,7 +642,7 @@ export function PagesPanel() {
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
     const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
-    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editMenu(menuOf) } : undefined);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editHeaderMenu(menuOf) } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
@@ -622,12 +666,9 @@ export function PagesPanel() {
     if (!r) return;
     // The header menu keeps its own order: once the project shows the move, the move says what it did to the menu.
     if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
-    const after = outline(st, o);
-    const section = after.get(id)?.parent;
-    // A page put under a folded one (Move under) is shown where it landed. Any other move keeps its section, and a
-    // fold made while it saved stands.
-    if (section !== place.get(id)?.parent) unfoldTo(id, after);
-    const level = o.filter((x) => after.get(x)?.parent === section && (after.get(x)?.depth ?? 0) === (after.get(id)?.depth ?? 0));
+    // A move keeps the page under the same one, so a fold made while it saved stands.
+    const section = place.get(id)?.parent;
+    const level = o.filter((x) => place.get(x)?.parent === section);
     setAnnounce(`${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`);
     requestAnimationFrame(() => {
       const row = rowEl(id);
@@ -637,11 +678,6 @@ export function PagesPanel() {
     });
   };
   const move = (id: string, by: -1 | 1) => void moveTo(id, stepped(st, order, place, id, by), by < 0 ? 'moved up' : 'moved down', true);
-  /** Where Move under puts a page listed away from its section: at the end of that section, or null if it cannot. */
-  const underOrder = (id: string, section: string) => {
-    const end = blockOf(order, place, section);
-    return moved(st, order, place, id, end[end.length - 1], true, section);
-  };
   /** Answer the move's note: focus goes back to the page that moved, where the list's keys work. */
   const endNote = (id: string) => {
     setLastMove(null);
@@ -667,7 +703,6 @@ export function PagesPanel() {
     setMatching(false);
     if (done && lastMove) endNote(lastMove.pageId);
   };
-  const endDrag = () => (setDragId(null), setDropAt(null));
   const endRename = (id: string, value?: string) => {
     setRenaming(null);
     refocus(`[data-page="${id}"]`);
@@ -694,6 +729,7 @@ export function PagesPanel() {
   };
 
   const pageMenu = (el: HTMLElement | { x: number; y: number; row: HTMLElement }, id: string) => {
+    const review: EditorDestination = { kind: 'pageSeo', pageId: id, field: 'translationReview' };
     // A row clicked a moment ago opens first: the menu acts on the page as it then is.
     clicks.settle();
     const isHome = id === homeId;
@@ -701,8 +737,6 @@ export function PagesPanel() {
     const within = place.get(id)?.parent;
     const under = blockOf(order, place, id).length - 1;
     const withPages = under ? `with ${under === 1 ? 'its page' : `its ${under} pages`}` : undefined;
-    const home = sectionFor(st, order, id);
-    const underMove = home && home !== within ? underOrder(id, home) : null;
     setMenuFor(id);
     const duplicate = async (asDraft: boolean) => {
       const r = await applyOps([{ type: 'page.duplicate', pageId: id, ...(asDraft ? { draft: true } : {}) }], `Duplicate page ${st.pages[id].title}${asDraft ? ' as a draft' : ''}`);
@@ -719,48 +753,39 @@ export function PagesPanel() {
       { heading: st.pages[id].title },
       { label: 'Page settings', icon: <Settings2 />, onSelect: () => (open(id, false, null), setState({ rightTab: 'inspect', dockOpen: true })) },
       // Another version changed since this one was last updated (#2127): its Translation review, with the versions to check.
-      ...(translationsToReview(st, st.pages[id]).length ? [{ label: 'Review translation', icon: <Languages />, onSelect: () => openEditorDestination({ kind: 'pageSeo', pageId: id, field: 'translationReview' }) }] : []),
+      ...(translationsToReview(st, st.pages[id]).length && (!role || guestReaches(review, role, st)) ? [{ label: 'Review translation', icon: <Languages />, onSelect: () => openEditorDestination(review) }] : []),
       // The page opens and the chat becomes an edit of it alone, the message box ready.
-      { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) },
-      { label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) },
+      ...(canEdit && aiOffered ? [{ label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) }] : []),
+      ...(canEdit ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
       // The row's own toggle is for the pointer and the arrow keys; here it is for everything else.
       ...(under && !finding ? [folded.has(id) ? { label: 'Expand subpages', icon: <ChevronRight />, shortcut: '→', onSelect: () => setFold(id, false) } : { label: 'Collapse subpages', icon: <ChevronDown />, shortcut: '←', onSelect: () => setFold(id, true) }] : []),
       // Home is the top level itself, and an address four levels down has no room for another.
-      ...(isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
-      { label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) },
+      ...(!canEdit || isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
+      ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
       // A working copy of a published page stays out of the website until it is published.
-      ...(draft ? [] : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
+      ...(!hostOnly || draft ? [] : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
       // The Home page is always published, so a draft is published before it can be Home.
-      ...(isHome
+      ...(!canEdit || isHome
         ? []
-        : [{ label: 'Make home page…', icon: <House />, hint: draft ? 'Publish it first' : undefined, disabled: draft, onSelect: () => setState({ modal: { kind: 'set-home', pageId: id } }) }]),
-      ...(isHome
+        : [{ label: 'Make home page…', icon: <House />, hint: draft ? (hostOnly ? 'Publish it first' : 'The host publishes it first') : undefined, disabled: draft, onSelect: () => setState({ modal: { kind: 'set-home', pageId: id } }) }]),
+      ...(!hostOnly || isHome
         ? []
         : [
             draft
               ? { label: 'Publish page', icon: <Globe />, hint: 'Include in website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: false }], `Publish page ${st.pages[id].title}`) }
               : { label: 'Make draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`) }
           ]),
-      ...(useStore.getState().settings?.developerMode ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }] : []),
-      // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
-      { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
-      { label: 'Move up', icon: <ArrowUp />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↑', disabled: finding || !stepped(st, order, place, id, -1), onSelect: () => move(id, -1) },
-      { label: 'Move down', icon: <ArrowDown />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↓', disabled: finding || !stepped(st, order, place, id, 1), onSelect: () => move(id, 1) },
-      // A page listed away from its section (its address says where it belongs) can be put back under it.
-      ...(home && home !== within
+      ...(!guest && useStore.getState().settings?.developerMode ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }] : []),
+      ...(canEdit
         ? [
-            {
-              label: `Move under ${st.pages[home].title}`,
-              icon: <CornerDownRight />,
-              // The same move the item makes decides whether it is offered.
-              hint: finding ? 'Clear find to reorder' : underMove ? (withPages ?? 'Keeps its address') : 'Would regroup other pages',
-              disabled: finding || !underMove,
-              onSelect: () => void moveTo(id, underMove, `moved under ${st.pages[home].title}`, true)
-            }
+          // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
+          { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
+          { label: 'Move up', icon: <ArrowUp />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↑', disabled: finding || !stepped(st, order, place, id, -1), onSelect: () => move(id, -1) },
+          { label: 'Move down', icon: <ArrowDown />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↓', disabled: finding || !stepped(st, order, place, id, 1), onSelect: () => move(id, 1) },
+          { separator: true },
+          { label: 'Delete page…', icon: <Trash2 />, danger: true, disabled: order.length <= 1 && id !== st.site.homePageId, onSelect: () => setState({ modal: { kind: 'delete-page', pageId: id } }) }
           ]
-        : []),
-      { separator: true },
-      { label: 'Delete page…', icon: <Trash2 />, danger: true, disabled: order.length <= 1 && id !== st.site.homePageId, onSelect: () => setState({ modal: { kind: 'delete-page', pageId: id } }) }
+        : [])
     ], `${st.pages[id].title} options`);
   };
 
@@ -773,8 +798,8 @@ export function PagesPanel() {
     const now = Date.now();
     ta.text = now - ta.at > 700 ? e.key.toLowerCase() : ta.text + e.key.toLowerCase();
     ta.at = now;
-    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const cur = rows.indexOf((document.activeElement as HTMLElement)?.closest('[role="option"]') as HTMLElement);
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+    const cur = rows.indexOf((document.activeElement as HTMLElement)?.closest('[role="treeitem"]') as HTMLElement);
     // A single repeated letter cycles; a longer prefix keeps the current row if it still matches.
     const repeat = ta.text.length > 1 && [...ta.text].every((c) => c === ta.text[0]);
     const needle = fold(repeat ? ta.text[0] : ta.text);
@@ -795,9 +820,8 @@ export function PagesPanel() {
   // section; the line's dot sits at the depth the page will have there.
   const dragBlock = dragId ? blockOf(order, place, dragId) : [];
   const dropped = (id: string, at: string, after: boolean) => moved(st, order, place, id, dropOn(order, place, folded, at, after), after);
-  const dropTarget = (id: string, after: boolean) => (dragId && dropped(dragId, id, after) ? { id, after } : null);
-  const dropOrder = dragId && dropAt ? dropped(dragId, dropAt.id, dropAt.after) : null;
-  const dropDepth = dragId && dropOrder ? (outline(st, dropOrder).get(dragId)?.depth ?? 0) : 0;
+  const dropTarget = (id: string, after: boolean) => (canEdit && dragId && dropped(dragId, id, after) ? { id, after } : null);
+  const dropDepth = dragId ? depthOf(dragId) : 0;
 
   const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
@@ -807,10 +831,24 @@ export function PagesPanel() {
     } else if (e.key === 'Enter' && finding && shown.length) {
       e.preventDefault();
       open(shown[0], true);
-    } else if (e.key === 'Escape' && query) {
+    } else if (e.key === 'Escape') {
+      // Clears the find, then gives focus back to the list, on the row that is its tab stop once all pages show.
       e.stopPropagation();
-      setQuery('');
+      flushSync(() => setQuery(''));
+      typeahead.current = { text: '', at: 0 };
+      listRef.current?.querySelector<HTMLElement>('[data-page][tabindex="0"]')?.focus();
     }
+  };
+  /** Cmd/Ctrl+F with focus anywhere in the panel finds among its pages; Shift+Cmd/Ctrl+F stays Find and replace. */
+  const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+    if (!showFind || e.defaultPrevented || isImeComposing(e)) return;
+    // The key is the panel's alone: the editor's own shortcuts (Edit with AI can be bound to it) never see it.
+    e.preventDefault();
+    e.stopPropagation();
+    e.nativeEvent.stopPropagation();
+    findInput.current?.focus();
+    findInput.current?.select();
   };
 
   const language = st.site.language;
@@ -839,8 +877,19 @@ export function PagesPanel() {
       setImporting(false);
     }
   };
-  /** The header's options: actions on the pages as a whole. With none to offer, the head has no options button. */
-  const pageOptions: MenuItem[] = canImport
+  /**
+   * The header's options: actions on the pages as a whole. With none to offer, the head has no options button.
+   * Folding is the viewer's own, so a project that cannot be changed offers it too.
+   */
+  const folding: MenuItem[] = hasSubpages
+    ? [
+        { label: 'Expand all', icon: <ChevronsUpDown />, onSelect: expandAll },
+        { label: 'Collapse all', icon: <ChevronsDownUp />, onSelect: collapseAll }
+      ]
+    : [];
+  const headerMenuItems: MenuItem[] =
+    canEdit && anyHeaderMenu ? [{ id: 'edit-header-menu', label: 'Edit header menu…', icon: <PanelTop />, description: 'The links in the shared header’s menu', onSelect: () => editHeaderMenu() }] : [];
+  const importItems: MenuItem[] = canImport
     ? [
         {
           id: 'import-wordpress',
@@ -852,6 +901,8 @@ export function PagesPanel() {
         }
       ]
     : [];
+  const siteItems = [...headerMenuItems, ...importItems];
+  const pageOptions: MenuItem[] = [...folding, ...(folding.length && siteItems.length ? [{ separator: true }] : []), ...siteItems];
   // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
   optionsShown.current = pageOptions;
   const openOptions = (el: HTMLElement) => {
@@ -859,16 +910,10 @@ export function PagesPanel() {
     menu.openAt(el, () => optionsShown.current, 'Pages options');
   };
   return (
-    <div className="pages-panel">
+    <div className="pages-panel" onKeyDown={onPanelKey}>
       <div className="panel-head">
         <h3>Pages</h3>
-        {anyHeaderMenu && (
-          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={() => editMenu()} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
-            <Menu aria-hidden="true" />
-            <span className="pages-head-label">Menu</span>
-          </button>
-        )}
-        <button
+        {canEdit && <button
           className="btn btn-sm btn-ghost pages-head-add"
           aria-expanded={adding}
           // With an empty form open, this button closes it: keep the press from blurring the form first.
@@ -877,7 +922,7 @@ export function PagesPanel() {
           onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
         >
           <Plus aria-hidden="true" /> Add page
-        </button>
+        </button>}
         {pageOptions.length > 0 && (
           <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
             <MoreHorizontal />
@@ -892,7 +937,7 @@ export function PagesPanel() {
             className="input"
             placeholder={`Find among ${order.length} pages`}
             aria-label="Find a page by title or address"
-            aria-controls="pages-listbox"
+            aria-controls="pages-tree"
             value={query}
             spellCheck={false}
             onChange={(e) => setQuery(e.target.value)}
@@ -949,7 +994,7 @@ export function PagesPanel() {
               aria-describedby={titleOver ? 'pages-add-title-note pages-add-route' : 'pages-add-route'}
               aria-invalid={titleOver > 0 || undefined}
               value={title}
-              readOnly={creating}
+              readOnly={creating || !canEdit}
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isImeComposing(e)) void add();
@@ -970,7 +1015,7 @@ export function PagesPanel() {
                 <label className="label" htmlFor="pages-add-inside">
                   Inside
                 </label>
-                <select id="pages-add-inside" className="select" value={parent?.id ?? ''} disabled={creating} onChange={(e) => chooseParent(e.target.value || null)} aria-describedby="pages-add-where">
+                <select id="pages-add-inside" className="select" value={parent?.id ?? ''} disabled={creating || !canEdit} onChange={(e) => chooseParent(e.target.value || null)} aria-describedby="pages-add-where">
                   <option value="">Top level</option>
                   {sections.map((id) => (
                     <option key={id} value={id}>
@@ -993,7 +1038,7 @@ export function PagesPanel() {
                 id="pages-add-starter"
                 className="select"
                 value={starter}
-                disabled={creating}
+                disabled={creating || !canEdit}
                 aria-describedby="pages-add-starter-note"
                 onChange={(e) => setStarter(e.target.value as PageStarter)}
               >
@@ -1013,7 +1058,7 @@ export function PagesPanel() {
                   <input
                     type="checkbox"
                     checked={addToNav && (toHeader || toFooter)}
-                    disabled={creating || !(toHeader || toFooter)}
+                    disabled={creating || !canEdit || !(toHeader || toFooter)}
                     aria-describedby={menuFull ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : undefined}
                     onChange={(e) => {
                       navChosen.current = true;
@@ -1030,7 +1075,7 @@ export function PagesPanel() {
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
                     {fullNote}{' '}
-                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editMenu(menuOf)}>
+                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editHeaderMenu(menuOf)}>
                       Edit menu
                     </button>{' '}
                     to make room.
@@ -1038,8 +1083,9 @@ export function PagesPanel() {
                 )}
               </div>
             )}
+            {!canEdit && <BlockedNote block={readOnlyBlock(snap)!} />}
             <div className="pages-add-actions">
-              <button className="btn btn-sm btn-primary" disabled={!title.trim() || creating || titleOver > 0} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
+              <button className="btn btn-sm btn-primary" disabled={!canEdit || !title.trim() || creating || titleOver > 0} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
                 {creating ? 'Adding page…' : 'Add page'}
               </button>
               <button className="btn btn-sm btn-ghost" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={cancelAdd}>
@@ -1050,15 +1096,16 @@ export function PagesPanel() {
         )}
         <div className="pages-list-wrap" ref={wrapRef}>
           <div
-            id="pages-listbox"
+            id="pages-tree"
             className={`list pages-list${finding ? ' finding' : ''}`}
-            role="listbox"
+            role="tree"
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
-            aria-description={`Type a title to jump to it. F2 renames, Shift+F10 opens page options, Left and Right arrows collapse and expand subpages, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page.`}
+            // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
+            aria-description={`${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${canEdit ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`}
             ref={listRef}
             hidden={!shown.length}
             onFocus={(e) => {
-              const row = e.target.closest<HTMLElement>('[role="option"]');
+              const row = e.target.closest<HTMLElement>('[role="treeitem"]');
               setFocusedRow(row?.dataset.page ?? null);
               showPeek(row);
             }}
@@ -1066,7 +1113,7 @@ export function PagesPanel() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(null);
             }}
             onKeyDown={(e) => {
-              if (!typeAhead(e)) rovingKeys(e, 'option', { follow: false });
+              if (!typeAhead(e)) rovingKeys(e, 'treeitem', { follow: false });
             }}
           >
             {shown.map((id) => {
@@ -1075,8 +1122,10 @@ export function PagesPanel() {
               const isHome = id === homeId;
               const draft = isDraftPage(st, p);
               const article = pageArticle(p);
-              // Always with its year: the row's date has a line to itself here (the Content list leaves this year's off).
-              const date = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
+              // The row shows it as Posts does, this year's left off, to leave the address room; the name, the tooltip
+              // and a screen reader have it with its year.
+              const date = article ? shortDate(article.date, p.language ?? language) : null;
+              const fullDate = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
               const d = finding ? 0 : depthOf(id);
               const prevId = order[order.indexOf(id) - 1];
               const cls = [
@@ -1096,35 +1145,40 @@ export function PagesPanel() {
                 .join(' ');
               // Versions in other languages that changed since this one was last updated (#2127).
               const behind = p.translationReview ? translationsToReview(st, p) : [];
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${date}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
+              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${fullDate}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
-              // A page listed away from the section its address belongs to says so (Move under puts it back).
-              const homeSection = finding ? undefined : sectionFor(st, order, id);
-              const away = homeSection && homeSection !== place.get(id)?.parent ? homeSection : undefined;
+              // Beside another mark or a date, "Needs review" is an icon, so the address keeps its room on the one line.
+              const crowded = draft || !!date;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
               const nextId = shown[shown.indexOf(id) + 1];
               const kids = finding ? 0 : subpages(id);
               const closed = kids > 0 && folded.has(id);
               // The page open is folded away under this one.
               const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id);
-              const foldKeys = finding ? '' : `${kids || place.get(id)?.parent ? ' ArrowLeft' : ''}${kids ? ' ArrowRight' : ''}`;
+              const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
                 <div
                   key={id}
                   className={cls}
-                  role="option"
+                  role="treeitem"
                   data-page={id}
+                  // The rows are siblings in the DOM, so each says where it sits in the tree.
+                  aria-level={d + 1}
+                  aria-posinset={siblings.indexOf(id) + 1}
+                  aria-setsize={siblings.length}
+                  aria-expanded={kids > 0 ? !closed : undefined}
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
-                  // An option takes no aria-expanded, so its fold is said with its address.
-                  aria-description={[section ? `${p.route}, in ${st.pages[section].title}` : p.route, away && `listed apart from ${st.pages[away].title}`, kids > 0 && `${countOf(kids)}, ${closed ? 'collapsed' : 'expanded'}`, holdsCurrent && 'the open page among them'].filter(Boolean).join(', ')}
-                  aria-keyshortcuts={`F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown${foldKeys}`}
+                  // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
+                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && 'the open page is among its subpages'].filter(Boolean).join(', ')}
+                  // What a find shows keeps its place: nothing there moves. Browsing alone renames and moves nothing.
+                  aria-keyshortcuts={!canEdit ? 'Shift+F10' : finding ? 'F2 Shift+F10' : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
                   title={`${p.title}\n${p.route}${status ? ` · ${status}` : ''}`}
-                  draggable={!renaming && !finding}
+                  draggable={canEdit && !renaming && !finding}
                   onDragStart={(e) => {
                     // Dragging shows the click before it was single: its page opens before the drag goes on.
                     clicks.settle();
@@ -1148,7 +1202,7 @@ export function PagesPanel() {
                     e.preventDefault();
                     // Worked out again from where the page was let go, by the same rule as the line.
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    const o = dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
+                    const o = canEdit && dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
                     if (dragId && o) void moveTo(dragId, o, 'moved', false);
                     endDrag();
                   }}
@@ -1158,7 +1212,7 @@ export function PagesPanel() {
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));
-                    if (e.key === 'F2') (e.preventDefault(), setRenaming(id));
+                    if (e.key === 'F2') (e.preventDefault(), canEdit && setRenaming(id));
                     // Escape puts away a card that shows (the row cut short); with none showing it leaves a find.
                     if (e.key === 'Escape' && peek && rowClipped(e.currentTarget)) (e.stopPropagation(), setPeek(null));
                     else if (e.key === 'Escape' && finding) {
@@ -1182,7 +1236,7 @@ export function PagesPanel() {
                     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                       e.preventDefault();
                       e.stopPropagation();
-                      if (!finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
+                      if (canEdit && !finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
                     }
                     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
                       e.preventDefault();
@@ -1197,23 +1251,43 @@ export function PagesPanel() {
                 >
                   {goesOn > 0 && <span className="page-guides" style={{ '--from': 0, '--to': goesOn } as React.CSSProperties} aria-hidden="true" />}
                   {d > goesOn && <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />}
+                  {/* Before the icon, in a slot every row keeps while any page has subpages, so the icons line up. */}
+                  {kids > 0 ? (
+                    <button
+                      type="button"
+                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
+                      tabIndex={-1}
+                      // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
+                      aria-hidden="true"
+                      aria-expanded={!closed}
+                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
+                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
+                      // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
+                      // (F6, a closing dialog) remembers a hidden button as the place to come back to.
+                      onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
+                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
+                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
+                    >
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  ) : (
+                    hasSubpages && !finding && <span className="page-fold-space" aria-hidden="true" />
+                  )}
                   <span className="page-glyph" aria-hidden="true">
                     {isHome ? <House /> : draft ? <FilePen /> : article ? <Newspaper /> : <FileText />}
                   </span>
                   <span className="page-text">
-                    <span className="page-title">
-                      <Marked text={p.title} words={words} />
-                    </span>
-                    <span className="page-meta">
-                      {draft && <span className="badge amber page-draft">Draft</span>}
-                      {behind.length > 0 && (
-                        <span className="badge amber page-review" title={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
-                          Needs review
+                    <span className="page-head">
+                      <span className="page-title">
+                        <Marked text={p.title} words={words} />
+                      </span>
+                      {/* How many pages are folded away under this one. */}
+                      {closed && (
+                        <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} title={`${countOf(kids)} folded away`} aria-hidden="true">
+                          {kids}
                         </span>
                       )}
-                      <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
-                      {isHome && <span className="page-note">Home page</span>}
-                      {/* At the end of the address line, so the title keeps the row's whole width. */}
+                      {/* At the end of the title line, so the line under it keeps the row's whole width. */}
                       <span className="actions">
                         <button
                           className="icon-btn sm hover-only"
@@ -1224,7 +1298,7 @@ export function PagesPanel() {
                           title="Page options (Shift+F10)"
                           // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
                           // hands it on to the row, where the row's keys work.
-                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
                           onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
                           onDoubleClick={(e) => e.stopPropagation()}
                         >
@@ -1232,26 +1306,21 @@ export function PagesPanel() {
                         </button>
                       </span>
                     </span>
-                    {date && <span className="page-date">{date}</span>}
-                    {away && <span className="page-aside">Listed apart from {st.pages[away].title}</span>}
+                    <span className="page-meta">
+                      {draft && <span className="badge amber page-draft">Draft</span>}
+                      {behind.length > 0 && (
+                        <span className={`badge amber page-review${crowded ? ' compact' : ''}`} title={`Needs review: ${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
+                          {crowded ? <Languages aria-hidden="true" /> : 'Needs review'}
+                        </span>
+                      )}
+                      <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
+                      {date && (
+                        <span className="page-date" title={fullDate!}>
+                          {date}
+                        </span>
+                      )}
+                    </span>
                   </span>
-                  {kids > 0 && (
-                    <button
-                      type="button"
-                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
-                      tabIndex={-1}
-                      aria-expanded={!closed}
-                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
-                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
-                      // As with the options button: focus handed to it goes on to the row, where the row's keys work.
-                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
-                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
-                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
-                    >
-                      {closed && <span className="page-fold-count">{kids}</span>}
-                      <ChevronRight aria-hidden="true" />
-                    </button>
-                  )}
                 </div>
               );
             })}
@@ -1266,7 +1335,7 @@ export function PagesPanel() {
                 <button className="btn btn-sm" onClick={() => (setQuery(''), openForm())}>
                   <span className="ellipsis">Return to new page “{title.trim()}”</span>
                 </button>
-              ) : (
+              ) : canEdit && (
                 <button className="btn btn-sm" onClick={() => (setQuery(''), openForm(null, query.trim()))}>
                   <Plus aria-hidden="true" />
                   <span className="ellipsis">Add page “{query.trim()}”</span>
@@ -1275,7 +1344,7 @@ export function PagesPanel() {
             </div>
           )}
           {peek && st.pages[peek.id] && !menu.isOpen && !renaming && !dragId && (
-            <ListPeek key={peek.id} row={() => rowEl(peek.id)} cut={rowClipped} title={st.pages[peek.id].title} route={st.pages[peek.id].route} />
+            <ListPeek key={peek.id} row={() => rowEl(peek.id)} cut={rowClipped} title={st.pages[peek.id].title} route={st.pages[peek.id].route} note={peekNote(peek.id)} />
           )}
           {renaming && st.pages[renaming] && (
             <input
@@ -1296,9 +1365,9 @@ export function PagesPanel() {
           )}
         </div>
         <span className="sr-only" role="status">
-          {orderPlan ? `Moved in Pages only. The header menu still lists ${orderPlan.before.join(', ')}.` : ''}
+          {canEdit && orderPlan ? `Moved in Pages only. The header menu still lists ${orderPlan.before.join(', ')}.` : ''}
         </span>
-        {orderPlan && (
+        {canEdit && orderPlan && (
           <div className="pages-order-note" role="group" aria-label="Header menu order">
             <p>
               <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {orderPlan.before.join(' · ')}.
@@ -1307,10 +1376,12 @@ export function PagesPanel() {
               <button className="btn btn-sm btn-primary" disabled={matching} onClick={() => void matchMenu()} title={`The menu would list ${orderPlan.after.join(' · ')}. Other links stay where they are.`}>
                 Match header menu
               </button>
-              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()} title="The menu’s links to pages will move with Pages from now on. Other links stay where they are.">
-                Always follow page order
-              </button>
-              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editMenu()}>
+              {hostOnly && (
+                <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()} title="The menu’s links to pages will move with Pages from now on. Other links stay where they are.">
+                  Always follow page order
+                </button>
+              )}
+              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editHeaderMenu()}>
                 Edit menu
               </button>
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => lastMove && endNote(lastMove.pageId)}>

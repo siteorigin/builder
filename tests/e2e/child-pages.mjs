@@ -1,8 +1,8 @@
 // Child pages (#169): Lookbook is added from the Pages panel and Kitchens is added inside it from Lookbook's
 // options, previewed at /lookbook/kitchens/. Pages lists Kitchens under Lookbook, and its header link lands under
 // Lookbook's, which Edit menu shows and can undo and redo without touching the page. Kitchens then moves into Work
-// from its page settings: Pages lists it in Work straight away (#2294), and the menu stays as it was. Listed apart
-// from Work, as a project saved that way has it, Move under puts it there. The static export, served under /studio/, loads the nested address directly, sends the old address on to the
+// from its page settings: Pages lists it in Work straight away (#2294), and the menu stays as it was. Saved apart
+// from Work in the order, as a project saved that way has it, Pages still lists it in Work. The static export, served under /studio/, loads the nested address directly, sends the old address on to the
 // new one, and its submenu works by keyboard (Enter, Space, Tab, Escape), by pointer and by touch at phone width.
 // A page titled お問い合わせ (#36) previews and gets that address, takes another typed in Japanese in Page address,
 // and the editor follows a visitor's link to it in Preview; the export has it at /studio/お問い合わせ/, escaped in
@@ -83,7 +83,8 @@ try {
 
   step('Pages shows Kitchens inside Lookbook, and the header menu groups its link under Lookbook’s');
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']));
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/lookbook/kitchens/, in Lookbook');
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/lookbook/kitchens/');
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Lookbook');
   const titleX = async (title) => (await pageRow(title).locator('.page-title').boundingBox()).x;
   assert.ok((await titleX('Kitchens')) >= (await titleX('Lookbook')) + 12, 'Kitchens is shown indented under Lookbook');
   const rows = await menuRows();
@@ -91,9 +92,11 @@ try {
   const kitchensItem = rows.find((r) => r.target === kitchens.id);
 
   step('Edit menu shows the grouping, and ungrouping the link leaves the page where it is');
-  await win.locator('.pages-head-menu').click();
+  await win.locator('.pages-head-options').click();
+  await win.getByRole('menuitem', { name: /^Edit header menu…/ }).click();
   const list = inspector().locator('[data-list="links"]');
   const nested = list.locator('.list-editor-item.nested');
+  await eventually(async () => assert.ok(await list.evaluate((el) => !!document.activeElement?.matches('.list-editor-head .title') && el.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
   await eventually(async () => assert.equal(await nested.count(), 1, 'one link is under another'));
   assert.match(await nested.locator('.title').innerText(), /Kitchens/);
   assert.match(await nested.locator('.list-editor-meta').first().innerText(), /Under Lookbook/);
@@ -129,23 +132,25 @@ try {
   await eventually(async () => assert.equal((await pageBy('Kitchens')).route, '/work/kitchens/', 'Kitchens moves into Work'));
   // The move lists it in Work's section too (#2294), so Pages draws it there straight away.
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, in Work');
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
   const after = await menuRows();
   assert.deepEqual(after.map((r) => r.row), ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens'], 'the menu link stays under Lookbook');
   assert.equal(after.find((r) => r.target === kitchens.id)?.id, kitchensItem.id, 'it is the same link, still leading to Kitchens');
   assert.deepEqual((await snapshot()).state.site.redirects, [{ from: '/lookbook/kitchens/', pageId: kitchens.id }], 'the old address keeps leading to Kitchens');
 
-  step('a page listed apart from its section, as a project saved that way has it: Move under lists it in Work');
+  step('a page saved apart from its section, as a project saved that way has it: Pages still lists it in Work');
   const order = (await snapshot()).state.site.pageOrder;
-  const apart = [...order.filter((id) => id !== kitchens.id && id !== workId), kitchens.id, workId];
+  const lookbookId = (await pageBy('Lookbook')).id;
+  // Work moves ahead of Lookbook too, so the list shows when it has the new order.
+  const apart = [...order.filter((id) => ![kitchens.id, workId, lookbookId].includes(id)), kitchens.id, workId, lookbookId];
   assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
-  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Work']));
-  assert.match(await pageRow('Kitchens').innerText(), /Listed apart from Work/);
-  await pageRow('Kitchens').hover();
-  await pageRow('Kitchens').getByRole('button', { name: 'Kitchens options' }).click();
-  await win.getByRole('menuitem', { name: 'Move under Work' }).click();
+  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Work', '  Kitchens', 'Lookbook']));
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
+  assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
+  // Back to the order the move left, for the steps that follow.
+  assert.equal((await apply([{ type: 'page.reorder', pageIds: order }], 'Put the order back')).ok, true);
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, in Work');
 
   step('a page titled in Japanese gets its natural address, and another one typed in Page address');
   const menuBefore = (await menuRows()).map((r) => r.row);

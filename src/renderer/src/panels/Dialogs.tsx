@@ -1545,7 +1545,7 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     // A new blank Home is the Home page the deletion left.
     if (current === pageId || !getState().snapshot?.state.pages[current ?? '']) selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
     // The row that opened this is gone: keyboard focus goes to the current page's row.
-    setTimeout(() => document.querySelector<HTMLElement>('[role="listbox"][aria-label="Pages"] [role="option"][aria-selected="true"]')?.focus(), 0);
+    setTimeout(() => (document.querySelector<HTMLElement>('.pages-list [data-page][aria-selected="true"]') ?? document.querySelector<HTMLElement>('.pages-list [data-page][tabindex="0"]'))?.focus(), 0);
   };
   const draft = isDraftPage(st, page);
   const asks = refs > 0 || isHome;

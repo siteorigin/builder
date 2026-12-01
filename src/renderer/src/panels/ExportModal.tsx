@@ -35,6 +35,8 @@ import { BuildDetails } from './BuildDetails';
 import { contentFacts, publishStops, websiteReadiness, type PublishFocus, type ReadinessContent } from '../lib/publish-readiness';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
+import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
+import { publicUrlUnset } from '@shared/public-url';
 import type { HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
@@ -44,8 +46,8 @@ type ExportKind = 'static' | 'source';
 const NO_EXPORTS: RecentExport[] = [];
 const NO_ROUTES: string[] = [];
 const NO_NOTES: ExportNote[] = [];
-/** Where each thing Publish changes found in its way is shown in the dialog (#2650), but the target and the outcome. */
-const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'outcome'>, string> = {
+/** Where each thing Publish changes found in its way is shown in the dialog (#2650), but the target, the Public URL and the outcome. */
+const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'>, string> = {
   'read-only': '#export-blocked-read-only',
   ai: '#export-blocked-ai',
   conflict: '#export-blocked-conflict',
@@ -764,6 +766,9 @@ export function ExportModal() {
   const hosting = useHostingPublish(workspaceKey, mode);
   // A full site's variables on its host (#2526), reviewed and set before it is published.
   const env = useHostingEnv(workspaceKey, hosting, mode);
+  // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
+  const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
+  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && boundConnection.connected && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
   // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
   const envRead = env.refresh;
   const envActive = env.active;
@@ -898,7 +903,7 @@ export function ExportModal() {
     focusAsked.current = askedNow;
     // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
     // the forms that can't work on its host (#2657), which only that tab names.
-    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
+    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
   }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;
@@ -1093,12 +1098,15 @@ export function ExportModal() {
   const publishRef = useRef<HTMLButtonElement>(null);
   const publishOutcomeRef = useRef<HTMLDivElement>(null);
   const publishSettle = useRef(false);
+  // The Public URL Publish changes stopped at (#2641): its note once the site's address is read and differs; with none
+  // set, Publish, which sets it to that address and says so, or asks for it.
+  const publicUrlFocus = (root: HTMLElement): HTMLElement | null => root.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"]') ?? (publicUrlUnset(state?.site.baseUrl) || publicAddress.live ? publishRef.current : null);
   // Publish changes' item, focused once it is shown: some are known only once a read lands (the target, the endpoints).
   useEffect(() => {
     const at = focusAsked.current;
     const root = rootRef.current;
     if (!at || !root) return;
-    const found = at === 'outcome' ? publishOutcomeRef.current : at === 'target' ? (publishRef.current ?? (hosting.connections && !hosting.binding && !hosting.problem ? root.querySelector<HTMLElement>('[data-testid="publish-hosts"]') : null)) : root.querySelector<HTMLElement>(FOCUS_AT[at]);
+    const found = at === 'outcome' ? publishOutcomeRef.current : at === 'target' ? (publishRef.current ?? (hosting.connections && !hosting.binding && !hosting.problem ? root.querySelector<HTMLElement>('[data-testid="publish-hosts"]') : null)) : at === 'public-url' ? publicUrlFocus(root) : root.querySelector<HTMLElement>(FOCUS_AT[at]);
     const item = found?.closest<HTMLElement>('.export-blocker, .export-review, li') ?? found;
     // Not shown yet (a tab put away, a list still folded): it waits until it is.
     if (!item || item.offsetParent === null) return;
@@ -1133,39 +1141,57 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
+  // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
+  const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
   /**
    * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), or with `force` Publish anyway,
-   * sent even when the host already serves the website as it builds (#2651).
+   * sent even when the host already serves the website as it builds (#2651). `resume`: from the Public URL asked for
+   * (#2641), for the target it was asked about and no other, the way Publish was pressed then.
    */
-  const publishNow = (replaceLive?: string, force?: boolean) => {
+  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume) => {
+    if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
+    // What the author has seen of the Public URL as they ask (#2641).
+    const urlAsked = publicAddress.asked(resume?.without ?? null);
+    const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
+    lastPress.current = how;
     void hosting.publish({
-      // The deployment live at the site that the author confirmed replacing (#2656).
-      ...(replaceLive ? { replaceLive } : {}),
-      ...(force ? { force: true } : {}),
+      // The deployment live at the site that the author confirmed replacing (#2656), or Publish anyway (#2651).
+      ...how,
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
-      // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.
-      ready: async () => {
-        // A full site's variables are read again once its edits are saved: one the host lacks asks first (#2526).
-        if (asked === 'full') return env.confirmMissing(bindingId);
-        const now = await checkServerEndpoints();
-        if (!now?.length) return true;
-        showServerEndpoints(now);
-        return false;
+      // of the site's own needs a server, Static site being unavailable then. A full site's server answers them. A full
+      // site's variables are read again too: one the host lacks asks first (#2526). Then the Public URL the website is
+      // built with (#2641): set to the target's address when it has none.
+      ready: async (stopped) => {
+        if (asked === 'full') {
+          if (!(await env.confirmMissing(bindingId))) return null;
+        } else {
+          const now = await checkServerEndpoints();
+          if (now?.length) {
+            showServerEndpoints(now);
+            return null;
+          }
+        }
+        const publicUrl = await publicAddress.prepare(urlAsked, stopped);
+        return publicUrl === null ? null : { publicUrl };
       }
     });
   };
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
-    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is unavailable.
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
+    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
+    // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does.
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
+  // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
+  const publishLatest = useRef(publishNow);
+  publishLatest.current = publishNow;
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
@@ -1540,8 +1566,8 @@ export function ExportModal() {
             website export's success lists what is left to fix itself, in its own place. */}
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
-          {/* Who can see the site, while it is anything but Public (#2616): one line, leading back to Site visibility. */}
-          {held && (
+          {/* Who can see the site, while it is anything but Public (#2616, #2618): one line, leading back to Site visibility. */}
+          {holdingStatus(state?.site) && (
             <p className="export-health" data-testid="export-site-visibility">
               <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
               <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
@@ -1646,6 +1672,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(undefined, undefined, resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
@@ -1677,7 +1704,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

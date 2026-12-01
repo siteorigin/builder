@@ -14,7 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
-import { HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -293,7 +293,10 @@ const GIT_BRIDGE = `
  * every address opened are kept on window.__publishes and window.__calls; what is copied, on window.__copied. What the
  * main process sends (a publish's stages) is sent by the test with window.__emit. An edit (Static site or Full site,
  * #2525) is kept on window.__applied and lands on the project as the main process would send it back; the endpoints a
- * static site would stop at are window.__routes.
+ * static site would stop at are window.__routes. The target's address is window.__live as the host would say it (or
+ * window.__liveAnswer whole), each read counted on window.__reads and held while window.__readHeld until
+ * window.__releaseReads(); the Public URL each publish would build with is kept on window.__builtWith, and what the
+ * dialog saves for this computer on window.__local (#2641).
  */
 const HOSTING_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -371,7 +374,15 @@ const HOSTING_BRIDGE = `
     : key === 'hostingListSites' ? async () => window.__listAnswer ?? { ok: true, user: 'Sam Example', accounts: window.__teams, sites: window.__sites }
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
-    : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
+    : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__builtWith.push(window.__getProject().site.baseUrl ?? null); window.__settlePublish = resolve; })
+    : key === 'hostingProductionUrl' ? async (bindingId) => {
+        window.__reads++;
+        window.__readFor = bindingId;
+        if (window.__readHeld) await new Promise((r) => (window.__readsHeld = [...(window.__readsHeld ?? []), r]));
+        if (window.__liveAnswer === 'reject') throw new Error('The main process went away.');
+        return window.__liveAnswer ?? { ok: true, url: window.__live };
+      }
+    : key === 'saveLocalState' ? async (patch) => void window.__local.push(patch)
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'hostingCheckLive' ? async (id) => (window.__calls.push(['checkLive', id]), window.__checkLive)
     // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
@@ -396,14 +407,23 @@ const HOSTING_BRIDGE = `
       }
     : key === 'apply' ? async (batch, opts) => {
         window.__applied.push({ operations: batch.operations, opening: opts?.opening, label: opts?.label });
+        // Held while window.__applyHeld, until window.__releaseApply(); refused while window.__refuseApply.
+        if (window.__applyHeld) await new Promise((r) => (window.__releaseApply = r));
+        if (window.__refuseApply) return { ok: false, error: { code: 'STALE_REVISION', message: 'The project moved on.' } };
         const site = { ...window.__getProject().site };
         for (const op of batch.operations) if (op.type === 'site.update' && 'deployTarget' in op) op.deployTarget === 'node' ? (site.deployTarget = 'node') : delete site.deployTarget;
+        for (const op of batch.operations) if (op.type === 'site.update' && 'baseUrl' in op) op.baseUrl ? (site.baseUrl = op.baseUrl) : delete site.baseUrl;
         window.__setProject({ ...window.__getProject(), site });
         return { ok: true, revision: 2, results: batch.operations.map(() => ({})) };
       }
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
   window.__applied = [];
+  window.__live = 'https://test-studio.netlify.app/';
+  window.__reads = 0;
+  window.__builtWith = [];
+  window.__local = [];
+  window.__releaseReads = () => ((window.__readHeld = false), (window.__readsHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseScans = () => ((window.__scanHeld = false), (window.__scansHeld ?? []).splice(0).forEach((r) => r()));
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
   window.__cf = {
@@ -1721,7 +1741,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(errors).toEqual([]);
   });
 
-  const blank = () => createStarterState('blank', 'Test Studio', false);
+  /** The target's address as a Public URL keeps it. */
+  const LIVE = 'https://test-studio.netlify.app';
+  /** A website whose Public URL is already its target's address, so a publish has nothing to set or ask (#2641). */
+  const blank = (baseUrl: string | undefined = LIVE) => {
+    const state = createStarterState('blank', 'Test Studio', false);
+    state.site.baseUrl = baseUrl;
+    return state;
+  };
   const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '' }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
@@ -1843,9 +1870,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { message: 'The not-found page uses relative addresses.', destination: { kind: 'site', field: 'notFound' } },
       { message: 'One image has not been chosen yet and shows a placeholder.' }
     ];
-    await open({ setup: STEPS });
+    await open({ state: unset(), setup: `${STEPS} window.__liveAnswer = { ok: true, url: null };` });
     expect(await page.evaluate('window.__online()')).toBe(false);
-    await settle(live({ notes, warnings: notes.map((n) => n.message) }));
+    await publishWhenReady();
+    await page.getByTestId('publish-ask-url').getByRole('button', { name: 'Publish without it' }).click();
+    await expect.poll(publishes).toBe(1);
+    expect(await builtWith()).toEqual([null]);
+    await page.evaluate(`window.__settlePublish(${live({ notes, warnings: notes.map((n) => n.message) })})`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     expect(await page.evaluate('window.__online()'), 'a host publish ticks the Get started step').toBe(true);
     const said = page.getByTestId('publish-notes');
     expect(await said.locator('.export-note-line').count()).toBe(3);
@@ -1887,6 +1919,333 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
     expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+  });
+
+  // The Public URL against the target's address (#2641).
+  const SET = { operations: [{ type: 'site.update', baseUrl: LIVE }], opening: 'w1', label: 'Set the Public URL' };
+  const unset = (baseUrl?: string) => {
+    const state = blank();
+    state.site.baseUrl = baseUrl;
+    return state;
+  };
+  const applied = () => page.evaluate<unknown[]>('window.__applied');
+  const publishes = () => page.evaluate<number>('window.__publishes.length');
+  const builtWith = () => page.evaluate<Array<string | null>>('window.__builtWith');
+  const publishWhenReady = async () => {
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+  };
+
+  it.each([
+    ['no Public URL', undefined],
+    ['a placeholder one', 'https://example.com'],
+    ['this computer’s own', 'https://localhost:4000']
+  ])('sets the Public URL to the target’s address before the website is built, with %s (#2641)', async (_, baseUrl) => {
+    await open({ state: unset(baseUrl) });
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    // Asked of the target shown, and no other.
+    expect(await page.evaluate('window.__readFor')).toBe('hb_0123456789abcdef01234567');
+    // Nothing changes until Publish is asked for.
+    expect(await applied()).toEqual([]);
+    expect(await page.getByTestId('publish-url-mismatch').count()).toBe(0);
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([SET]);
+    expect(await builtWith()).toEqual([LIVE]);
+    // Main is told which, to build with no other.
+    expect(await lastPublish()).toMatchObject({ publicUrl: LIVE });
+    await expect.poll(() => page.getByTestId('publish-url-set').innerText()).toContain(`Public URL set to ${LIVE}`);
+  });
+
+  it('asks for nothing to be built until the edit has landed, and nothing at all when it is refused (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__applyHeld = true;' });
+    await publishWhenReady();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+    expect(await publishes()).toBe(0);
+    await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
+    await expect.poll(publishes).toBe(1);
+
+    await page.context().close();
+    await open({ state: unset(), setup: 'window.__refuseApply = true;' });
+    await publishWhenReady();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    await expect.poll(banner).toBe('');
+    expect(await publishes()).toBe(0);
+    expect(await page.getByTestId('publish-url-set').count()).toBe(0);
+  });
+
+  it('sets the Public URL before a full site is built too (#2641)', async () => {
+    const state = unset();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await builtWith()).toEqual([LIVE]);
+  });
+
+  it('asks the host again as it publishes, so an address that changed since the dialog opened is the one set (#2641)', async () => {
+    await open({ state: unset() });
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    await page.evaluate("window.__live = 'https://www.test-studio.org/'");
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await builtWith()).toEqual(['https://www.test-studio.org']);
+  });
+
+  it('shows a Public URL that isn’t the live address, and switches to it only when asked (#2641)', async () => {
+    await open({ state: unset('https://old.test-studio.org/studio') });
+    const note = page.getByTestId('publish-readiness').getByTestId('publish-url-mismatch');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('https://old.test-studio.org/studio');
+    expect(await note.innerText()).toContain(LIVE);
+    expect(await note.innerText()).toContain('/studio folder');
+    expect(await applied()).toEqual([]);
+    await note.getByRole('button', { name: 'Use the live address' }).click();
+    await expect.poll(() => note.count()).toBe(0);
+    expect(await applied()).toEqual([SET]);
+    expect(await page.getByTestId('publish-url-set').innerText()).toContain(LIVE);
+    // Undone, the mismatch is said again.
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://old.test-studio.org/studio' } })");
+    await expect.poll(() => note.count()).toBe(1);
+    expect(await page.getByTestId('publish-url-set').count()).toBe(0);
+  });
+
+  it('says a Public URL is another address before publishing over it, when Publish is asked before the host answers (#2641)', async () => {
+    const own = 'https://www.test-studio.org';
+    await open({ state: unset(own), setup: 'window.__readHeld = true;' });
+    await publishWhenReady();
+    await expect.poll(banner).toContain('Preparing your website…');
+    expect(await publishes()).toBe(0);
+    await page.evaluate('window.__releaseReads()');
+    const note = page.getByTestId('publish-url-mismatch');
+    await note.waitFor();
+    await expect.poll(banner).toBe('');
+    expect(await publishes()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Use the live address');
+    // Said: the next publish goes with the author’s own.
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
+    expect(await builtWith()).toEqual([own]);
+  });
+
+  it('keeps the author’s own Public URL, publishing with it until either address changes (#2641)', async () => {
+    const own = 'https://www.test-studio.org';
+    await open({ state: unset(own) });
+    const note = page.getByTestId('publish-url-mismatch');
+    await note.getByRole('button', { name: 'Keep my Public URL' }).click();
+    const keptLine = page.getByTestId('publish-url-kept');
+    await keptLine.waitFor();
+    expect(await note.count()).toBe(0);
+    expect(await page.evaluate('window.__local.filter((p) => "keptPublicUrl" in p)')).toEqual([{ keptPublicUrl: { url: own, live: LIVE } }]);
+    // The choice is the project's, not this opening's.
+    await page.evaluate('window.__reopen()');
+    await keptLine.waitFor();
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
+    expect(await builtWith()).toEqual([own]);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })");
+    // Another live address asks again.
+    await page.evaluate("window.__live = 'https://moved.netlify.app/'");
+    await page.evaluate('window.__reopen()');
+    await note.waitFor();
+    await note.getByRole('button', { name: 'Keep my Public URL' }).click();
+    await keptLine.getByRole('button', { name: 'Review it again' }).click();
+    await note.waitFor();
+    // Another Public URL asks again too.
+    await note.getByRole('button', { name: 'Keep my Public URL' }).click();
+    await keptLine.waitFor();
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://shop.test-studio.org' } })");
+    await note.waitFor();
+    expect(await keptLine.count()).toBe(0);
+  });
+
+  it('holds the mismatch’s choices while another site is being chosen (#2641)', async () => {
+    await open({ state: unset('https://www.test-studio.org') });
+    const note = page.getByTestId('publish-url-mismatch');
+    await note.waitFor();
+    const netlify = page.getByTestId('publish-netlify');
+    await netlify.getByLabel('Site', { exact: true }).selectOption('site-2');
+    await netlify.getByRole('button', { name: 'Use this site' }).click();
+    await expect.poll(() => note.getByRole('button', { name: 'Use the live address' }).isDisabled()).toBe(true);
+    await page.evaluate('window.__settleBind()');
+  });
+
+  it.each([
+    ['the host can’t say it', "{ ok: false, code: 'failed', message: 'The host took too long.' }", 'couldn’t read it from Netlify. The host took too long.'],
+    ['the host has none yet', '{ ok: true, url: null }', 'Netlify has no address for this site yet.'],
+    ['the question is lost', "'reject'", 'couldn’t read it from Netlify.'],
+    ['the answer is no address', '{ ok: true, url: 42 }', 'couldn’t read it from Netlify.']
+  ])('asks for the address before building when %s (#2641)', async (_, answer, why) => {
+    await open({ state: unset(), setup: `window.__liveAnswer = ${answer};` });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.waitFor();
+    expect(await asked.innerText()).toContain(why);
+    expect(await publishes()).toBe(0);
+    const field = asked.getByRole('textbox', { name: 'Public URL' });
+    await expect.poll(() => page.evaluate('document.activeElement?.type')).toBe('url');
+    for (const [typed, problem] of [['', 'Enter the address visitors will use'], ['https://example.com', 'Enter the address visitors will use'], ['http://www.test-studio.org', 'https://']]) {
+      await field.fill(typed);
+      await asked.getByRole('button', { name: 'Save and publish' }).click();
+      await expect.poll(() => asked.getByRole('alert').innerText()).toContain(problem);
+    }
+    expect(await applied()).toEqual([]);
+    await field.fill('https://www.test-studio.org/');
+    await field.press('Enter');
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([{ ...SET, operations: [{ type: 'site.update', baseUrl: 'https://www.test-studio.org' }] }]);
+    expect(await builtWith()).toEqual(['https://www.test-studio.org']);
+    expect(await asked.count()).toBe(0);
+  });
+
+  it('publishes without a Public URL when the author says so, changing nothing (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    await page.getByTestId('publish-ask-url').getByRole('button', { name: 'Publish without it' }).click();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
+    expect(await builtWith()).toEqual([null]);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })");
+    // Said of that publish alone: with an address to read now, the next one sets it.
+    await page.evaluate('window.__liveAnswer = undefined');
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(2);
+    expect(await builtWith()).toEqual([null, LIVE]);
+  });
+
+  it('forgets publishing without an address when that publish stops for something else (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.waitFor();
+    // An endpoint found as it starts stops that publish before anything is asked of the Public URL.
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await asked.getByRole('button', { name: 'Publish without it' }).click();
+    await page.evaluate("window.__routes = ['/api/late']");
+    await release.evaluate((r: () => void) => r());
+    await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
+    await page.evaluate('window.__routes = []; window.dispatchEvent(new Event("focus"))');
+    await publishWhenReady();
+    await asked.waitFor();
+    expect(await publishes()).toBe(0);
+  });
+
+  it('says a Public URL changed to another address while the publish was being prepared (#2641)', async () => {
+    await open();
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://elsewhere.test-studio.org' } })");
+    await release.evaluate((r: () => void) => r());
+    await page.getByTestId('publish-url-mismatch').waitFor();
+    await expect.poll(banner).toBe('');
+    expect(await publishes()).toBe(0);
+  });
+
+  it('publishes nothing when another site is chosen while the typed address is being saved (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.getByRole('textbox').fill('https://www.test-studio.org');
+    await page.evaluate('window.__applyHeld = true');
+    await asked.getByRole('button', { name: 'Save and publish' }).click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    const netlify = page.getByTestId('publish-netlify');
+    await netlify.getByLabel('Site', { exact: true }).selectOption('site-2');
+    await netlify.getByRole('button', { name: 'Use this site' }).click();
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('other-site');
+    await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
+    await expect.poll(() => page.evaluate('window.__getProject().site.baseUrl')).toBe('https://www.test-studio.org');
+    await page.evaluate('new Promise((r) => setTimeout(r, 200))');
+    expect(await publishes()).toBe(0);
+  });
+
+  it('does not count a lookup that gave no address as one the author saw (#2641)', async () => {
+    const own = 'https://www.test-studio.org';
+    await open({ state: unset(own), setup: "window.__liveAnswer = { ok: false, code: 'failed', message: 'The host took too long.' };" });
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    await page.evaluate('window.__liveAnswer = undefined');
+    await publishWhenReady();
+    await page.getByTestId('publish-url-mismatch').waitFor();
+    await expect.poll(banner).toBe('');
+    expect(await publishes()).toBe(0);
+  });
+
+  it('asks and sets nothing for a target the project no longer publishes to, leaving main to refuse (#2641)', async () => {
+    await open({ state: unset(), setup: "window.__liveAnswer = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed.' };" });
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
+    expect(await page.getByTestId('publish-ask-url').count()).toBe(0);
+    expect(await lastPublish()).toMatchObject({ bindingId: 'hb_0123456789abcdef01234567', publicUrl: '' });
+  });
+
+  it('sets nothing from the other way’s target when the way it goes out changes before the address is read (#2641)', async () => {
+    await open({ state: unset(), setup: "window.__other = { ...window.__binding, id: 'hb_ffffffffffffffffffffffff', siteId: 'site-2', siteName: 'other-site', mode: 'full' };" });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('other-site');
+    await release.evaluate((r: () => void) => r());
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('unsupported-target');
+    expect(await applied()).toEqual([]);
+    expect(await publishes()).toBe(0);
+  });
+
+  it('forgets what it asked of one target once another has been shown (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.waitFor();
+    const way = (node: boolean) => page.evaluate(`window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: ${node ? "'node'" : 'undefined'} } })`);
+    await way(true);
+    await expect.poll(() => asked.count()).toBe(0);
+    await way(false);
+    await page.getByTestId('publish-target').waitFor();
+    expect(await asked.count()).toBe(0);
+  });
+
+  it('takes a placeholder out rather than build it into the website, when there is no address (#2641)', async () => {
+    await open({ state: unset('https://example.com'), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    await page.getByTestId('publish-ask-url').getByRole('button', { name: 'Remove https://example.com and publish' }).click();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([{ ...SET, operations: [{ type: 'site.update', baseUrl: '' }] }]);
+    expect(await builtWith()).toEqual([null]);
+    expect(await lastPublish()).toMatchObject({ publicUrl: '' });
+  });
+
+  it('changes and publishes nothing when called off while the host is asked for the address (#2641)', async () => {
+    await open({ state: unset() });
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    await page.evaluate('window.__readHeld = true');
+    await publishWhenReady();
+    await expect.poll(() => page.evaluate('(window.__readsHeld ?? []).length')).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.evaluate('window.__releaseReads()');
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('cancelled');
+    expect(await applied()).toEqual([]);
+    expect(await publishes()).toBe(0);
+  });
+
+  it('asks rather than sets the Public URL in Content mode, and still publishes (#2641)', async () => {
+    const state = unset();
+    state.manifest.editingMode = 'content';
+    await open({ state });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.waitFor();
+    expect(await asked.innerText()).toContain('Content mode is on');
+    expect(await asked.getByRole('textbox').count()).toBe(0);
+    await asked.getByRole('button', { name: 'Publish without it' }).click();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
   });
 
   it('says the live site is already up to date when nothing was sent, and publishes anyway when asked (#2651)', async () => {
@@ -2635,8 +2994,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
       // And the ones custom domains on Cloudflare's DNS need (#2646).
       expect(await host().innerText()).toMatch(/Zone › Zone › Read and Zone › DNS › Edit for their zones/);
+      // The token page with every permission publishing needs filled in (#2632).
       await host().getByRole('button', { name: 'Create an API token' }).click();
-      await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
+      await expect.poll(calls).toContainEqual(['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]);
       const field = host().getByLabel('API token', { exact: true });
       expect(await field.getAttribute('type')).toBe('password');
 
@@ -3188,6 +3548,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       expect(await page.evaluate('window.__store.getState().hostingRun?.opening')).toBe('w2');
+    });
+
+    it('opens at the Public URL Publish changes stopped at: its note when it isn’t the live address, else Publish (#2641)', async () => {
+      await open({ state: blank('https://old.test-studio.org'), ask: { kind: 'export', tab: 'files', focus: 'public-url' } });
+      await expect.poll(() => tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+      await expect.poll(focused).toBe('publish-url-mismatch');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Use the live address');
+
+      // None set: Publish, which sets it to the site's address and says so.
+      await page.context().close();
+      await open({ state: blank('') });
+      await page.evaluate(BOUND);
+      await page.evaluate("window.__store.setState({ modal: null }); window.__publishChanges()");
+      await expect.poll(() => page.evaluate('window.__store.getState().modal?.focus')).toBe('public-url');
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+      expect(await page.evaluate('window.__applied')).toEqual([]);
+      await expect.poll(focused).toBe('publish-target');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Publish');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await lastPublish()).toMatchObject({ publicUrl: LIVE });
     });
 
     it('goes to Publish to web for a variable the host lacks, opened on Export files', async () => {

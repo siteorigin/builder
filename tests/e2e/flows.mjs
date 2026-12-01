@@ -496,7 +496,7 @@ const sectionsOn = (title) =>
 const pageRow = (title) => win.locator('.side-panel-view:not([hidden]) [data-page]', { hasText: title }).first();
 assert.ok(!(await sectionsOn('Contact')).includes('Services grid'), 'Contact starts without a services grid');
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator('[role="tree"] .list-item', { hasText: 'Services grid' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Services grid' }).first().click();
 await win.keyboard.press(`${MOD}+c`);
 await win.locator('.toast', { hasText: 'Copied Services grid' }).waitFor();
 await win.keyboard.press('Delete');
@@ -520,7 +520,7 @@ const pageJson = (title) =>
     return JSON.stringify(Object.values(s.state.pages).find((x) => x.title === t));
   }, title);
 const focusedName = () => win.evaluate(() => document.activeElement?.closest('[role="treeitem"]')?.getAttribute('data-name') ?? null);
-const selectedNames = () => win.locator('[role="tree"] [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.name));
+const selectedNames = () => win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.name));
 /** Arrow down a menu until the focused item starts with `name`. The menu moves focus a moment after each key
  *  (later still in a window that is never shown), so each key waits for it. */
 const focusedText = () => win.evaluate(() => document.activeElement?.textContent ?? '');
@@ -542,15 +542,15 @@ await win.locator('.rail [aria-label="Layers"]').click();
 // Keyboard alone from here, with the pointer resting away from where the menus open (a menu focuses the item under it).
 await win.mouse.move(2, 2);
 // Into the tree at its one tab stop, type-ahead to Gallery, then Shift+↓ takes Testimonials too.
-await win.locator('[role="tree"] [role="treeitem"][tabindex="0"]').focus();
+await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][tabindex="0"]').focus();
 await win.keyboard.type('Gallery');
 await eventually(async () => assert.equal(await focusedName(), 'Gallery', 'type-ahead reaches Gallery'));
 await win.keyboard.press('Shift+ArrowDown');
 await eventually(async () => assert.deepEqual(await selectedNames(), ['Gallery', 'Testimonials'], 'Shift+↓ selects Gallery and Testimonials together'));
 assert.equal(await focusedName(), 'Testimonials', 'focus moves on to Testimonials');
-assert.equal(await win.locator('[role="tree"] [role="treeitem"][tabindex="0"]').count(), 1, 'the tree keeps one tab stop');
-assert.equal(await win.locator('[role="tree"] [role="treeitem"][tabindex="0"]').getAttribute('data-name'), 'Testimonials', 'on the selection itself');
-assert.equal(await win.locator('[role="tree"]').first().getAttribute('aria-multiselectable'), 'true', 'the tree says several can be selected');
+assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][tabindex="0"]').count(), 1, 'the tree keeps one tab stop');
+assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][tabindex="0"]').getAttribute('data-name'), 'Testimonials', 'on the selection itself');
+assert.equal(await win.locator('[role="tree"][aria-label="Layers"]').first().getAttribute('aria-multiselectable'), 'true', 'the tree says several can be selected');
 // Escape keeps just the selection; Cmd/Ctrl+↑ moves focus alone; Space adds the focused layer again.
 await win.keyboard.press('Escape');
 await eventually(async () => assert.deepEqual(await selectedNames(), ['Testimonials'], 'Escape keeps only Testimonials'));
@@ -708,7 +708,7 @@ const [{ nodeId: editablePlacement }] = await win.evaluate(async ([id, definitio
   if (!r.ok) throw new Error(r.error?.message);
   return r.results;
 }, [homeForDesign, editableServices]);
-await win.locator('[role="tree"] .list-item', { hasText: 'Editable services' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Editable services' }).first().click();
 const compSection = win.locator('.section-head', { hasText: 'Component' });
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
 await win.getByRole('button', { name: 'Edit everywhere…' }).click();
@@ -775,7 +775,7 @@ await win.evaluate(async ([id, nodeId]) => {
 
 step('tone and layout combine, and a code component offers its tone');
 const axis = (label) => win.locator('#dock-panel-inspect .field', { hasText: new RegExp(`^${label}`) }).locator('select').first();
-await win.locator('[role="tree"] .list-item', { hasText: 'Services grid' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Services grid' }).first().click();
 await axis('Tone').selectOption('inverse');
 await axis('Layout').selectOption('four-columns');
 await eventually(() => {
@@ -1013,8 +1013,8 @@ await win.locator('button[title^="Edit:"]').click();
 await app.context().unroute('https://forms.e2e.test/**', deliver);
 
 step('repeatable lists: capacity, and focus after a move to either end');
-if (!(await win.locator('[role="tree"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator('[role="tree"] .list-item', { hasText: 'Services grid' }).first().click();
+if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Services grid' }).first().click();
 const cards = win.locator('#dock-panel-inspect [data-list="items"]');
 await cards.waitFor();
 const rows = cards.locator('.list-editor-head button.title');
@@ -1085,7 +1085,7 @@ await win.screenshot({ path: join(OUT, '13-styles.png') });
 await win.locator('.dock-tab', { hasText: 'AI' }).click();
 await win.locator('.chat-empty').waitFor(); // No provider is connected in this run.
 await win.screenshot({ path: join(OUT, '14-chat.png') });
-if (!(await win.locator('[role="tree"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
+if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
 await win.waitForTimeout(300);
 await win.screenshot({ path: join(OUT, '15-layers.png') });
 

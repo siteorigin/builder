@@ -264,7 +264,30 @@ export interface HostingConnection {
   connected: boolean;
   method: HostingConnectionMethod | null;
   capabilities: HostingCapabilities;
+  /** Present, and true, when the app can sign in to the provider through the browser (hostingSignIn, #2632). */
+  browserSignIn?: true;
 }
+
+/**
+ * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
+ * token's accounts, Pages projects (a static site), Workers scripts and routes (a full site and its domains), and a
+ * custom domain's zone and DNS records (#2646, #2647). The page drops a key it does not know without a word.
+ */
+export const CLOUDFLARE_TOKEN_PERMISSIONS = [
+  { key: 'account_settings', type: 'read' },
+  { key: 'user_details', type: 'read' },
+  { key: 'page', type: 'edit' },
+  { key: 'workers_scripts', type: 'edit' },
+  { key: 'workers_routes', type: 'edit' },
+  { key: 'zone', type: 'read' },
+  { key: 'dns', type: 'edit' }
+] as const;
+
+/**
+ * Cloudflare's API-token page with a token for publishing filled in, for every account and zone (#2632): the way to
+ * connect Cloudflare when browser sign-in is off, or the loopback ports it comes back to are all taken.
+ */
+export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Builder' }).toString()}`;
 
 /** What a provider said of the last publish that went live from this project. */
 export interface HostingReceipt {
@@ -429,6 +452,12 @@ export interface HostingFailure {
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
 /** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
 export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/**
+ * What signing in through the browser ended with (#2632): connected as a pasted token connects, or a failure. One that
+ * could not sign in this way (switched off, or every loopback port taken) carries `fallbackUrl`, the host's page for
+ * making an API token to paste instead.
+ */
+export type HostingSignInResult = HostingConnectResult | (HostingFailure & { fallbackUrl?: string });
 /** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
 export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
@@ -537,6 +566,8 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /** The Public URL the editor asked with, "" for none (#2641): a website staged with another is not built. */
+  publicUrl?: string;
   /**
    * Publish anyway (#2651): send the website even when it built the same as what the host serves, as after a change
    * made at the host (Netlify's form detection turned on, a variable set there).

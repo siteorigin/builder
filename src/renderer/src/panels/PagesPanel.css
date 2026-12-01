@@ -2,22 +2,21 @@
   /* Pages panel (PagesPanel.tsx). Scoped to .pages-panel so the shared list rows elsewhere keep their look.
      The list is the site's page order drawn as an outline: a page sits one indent step under the section page before
      it whose address contains its own, with a straight guide per level (the Layers panel's step and guide). Each row
-     is the title (up to two lines, as in Posts) over a quieter line with the page's status and address; a long address
+     is two lines: the title, over a quieter line with the page's status, address and any date; a long address
      shortens its parent folders first, then ends the page's own segment in an ellipsis, so the start of it (the words it
      was made from) stays readable. The current page's glyph sits in a filled accent tile, which marks it whether or not
      the page itself is selected (it also takes the selection ring then). The … shows on the current, hovered, focused
-     and menu-open rows, in a slot every row reserves at the end of the address line, so the title keeps the row's width
-     and text never shifts.
+     and menu-open rows, in a slot every row reserves at the end of the title line, so the line under it keeps the
+     row's width and text never shifts.
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
   .pages-panel { --pages-pad: 8px; --pages-indent: 14px; display: flex; flex-direction: column; flex: 1; min-height: 0; container: pages / inline-size; }
-  .pages-head-add, .pages-head-menu, .pages-head-options { flex: none; color: var(--text-2); }
+  .pages-head-add, .pages-head-options { flex: none; color: var(--text-2); }
   /* Add page keeps its name at every width (the rail's own + is right beside it); the shared narrow head would drop it.
-     Menu shows its name while the head has room for both (the 258px step at the end of the rows). The head's gaps and
-     its buttons' padding are tight, so the title, Menu, Add page and the options button fit at the default width. */
+     The head's gaps and its buttons' padding are tight, so it fits down to the sidebar's minimum. */
   .pages-panel .panel-head { gap: 2px; }
   .pages-panel .panel-head > .btn, .side-panel.narrow .pages-panel .panel-head > .btn { font-size: 12px; gap: 6px; padding: 0 6px; }
-  .pages-head-add:hover:not(:disabled), .pages-head-menu:hover { color: var(--text); }
+  .pages-head-add:hover:not(:disabled) { color: var(--text); }
   .pages-head-add[aria-expanded='true'] { color: var(--accent-text); }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
   .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible { outline-offset: -2px; }
@@ -39,14 +38,19 @@
   /* A top-level page that follows a section's last page starts a new block, so the outline reads in groups. */
   .pages-list .page-row.after-section { margin-top: 4px; }
   /* The glyph says what the page is (home, draft, article, page); on the current page it sits in a filled tile. */
-  /* A page with subpages: its toggle at the end of the title line, with the count of them while they are folded away. */
-  .page-fold { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 24px; height: 24px; margin: -2px 0 0 -4px; padding: 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font: inherit; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  /* A page with subpages: its toggle before the glyph, 24px square. It and the spacer on a row without one take the
+     same 22px of the row (the margins reach into the padding and the gap), centred 8px in, where the guides run. */
+  .page-fold, .page-fold-space { flex: none; width: 24px; height: 24px; margin: -2px -6px 0 -4px; }
+  .page-fold { display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; }
   .page-fold:hover { background: var(--panel-2); color: var(--text); }
   .pages-list .page-fold svg { width: 14px; height: 14px; color: inherit; transform: rotate(90deg); transition: transform 120ms; }
   .pages-list .page-fold[aria-expanded='false'] svg { transform: none; }
   .pages-list .page-row.selected .page-fold { color: var(--text-2); }
+  /* How many pages are folded away, after the title. */
+  .page-fold-count { flex: none; font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .pages-list .page-row.selected .page-fold-count { color: var(--text-2); }
   /* The page open is folded away under this one. */
-  .pages-list .page-fold.holds-current { color: var(--accent-text); font-weight: 600; }
+  .pages-list :is(.page-fold, .page-fold-count).holds-current { color: var(--accent-text); font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .pages-list .page-fold svg { transition: none; } }
   .page-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
   .pages-list .page-glyph svg { width: 15px; height: 15px; color: inherit; }
@@ -54,39 +58,38 @@
   .pages-list .page-row.selected .page-glyph svg { width: 14px; height: 14px; }
   .pages-list .page-row[draggable='true'] .page-glyph { cursor: grab; }
   .page-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  /* Two lines before a title is cut, so titles that share their opening words still differ (as in Posts). The whole
-     title is the row's name and tooltip, and keyboard focus on a row cut short shows it in the peek card. */
-  .page-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 20px; }
+  /* The title's one line, cut with an ellipsis. The whole title is the row's name and tooltip, and keyboard focus on a
+     row cut short shows it in the peek card. */
+  .page-head { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; padding-right: 26px; }
+  .page-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
   .pages-list .page-row.selected .page-title { font-weight: 600; }
-  /* The second line: Draft, the address, then a note (Home page, an article's date). The address gives way first. */
-  .page-meta { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; padding-right: 26px; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  /* The … sits at the end of the address line, in room the line keeps for it (Posts' .post-meta). Its 24px box is
-     raised 2px off the line's centre, so it clears the row's bottom edge (and the ring a menu-open or current row draws)
-     by as much as it clears the right. */
-  .page-meta > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% - 2px)); }
+  /* The … sits at the end of the title line, in room the line keeps for it. Its 24px box is raised 1px off the line's
+     centre, so it stays inside the ring a menu-open or current row draws. */
+  .page-head > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% - 1px)); }
+  /* The second line: Draft and Needs review, the address, then an article's date. It never wraps: the address gives way
+     first, down to a few characters of its own, and only then the date. */
+  .page-meta { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .pages-list .page-row.selected .page-meta { color: var(--text-2); }
-  .page-route { display: flex; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .page-route { display: flex; flex: 0 10000 auto; min-width: min(32px, calc(var(--route-ch, 4) * 1ch)); overflow: hidden; white-space: nowrap; }
   /* Right-to-left so the folders shorten from their start; any slack then falls before them, never between the two. */
-  .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch)); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+  .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
   /* The page's own segment ends in an ellipsis when it is too long: its start is the words it was made from. */
   .page-route-leaf { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .page-route-dir + .page-route-leaf { max-width: calc(100% - min(2.4em, calc(var(--dir-ch, 3) * 1ch))); }
+  .page-route-dir + .page-route-leaf { max-width: calc(100% - min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%)); }
   /* Found pages are few, so they show their whole title and address, wrapped: what matched is always in view. */
-  .pages-list.finding .page-title { display: block; -webkit-line-clamp: none; overflow-wrap: anywhere; }
-  .pages-list.finding .page-meta { align-items: flex-start; }
+  .pages-list.finding .page-head { height: auto; align-items: flex-start; }
+  .pages-list.finding .page-title { white-space: normal; overflow-wrap: anywhere; }
+  .pages-list.finding .page-head > .actions { top: 10px; }
+  .pages-list.finding .page-meta { flex-wrap: wrap; align-items: flex-start; height: auto; }
   .pages-list.finding .page-route { display: block; white-space: normal; overflow-wrap: anywhere; }
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
-  .page-note { flex: none; white-space: nowrap; }
-  .page-note::before { content: '·'; margin-right: 5px; }
-  /* An article's date is its own line, so the address keeps its room. */
-  .page-date { font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pages-list .page-row.selected .page-date { color: var(--text-2); }
-  .page-aside { font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
-  .pages-list .page-row.selected .page-aside { color: var(--text-2); }
+  .page-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .page-date::before { content: '·'; margin-right: 5px; }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
   .page-draft.badge,
   .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
+  .pages-list .page-review.compact svg { width: 11px; height: 11px; color: inherit; }
   /* On the selected row's tint the badge keeps a solid fill, so its small text stays readable. */
   .pages-list .page-row.selected :is(.page-draft, .page-review) { background: var(--panel); box-shadow: inset 0 0 0 1px currentColor; }
   .pages-list mark { background: none; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
@@ -97,7 +100,7 @@
   /* The guide holds 3:1 on the panel and on the current row's tint: 80% of --text-3 in light, 70% in dark. */
   .pages-list { --guide: color-mix(in srgb, var(--text-3) 80%, transparent); }
   :where(:root[data-appearance='dark']) .pages-list { --guide: color-mix(in srgb, var(--text-3) 70%, transparent); }
-  .page-guides { position: absolute; top: -1px; bottom: -1px; left: calc(var(--pages-pad) + 9px + var(--from, 0) * var(--pages-indent)); width: calc((var(--to, 1) - var(--from, 0) - 1) * var(--pages-indent) + 1px); background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--pages-indent)); pointer-events: none; }
+  .page-guides { position: absolute; top: -1px; bottom: -1px; left: calc(var(--pages-pad) + 8px + var(--from, 0) * var(--pages-indent)); width: calc((var(--to, 1) - var(--from, 0) - 1) * var(--pages-indent) + 1px); background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--pages-indent)); pointer-events: none; }
   .page-guides.end { bottom: 50%; }
   .pages-list .page-row:is(.selected, .menu-open, :focus-visible) .page-guides { top: 3px; bottom: 3px; }
   .pages-list .page-row:is(.selected, .menu-open, :focus-visible) .page-guides.end { bottom: 50%; }
@@ -113,7 +116,7 @@
      Layers' line with a leading dot, at the depth the page will sit in the outline once it lands. */
   .pages-list .page-row.dragging { box-shadow: none; background: var(--panel-2); outline: 1px dashed var(--border-control); outline-offset: -1px; }
   .pages-list .page-row.drop-before::before, .pages-list .page-row.drop-after::after {
-    left: calc(var(--pages-pad) + var(--drop-depth, 0) * var(--pages-indent) + 5px); right: 6px; height: 8px; border-radius: 0;
+    left: calc(var(--pages-pad) + var(--drop-depth, 0) * var(--pages-indent) + 4px); right: 6px; height: 8px; border-radius: 0;
     background: radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat, linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat;
   }
   .pages-list .page-row.drop-before::before { top: -5px; }
@@ -129,7 +132,7 @@
   .pages-list .page-row.renaming { box-shadow: none; }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
   .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
+  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
   .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */
@@ -160,18 +163,8 @@
   .pages-order-note p { margin: 0; overflow-wrap: anywhere; }
   .pages-order-note strong { color: var(--text); font-weight: 600; }
   .pages-order-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-  /* The header (title, Menu, Add page, options) needs about 252px with both names, so at 258px and under Menu is its
-     icon alone (its name stays in the label and tooltip) and Add page keeps its name; at 224px and under Add page gives
-     up its + to keep it. Below 232px the titles get more room too: a
-     tighter indent and a stacked add form. The … keeps its reserved slot, so a title never changes length as the
-     pointer reaches it. */
-  @container pages (max-width: 258px) {
-    .pages-head-label { display: none; }
-    .side-panel .pages-panel .panel-head > .pages-head-menu.btn { width: 26px; padding: 0; justify-content: center; }
-  }
-  @container pages (max-width: 224px) {
-    .pages-head-add svg { display: none; }
-  }
+  /* Below 232px the titles get more room: a tighter indent and a stacked add form. The … keeps its reserved slot, so
+     a title never changes length as the pointer reaches it. */
   @container pages (max-width: 232px) {
     .pages-panel .pages-list { --pages-pad: 6px; --pages-indent: 12px; padding-inline: 4px; }
     .pages-add-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }

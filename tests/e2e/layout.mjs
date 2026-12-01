@@ -18,7 +18,7 @@ const CANVAS_MIN = 440;
 
 const title = 'Winter stock preview and seasonal reading list for members';
 await win.evaluate((t) => window.builder.project.apply({ operations: [{ type: 'page.create', title: t }] }, { label: 'Add page' }), title);
-await win.locator('.pages-list [role="option"]', { hasText: title }).click();
+await win.locator('.pages-list [data-page]', { hasText: title }).click();
 await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Winter stock/, 'the long page is open'));
 
 const toolbar = win.locator('.toolbar');
