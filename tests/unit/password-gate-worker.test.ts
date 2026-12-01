@@ -231,6 +231,16 @@ describe('the check a static website runs on Cloudflare Pages', () => {
       put(join(out, name), name === '_routes.json' ? '{"version":1,"include":[],"exclude":["/*"]}' : 'export default {}');
       await expect(protectPagesSite(out, '/shop', state(), await record())).rejects.toThrow(`has its own ${name}`);
     }
+    // Nor under a rule that would show another address's content at one the lock page loads before the password.
+    const proxied = join(temp(), 'build');
+    siteFiles(proxied);
+    put(join(proxied, '_redirects'), '/shop/old/ /shop/about/ 301\n# /x /y 200\n/shop/favicon.svg /shop/files/brochure.pdf 200\n');
+    await expect(protectPagesSite(proxied, '/shop', state(), await record())).rejects.toThrow('/shop/favicon.svg /shop/files/brochure.pdf 200');
+    expect(existsSync(join(proxied, PAGES_GATE_FILE))).toBe(false);
+    const redirected = join(temp(), 'build');
+    siteFiles(redirected);
+    put(join(redirected, '_redirects'), '/shop/old/ /shop/about/ 301\n/shop/was/ /shop/about/ 302\n');
+    await expect(protectPagesSite(redirected, '/shop', state(), await record())).resolves.toMatchObject({ key: expect.any(String) });
     const bare = join(temp(), 'build');
     put(join(bare, 'index.html'), 'home');
     await expect(protectPagesSite(bare, '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
@@ -253,6 +263,7 @@ async function workerSite() {
     `import { answer } from "./server/index.js";
 export default { async fetch(request, env, ctx) { (globalThis.__siteWorkerAnswered ??= []).push(new URL(request.url).pathname); return answer(request, env); } };`
   );
+  put(join(worker, 'index.js.map'), '{"version":3,"sources":["../src/worker.js"]}');
   put(join(worker, 'server/index.js'), `export const answer = (request) => new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, s-maxage=3600', 'cloudflare-cdn-cache-control': 'max-age=60' } });`);
   put(join(worker, 'wrangler.json'), JSON.stringify({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC' } }));
   put(join(worker, 'package.json'), '{"type":"module"}');
@@ -264,7 +275,8 @@ export default { async fetch(request, env, ctx) { (globalThis.__siteWorkerAnswer
 describe('the check a full site’s Cloudflare Worker runs first', () => {
   it('keeps the site’s own Worker beside it, and runs before the static assets', async () => {
     const { worker } = await workerSite();
-    expect(readdirSync(worker).sort()).toEqual(['index.js', 'package.json', 'server', WORKER_SITE_MODULE, 'wrangler.json'].sort());
+    // Its source map goes with it, under its new name.
+    expect(readdirSync(worker).sort()).toEqual(['index.js', 'package.json', 'server', WORKER_SITE_MODULE, `${WORKER_SITE_MODULE}.map`, 'wrangler.json'].sort());
     expect(readFileSync(join(worker, 'index.js'), 'utf8')).toMatch(new RegExp(`^${WORKER_GATE_NOTE.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\nimport site from "\\./${WORKER_SITE_MODULE}";`));
     expect(readFileSync(join(worker, WORKER_SITE_MODULE), 'utf8')).toContain('__siteWorkerAnswered');
     expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', run_worker_first: true } });

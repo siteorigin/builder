@@ -245,6 +245,12 @@ export async function protectPagesSite(out: string, base: string, state: Project
   for (const name of PAGES_SERVER_FILES)
     if (await fs.lstat(join(out, name)).catch(() => null))
       throw new PasswordBuildError(`Password protected is on, but the website has its own ${name} (in static/), which Cloudflare Pages would run or route by in place of the password check, so nothing was delivered. Remove it from static/, then try again.`);
+  // A rule that answers one address with another's content (a 200, Pages' proxying) would let a file the lock page loads
+  // before the password stand in for any other: Builder writes none, and a website's own is refused while protected.
+  const rules = await fs.readFile(join(out, '_redirects'), 'utf8').catch(() => '');
+  const proxied = rules.split(/\r?\n/).find((line) => !line.trim().startsWith('#') && /^200!?$/.test(line.trim().split(/\s+/)[2] ?? ''));
+  if (proxied)
+    throw new PasswordBuildError(`Password protected is on, but the website’s _redirects has a rule that shows one address’s content at another (${proxied.trim()}), which could show a page or file without the password on Cloudflare Pages, so nothing was delivered. Remove the rule from static/_redirects, then try again.`);
   const fail = unexpected('static website');
   const lock = lockPageHtml(state, base, await notFoundPage(out, fail));
   const files = await lockPageFiles([out], base, lock, fail);
@@ -281,6 +287,8 @@ export async function protectWorkerSite(worker: string, assetsRoot: string, base
   const key = randomBytes(32).toString('base64url');
   const gate = workerPasswordModule({ lock, files, base, password, key, binding, site: WORKER_SITE_MODULE });
   await fs.rename(entry, join(worker, WORKER_SITE_MODULE));
+  // Its source map goes with it: it tells the site's own imports from a library's (hosting/cloudflare-workers.ts).
+  if (await fs.lstat(`${entry}.map`).catch(() => null)) await fs.rename(`${entry}.map`, join(worker, `${WORKER_SITE_MODULE}.map`));
   await fs.writeFile(entry, gate);
   const written = `${settingsFile}.siteorigin-${process.pid}`;
   await fs.writeFile(written, `${JSON.stringify({ ...settings, assets: { ...assets, binding, run_worker_first: true } }, null, '\t')}\n`);

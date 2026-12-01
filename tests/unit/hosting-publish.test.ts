@@ -1562,6 +1562,23 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
     expect(holds(dir, 'harbour-pass')).toEqual([]);
   });
 
+  it('puts nothing live with a password changed while it was published', async () => {
+    const { c, cf } = await protectedOnPages(deployedGate);
+    let changed = false;
+    cf.hook = async (r) => {
+      if (!changed && r.path.startsWith('/pages/assets/upload')) {
+        changed = true;
+        expect((await c.apply({ operations: [{ type: 'site.update', password: await hashSitePassword('another-pass') }] })).ok).toBe(true);
+      }
+      return undefined;
+    };
+    // Held until the new password is in, as an author typing it during the upload would be.
+    const r = await publish(c, 'cf-rotated');
+    expect(changed).toBe(true);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('password changed while it was being published') });
+    expect(cf.deployments).toEqual([]);
+  });
+
   it('says so when the live site does not answer with the lock page', async () => {
     const open = () => async () => new Response('<h1>Home</h1>', { status: 200, headers: { 'content-type': 'text/html' } });
     const { c } = await protectedOnPages(open);

@@ -9521,6 +9521,10 @@ export class Controller {
           },
           // Asked by the adapter again just before the request that can put it live, once the files are up.
           beforeLive: async () => {
+            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
+            // say) never goes live with the one it replaced.
+            if (locked && (this.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
+              throw new HostingError('failed', 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.');
             const changed = await liveGuard();
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;

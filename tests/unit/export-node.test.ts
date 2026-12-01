@@ -369,6 +369,9 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(note).toContain('asks for the password on Cloudflare Pages, and nowhere else');
     expect(note).toContain('Fail closed');
     expect(note).toContain('100,000 requests a day');
+    // Its preview never serves the check, which Pages never serves either: it holds the key sessions are signed with.
+    for (const path of ['_worker.js', '_WORKER.JS']) expect([path, (await fetch(`${r.previewUrl}${path}`)).status]).toEqual([path, 404]);
+    expect((await fetch(r.previewUrl!)).status).toBe(200);
   });
 
   it('stops, delivering nothing, when its server still sends a page without the password, even with no browser to open it', async () => {
