@@ -7,6 +7,7 @@ import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichTex
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
+import { listFieldRows } from '@shared/list-field';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { fold, folded } from './fold';
 import { richTextToPlain } from '@shared/richtext';
@@ -258,6 +259,11 @@ function valueWords(field: CollectionFieldSchema, v: unknown, collections: Recor
       return v && typeof v === 'object' ? str((v as { alt?: unknown }).alt) : [];
     case 'gallery':
       return Array.isArray(v) ? v.flatMap((x) => (x && typeof x === 'object' ? [...str(x.caption), ...str(x.image?.alt)] : [])) : [];
+    case 'list': {
+      // The words of each row's cells, as each cell's own kind is found (a row's cells it leaves out read their defaults).
+      if (!field.fields || typeof field.fields !== 'object') return [];
+      return listFieldRows(field, v).flatMap((row) => Object.entries(field.fields).flatMap(([k, cell]) => (cell && typeof cell === 'object' && cell.type !== 'boolean' ? valueWords(cell, row[k], collections) : [])));
+    }
     case 'reference': {
       // The entries it names, by their titles as they are now.
       const target = typeof field.collection === 'string' && Object.hasOwn(collections, field.collection) ? collections[field.collection] : undefined;
