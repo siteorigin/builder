@@ -15,7 +15,7 @@ const original = join(sites, 'storefront');
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
 const originalSite = read(original, 'siteorigin/site.json');
 const originalManifest = read(original, 'siteorigin.project.json');
-const toolbarName = async () => (await win.locator('.toolbar .project-title .site').innerText()).trim();
+const toolbarName = async () => (await win.locator('.toolbar .toolbar-project .site').innerText()).trim();
 const dialog = () => win.getByRole('dialog');
 const duplicateButton = () => dialog().getByRole('button', { name: 'Duplicate', exact: true });
 // Folders are shown as the system writes them: with backslashes on Windows.
@@ -25,7 +25,7 @@ step('a folder by the copy’s name that holds files is explained beside the fol
 const taken = join(sites, 'fall-campaign');
 mkdirSync(taken);
 writeFileSync(join(taken, 'notes.txt'), 'mine');
-await win.locator('.toolbar .project-title').click();
+await win.locator('.toolbar .toolbar-project').click();
 await win.getByRole('menuitem', { name: 'Duplicate project…' }).click();
 await dialog().getByRole('heading', { name: 'Duplicate project' }).waitFor();
 const name = dialog().getByRole('textbox', { name: 'Copy name' });
@@ -67,7 +67,7 @@ const r = await win.evaluate(() => window.builder.project.apply({ operations: [{
 assert.equal(r.ok, true, 'the rename is made');
 await eventually(() => assert.equal(JSON.parse(read(copy, 'siteorigin/site.json')).name, 'Fall Storefront', 'in the copy’s folder'));
 assert.equal(await toolbarName(), 'Fall Campaign', 'the toolbar keeps the copy’s own name');
-assert.match(await win.locator('.toolbar .project-title .brand').innerText(), /Fall Storefront/, 'beside its site’s name');
+assert.match(await win.locator('.toolbar .toolbar-project .brand').innerText(), /Fall Storefront/, 'beside its site’s name');
 const recents = () => win.evaluate(() => window.builder.projects.recents());
 assert.equal((await recents()).find((x) => x.dir === copy)?.name, 'Fall Campaign', 'Recent projects keeps it while the copy is open');
 assert.equal(read(original, 'siteorigin/site.json'), originalSite, 'the original’s site is untouched');

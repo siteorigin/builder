@@ -44,7 +44,7 @@ const ENTRY = [
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
   '};',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', history: { canUndo: true, canRedo: true, entries: [] }, conflicts: [], recentExports: [], diagnostics: [], ...(window.__readOnly ? { readOnly: { reason: 'Another window has this project open.' } } : {}) }, notes: { notes: [], guestNotes: true, opening: 'w1' }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'project-title' }, 'Home'), h('div', { className: 'toolbar-end' }, h(NotesControl)))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'toolbar-page' }, 'Home'), h('div', { className: 'toolbar-end' }, h(NotesControl)))));",
   'window.store = useStore;'
 ].join('\n');
 
@@ -297,7 +297,7 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
     expect(await page.evaluate('window.store.getState().pageId')).toBe(otherPageId);
     expect(await page.evaluate('window.__openMenus.count')).toBe(0);
-    await expect.poll(() => page.evaluate('document.activeElement?.className ?? ""')).toBe('project-title');
+    await expect.poll(() => page.evaluate('document.activeElement?.className ?? ""')).toBe('toolbar-page');
   });
 
   it('commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)', async () => {

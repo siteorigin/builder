@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, openAppSettings } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('component-library');
 const { app, win, errors } = await launch(WORK);
@@ -539,7 +539,7 @@ assert.equal(await captures(), before370, 'without drawing it again');
 
 step('a code component is pictured too, and one that throws shows its sketch');
 // Code components are listed in Developer mode, which the editor learns of from its own Settings.
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 const devSwitch = win.getByRole('switch', { name: 'Developer mode' });
 if ((await devSwitch.getAttribute('aria-checked')) !== 'true') await devSwitch.click();
 await eventually(async () => assert.equal(await devSwitch.getAttribute('aria-checked'), 'true'));

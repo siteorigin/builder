@@ -378,18 +378,19 @@ try {
   assert.deepEqual((await snapshot({ maxNodes: 20 })).context.selection?.semantic, sel.semantic, 'the selection is as it was');
   // Under a dialog: the page and the editor's own controls.
   const target = await find({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
-  await click((await find({ role: 'button', name: 'Settings', scope: 'editor' })).ref);
+  await click((await find({ role: 'button', name: 'App', scope: 'editor' })).ref);
+  await click((await eventually(() => find({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' }))).ref);
   const settings = await eventually(async () => {
     const d = (await snapshot({ maxNodes: 20 })).context.dialog;
-    assert.equal(d?.name, 'Settings');
+    assert.equal(d?.name, 'App settings');
     return d;
   });
-  const behind = failed(await call('ui.click', { target: { ref: target.ref }, waitMs: 200 }), 'NOT_ACTIONABLE', 'the page under the Settings dialog');
+  const behind = failed(await call('ui.click', { target: { ref: target.ref }, waitMs: 200 }), 'NOT_ACTIONABLE', 'the page under the App settings dialog');
   assert.equal(behind.details.reason, 'inert');
-  assert.equal(behind.details.dialog, 'Settings', 'the failure names the dialog in the way');
+  assert.equal(behind.details.dialog, 'App settings', 'the failure names the dialog in the way');
   const layersBehind = failed(await call('ui.click', { target: { ref: (await find({ role: 'button', name: 'Layers', region: 'Panels' })).ref }, waitMs: 200 }), 'NOT_ACTIONABLE', 'an editor control under the dialog');
   assert.equal(layersBehind.details.reason, 'inert');
-  assert.equal((await snapshot({ maxNodes: 20 })).context.dialog?.name, 'Settings', 'the dialog is still open');
+  assert.equal((await snapshot({ maxNodes: 20 })).context.dialog?.name, 'App settings', 'the dialog is still open');
   await press('Escape');
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null));
   failed(await call('ui.locate', { ref: settings.ref }), 'STALE_REF', 'the closed dialog');
@@ -409,7 +410,7 @@ try {
   assert.deepEqual([far.details.reason, far.details.dispatched, far.retryable], ['outside-window', 'none', false]);
   failed(await call('ui.press', { key: 'Shift+Hyper' }), 'BAD_REQUEST', 'an unknown key');
   assert.equal(failed(await call('ui.select', { target: { ref: edgeNow.ref }, option: { label: 'x' } }), 'NOT_ACTIONABLE', 'choosing in something that is not a list').details.reason, 'not-a-select');
-  assert.equal(failed(await call('ui.fill', { target: { ref: (await find({ role: 'button', name: 'Settings', scope: 'editor' })).ref }, text: 'x', waitMs: 200 }), 'NOT_ACTIONABLE', 'filling a button').details.reason, 'not-editable');
+  assert.equal(failed(await call('ui.fill', { target: { ref: (await find({ role: 'button', name: 'Right panel', scope: 'editor' })).ref }, text: 'x', waitMs: 200 }), 'NOT_ACTIONABLE', 'filling a button').details.reason, 'not-editable');
   // Screenshot points that no longer hold: replaced by a newer screenshot, and off the image.
   const older = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;
   const newer = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;
@@ -460,10 +461,11 @@ try {
   step('a credential entered through the actions never comes back, nor does a screenshot while it is known');
   const KEY = 'sk-ACTIONS-SENTINEL-7f3a9c';
   const leaks = (reply) => ['ACTIONS-SENTINEL', '7f3a9c'].filter((f) => JSON.stringify(reply).includes(f));
-  await click((await find({ role: 'button', name: 'Settings', scope: 'editor' })).ref);
+  await click((await find({ role: 'button', name: 'App', scope: 'editor' })).ref);
+  await click((await eventually(() => find({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' }))).ref);
   const settingsAgain = await eventually(async () => {
     const d = (await snapshot({ maxNodes: 20 })).context.dialog;
-    assert.equal(d?.name, 'Settings');
+    assert.equal(d?.name, 'App settings');
     return d;
   });
   await click((await find({ role: 'tab', name: 'AI assistant', within: settingsAgain.ref })).ref);

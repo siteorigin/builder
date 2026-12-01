@@ -1,5 +1,5 @@
 import type { PageDoc, SiteDoc } from '@shared/types';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkSiteUrl } from '@shared/public-url';
 import { isLanguageCode, languageDirection, pageDirection, pageLanguage, sameLanguage, siteLanguage, type TextDirection } from '@shared/languages';
 import { showsNothing } from '@shared/not-found';
 import { NOT_FOUND_TEXT_KEYS, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
@@ -7,15 +7,19 @@ import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { languageName } from './VisitorText';
 
 /**
- * Site details' closed heading: where the site lives (its public address's host, without "www."), else who publishes
+ * Site details' closed heading: where the site lives (its public address's host, without "www.", and the folder it is
+ * served from, or that folder alone when only it is set), else who publishes
  * it when the owner has said, else the pictures chosen for it, else its language when that is not the starters' English,
  * else nothing: a new site's starter name and description are not settings of its own.
  */
 export function siteDetailsScope(site: Pick<SiteDoc, 'baseUrl' | 'identity' | 'favicon' | 'socialImage' | 'language'>): string | undefined {
-  const c = typeof site.baseUrl === 'string' ? checkPublicUrl(site.baseUrl) : null;
+  const c = typeof site.baseUrl === 'string' ? checkSiteUrl(site.baseUrl) : null;
+  // A folder set alone, or the address with the folder it is served from (#2916): "example.com/handbook".
+  if (c?.ok && c.url.startsWith('/')) return c.url;
   if (c?.ok && c.url) {
     try {
-      return new URL(c.url).host.replace(/^www\./i, '');
+      const url = new URL(c.url);
+      return url.host.replace(/^www\./i, '') + url.pathname.replace(/\/+$/, '');
     } catch {
       // Checked already; an address URL can't parse says nothing.
     }

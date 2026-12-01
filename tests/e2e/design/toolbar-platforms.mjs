@@ -200,8 +200,9 @@ for (const platform of PLATFORMS) {
   await pause(250);
   await shot('mark-hover', '.toolbar-mark:hover', { themes: ['light', 'dark'], area: 'start', keepPointer: true });
   await win.mouse.move(24, H - 60);
+  // Sidebar comes before the App menu's mark (#2888).
   await win.locator('.toolbar [aria-label="Sidebar"]').focus();
-  await win.keyboard.press('Shift+Tab');
+  await win.keyboard.press('Tab');
   await pause(200);
   await shot('mark-focus', '.toolbar-mark:focus-visible', { themes: ['light'], area: 'start' });
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -218,7 +219,7 @@ for (const platform of PLATFORMS) {
   await pause(500);
 
   // The page switcher open.
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await pause(300);
   await shot('page-menu', '.menu', { themes: ['light'], area: 'top-left' });
   await escape();
@@ -254,7 +255,7 @@ for (const platform of PLATFORMS) {
   await frame.locator('body *').first().waitFor({ timeout: 120000 });
   await size(1100, 800);
   await pause(1500);
-  await shot('long-name-1100', '.project-title', { themes: ['light'] });
+  await shot('long-name-1100', '.toolbar-page', { themes: ['light'] });
 
   await app.close();
   rmSync(WORK, { recursive: true, force: true });

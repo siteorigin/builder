@@ -20,7 +20,7 @@ const emptyCard = win.locator('#canvas-empty-title');
 
 step('a blog with two published posts');
 await openRail('Content');
-await win.locator('.posts-panel [data-starter="posts"]').click();
+await win.locator('.post-writer [data-starter="posts"]').click();
 await eventually(async () => assert.ok((await snapshot()).state.collections?.posts, 'the blog is in the project'), 20000);
 const r = await apply(
   [
@@ -57,7 +57,7 @@ step('Back to editing shows Home again, not the index under its name');
 await pill.getByRole('button', { name: 'Back to editing' }).click();
 await eventually(async () => assert.equal(await framePath(), home.route, 'the canvas is back on Home'), 30000);
 await eventually(async () => assert.equal(await frame.getByText('Second firing').count(), 0, 'the blog list is gone from the canvas'), 20000);
-assert.match(await win.locator('.project-title .page').innerText(), new RegExp(home.title), 'the toolbar names Home');
+assert.match(await win.locator('.toolbar-page .page').innerText(), new RegExp(home.title), 'the toolbar names Home');
 await emptyCard.waitFor({ timeout: 20000 });
 await win.screenshot({ path: join(SHOTS, 'view-index-edit.png') });
 

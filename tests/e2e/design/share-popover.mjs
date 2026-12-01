@@ -17,6 +17,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('share popover capture harness: set DESIGN_CAPTURE=1 to run');
@@ -272,7 +273,7 @@ if (await hide.isVisible().catch(() => false)) {
   // A new arrival brings a notice back.
   await live(room({ participants: [pending('g5', 'Priya Raman'), pending('g8', 'Jun Park'), admitted('g1', 'Ann Whitaker', 'collaborator')] }));
 }
-await win.locator('.toolbar [aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.waitForSelector('.modal');
 await pause(400);
 await shot('notices-dialog', '.toast.live-request', { area: 'window', themes: ['light'] });

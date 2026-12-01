@@ -212,7 +212,7 @@ await endRun();
 await toEdit();
 
 // ---- Preview of the Contact page: all four at once, on a tall and on a short canvas ----
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.locator('[role^="menuitem"]', { hasText: 'Contact' }).first().click();
 await pause(1500);
 if ((await frame.locator('form').count()) === 0) {

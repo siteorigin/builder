@@ -44,7 +44,7 @@ import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
-import { setToolsCheck } from './runtime/manager';
+import { setToolsCheck, stopWarmers } from './runtime/manager';
 import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
@@ -2217,6 +2217,8 @@ app.on('will-quit', () => {
   stopSourceSyncs();
   stopGitWorker();
   stopToolsChecks();
+  // A new project's native modules still loading would outlive the app.
+  stopWarmers();
 });
 
 // Quitting saves what is being typed, then closes the project (writing its unsaved workspace state), then

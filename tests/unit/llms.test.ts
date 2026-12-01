@@ -470,6 +470,30 @@ describe('Markdown copies', () => {
     expect(md).not.toContain('- [x] Setup billed separately');
   });
 
+  it('writes a tab’s heading one level below its section’s, as the page renders it (#2884)', () => {
+    const tabs = [
+      { id: 't1', label: 'Eligibility', icon: '', heading: 'Who can apply', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
+      { id: 't2', label: 'Appeals', icon: '', heading: 'How to appeal', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
+    ];
+    const md = (headingLevel: string) => {
+      const site = designedSite();
+      return files(insert(discovery(site.state), site.home, 'tabs.showcase', { heading: 'Services', headingLevel, tabs }).state).get('static/index.html.md')!;
+    };
+    /** The Markdown heading marks before `words`, whose number is the heading's level below the document's title. */
+    const marks = (text: string, words: string) => new RegExp(`^(#+) ${words}$`, 'm').exec(text)?.[1].length;
+    for (const [level, deeper] of [
+      ['h2', 1],
+      ['h3', 1],
+      ['h6', 0]
+    ] as const) {
+      const text = md(level);
+      const section = marks(text, 'Services')!;
+      // Every tab's panel is in the page, the inactive one too, each heading one level below the section's.
+      expect([marks(text, 'Who can apply'), marks(text, 'How to appeal')], level).toEqual([section + deeper, section + deeper]);
+    }
+    expect(marks(md('h3'), 'Who can apply')).toBe(marks(md('h2'), 'Who can apply')! + 1);
+  });
+
   it('leaves out a connected list’s entries agents are not told of, all of their words', () => {
     const site = designedSite();
     const placed = insert(discovery(site.state), site.home, 'team.grid', { heading: 'Our writers' });

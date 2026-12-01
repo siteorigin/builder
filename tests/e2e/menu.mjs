@@ -104,7 +104,7 @@ assert.equal(items['Close Project'].accelerator, 'CmdOrCtrl+Shift+W');
 
 /** Settings… is in the app menu on macOS and in the File menu elsewhere. */
 const SETTINGS = process.platform === 'darwin' ? ['SiteOrigin Builder', 'Settings…'] : ['File', 'Settings…'];
-const settingsDialog = () => win.getByRole('dialog', { name: 'Settings' });
+const settingsDialog = () => win.getByRole('dialog', { name: 'App settings' });
 /** The View menu's items that only developers get, by role. */
 const DEVELOPER_ROLES = ['reload', 'forcereload', 'toggledevtools'];
 const developerItems = async () => (await menuItem(app, 'View')).items.map((i) => String(i.role ?? '').toLowerCase()).filter((r) => DEVELOPER_ROLES.includes(r));

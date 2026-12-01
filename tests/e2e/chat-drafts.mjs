@@ -132,9 +132,9 @@ const contactAbout = 'a short note, how to get in touch and a simple way to send
 // A one-page site: its own page (Blank's Home starts with nothing on it), the page it is missing, and one thing that needs no page.
 assert.deepEqual(await starterTexts(), ['Start the “Home” page with the copy I paste below', create('Contact', contactAbout), 'Make the brand color a deep navy blue across the whole site']);
 await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'お問い合わせ', starter: 'intro', addToNavigation: true }] }, { label: 'Add page' }));
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.getByRole('menuitemradio', { name: /^お問い合わせ/ }).click();
-await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /お問い合わせ/, 'the second page is open'));
+await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /お問い合わせ/, 'the second page is open'));
 // The open page comes first, Home is labelled as another page, and お問い合わせ is the contact page, so About is the page offered.
 const forSecond = [
   'Build out the mostly empty “お問い合わせ” page with the copy I paste below',

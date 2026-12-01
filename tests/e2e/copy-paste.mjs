@@ -54,11 +54,11 @@ await item('Copy').click();
 await win.locator('.toast', { hasText: 'Copied Gallery' }).waitFor();
 
 step('⌘V pastes the moment the toolbar’s page switcher has picked Contact, with focus still on the switcher');
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.locator('[role="menu"]').waitFor();
 await win.locator('[role="menu"] [role^="menuitem"]', { hasText: /^Contact/ }).click();
 await win.locator('[role="menu"]').waitFor({ state: 'detached' });
-await eventually(async () => assert.match(await win.locator('.project-title').innerText(), /Contact/, 'Contact is open'));
+await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), /Contact/, 'Contact is open'));
 await eventually(async () => assert.equal(await editorFocus(), true, 'focus is left on the toolbar, outside the controls ⌘V used to listen to'));
 await win.keyboard.press(`${MOD}+v`);
 await eventually(async () => assert.equal(await count('Contact', 'Gallery'), 1, 'Gallery is pasted onto Contact'));
@@ -70,11 +70,11 @@ await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.equal(await count('Contact', 'Gallery'), 0, 'one Undo takes the paste back'));
 
 step('⌘V pastes the moment the command menu has picked About, with focus back on the switcher');
-await win.locator('.project-title').focus();
+await win.locator('.toolbar-page').focus();
 await openCmdk('go to about');
 await win.keyboard.press('Enter');
 await win.locator('.cmdk').waitFor({ state: 'detached' });
-await eventually(async () => assert.match(await win.locator('.project-title').innerText(), /About/, 'About is open'));
+await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), /About/, 'About is open'));
 await eventually(async () => assert.equal(await editorFocus(), true, 'focus is back on the switcher'));
 await win.keyboard.press(`${MOD}+v`);
 await eventually(async () => assert.equal(await count('About', 'Gallery'), 1, 'Gallery is pasted onto About'));
@@ -94,7 +94,7 @@ await win.keyboard.press(`${MOD}+v`);
 await win.waitForTimeout(400);
 assert.equal(await count('About', 'Gallery'), 0, 'nothing is pasted from a text field');
 assert.equal(await aboutJson(), before, 'and the page is unchanged');
-await win.locator('.project-title').focus();
+await win.locator('.toolbar-page').focus();
 
 step('Paste from the Layers menu goes after the section it names, and the same items are in the other menus');
 await win.locator('.rail [aria-label="Pages"]').click();

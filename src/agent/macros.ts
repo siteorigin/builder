@@ -13,13 +13,15 @@ import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
 import { collectionIndexRoutes } from '@shared/archives';
 import { newId } from '@shared/ids';
-import { isLanguageCode, pageLanguage } from '@shared/languages';
+import { isLanguageCode, pageLanguage, translationPeers } from '@shared/languages';
+import { showsPart } from '@shared/page-shell';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
+import { sameValue } from '@engine/restore';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
@@ -878,6 +880,50 @@ export function supersedeDraft(state: ProjectState, memory: MacroMemory, args: u
   if (!error && memory.drafts.has(route)) (memory.replaced ??= new Set()).add(route);
 }
 
+/** Sorted IDs of a page's linked translation peers, for checking whether a translation link changed. */
+function translationPeerIds(state: ProjectState, pageId: string): string[] {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  return page ? translationPeers(state, page).map((p) => p.id).sort() : [];
+}
+
+/**
+ * Keep only the fields on a validated `page.update` whose stored effect differed from `beforePage`, or null when the
+ * update changed nothing. Runs after scratch apply so engine validation and normalization already ran on the full op.
+ */
+function prunePageUpdate(
+  op: Extract<EditOperation, { type: 'page.update' }>,
+  beforePage: PageDoc,
+  afterPage: PageDoc,
+  beforePeers: string[],
+  afterPeers: string[]
+): Extract<EditOperation, { type: 'page.update' }> | null {
+  const malformedSeo = !beforePage.seo || typeof beforePage.seo !== 'object' || Array.isArray(beforePage.seo);
+  const beforeSeo = malformedSeo ? undefined : beforePage.seo;
+  const afterSeo = afterPage.seo && typeof afterPage.seo === 'object' && !Array.isArray(afterPage.seo) ? afterPage.seo : undefined;
+  const kept: Partial<Omit<Extract<EditOperation, { type: 'page.update' }>, 'type' | 'pageId'>> = {};
+  if (op.title !== undefined && afterPage.title !== beforePage.title) kept.title = op.title;
+  if (op.navLabel !== undefined && afterPage.navLabel !== beforePage.navLabel) kept.navLabel = op.navLabel;
+  if (op.description !== undefined && afterSeo?.description !== beforeSeo?.description) kept.description = op.description;
+  if (op.seoTitle !== undefined && afterSeo?.title !== beforeSeo?.title) kept.seoTitle = op.seoTitle;
+  if (op.socialImage !== undefined && afterSeo?.socialImage !== beforeSeo?.socialImage) kept.socialImage = op.socialImage;
+  if (op.noindex !== undefined && Boolean(afterSeo?.noindex) !== Boolean(beforeSeo?.noindex)) kept.noindex = op.noindex;
+  if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden)) kept.searchHidden = op.searchHidden;
+  if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;
+  if (op.showFooter !== undefined && showsPart(afterPage, 'footer') !== showsPart(beforePage, 'footer')) kept.showFooter = op.showFooter;
+  if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true)) kept.preferStaticHtml = op.preferStaticHtml;
+  if (op.canonical !== undefined && afterSeo?.canonical !== beforeSeo?.canonical) kept.canonical = op.canonical;
+  if (op.structuredData !== undefined && (malformedSeo || !sameValue(beforeSeo?.structuredData, afterSeo?.structuredData))) kept.structuredData = op.structuredData;
+  if (op.draft !== undefined && (afterPage.draft === true) !== (beforePage.draft === true)) kept.draft = op.draft;
+  if (op.language !== undefined && afterPage.language !== beforePage.language) kept.language = op.language;
+  if (
+    op.linkTranslationTo !== undefined &&
+    (beforePage.translationGroup !== afterPage.translationGroup || !sameValue(beforePage.translationReview, afterPage.translationReview) || !sameValue(beforePeers, afterPeers))
+  ) {
+    kept.linkTranslationTo = op.linkTranslationTo;
+  }
+  return Object.keys(kept).length ? { type: 'page.update', pageId: op.pageId, ...kept } : null;
+}
+
 export async function runUpsert(rawArgs: UpsertArgs, host: ToolHost, callId: string, memory: MacroMemory): Promise<ToolOutcome | ResultOutcome> {
   const fingerprint = JSON.stringify(rawArgs);
   const revision = host.revision();
@@ -1148,7 +1194,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(linkTranslationTo !== undefined ? { linkTranslationTo } : {})
   };
   if (createOp) push(createOp);
-  if (Object.keys(settings).length) push({ type: 'page.update', pageId, ...settings });
+  const pageUpdateOp: Extract<EditOperation, { type: 'page.update' }> | null = Object.keys(settings).length ? { type: 'page.update', pageId, ...settings } : null;
+  if (pageUpdateOp) push(pageUpdateOp);
 
   for (const id of plan.removed) push({ type: 'node.remove', owner, nodeId: id });
   /** Where an anchor, entrance or form tool the engine refuses is named: by its field, as a property is. */
@@ -1255,14 +1302,34 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
 
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
+  // Validate the full candidate page.update on a separate probe so pruning cannot leave side effects (such as header
+  // menu reordering) in `scratch` that the host will not execute once unchanged fields or the op itself are dropped.
+  let prunedUpdate: Extract<EditOperation, { type: 'page.update' }> | null | undefined;
   for (const [i, op] of ops.entries()) {
     if (op === createOp) continue;
     try {
-      applyOperation(scratch, op);
+      if (op === pageUpdateOp) {
+        const probe = structuredClone(scratch);
+        const beforePage = scratch.pages[pageId];
+        const beforePeers = translationPeerIds(scratch, pageId);
+        applyOperation(probe, op);
+        prunedUpdate = prunePageUpdate(op, beforePage, probe.pages[pageId], beforePeers, translationPeerIds(probe, pageId));
+        if (prunedUpdate) applyOperation(scratch, prunedUpdate);
+      } else {
+        applyOperation(scratch, op);
+      }
     } catch (e) {
       const at = opField[i];
       keepDraft();
       return fieldError([{ field: at ? at.field : 'page', message: (e as Error).message }], at ? repairNote : 'Nothing was applied.');
+    }
+  }
+  if (pageUpdateOp) {
+    const at = ops.indexOf(pageUpdateOp);
+    if (prunedUpdate) ops[at] = prunedUpdate;
+    else {
+      ops.splice(at, 1);
+      opField.splice(at, 1);
     }
   }
   const label = args.navLabel || page?.navLabel || title;

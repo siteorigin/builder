@@ -6,9 +6,9 @@
  * without being said.
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrlResult } from '@shared/hosting';
-import { checkPublicUrl, hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
 import { contentMode } from '../lib/content-mode';
 
@@ -162,7 +162,8 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       if (!at || at !== asking || !snap) return null;
       const saved = snap.state.site.baseUrl ?? '';
       // As the author saw it when they asked: a Public URL already shown against the address, or none, chosen as it is.
-      if (saved === (publicUrlUnset(saved) ? without : seen)) return saved;
+      // One with a folder is read again: it is never published at an address served from another folder.
+      if (saved === (publicUrlUnset(saved) ? without : seen) && !folderOf(saved)) return saved;
       const answer = await readNow();
       const now = getState().snapshot;
       // Called off, or the project, the target or the dialog gone while the host answered: nothing is changed.
@@ -171,6 +172,9 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       // Published elsewhere now: nothing is asked or set for the target shown, and main refuses the publish, saying so.
       if (answer.moved) return latest;
       if (!publicUrlUnset(latest)) {
+        // The host serves the website from another folder than the one it is built for (#2916): its pages would load from
+        // none, so nothing is published until the two agree.
+        if (answer.url && folderOf(latest) !== folderOf(answer.url)) return null;
         // Another address, not yet said or kept: it is said first, and the next publish goes.
         const kept = getState().keptPublicUrl;
         return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
@@ -204,11 +208,10 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
 /** The control pressed goes with its note: focus moves to the first one of the note that took its place. */
 const focusSoon = (testId: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testId}"] button:not(:disabled)`)?.focus());
 
-/** The path a public URL is served under, "" at the root of its host. */
-const folderOf = (url: string) => {
-  const c = checkPublicUrl(url);
-  return c.ok && c.url ? new URL(c.url).pathname.replace(/\/$/, '') : '';
-};
+/** The path a public URL is served under ("/handbook" set alone included), "" at the root of its host. */
+const folderOf = (url: string) => siteMount({ baseUrl: url });
+/** Whether a saved Public URL is a folder alone ("/handbook"), with no address. */
+const folderAlone = (url: string) => !!folderOf(url) && !publicUrl({ baseUrl: url });
 
 /** The address asked for, when it can't be read or set: typed and saved, or the publish goes without it. */
 function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { address: PublicAddress; ask: Ask; saved: string; editable: boolean; disabled: boolean; onPublish: (resume: PublishResume) => void }) {
@@ -278,6 +281,9 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
   );
 }
 
+/** An address as an author reads it: no https://, no trailing slash (www.example.com, example.netlify.app/blog). */
+const shortAddress = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
 /**
  * The Public URL's notes among the dialog's readiness checks. `editable` while the project can be changed (Content mode
  * aside, which is said); `publishing` on Publish to web, where the address is asked for; `onPublish` publishes once it
@@ -295,15 +301,19 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
   // A web server folder publishes only at its own address (#2659): another Public URL is never kept for it.
   const isKept = other && !fixed && kept?.url === saved && kept.live === live;
   // Said while it is still the Public URL: an Undo takes it back.
+  // Shown once nothing runs (a publish that set it says it when it has gone live); heard as it happens.
   const said = !asking && !other && !!told && told === saved;
+  const saidShown = said && !disabled;
   const folder = other ? folderOf(saved) : '';
+  // Built for a folder the host doesn't serve the website from (#2916): kept, its pages would load from neither address.
+  const moves = other && !!live && folder !== folderOf(live);
   return (
     <>
       {asking && publishing && <AskPublicUrl key={ask.key} address={address} ask={ask} saved={saved} editable={editable} disabled={disabled} onPublish={onPublish} />}
       {isKept && (
         <p className="export-health" data-testid="publish-url-kept">
           <span id={`${ids}-kept`}>
-            The Public URL stays <bdi dir="ltr">{saved}</bdi>, as you chose. {host} serves the website at <bdi dir="ltr">{live}</bdi>.
+            Search and sharing links keep using <bdi dir="ltr">{shortAddress(saved)}</bdi>, as you chose. {host} serves the website at <bdi dir="ltr">{shortAddress(live)}</bdi>.
           </span>
           <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={`${ids}-kept`} onClick={() => (keepPublicUrl(null), focusSoon('publish-url-mismatch'))}>
             Review it again
@@ -312,24 +322,39 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
       )}
       {other && !isKept && live && (
         <div className="scope-note info export-blocker" data-testid="publish-url-mismatch">
-          <TriangleAlert aria-hidden />
+          <Info aria-hidden />
           <div className="export-note-body">
             <span className="export-blocker-text" id={`${ids}-mismatch`}>
-              <strong>The Public URL isn’t the website’s live address.</strong>
+              <strong>
+                Use <bdi dir="ltr">{live}</bdi> as your website’s address?
+              </strong>
               <span>
-                The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>. Canonical links, social previews, the sitemap and RSS use the Public URL.
-                {folder && folder !== folderOf(live) && ` Switching also takes the website out of its ${folder} folder.`}
-                {fixed && ' This web server folder is published only with the Public URL it is reached at: use it, or change the folder’s address under Web server.'}
-                {contentOn && ' Content mode is on, so the Public URL can’t be changed here.'}
+                {folderAlone(saved) ? (
+                  <>
+                    {host} serves the website there, but its saved address, <bdi dir="ltr">{saved}</bdi>, names only a folder, so search results and shared links have no address to point to.
+                  </>
+                ) : (
+                  <>
+                    {host} serves the website there, but search results and shared links still point to <bdi dir="ltr">{shortAddress(saved)}</bdi>.
+                  </>
+                )}{' '}
+                A change applies when you next publish.
+                {moves && ` ${host} serves it from ${folderOf(live) ? `the ${folderOf(live)} folder` : 'the root of that address'}${folder ? `, not the ${folder} folder it is built for` : ''}, so it can’t be published until it uses this address${folder ? ', or is exported to be served from its folder' : ''}.`}
+                {fixed && ' This web server folder is published only at the address it is reached at: use it, or change the folder’s address under Web server.'}
+                {contentOn && ' Content mode is on, so the address can’t be changed here.'}
               </span>
             </span>
             <span className="export-blocker-actions">
-              <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live)}>
-                Use the live address
+              <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live).then((ok) => ok && document.querySelector<HTMLElement>('[data-testid="publish-target"] .publish-go')?.focus())}>
+                <span>
+                  Use <bdi dir="ltr">{shortAddress(live)}</bdi>
+                </span>
               </button>
-              {!fixed && (
+              {!fixed && !moves && (
                 <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
-                  Keep my Public URL
+                  <span>
+                    Keep <bdi dir="ltr">{shortAddress(saved)}</bdi>
+                  </span>
                 </button>
               )}
             </span>
@@ -337,16 +362,16 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
         </div>
       )}
       {/* Always there, so what it says is announced: the address just set, or (heard only) that the two differ. */}
-      <p className={said ? 'export-url-set' : 'sr-only'} role="status" data-testid={said ? 'publish-url-set' : undefined}>
+      <p className={saidShown ? 'export-url-set' : 'sr-only'} role="status" data-testid={said ? 'publish-url-set' : undefined}>
         {said ? (
           <>
             <CircleCheck aria-hidden />
             <span>
-              Public URL set to <bdi dir="ltr">{told}</bdi>. Undo takes it back.
+              Search and sharing links now use <bdi dir="ltr">{told}</bdi>. Change it in Site settings.
             </span>
           </>
         ) : other && !isKept ? (
-          'The Public URL isn’t the website’s live address.'
+          'Search and sharing links use an address other than the live website’s.'
         ) : null}
       </p>
     </>

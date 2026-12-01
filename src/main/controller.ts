@@ -38,7 +38,8 @@ import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { runsOnNode } from '@shared/deploy-target';
+import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
 import { markHandover } from './project/handover-marker';
@@ -83,7 +84,7 @@ import { checkTarget, TARGET_CHECK_MS } from './hosting/target-check';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
-import { publicUrl } from '@shared/public-url';
+import { publicUrl, siteMount } from '@shared/public-url';
 import { credentialSecrets, listWebServerFolders, reasonOf, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
@@ -615,9 +616,13 @@ interface DeployRun {
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
-const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published as a full site, with its server code. Publish it as a full site, or change it to a static website in Site settings.';
+const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
 /** Why a static website is not published as a full site (#2522). */
 const HOSTING_WANTS_STATIC = 'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
+/** A server hook of the author's own in a staged copy of the project (#2798): under a name the generated hook never has. */
+const stagedServerHook = (dir: string): string | undefined => ownServerHook(dir, true);
+/** Why a static site with a server hook of the author's own is not published (#2798): the hook runs only on a server. */
+const hostingHookNeedsServer = (hook: string): string => `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
 /** What a website set one way and published the other is told. */
 const hostingModeMismatch = (asked: HostingPublishMode): string => (asked === 'full' ? HOSTING_WANTS_STATIC : HOSTING_WANTS_FULL);
 
@@ -6418,15 +6423,18 @@ export class Controller {
    * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
    * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
    * the dialog was shown in. Named whichever way the site is set to build, since the Publish dialog says why Static site
-   * is unavailable for a site set to run as a server too (#2525).
+   * is unavailable for a site set to run as a server too (#2525). With them, `hook`: the project's own server hook, when
+   * it has one (#2798), the other server code the Publish dialog picks a site with a server for. The generated hook every
+   * site has is not one.
    */
-  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }> {
+  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     const s = this.session;
     if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
     try {
       const found = await staticExportEndpoints(s.dir);
       if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-      return { ok: true, ...found };
+      const hook = s.ownServerHook();
+      return { ok: true, ...found, ...(hook ? { hook } : {}) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
@@ -9136,7 +9144,7 @@ export class Controller {
   async hostingBinding(mode?: unknown): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
     const s = this.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
-    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a full site.' };
+    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
     try {
       const binding = await readDeployBinding(s.dir, this.deployOwner(s), mode ?? (runsOnNode(s.state.site) ? 'full' : 'static'));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
@@ -9253,7 +9261,7 @@ export class Controller {
     // A web server folder is chosen with its server, folder and password (hostingSetWebServer, #2659).
     if (t?.provider === 'web-server') return { ok: false, code: 'invalid', message: 'Enter the web server’s address, folder and password to publish there.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
-      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the full site.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a full site only. Choose a target for the static site.` };
+      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the site with a server.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a site with a server only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
     let connectionId: string | undefined;
@@ -9768,7 +9776,7 @@ export class Controller {
     const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
-    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a full site.');
+    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
     const mode = r.mode;
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
@@ -9806,6 +9814,12 @@ export class Controller {
       if (blocked) return fail(s.readOnly ? 'read-only' : 'failed', blocked.message);
       // The way the author chose is Site settings › Deployment's: a website set to run as a server goes out as a full site.
       if ((runsOnNode(s.state.site) ? 'full' : 'static') !== mode) return fail('unsupported-target', hostingModeMismatch(mode));
+      // A server hook of the author's own that came after the editor last looked (#2798): a static site would go out
+      // without it running, so it goes nowhere until Publish to web has followed the pick and said so.
+      if (mode === 'static') {
+        const hook = s.ownServerHook();
+        if (hook && publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return fail('unsupported-target', hostingHookNeedsServer(hook));
+      }
       const owner = this.deployOwner(s);
       let binding: HostingBinding | null;
       try {
@@ -9813,7 +9827,7 @@ export class Controller {
       } catch (e) {
         return fail('failed', (e as Error).message);
       }
-      if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
+      if (!binding) return fail('not-bound', mode === 'full' ? 'Choose where this project publishes with a server first.' : 'Choose the site this project publishes its static site to first.');
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
       // Password protected (#2618): nothing is built or sent but to Cloudflare, which checks the password built into the
       // website (#2619), or to a host whose own protection the author confirmed is on (#2620).
@@ -9822,7 +9836,7 @@ export class Controller {
       const locked = passwordStop(s.state.site);
       if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
-      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
+      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'site with a server' : 'static site'}. Choose a site for the ${mode === 'full' ? 'site with a server' : 'static site'}, then publish again.`);
       run.provider = binding.provider;
       // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
       try {
@@ -9841,10 +9855,10 @@ export class Controller {
       const access = web ? { adapter: web as HostingProviderAdapter, token: '', connectionId: binding.connectionId, secrets: web.secrets } : await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
       if ('ok' in access) return { ...access, warnings: [] };
       // The app builds a full site only once it has a builder for one (#2523, #2524).
-      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a full site is not available yet. Publish it as a static site, or export it to deploy by hand.');
+      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
       // The host, and the app, can take this way of publishing to this kind of target: else nothing is built.
       if (!hostingCan(this.hostingCapabilities(binding.provider), binding.kind, mode))
-        return fail('unsupported-target', mode === 'full' ? `This host cannot take a full site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
+        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
       if (web) secretValues.push(...web.secrets);
@@ -10204,6 +10218,10 @@ export class Controller {
   private static webServerUrlStop(site: Parameters<typeof publicUrl>[0], server: WebServerFolder): string | null {
     const own = publicUrl(site) ?? '';
     if (own === server.publicUrl) return null;
+    // A folder set alone (#2916) is a Public URL with no address in it.
+    const folder = own ? '' : siteMount(site);
+    if (folder)
+      return `This website is built for the folder ${folder} with no address (Site details › Public URL), and the web server folder is reached at ${server.publicUrl}, so nothing was published. Set the Public URL to ${server.publicUrl}, then publish again.`;
     return own
       ? `This website is built for ${own} (Site details › Public URL), but the web server folder is reached at ${server.publicUrl}, so nothing was published. Make them the same, then publish again.`
       : `This website has no Public URL (Site details), and the web server folder is reached at ${server.publicUrl}, so nothing was published. Set the Public URL to it, then publish again.`;
@@ -10366,9 +10384,9 @@ export class Controller {
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.' };
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose where this project publishes with a server first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a full site only: this project publishes a static site there.' };
+    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a site with a server only: this project publishes a static site there.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
@@ -11009,6 +11027,14 @@ export class Controller {
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
+    // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
+    // since the request was checked, stops it, as it would never run. Staging writes the generated hook into the copy
+    // for itself, so only a hook under another name counts there; one of the author's at the generated hook's own path
+    // is found in the project when the request is checked.
+    if (opts.deploy?.mode === 'static') {
+      const hook = stagedServerHook(project);
+      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
+    }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
     if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
@@ -11084,7 +11110,7 @@ export class Controller {
     // its server code.
     const host = opts.deploy?.mode === 'full' ? opts.deploy.provider : null;
     const serverBuilder = opts.deploy?.server;
-    if (host && !serverBuilder) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
+    if (host && !serverBuilder) return { ok: false, message: 'Publishing a site with a server is not available yet.', warnings: [] };
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()

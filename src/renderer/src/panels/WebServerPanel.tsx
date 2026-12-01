@@ -11,7 +11,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, Server, ShieldCheck } from 'lucide-react';
 import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
@@ -218,16 +218,16 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       }
       // The website is built for where it is served: Site details › Public URL follows the address the target was saved
       // with, as an edit. One that can't be made is said; the publish then stops until they match.
-      const own = checkPublicUrl(siteUrl);
+      const own = checkSiteUrl(siteUrl);
       if ((!own.ok || own.url !== url.url) && getState().snapshot?.workspaceKey === opening) {
         const done = await applyOps([{ type: 'site.update', baseUrl: url.url }], 'Set the Public URL');
         if (mounted.current)
           setNote(
             !done
-              ? `The web server was saved, but Site details › Public URL could not be set to ${url.url}. Set it there before publishing.`
+              ? `The web server was saved, but the website’s address could not be set to ${url.url}. Set it under Site details › Public URL before publishing.`
               : own.ok && own.url
-                ? `Site details › Public URL is now ${url.url} (it was ${own.url}). Undo puts it back.`
-                : `Site details › Public URL is now ${url.url}.`
+                ? `Search and sharing links now use ${url.url} (they used ${own.url}). Undo puts it back.`
+                : `Search and sharing links now use ${url.url}.`
           );
       }
       await refresh();
@@ -248,19 +248,27 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
 
   return (
     <div className="web-server-host" role="group" aria-labelledby={`${ids}-title`} data-testid="web-server-host">
-      <div className="web-server-head">
-        <HostMark provider="web-server" decorative className="host-panel-mark" />
-        <span className="web-server-head-text">
-          <strong id={`${ids}-title`}>Your own web server</strong>
-          <span>{server ? `${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}` : 'Hosting you already have, such as cPanel, reached over SFTP or FTPS.'}</span>
-        </span>
-        {server && !editing && (
-          <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
-            Change
-          </button>
-        )}
-      </div>
-      {mode === 'full' && <p className="web-server-note">A web server takes a static site from SiteOrigin Builder. Choose Static site above to publish there.</p>}
+      {/* Before a server is set, the destination's own line above says what it is: the head names one once it is set. */}
+      {!server && (
+        <strong className="sr-only" id={`${ids}-title`}>
+          Your own web server
+        </strong>
+      )}
+      {server && (
+        <div className="web-server-head">
+          <HostMark provider="web-server" decorative className="host-panel-mark" />
+          <span className="web-server-head-text">
+            <strong id={`${ids}-title`}>Your own web server</strong>
+            <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}`}</span>
+          </span>
+          {server && !editing && (
+            <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
+              Change
+            </button>
+          )}
+        </div>
+      )}
+      {mode === 'full' && <p className="web-server-note">A web server takes a static site from SiteOrigin Builder. Choose Static site under Site type to publish there.</p>}
       {note && (
         <p className="web-server-note" role="status" data-testid="web-server-note">
           {note}
@@ -287,7 +295,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           <div className="web-server-row">
             <div className="field web-server-grow">
               <label htmlFor={`${ids}-host`}>Server</label>
-              <input ref={hostRef} id={`${ids}-host`} className="input" autoComplete="off" spellCheck={false} placeholder="ftp.example.com" value={draft.host} readOnly={off} onChange={(e) => set('host', e.target.value)} />
+              <input ref={hostRef} id={`${ids}-host`} className="input" autoComplete="off" spellCheck={false} placeholder={draft.protocol === 'ftps' ? 'ftp.example.com' : 'example.com'} value={draft.host} readOnly={off} onChange={(e) => set('host', e.target.value)} />
             </div>
             <div className="field web-server-port">
               <label htmlFor={`${ids}-port`}>Port</label>
@@ -332,22 +340,22 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
               </div>
             </>
           )}
-          <span className="field-hint">Kept on this computer, outside the project, for this folder alone. It is never shown again.</span>
+          <span className="field-hint">Kept on this computer, outside your website’s files, for this folder alone. It is never shown again.</span>
           <div className="field">
             <label htmlFor={`${ids}-folder`}>Folder</label>
             <div className="web-server-row">
-              <input ref={folderRef} id={`${ids}-folder`} className="input web-server-grow" autoComplete="off" spellCheck={false} placeholder="Home folder" value={draft.folder} readOnly={off} onChange={(e) => set('folder', e.target.value)} />
+              <input ref={folderRef} id={`${ids}-folder`} className="input web-server-grow" autoComplete="off" spellCheck={false} placeholder="Choose a folder" value={draft.folder} readOnly={off} onChange={(e) => set('folder', e.target.value)} />
               <button type="button" className="btn" aria-disabled={off || browse?.status === 'loading' || undefined} aria-expanded={!!browse} aria-controls={`${ids}-browser`} onClick={() => (browse ? closeBrowse() : void openFolder('.'))}>
                 <FolderOpen size={13} aria-hidden /> {browse ? 'Close folders' : 'Browse…'}
               </button>
             </div>
-            <span className="field-hint">Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home. Builder only ever deletes files it put there.</span>
+            <span className="field-hint">Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.</span>
             {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
           </div>
           <div className="field">
-            <label htmlFor={`${ids}-url`}>Public URL</label>
+            <label htmlFor={`${ids}-url`}>Website address</label>
             <input id={`${ids}-url`} className="input" type="url" autoComplete="off" spellCheck={false} placeholder="https://example.com" value={draft.publicUrl} readOnly={off} onChange={(e) => set('publicUrl', e.target.value)} />
-            <span className="field-hint">The address visitors reach that folder at. Site details › Public URL is set to it.</span>
+            <span className="field-hint">The address visitors reach that folder at. Search and sharing links use it.</span>
           </div>
           <div className="web-server-actions">
             <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>

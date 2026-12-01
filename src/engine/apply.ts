@@ -52,7 +52,7 @@ import { newId } from '@shared/ids';
 import { defaultAssetName } from '@shared/asset-name';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
-import { checkPublicUrl, publicUrl } from '@shared/public-url';
+import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
@@ -4215,7 +4215,7 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.baseUrl !== undefined) {
     // Checked and stored the way browsers and the site build read it, so every generated link agrees with it.
-    const check = checkPublicUrl(op.baseUrl);
+    const check = checkSiteUrl(op.baseUrl);
     if (!check.ok) fail(check.message);
     s.baseUrl = check.url || undefined;
   }
@@ -4334,10 +4334,10 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.redirectHost === 'cloudflare') delete s.redirectHost;
     else s.redirectHost = op.redirectHost;
   }
-  // How the website is built (shared/deploy-target.ts), stored only while it is not the default static website.
+  // How the website is built (shared/deploy-target.ts): null puts back the default, picked when it is published (#2798).
   if (op.deployTarget !== undefined) {
-    if (op.deployTarget === 'node') s.deployTarget = 'node';
-    else delete s.deployTarget;
+    if (op.deployTarget === null) delete s.deployTarget;
+    else s.deployTarget = op.deployTarget;
   }
   if (op.visitorText) setVisitorText(s, op.visitorText.language, op.visitorText.text);
   // The crawler policy (shared/crawler-policy.ts) is kept only while it differs from the default.

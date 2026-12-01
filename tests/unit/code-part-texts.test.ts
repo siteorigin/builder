@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { authorityFor, checkAuthority, codePartReach, type Authority } from '@agent/scope';
 import { selectionTools } from '@agent/selection';
@@ -517,7 +518,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect((await codePartTexts(keyed))?.container?.parts).toEqual(['media']);
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
-    expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media']);
+    expect((await codePartTexts(hero))!.container.parts).toEqual(['action', 'actions', 'eyebrow', 'heading', 'lead', 'media', 'secondaryAction']);
   });
 
   it('leaves out a part any of whose hooks may land outside, and every part when the hooks are read as a whole', async () => {
@@ -566,6 +567,44 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}</div>`)).toEqual(['media']);
     // The root, which the placement also styles through its class, is never inside another part.
     expect(await at(`<div class={so_o?.container}><section class={so_o?.root}>x</section></div>`)).toEqual([]);
+  });
+
+  it('keeps an item’s heading inside its list’s parts where its tag is derived as one, and no other tag chosen as it runs (#2884)', async () => {
+    const DERIVED = 'const itemHeading = $derived(`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`);';
+    const at = async (body: string, extra = DERIVED) => {
+      const read = await codePartTexts(`<script>\n\tlet { headingLevel = 'h2', kind = '', so_o = undefined, so_oi = undefined, rows = [] } = $props();\n\t${extra}\n</script>\n${body}`);
+      return read?.grid?.parts ?? [];
+    };
+    const card = (tag: string) => `<ul class={so_o?.grid}>{#each rows as row (row.id)}<li class={so_o?.card}><svelte:element this={${tag}} class={so_o?.cardTitle}>{row.title}</svelte:element></li>{/each}</ul>`;
+    expect(await at(card('itemHeading'))).toEqual(['card', 'cardTitle']);
+    // Any other tag chosen as it runs may be one the browser moves out of a list item (another item, say).
+    expect(await at(card('kind'))).toEqual(['card']);
+    expect(await at(card('itemHeading'), DERIVED.replace('6)', '7)'))).toEqual(['card']);
+    expect(await at(card('itemHeading'), `const Math = { min: () => 'li' };\n\t${DERIVED}`)).toEqual(['card']);
+    expect(await at(card('itemHeading'), `${DERIVED}\n\t({ a: Math.min } = { a: () => 'li' });`)).toEqual(['card']);
+    expect(await at(card('itemHeading'), `${DERIVED}\n\tconst Number = () => 'li';`)).toEqual(['card']);
+    // The name taken again by the template: a list's index, or a bare let:.
+    expect(await at(`<ul class={so_o?.grid}>{#each rows as row, itemHeading (row.id)}<li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li>{/each}</ul>`)).toEqual(['card']);
+    expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ul><Slot let:itemHeading />`)).toEqual(['card']);
+    // Within an ordered list too.
+    expect(await at(`<ol class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ol>`)).toEqual(['card', 'cardTitle']);
+    // A heading still never sits in a paragraph.
+    expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><p><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></p></li></ul>`)).toEqual(['card']);
+  });
+
+  it('keeps the release’s card, row, step and name titles inside their lists’ parts', async () => {
+    const parts = async (pack: string, componentId: string) => {
+      const def = findTheme(pack)!.components.find((c) => c.componentId === componentId)!;
+      const read = await codePartTexts(def.source!);
+      return Object.fromEntries(Object.entries(read ?? {}).map(([k, v]) => [k, v.parts ?? []]));
+    };
+    for (const pack of ['foundation', 'foundation-alt']) {
+      expect((await parts(pack, 'features.grid')).card, pack).toContain('cardTitle');
+      expect((await parts(pack, 'features.bento')).card, pack).toContain('cardTitle');
+      expect((await parts(pack, 'features.alternating')).rows, pack).toContain('rowTitle');
+      expect((await parts(pack, 'content.steps')).root, pack).toContain('stepTitle');
+      expect((await parts(pack, 'team.grid')).card, pack).toContain('name');
+    }
   });
 
   it('may style a part its code shows inside the selected one, and no part outside it', async () => {
