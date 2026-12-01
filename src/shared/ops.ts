@@ -468,6 +468,7 @@ const ENTRY_FIELDS = {
   excerpt: z.string().max(320).nullable().optional(),
   featuredImage: z.string().nullable().optional().describe('A library image\'s asset ID; null removes it.'),
   featuredImageAlt: limited(TEXT_LIMITS.imageAlt).nullable().optional().describe('What the featured image shows, for people who cannot see it, on one line. null or "" goes back to the library\'s suggested alt text for the picture. A different featured image given without it starts with none.'),
+  featuredImageDecorative: z.boolean().optional().describe('true: the featured image says nothing a visitor needs, so it is published with an empty description (alt="") rather than the library\'s; its own description is kept for when it is turned off. false turns it off. A different featured image starts without it.'),
   terms: z.record(z.string(), z.array(z.string()).max(50)).optional().describe('Term IDs by taxonomy ID. Each taxonomy given replaces that taxonomy\'s terms; others stay.'),
   values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none); a recording is { assetId } of a library recording or { url } of an https:// one ({ url: "" } for none).'),
   body: z.unknown().optional().describe(`The entry's text. ${RICH_TEXT_VALUE} Links may also go to another entry: [label](entry:en_…) or its address.`),
@@ -1391,7 +1392,23 @@ export const OPERATION_SCHEMAS = {
     redirectFrom: z.string().max(1100).optional().describe('An address the post had on an earlier site, such as "/2019/03/winter-workshop/", kept working by sending visitors to the new entry. Nothing else may use it.'),
     imported: ENTRY_IMPORTED
   }),
-  'entry.update': z.object({ type: z.literal('entry.update'), collectionId: z.string(), entryId: z.string(), title: z.string().min(1).max(200).optional(), ...ENTRY_FIELDS }),
+  'entry.update': z.object({
+    type: z.literal('entry.update'),
+    collectionId: z.string(),
+    entryId: z.string(),
+    title: z.string().min(1).max(200).optional(),
+    ...ENTRY_FIELDS,
+    bodyPicture: z
+      .object({
+        block: z.number().int().min(0).describe("The picture's index among the blocks of the entry's text."),
+        alt: z.string().optional().describe('Its description, on one line.'),
+        caption: z.string().optional().describe('The caption shown under it; "" removes it.'),
+        decorative: z.boolean().optional().describe('true: screen readers pass it over (alt=""), its description kept; false: it is described again.')
+      })
+      .strict()
+      .optional()
+      .describe("Change one picture in the entry's text alone, every other block exactly as it is: its description, caption or whether it is decorative. Not with body.")
+  }),
   'entry.reorder': z.object({
     type: z.literal('entry.reorder'),
     collectionId: z.string(),

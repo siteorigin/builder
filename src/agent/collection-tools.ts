@@ -18,10 +18,10 @@ import { collectionEntryType, entryType } from '@shared/entry-structured-data';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { taxonomyFeedUses } from '@engine/terms';
-import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
+import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichImageBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
-import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink, normalizeRichText } from '@engine/values';
+import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink, normalizeRichText } from '@engine/values';
 import { MAX_AUDIO_URL } from '@shared/audio';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
@@ -96,6 +96,7 @@ export const UPSERT_ENTRY_ARGS = z
       .describe('Terms of its other groupings, by name: each grouping given replaces its terms, names: [] removes them; others stay. A name the grouping lacks is added.'),
     featuredImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId (an image attached to the request, or from search_assets); null removes it.'),
     featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).nullable().optional().describe('Its alt text; "" or null: the library\'s.'),
+    featuredImageDecorative: z.boolean().optional().describe('true: it says nothing a visitor needs, so screen readers pass it over (alt=""), its alt text kept; false: described again.'),
     slug: z.string().min(1).max(400).optional().describe('Its address\'s last part; the old one keeps working.'),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
@@ -122,6 +123,18 @@ export const UPSERT_ENTRY_ARGS = z
       .strict()
       .optional()
       .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.'),
+    pictureEdit: z
+      .object({
+        block: z.number().int().min(0).max(MAX_BODY_LINES).describe('The picture: its number in blocks, from read_collection_entry.'),
+        hash: z.string().min(1).max(16).describe("That picture's hash, as read."),
+        revision: z.number().int().min(0).describe('The revision of that read (or of an edit of this entry since, whose result names it).'),
+        alt: z.string().max(TEXT_LIMITS.imageAlt).optional().describe('Its alt text, on one line.'),
+        caption: z.string().max(MAX_CAPTION).optional().describe('The caption under it; "" removes it.'),
+        decorative: z.boolean().optional().describe('true: screen readers pass it over (alt=""), its alt text kept; false: described by its alt text again.')
+      })
+      .strict()
+      .optional()
+      .describe('Change one picture of the text alone, in place of body or blockEdit: its alt text, caption or whether it is decorative. Every other block stays as it is.'),
     structuredType: ENTRY_STRUCTURED_TYPE,
     translationOf: z
       .string()
@@ -138,22 +151,22 @@ export type UpsertEntryArgs = z.infer<typeof UPSERT_ENTRY_ARGS>;
 
 /** How one block is changed alone (#1120): the locator a read returns, checked against the revision it was read at. */
 const BLOCK_EDIT_FORMAT =
-  "To change one paragraph, heading, quote, list, block of code or table alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
+  "To change one paragraph, heading, quote, list, block of code or table alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns. To change a picture's alt text, caption or whether it is decorative, send pictureEdit the same way: its block, hash and revision, with alt, caption or decorative.";
 const BODY_FORMAT =
-  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item (indented two spaces a level for a list inside the item above it), "> " a quote, "---" a horizontal rule, with **bold**, *italic*, `code` and [label](/route/, https://… or entry:en_…) links. A block of code is its lines between lines of ``` (more backticks when it holds them), its language named after the opening ones when it has one (```bash), and a table is its rows as "| a | b |" lines with "| --- | --- |" under a row of headings (first, for a table without one), "\\|" a pipe in a cell and "<br>" a line break there. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
+  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item (indented two spaces a level for a list inside the item above it), "> " a quote, "---" a horizontal rule, with **bold**, *italic*, `code` and [label](/route/, https://… or entry:en_…) links. A block of code is its lines between lines of ``` (more backticks when it holds them), its language named after the opening ones when it has one (```bash), and a table is its rows as "| a | b |" lines with "| --- | --- |" under a row of headings (first, for a table without one), "\\|" a pipe in a cell and "<br>" a line break there. A picture is a line of its own: keep each one already there exactly as read (pictureEdit changes its words); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image, and {decorative} after it when it says nothing a visitor needs (screen readers pass it over).';
 
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
+  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
 export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
 export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
-export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
+export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
 export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this post: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
-export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone.`;
+export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture.`;
 
 /** The collection a call names, with its IDs listed when there is none. */
 function collectionFor(state: ProjectState, id: string): { collection: Collection } | { error: FieldIssue } {
@@ -321,8 +334,19 @@ export function entryBlockHash(collectionId: string, entryId: string, index: num
   return sha256Hex(sortedJson([collectionId, entryId, index, block])).slice(0, 16);
 }
 
-/** Where one block of an entry's text sits in its Markdown, as a read lists it: a prose block with its hash, a picture marked as one. */
-type BlockRow = { block: number; start: number; end: number; hash: string } | { block: number; start: number; end: number; picture: true };
+/** Where one block of an entry's text sits in its Markdown, as a read lists it, with its hash: a picture marked as one, and as decorative when it is. */
+type BlockRow = { block: number; start: number; end: number; hash: string } | { block: number; start: number; end: number; hash: string; picture: true; decorative?: true };
+
+/**
+ * A picture of an entry's text as a read writes it, and a call sends it back to keep it (#2786): its own alt text even
+ * while it is decorative (kept for when it is turned off), its caption with quotes and backslashes escaped, so two
+ * captions never read alike, and {decorative} after it when it is.
+ */
+export function pictureLine(b: RichImageBlock): string {
+  const alt = String(b.alt ?? '').replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
+  const caption = b.caption ? ` "${b.caption.replace(/[\\"]/g, '\\$&').replace(/\s+/g, ' ')}"` : '';
+  return `![${alt}](asset:${b.assetId}${caption})${b.decorative ? ' {decorative}' : ''}`;
+}
 
 /**
  * One part of an entry's text from `offset`, with a row for each block it shows any of. The rows count toward the part's
@@ -333,8 +357,9 @@ export function bodyPart(body: RichText, pages: ProjectState['pages'], collectio
   const ranges: BlockRow[] = [];
   let at = 0;
   const shown = body.map((b, i) => {
-    const md = richTextToMarkdown([b], pages);
-    ranges.push(isImageBlock(b) ? { block: i, start: at, end: at + md.length, picture: true } : { block: i, start: at, end: at + md.length, hash: entryBlockHash(collectionId, entryId, i, b) });
+    const md = isImageBlock(b) ? pictureLine(b) : richTextToMarkdown([b], pages);
+    const hash = entryBlockHash(collectionId, entryId, i, b);
+    ranges.push(isImageBlock(b) ? { block: i, start: at, end: at + md.length, hash, picture: true, ...(b.decorative ? { decorative: true as const } : {}) } : { block: i, start: at, end: at + md.length, hash });
     at += md.length + 2;
     return md;
   });
@@ -414,6 +439,7 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(entry.seo?.description ? { seoDescription: entry.seo.description } : {}),
             ...(entry.featuredImage ? { featuredImage: entry.featuredImage } : {}),
             ...(entry.featuredImage && entry.featuredImageAlt ? { featuredImageAlt: entry.featuredImageAlt } : {}),
+            ...(entry.featuredImage && entry.featuredImageDecorative ? { featuredImageDecorative: true } : {}),
             slug: entry.slug,
             ...entrySeo(entry),
             categories: termNames(collection, entry, 'categories'),
@@ -450,8 +476,11 @@ function pictureIn(text: string): string | null {
   return m ? m[1] : null;
 }
 
-/** A picture the call adds: one whole line, its alt text escaped as a read writes it, then a caption if it has one. */
-const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "([^"\r\n]*)")?\)$/;
+/**
+ * A picture the call adds: one whole line, its alt text escaped as a read writes it, then a caption if it has one (its
+ * quotes escaped), then {decorative} when it says nothing a visitor needs.
+ */
+const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "((?:\\.|[^"\\\r\n])*)")?\)(\s*\{decorative\})?$/;
 
 /**
  * The text a call sent, as the operation takes it: a picture line exactly as read from the entry becomes that picture
@@ -462,7 +491,7 @@ const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "([^
 function bodyValue(lines: string[], current: RichText, state: ProjectState, issues: FieldIssue[]): Array<string | RichBlock> {
   const pictures = current.filter(isImageBlock);
   // Each picture as a read wrote it: the same image placed twice, with its own caption, is told apart by its line.
-  const read = pictures.map((p) => richTextToMarkdown([p], state.pages));
+  const read = pictures.map(pictureLine);
   const used = new Set<number>();
   // Every line kept as read takes its picture first, so a new line before it is never read as that picture altered.
   const kept = lines.map((raw) => {
@@ -483,16 +512,18 @@ function bodyValue(lines: string[], current: RichText, state: ProjectState, issu
     const refuse = (message: string) => (issues.push({ field: `body[${i}]`, message }), raw);
     // A picture still to be placed, or a line already placed as often as the entry has it: an altered or repeated one.
     if (read.includes(raw.trim()) || pictures.some((p, j) => !used.has(j) && p.assetId === assetId))
-      return refuse("this picture line does not match a picture of the entry that is still to be placed. A picture's alt text and caption are changed by the author in the editor: send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture");
-    if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a caption holding no double quote');
-    const [, written, id, caption] = made;
+      return refuse("this picture line does not match a picture of the entry that is still to be placed. Send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture; change a picture's alt text, caption or whether it is decorative with pictureEdit");
+    if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a double quote in the caption written \\", then {decorative} when it is decorative');
+    const [, written, id, said, marked] = made;
+    const caption = said?.replace(/\\(.)/g, '$1');
+    const decorative = !!marked;
     const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     if (asset?.kind !== 'image') return refuse(`no library image has the assetId "${id}". Use an assetId search_assets returns`);
     // As the writer asks of a picture it places: described, by the call or by the library.
-    const alt = written.replace(/\\([\\*[\]])/g, '$1').trim() || libraryAlt(asset);
-    if (!alt) return refuse(`describe this picture in its brackets: the library suggests no alt text for "${asset.name}"`);
-    const picture: RichBlock = { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}) };
-    const words = richTextToMarkdown([picture], state.pages);
+    const alt = written.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim() || libraryAlt(asset);
+    if (!alt && !decorative) return refuse(`describe this picture in its brackets, or add {decorative} after it when it says nothing a visitor needs: the library suggests no alt text for "${asset.name}"`);
+    const picture: RichImageBlock = { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}), ...(decorative ? { decorative: true as const } : {}) };
+    const words = pictureLine(picture);
     if (placed.has(words)) return refuse('this picture is already in the text with the same words: send its line once');
     placed.add(words);
     return picture;
@@ -706,12 +737,19 @@ const given = <T extends object>(v: T): Partial<T> => Object.fromEntries(Object.
 /** What one entry of a collection is called where a change is labelled: "Team member" of Team, else "post" of a blog. */
 const entryNoun = (collection: Collection) => (collection.settings.singularName?.trim() || (collectionKind(collection.settings) === 'structured' ? 'entry' : 'post')).toLowerCase();
 
+/** One picture of an entry's text as it is stored now: its number, hash, and the line a read shows for it. */
+function pictureNow(host: ToolHost, collectionId: string, entryId: string, block: number): { block: number; hash: string; text: string } | undefined {
+  const e = host.state().collections?.[collectionId]?.entries?.[entryId];
+  const b = Array.isArray(e?.body) ? e.body[block] : undefined;
+  return b && isImageBlock(b) ? { block, hash: entryBlockHash(collectionId, entryId, block, b), text: pictureLine(b) } : undefined;
+}
+
 export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   // A run limited to one post changes it and never deletes it, nor says what else there is to delete.
   const pinned = args.action === 'delete' ? (host.entryLimit?.() ?? null) : null;
   if (pinned) return toolError('SCOPE_MISMATCH', `Deleting an entry is more than this request may change (${pinned.label}). Nothing was applied. Ask with request_clarification (widenScope: true) first.`);
   // A block edit in a run limited to one post names that post, before anything says whether another has such a block.
-  const outside = args.blockEdit ? outsidePost(host, args.collectionId, args.entryId, 'changed') : null;
+  const outside = args.blockEdit || args.pictureEdit ? outsidePost(host, args.collectionId, args.entryId, 'changed') : null;
   if (outside) return toolError('SCOPE_MISMATCH', `${outside.field}: ${outside.message}. Nothing was applied. Change this post's blocks, or ask with request_clarification (widenScope: true) to change another.`);
   const state = host.state();
   const revision = host.revision();
@@ -721,7 +759,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
   if (args.action === 'delete') return deleteEntry(args, collection, host, callId);
-  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, translationOf, ...rest } = args;
+  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, pictureEdit, title, seoDescription, translationOf, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -739,9 +777,31 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     const current = Array.isArray(entry.body) ? entry.body : [];
     if (!current.some((b) => !isImageBlock(b))) return fieldError([{ field: 'blockEdit', message: `the entry's text has no block of text to change: send body with the whole text${current.length ? ', keeping each picture line as read' : ''}` }], 'Nothing was applied.');
     if (blockEdit.block >= current.length) return fieldError([{ field: 'blockEdit.block', message: `the entry's text has ${current.length} block${current.length === 1 ? '' : 's'} (0 to ${current.length - 1}): use a block number its blocks list` }], 'Nothing was applied.');
-    if (isImageBlock(current[blockEdit.block])) return fieldError([{ field: 'blockEdit.block', message: `${where} is a picture, which the author changes in the editor: choose a block of text` }], 'Nothing was applied.');
+    if (isImageBlock(current[blockEdit.block])) return fieldError([{ field: 'blockEdit.block', message: `${where} is a picture: change its alt text, caption or whether it is decorative with pictureEdit, or choose a block of text` }], 'Nothing was applied.');
     if (entryBlockHash(collection.settings.id, entry.id, blockEdit.block, current[blockEdit.block]) !== blockEdit.hash) return toolError('STALE_REVISION', `${where} does not have the hash "${blockEdit.hash}". ${reread}`, { revision });
     edited = blockEditValue(blockEdit, current, state, issues);
+  }
+  // One picture's words alone (#2786): the engine changes that block and keeps every other exactly as stored.
+  let bodyPicture: { block: number; alt?: string; caption?: string; decorative?: boolean } | null = null;
+  if (pictureEdit) {
+    if (!entry) return fieldError([{ field: 'pictureEdit', message: 'a picture edit changes a picture of an entry that exists: send its entryId' }], 'Nothing was applied.');
+    if (body || blockEdit) return fieldError([{ field: 'pictureEdit', message: `send pictureEdit or ${body ? 'body' : 'blockEdit'}, not both: one call changes one picture, one block or the whole text` }], 'Nothing was applied.');
+    const { block, hash, revision: readAt, alt, caption, decorative } = pictureEdit;
+    const where = `block ${block} of ${collection.settings.id}/${entry.id}`;
+    const reread = 'Nothing was applied. Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.';
+    if (readAt !== revision) return toolError('STALE_REVISION', `The read of ${where} was at revision ${readAt}, and the project is at ${revision} now. ${reread}`, { revision });
+    const current = Array.isArray(entry.body) ? entry.body : [];
+    const at = current[block];
+    if (!at || !isImageBlock(at)) {
+      const count = current.filter(isImageBlock).length;
+      return fieldError([{ field: 'pictureEdit.block', message: count ? `${where} is not a picture: use a block its blocks list with picture: true` : "the entry's text has no picture" }], 'Nothing was applied.');
+    }
+    if (entryBlockHash(collection.settings.id, entry.id, block, at) !== hash) return toolError('STALE_REVISION', `${where} does not have the hash "${hash}". ${reread}`, { revision });
+    if (alt === undefined && caption === undefined && decorative === undefined) return fieldError([{ field: 'pictureEdit', message: 'send alt, caption or decorative: what changes about the picture' }], 'Nothing was applied.');
+    // A picture left described by nothing says nothing to a screen reader without being marked so.
+    const decorativeAfter = decorative ?? at.decorative === true;
+    if (!decorativeAfter && !(alt ?? at.alt).trim()) issues.push({ field: alt !== undefined ? 'pictureEdit.alt' : 'pictureEdit.decorative', message: 'a picture that is not decorative needs alt text: send alt, or decorative: true when it says nothing a visitor needs' });
+    bodyPicture = given({ block, alt, caption, decorative }) as typeof bodyPicture;
   }
   const fields: Record<string, unknown> = given(rest);
   if (title !== undefined) fields.title = title.trim();
@@ -764,6 +824,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   if (values?.length) fields.values = valuesOf(collection, values, issues, entry, state);
   if (body) fields.body = bodyValue(body, Array.isArray(entry?.body) ? entry.body : [], state, issues);
   if (edited) fields.body = edited;
+  if (bodyPicture) fields.bodyPicture = bodyPicture;
   if (entry && !Object.keys(fields).length) issues.push({ field: 'arguments', message: 'send at least one field to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
@@ -774,7 +835,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const noun = entryNoun(collection);
   const label = entry ? `Edit ${noun} “${String(fields.title ?? entry.title).slice(0, 60)}”` : `Draft ${noun} “${String(fields.title).slice(0, 60)}”`;
   const res = await host.apply(ops, revision, label, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, ...(entry ? { entryId: entry.id } : {}), ...(translationOf !== undefined ? { translationOf } : {}) } });
-  if (!res.ok) return applyFailure(res, blockEdit && res.error?.code === 'STALE_REVISION' ? 'Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.' : undefined);
+  if (!res.ok) return applyFailure(res, (blockEdit || pictureEdit) && res.error?.code === 'STALE_REVISION' ? 'Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.' : undefined);
   const written = (res.results?.at(-1) ?? {}) as { entryId?: string; slug?: string; route?: string };
   const added = (taxonomyId: string) => (terms?.create ?? []).filter((t) => t.taxonomyId === taxonomyId).map((t) => t.label);
   const addedTerms = Object.fromEntries([...new Set((terms?.create ?? []).map((t) => t.taxonomyId))].filter((t) => t !== 'categories').map((t) => [t, added(t)]));
@@ -794,6 +855,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
       ...(Object.keys(addedTerms).length ? { addedTerms } : {}),
       // The block as it is now: the entry's other blocks keep the number and hash they were read with, at this revision.
       ...(blockEdit && edited ? { block: { block: blockEdit.block, hash: entryBlockHash(collection.settings.id, entry!.id, blockEdit.block, edited[blockEdit.block]) } } : {}),
+      // The picture as it is now, read back as stored: the others keep the number and hash they were read with.
+      ...(bodyPicture ? { block: pictureNow(host, collection.settings.id, entry!.id, bodyPicture.block) } : {}),
       ...(!entry ? { draft: fields.draft === false ? false : true } : {})
     }
   };

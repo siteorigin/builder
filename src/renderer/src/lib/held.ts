@@ -47,7 +47,9 @@ const gone = (what: string): FieldRead => ({ found: false, what });
 
 /** Entry fields `entry.update` can set, and where each is stored: most under their own name, search settings in `seo`. */
 const ENTRY_FIELDS: Record<string, string[]> = {
-  ...Object.fromEntries(['title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'terms', 'values', 'body'].map((k) => [k, [k]])),
+  ...Object.fromEntries(['title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'featuredImageDecorative', 'terms', 'values', 'body'].map((k) => [k, [k]])),
+  // A change to one picture in the text is a change to the text.
+  bodyPicture: ['body'],
   seoTitle: ['seo', 'title'],
   description: ['seo', 'description'],
   socialImage: ['seo', 'socialImage'],

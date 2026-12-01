@@ -2073,6 +2073,11 @@ export interface EntryDoc {
    * for the picture is published; it is the entry's own, so another entry showing the same file says its own.
    */
   featuredImageAlt?: string;
+  /**
+   * The featured image says nothing a visitor needs: published with an empty description (`alt=""`), never the
+   * library's. `featuredImageAlt` is kept while it is on, so turning it off brings the entry's words back.
+   */
+  featuredImageDecorative?: true;
   /** Search settings. Absent on every entry stored before they existed. */
   seo?: EntrySeo;
   /** Assigned term IDs, by taxonomy ID. */

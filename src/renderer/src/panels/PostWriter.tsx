@@ -1241,7 +1241,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </Field>
     </div>
   );
-  const featuredImageField = <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />;
+  const featuredImageField = (
+    <>
+      <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
+      {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
+      {entry.featuredImage && (
+        <SwitchRow
+          checked={entry.featuredImageDecorative === true}
+          onChange={(on) => void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image')}
+          label="Decorative featured image"
+          hint={entry.featuredImageDecorative ? 'Screen readers skip it. Turn this off to describe it again.' : 'Turn on if the picture is just decoration, or only repeats what the text says.'}
+        />
+      )}
+    </>
+  );
   const details = (
     <div className="post-fields">
       {/* Its date, revision date and address are the host's in a live session (#2187). */}
