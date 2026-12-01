@@ -989,7 +989,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           }
           if (failed !== null || base.signal.aborted) return;
           try {
-            // The held-back upload puts the deployment live: asked about before it is ever sent again.
+            // The held-back upload puts the deployment live: asked about once its file is read, right before it is
+            // sent, and before it is ever sent again.
+            if (item === last) request.beforeRetry?.();
             await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry, ...(item === last ? { beforeRetry: request.beforeRetry } : {}) });
             entry.done = true;
             done += item.count;

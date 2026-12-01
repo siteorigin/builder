@@ -2516,6 +2516,19 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(host.deploys).toEqual([]);
   });
 
+  it('says a publish built while the site was open, found live once it is protected, was never checked for a password (#2620)', async () => {
+    const { c, host, binding } = await bound();
+    host.afterLive = async (deployId) => {
+      throw Object.assign(new HostingError('outcome-unknown', 'The connection dropped.'), { deployId });
+    };
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.afterLive = null;
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password' }] })).ok).toBe(true);
+    const checked = await c.hostingCheckLive(binding.id);
+    expect(checked).toMatchObject({ ok: true, status: 'recorded', message: expect.stringContaining('asks for a password there wasn’t checked'), binding: { receipt: { hostProtected: true, smoke: { status: 'interrupted' } } } });
+    expect((checked as { message: string }).message).not.toContain('no need to publish again');
+  });
+
   it('records a publish whose outcome was unknown once Check what’s live finds it live, so publishing again does not repeat it', async () => {
     const { c, host, binding } = await bound();
     expect(await publish(c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
