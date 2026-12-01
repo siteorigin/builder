@@ -33,6 +33,7 @@ import type {
 } from '@shared/types';
 import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
+import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
@@ -91,7 +92,7 @@ import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
-import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
+import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
@@ -295,6 +296,20 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     }
     case 'page.remove':
       return pageRemove(state, op);
+    case 'page.setHeaderMenu': {
+      const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
+      const now = pageHeaderMenu(state, page);
+      if (op.inMenu) {
+        if (now.linked) fail(`"${page.title}" is already in the header menu.`);
+        if (now.blocked) fail(now.blocked);
+        if (!addToHeaderNavigation(state, page)) fail(`The header menu cannot take a link to "${page.title}".`);
+      } else {
+        if (!now.linked) fail(`"${page.title}" is not in the header menu.`);
+        if (now.removeBlocked) fail(now.removeBlocked);
+        if (!dropPageHeaderLinks(state, page).length) fail(`The header menu cannot lose its link to "${page.title}".`);
+      }
+      return { pageId: page.id, inHeaderMenu: op.inMenu };
+    }
     case 'page.setHome':
       return pageSetHome(state, op.pageId, op.keepOldAddress !== false, ctx.addressesAtStart);
     case 'node.insert':
@@ -3979,8 +3994,10 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
 
 /** The client handover note (#2406), kept as typed. A note of nothing but spaces is no document at all. */
 function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): OpResult {
-  if (!op.note.trim()) delete state.handover;
-  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note };
+  const published = handoverPublication(state.handover) ?? undefined;
+  // The note cleared leaves no document, unless it still says where the site is published (#2655).
+  if (!op.note.trim() && !published) delete state.handover;
+  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note.trim() ? op.note : '', ...(published ? { published } : {}) };
   return {};
 }
 

@@ -14,7 +14,7 @@ const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
 const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
 
 describe('the hosting IPC', () => {
-  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingSignIn', 'hostingSignInCancel', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingSetWebServer', 'hostingTrustServer', 'hostingProductionUrl', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv', 'publishingFormer', 'publishingAdopt'])(
+  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingSignIn', 'hostingSignInCancel', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingSetWebServer', 'hostingTrustServer', 'hostingProductionUrl', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv', 'hostingDomains', 'hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain', 'publishingFormer', 'publishingAdopt'])(
     'project.%s invokes its own channel, which the main process hands to the controller',
     (method) => {
       expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
@@ -26,8 +26,8 @@ describe('the hosting IPC', () => {
     }
   );
 
-  it('refuses choosing the target, publishing or setting a host variable in a project open read-only, before the controller is asked', () => {
-    for (const method of ['hostingSetBinding', 'hostingSetWebServer', 'hostingTrustServer', 'hostingPublish', 'hostingSetEnv', 'publishingAdopt']) {
+  it('refuses choosing the target, publishing, setting a host variable or adding, checking and removing a domain in a project open read-only, before the controller is asked', () => {
+    for (const method of ['hostingSetBinding', 'hostingSetWebServer', 'hostingTrustServer', 'hostingPublish', 'hostingSetEnv', 'hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain', 'publishingAdopt']) {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.
@@ -48,6 +48,8 @@ describe('the hosting IPC', () => {
     expect(body('hostingConnect')).toContain('controller.hostingConnect(provider, token, replace)');
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
+    expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');
+    for (const method of ['hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain']) expect(body(method)).toMatch(new RegExp(`\\(request: unknown\\) =>[^\\n]*controller\\.${method}\\(request\\)`));
   });
 
   it('lets the editor hear a publish’s stages, as the shown project’s events, never the device’s', () => {

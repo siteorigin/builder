@@ -85,6 +85,7 @@ const LOOK: Record<OperationType, Look> = {
   'page.reorder': 'none',
   // Navigation and page lists elsewhere lose the page, or change where Home's links lead.
   'page.remove': 'shared',
+  'page.setHeaderMenu': 'shared',
   'page.setHome': 'shared',
   'redirect.add': 'none',
   'redirect.update': 'none',

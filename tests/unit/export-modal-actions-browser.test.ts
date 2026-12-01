@@ -336,13 +336,17 @@ const HOSTING_BRIDGE = `
       if (held) return held;
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
       if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
+      // A sign-in listed for the host before (#2636) is not this token's account.
+      if (window.__hostAccounts) delete window.__hostAccounts[provider];
+      window.__methods = { ...window.__methods, [provider]: 'token' };
       window.__cf.token = token;
       return { ok: true, connection: { provider, available: true, connected: true, accounts: [{ id: 'hc_0f0123456789abcdef012345', name: 'Studio', method: 'token' }], capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, connectionId: 'hc_0f0123456789abcdef012345', accounts: window.__cf.accounts };
     },
     hostingDisconnect: async (provider) => {
       window.__calls.push(['disconnect', provider]);
       window.__connected = window.__connected.filter((p) => p !== provider);
-      return { ok: true, connection: { provider, available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [] };
+      if (window.__hostAccounts) delete window.__hostAccounts[provider];
+      return { ok: true, connection: { provider, available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) };
     },
     hostingListSites: async (provider) => {
       window.__calls.push(['list', provider]);
@@ -368,11 +372,16 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }]) : [], capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }] })
+    // Browser sign-in (#2636) switched on for the hosts in window.__signIn; an account connected as window.__methods says.
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
-    : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
-    : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [] })
+    : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
+    : key === 'hostingDisconnect' ? async (provider) => (window.__calls.push(['disconnect', provider]), (window.__connected = []), { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) })
+    // Signing in through the browser (#2636): held until the test answers it with window.__settleSignIn(answer), or
+    // 'reject'; Cancel answers it as called off, as the main process does.
+    : key === 'hostingSignIn' ? (provider) => new Promise((resolve, reject) => { window.__calls.push(['signIn', provider]); window.__settleSignIn = (answer) => ((window.__settleSignIn = undefined), answer === 'reject' ? reject(new Error('The main process went away.')) : resolve(answer)); })
+    : key === 'hostingSignInCancel' ? async () => (window.__calls.push(['signInCancel']), window.__settleSignIn ? (window.__settleSignIn({ ok: false, code: 'cancelled', message: 'The sign-in was called off.' }), 'requested') : 'not-found')
     : key === 'hostingListSites' ? async (provider, connectionId) => window.__listAnswers?.[connectionId] ?? window.__listAnswer ?? { ok: true, user: 'Sam Example', accounts: window.__teams, sites: window.__sites }
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
@@ -432,8 +441,28 @@ const HOSTING_BRIDGE = `
         window.__setProject({ ...window.__getProject(), site });
         return { ok: true, revision: 2, results: batch.operations.map(() => ({})) };
       }
+    // The author's own domains (#2645): window.__domains as the host has them, each call kept on window.__calls.
+    // window.__addAnswer(request) answers an add in the host's place; window.__makeDomain makes the one it adds.
+    : key === 'hostingDomains' ? async (bindingId) => (window.__calls.push(['domains', bindingId]), window.__domainsAnswer ?? { ok: true, domains: structuredClone(window.__domains) })
+    : key === 'hostingAddDomain' ? async (request) => {
+        window.__calls.push(['addDomain', { ...request }]);
+        if (window.__addAnswer) return window.__addAnswer(request);
+        const d = window.__domains.find((x) => x.name === request.name) ?? window.__makeDomain(request.name);
+        if (!window.__domains.includes(d)) window.__domains = [...window.__domains, d];
+        return { ok: true, domain: structuredClone(d) };
+      }
+    : key === 'hostingCheckDomain' ? async (request) => {
+        window.__calls.push(['checkDomain', { ...request }]);
+        if (window.__checkAnswer) return window.__checkAnswer(request);
+        const d = window.__domains.find((x) => x.name === request.name);
+        return d ? { ok: true, domain: structuredClone(d) } : { ok: false, code: 'not-found', message: 'Not there.' };
+      }
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
+  window.__domains = [];
+  window.__makeDomain = (name) => name.split('.').length === 2
+    ? { name, status: 'waiting-dns', records: [{ type: 'ALIAS', name, value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name, value: '75.2.60.5' }] }], needsManagedDns: false }
+    : { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'test-studio.netlify.app' }], needsManagedDns: false };
   window.__applied = [];
   window.__live = 'https://test-studio.netlify.app/';
   window.__reads = 0;
@@ -1765,8 +1794,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.site.baseUrl = baseUrl;
     return state;
   };
-  const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '' }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string } = {}) => {
+  const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '', clock = false }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string; /** The page's timers under the test's control. */ clock?: boolean } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    if (clock) await page.clock.install();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
@@ -2790,7 +2820,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // A Netlify site chosen from Full site is the full site's target: the static site's is kept as it was.
     await page.getByTestId('publish-netlify').getByLabel('Site', { exact: true }).selectOption('site-2');
     await page.getByTestId('publish-netlify').getByRole('button', { name: 'Use this site' }).click();
-    await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full' }]]);
+    await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full', accountName: 'Test team' }]]);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     // Back to Static site from the dialog: the reverse edit, checked for endpoints first, and the static site's own target.
@@ -3129,7 +3159,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', connectionId: 'hc_0f0123456789abcdef012345' }]]);
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
       await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -3275,7 +3305,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
         await page.evaluate('window.__cf.release.bind()');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
-        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full' }]]);
+        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full', accountName: 'Studio' }]]);
         expect(await page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
         expect(await page.getByTestId('publish-other-target').count()).toBe(0);
         await expect.poll(() => workerRow('studio-site').innerText()).toContain('Chosen');
@@ -3450,7 +3480,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await picker.selectOption('site-2');
     expect(await calls('bind')).toEqual([]);
     await use.click();
-    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' });
+    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     await netlify().getByRole('button', { name: 'Disconnect' }).click();
@@ -3483,7 +3513,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
     await page.getByTestId('publish-replace-target').getByRole('button', { name: 'Use and replace live site' }).click();
     await expect.poll(() => calls('bind')).toHaveLength(3);
-    expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' }, { replaceLive: 'dpl_theirs' }]);
+    expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' }, { replaceLive: 'dpl_theirs' }]);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     expect(await page.getByTestId('publish-replace-target').count()).toBe(0);
@@ -3611,6 +3641,319 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 
+  describe('browser sign-in on the host cards (#2636)', () => {
+    const card = (testId: string) => page.getByTestId(testId);
+    const showHost = async (name: string) => page.getByTestId('publish-hosts').getByRole('radio', { name }).click();
+    const signInButton = (testId: string) => card(testId).getByRole('button', { name: /^Sign in with / });
+    // Each sign-in is a new connection, as the credential store makes it: listed by the fake status as the host's one account.
+    const signedIn = (provider: string, accounts: unknown, user?: string) => `(() => {
+      const id = 'hc_5' + String((window.__signIns = (window.__signIns ?? 0) + 1)).padStart(23, '0');
+      const account = { id, name: 'Studio', method: 'oauth' };
+      window.__connected = [...window.__connected.filter((p) => p !== '${provider}'), '${provider}'];
+      window.__hostAccounts = { ...window.__hostAccounts, ${provider}: [account] };
+      window.__settleSignIn({ ok: true, connection: { provider: '${provider}', available: true, connected: true, accounts: [account], browserSignIn: true, capabilities: { targets: {} } }, connectionId: id, accounts: ${JSON.stringify(accounts)}${user ? `, user: '${user}'` : ''} });
+    })()`;
+    const settled = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    // The host choice is held while a card's change is under way.
+    const hostsPinned = () => page.evaluate<boolean>(`document.querySelector('.publish-host-control').disabled`);
+    const waitingForBrowser = () => expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+    // Publish is held: not offered, or offered and unavailable.
+    const publishHeld = async () => (await publishButton().count()) === 0 || (await publishButton().getAttribute('aria-disabled')) === 'true';
+
+    it('offers only the token on every card while each host’s sign-in is off, and never on Vercel', async () => {
+      // Vercel's switched on here too: its card takes a pasted token only, whatever the main process says.
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['vercel'];" });
+      await showHost('Cloudflare');
+      await card('host-panel-cloudflare').getByLabel('API token', { exact: true }).waitFor();
+      expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
+      // The token's Connect stays the card's main action, as before.
+      expect(await card('host-panel-cloudflare').getByRole('button', { name: 'Connect' }).getAttribute('class')).toContain('btn-primary');
+      await showHost('Netlify');
+      await card('publish-netlify').getByLabel('Personal access token').waitFor();
+      expect(await signInButton('publish-netlify').count()).toBe(0);
+      expect(await card('publish-netlify').getByRole('button', { name: 'Connect' }).getAttribute('class')).toContain('btn-primary');
+      expect(await page.evaluate(`window.builder.project.hostingStatus().then((r) => r.connections.find((c) => c.provider === 'vercel').browserSignIn)`)).toBe(true);
+      await showHost('Vercel');
+      await card('vercel-host').getByLabel('Access token').waitFor();
+      expect(await signInButton('vercel-host').count()).toBe(0);
+    });
+
+    it('signs in to Cloudflare through the browser, waiting with Cancel, and says how it connected; Netlify’s stays off', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      const button = cf.getByRole('button', { name: 'Sign in with Cloudflare' });
+      // The sign-in is the card's main way in, with the token kept beside it.
+      expect(await button.getAttribute('class')).toContain('btn-primary');
+      expect(await cf.getByRole('button', { name: 'Connect' }).getAttribute('class')).not.toContain('btn-primary');
+      expect(await cf.getByLabel('API token', { exact: true }).count()).toBe(1);
+
+      // Waiting for the browser: said, with Cancel, and Cloudflare stays shown until it ends.
+      await button.click();
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-in').innerText()).toContain('Waiting for you to sign in to Cloudflare in your browser');
+      await expect.poll(hostsPinned).toBe(true);
+      // The token waits too: the sign-in is called off first, so the two never race to be kept.
+      expect(await page.evaluate<boolean>(`document.querySelector('[data-testid="host-panel-cloudflare"] .host-panel-fields').matches(':disabled')`)).toBe(true);
+      await cf.getByRole('button', { name: 'Cancel' }).click();
+      // Called off: nothing is said of it, and the card offers to sign in again.
+      await button.waitFor();
+      expect(await cf.getByRole('alert').count()).toBe(0);
+      expect((await calls('signInCancel')).length).toBe(1);
+      await expect.poll(hostsPinned).toBe(false);
+
+      // Signed in: the account, and that it was signed in through the browser rather than with a token.
+      await button.click();
+      await waitingForBrowser();
+      // The account the sign-in reaches is said from its own answer, before the projects are read.
+      await page.evaluate('window.__cf.hold.list = true');
+      await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio' }]));
+      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
+      await expect.poll(() => page.evaluate('typeof window.__cf.release.list')).toBe('function');
+      await page.evaluate('window.__cf.hold.list = false; window.__cf.held.list.forEach((r) => r())');
+      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => cf.getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+      expect(await cf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
+      expect(await calls('signIn')).toEqual([['signIn', 'cloudflare'], ['signIn', 'cloudflare']]);
+
+      // Netlify's sign-in is switched off on its own: its card offers the token alone.
+      await showHost('Netlify');
+      await card('publish-netlify').getByLabel('Personal access token').waitFor();
+      expect(await signInButton('publish-netlify').count()).toBe(0);
+    });
+
+    it('signs out of Cloudflare, saying when Cloudflare could not be told to revoke the sign-in', async () => {
+      const warning = 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke the app’s access in your Cloudflare account settings.';
+      await open({ setup: `window.__binding = null; window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__signOutWarning = ${JSON.stringify(warning)};` });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
+      await cf.getByRole('button', { name: 'Sign out' }).click();
+      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
+      // Named with the account signed out of: another may be shown next.
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      // Said once the dialog has read the connection again, too.
+      await settled();
+      expect(await cf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
+      expect((await calls('disconnect')).at(-1)).toEqual(['disconnect', 'cloudflare']);
+      expect(await cf.getByTestId('cloudflare-method').count()).toBe(0);
+      await signInButton('host-panel-cloudflare').waitFor();
+      // Still said after showing another host, and the dialog closed and opened again: until Cloudflare is next connected.
+      await showHost('Netlify');
+      await card('publish-netlify').waitFor();
+      await showHost('Cloudflare');
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      await page.evaluate('window.__reopen()');
+      await showHost('Cloudflare');
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await cf.getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+      expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(0);
+    });
+
+    it('says a token connection is one, with Disconnect, and a sign-out Cloudflare was told of says nothing more', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+      expect(await cf.getByRole('button', { name: 'Disconnect' }).count()).toBe(1);
+      expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
+      await cf.getByRole('button', { name: 'Disconnect' }).click();
+      await signInButton('host-panel-cloudflare').waitFor();
+      await settled();
+      expect(await cf.getByRole('alert').count()).toBe(0);
+      // Signed in, then out with Cloudflare told: no warning either.
+      await signInButton('host-panel-cloudflare').click();
+      await waitingForBrowser();
+      await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio' }]));
+      await cf.getByRole('button', { name: 'Sign out' }).click();
+      await signInButton('host-panel-cloudflare').waitFor();
+      await settled();
+      expect(await cf.getByRole('alert').count()).toBe(0);
+    });
+
+    it('says why the browser could not be used, and offers the token first instead', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      await cf.getByRole('button', { name: 'Sign in with Cloudflare' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      const busy = 'Other programs are using every port the Cloudflare sign-in can come back to. Connect with an API token instead.';
+      await page.evaluate(`window.__settleSignIn({ ok: false, code: 'unavailable', message: ${JSON.stringify(busy)}, fallbackUrl: ${JSON.stringify(CLOUDFLARE_TOKEN_TEMPLATE_URL)} })`);
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-in-problem').innerText()).toBe(busy);
+      // The token is the way in now: its Connect is the main action, and the focus waits in its field.
+      expect(await cf.getByRole('button', { name: 'Connect' }).getAttribute('class')).toContain('btn-primary');
+      expect(await cf.getByRole('button', { name: 'Sign in with Cloudflare' }).getAttribute('class')).not.toContain('btn-primary');
+      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      await cf.getByRole('button', { name: 'Create an API token' }).click();
+      await expect.poll(() => calls('open')).toEqual([['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]]);
+      await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await cf.getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+    });
+
+    it('says any other failure with the token offered, and offers to call off another sign-in holding the browser', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      const button = cf.getByRole('button', { name: 'Sign in with Cloudflare' });
+      const problem = () => cf.getByTestId('cloudflare-sign-in-problem').innerText();
+
+      // Another sign-in already waits for the browser: said, with a way to call it off, and the token not pushed first.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate("window.__settleSignIn({ ok: false, code: 'busy', message: 'A sign-in is already waiting for the browser. Finish or cancel it first.' })");
+      await expect.poll(problem).toBe('A sign-in is already waiting for the browser. Finish or cancel it first.');
+      expect(await cf.getByRole('button', { name: 'Connect' }).getAttribute('class')).not.toContain('btn-primary');
+      await cf.getByRole('button', { name: 'Cancel the other sign-in' }).click();
+      await expect.poll(() => calls('signInCancel')).toEqual([['signInCancel']]);
+      expect(await cf.getByTestId('cloudflare-sign-in-problem').count()).toBe(0);
+
+      // Cloudflare refused the sign-in in the browser: said, and the token is the way in now.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate("window.__settleSignIn({ ok: false, code: 'auth-rejected', message: 'Cloudflare did not sign you in: access was denied.' })");
+      await expect.poll(problem).toBe('Cloudflare did not sign you in: access was denied.');
+      expect(await cf.getByRole('button', { name: 'Connect' }).getAttribute('class')).toContain('btn-primary');
+      await expect.poll(hostsPinned).toBe(false);
+
+      // The main process could not be asked at all.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate("window.__settleSignIn('reject')");
+      await expect.poll(problem).toBe('The sign-in to Cloudflare could not be started. Connect with an API token instead.');
+      expect(await page.evaluate<boolean>(`document.querySelector('[data-testid="host-panel-cloudflare"] .host-panel-fields').matches(':disabled')`)).toBe(false);
+      await expect.poll(hostsPinned).toBe(false);
+    });
+
+    it('holds Publish while a sign-in for another account waits for the browser, and offers no sign-in to replace a token', async () => {
+      await open({ setup: "window.__signIn = ['netlify'];" });
+      const nf = card('publish-netlify');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await nf.getByTestId('host-account-add').click();
+      await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
+      await waitingForBrowser();
+      await expect.poll(publishHeld).toBe(true);
+      expect(await nf.getByLabel('Personal access token').getAttribute('readonly')).not.toBeNull();
+      // The add form's own Cancel waits too: the sign-in is called off with its Cancel, whose answer the card still takes.
+      expect(await nf.getByTestId('host-accounts').getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await nf.getByTestId('host-accounts').innerText()).toContain('Sign in or paste a token for the other account below.');
+      expect(await nf.getByTestId('host-account-signin').count()).toBe(1);
+      await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => calls('signInCancel')).toEqual([['signInCancel']]);
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The add form's own Cancel works again once the browser is no longer awaited.
+      await nf.getByTestId('host-accounts').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => nf.getByLabel('Personal access token').count()).toBe(0);
+
+      // A refused token is replaced by another token for that account: a sign-in would be another connection.
+      await page.evaluate("window.__settleSignIn = undefined");
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] })");
+      await nf.getByRole('button', { name: 'Replace token' }).click();
+      await nf.getByLabel('Personal access token').waitFor();
+      expect(await signInButton('publish-netlify').count()).toBe(0);
+      expect(await nf.getByRole('button', { name: 'Connect', exact: true }).getAttribute('class')).toContain('btn-primary');
+    });
+
+    it('calls off a sign-in still waiting when the dialog closes', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      await card('host-panel-cloudflare').getByRole('button', { name: 'Sign in with Cloudflare' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      // The fake answers Cancel at once; hold that, so the old card's answer arrives only once the new one is drawn.
+      await page.evaluate("const settle = window.__settleSignIn; window.__settleSignIn = undefined; window.__late = settle;");
+      await page.evaluate('window.__reopen()');
+      await expect.poll(() => calls('signInCancel')).toEqual([['signInCancel']]);
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      await cf.getByRole('button', { name: 'Sign in with Cloudflare' }).waitFor();
+      await page.evaluate("window.__late({ ok: false, code: 'failed', message: 'A late answer for the card that went.' })");
+      await settled();
+      expect(await cf.innerText()).not.toContain('A late answer');
+      expect(await cf.getByRole('button', { name: 'Sign in with Cloudflare' }).count()).toBe(1);
+    });
+
+    it('signs in to Netlify through the browser, says a failure with the token beside it, and signs out', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['netlify'];" });
+      await showHost('Netlify');
+      const nf = card('publish-netlify');
+      const button = nf.getByRole('button', { name: 'Sign in with Netlify' });
+      expect(await button.getAttribute('class')).toContain('btn-primary');
+      // The sign-in service out of reach: said, and the token is offered instead.
+      await button.click();
+      await expect.poll(() => nf.getByTestId('netlify-sign-in').innerText()).toContain('Waiting for you to sign in to Netlify in your browser');
+      expect(await nf.getByLabel('Personal access token').getAttribute('readonly')).not.toBeNull();
+      await expect.poll(hostsPinned).toBe(true);
+      const unreachable = 'Netlify’s sign-in could not be reached. Connect with a personal access token instead.';
+      await page.evaluate(`window.__settleSignIn({ ok: false, code: 'unavailable', message: ${JSON.stringify(unreachable)} })`);
+      await expect.poll(() => nf.getByTestId('netlify-sign-in-problem').innerText()).toBe(unreachable);
+      expect(await nf.getByRole('button', { name: 'Connect' }).getAttribute('class')).toContain('btn-primary');
+      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+
+      // Tried again, and signed in: who, and how.
+      await button.click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect(await nf.getByTestId('netlify-sign-in-problem').count()).toBe(0);
+      await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
+      await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      expect(await nf.getByLabel('Personal access token').count()).toBe(0);
+
+      // Signed out, and Netlify was told.
+      await nf.getByRole('button', { name: 'Sign out' }).click();
+      await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
+      await expect.poll(() => nf.locator('.publish-netlify-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
+      expect(await nf.getByRole('alert').count()).toBe(0);
+      expect(await calls('disconnect')).toEqual([['disconnect', 'netlify']]);
+      // Signed in again: what was said of the sign-out goes.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      await settled();
+      expect(await nf.locator('.publish-netlify-status').innerText()).not.toContain('Signed out');
+      // Cloudflare's sign-in is switched off on its own: its card offers the token alone.
+      await nf.getByRole('button', { name: 'Sign out' }).click();
+      await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
+      await showHost('Cloudflare');
+      await card('host-panel-cloudflare').getByLabel('API token', { exact: true }).waitFor();
+      expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
+    });
+
+    it('says when Netlify could not be told of a sign-out', async () => {
+      const warning = 'Signed out of Netlify here, but Netlify could not confirm the sign-in was revoked. Revoke the app’s access in your Netlify account settings.';
+      await open({ setup: `window.__binding = null; window.__connected = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__signIn = ['netlify']; window.__signOutWarning = ${JSON.stringify(warning)};` });
+      await showHost('Netlify');
+      const nf = card('publish-netlify');
+      await nf.getByRole('button', { name: 'Sign out' }).click();
+      await expect.poll(() => nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
+      await settled();
+      expect(await nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
+      expect(await nf.locator('.publish-netlify-status').innerText()).toBe('');
+    });
+
+    it('offers no Replace token for a sign-in Netlify refused', async () => {
+      await open({ setup: "window.__signIn = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the sign-in: it may have been revoked.' };" });
+      const nf = card('publish-netlify');
+      await expect.poll(() => nf.getByRole('alert').innerText()).toContain('it may have been revoked');
+      expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
+      expect(await nf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
+      expect(await nf.getByRole('button', { name: 'Try again' }).count()).toBe(1);
+    });
+
+    it('still says a token’s disconnect changed nothing at Netlify', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['netlify']; window.__signIn = ['netlify'];" });
+      await showHost('Netlify');
+      const nf = card('publish-netlify');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Connected with an API token');
+      await nf.getByRole('button', { name: 'Disconnect' }).click();
+      await expect.poll(() => nf.locator('.publish-netlify-status').innerText()).toBe('Disconnected Studio. The token saved on this computer was forgotten; nothing at Netlify was changed.');
+    });
+  });
+
   describe('Publish changes (#2650)', () => {
     /** The toolbar's state of the bound host, as the main process says it (#2649), naming the binding the bridge has. */
     const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' } } } }))`;
@@ -3717,6 +4060,248 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(focused).toBe('publish-outcome');
       expect(await page.getByTestId('publish-outcome').innerText()).toContain('Netlify refused the upload.');
       expect(await page.getByTestId('export-build-details-text').textContent()).toContain('HTTP 500 from the host');
+    });
+  });
+
+  describe('Your own domain (#2645)', () => {
+    const DOMAINS = 'window.__domainsOn = true;';
+    const section = () => page.getByTestId('publish-domains');
+    const domain = (name: string) => section().locator(`[data-testid="publish-domain"][data-domain="${name}"]`);
+    const status = (name: string) => domain(name).getByTestId('publish-domain-status').innerText();
+    const domainCalls = (kind: string) => page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const types = async (rows: ReturnType<Page['locator']>) => Promise.all((await rows.all()).map((r) => r.getAttribute('data-type')));
+    const addDomain = async (typed: string) => {
+      await section().getByRole('textbox', { name: 'Your domain' }).fill(typed);
+      await section().getByRole('button', { name: 'Add domain' }).click();
+    };
+
+    it('adds the domain typed, shows its records as registrars name them with copy buttons, and checks again on its own and on demand', async () => {
+      await open({ setup: DOMAINS, clock: true });
+      await section().getByRole('heading', { name: 'Your own domain' }).waitFor();
+      await expect.poll(() => domainCalls('domains')).toEqual([['domains', 'hb_0123456789abcdef01234567']]);
+      // Nothing to check yet, so the section asks nothing more of the host.
+      await page.clock.runFor(120_000);
+      expect(await domainCalls('domains')).toHaveLength(1);
+
+      await addDomain(' WWW.Test-Studio.org ');
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      expect(await section().getByRole('textbox', { name: 'Your domain' }).inputValue()).toBe('');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('up to 48 hours');
+      const table = domain('www.test-studio.org').getByTestId('publish-domain-records');
+      expect(await table.locator('th').allInnerTexts()).toEqual(['Type', 'Name/Host', 'Value/Points to']);
+      const record = table.getByTestId('publish-domain-record');
+      expect(await record.getAttribute('data-type')).toBe('CNAME');
+      expect(await record.getByTestId('publish-domain-record-name').innerText()).toBe('www.test-studio.org');
+      expect(await record.getByTestId('publish-domain-record-value').innerText()).toBe('test-studio.netlify.app');
+      await record.getByRole('button', { name: 'Copy the value of the CNAME record' }).click();
+      await expect.poll(() => page.evaluate('window.__copied')).toBe('test-studio.netlify.app');
+      await record.getByRole('button', { name: 'Copy the name of the CNAME record' }).click();
+      await expect.poll(() => page.evaluate('window.__copied')).toBe('www.test-studio.org');
+
+      // The host moves on: seen at the next check, which comes on its own.
+      await page.evaluate("Object.assign(window.__domains[0], { status: 'issuing-certificate', records: [] })");
+      const before = (await domainCalls('domains')).length;
+      await page.clock.runFor(10_000);
+      await expect.poll(() => status('www.test-studio.org')).toBe('Securing HTTPS');
+      expect((await domainCalls('domains')).length).toBe(before + 1);
+      // Heard by name, from a region that was there before it changed.
+      expect(await section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Securing HTTPS.');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-records').count()).toBe(0);
+      // Check now asks at once.
+      await page.evaluate("window.__domains[0].status = 'live'");
+      await section().getByRole('button', { name: 'Check now' }).click();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Live');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toBe('Your website is live at https://www.test-studio.org.');
+      // Live: no more checks on their own.
+      const settled = (await domainCalls('domains')).length;
+      await page.clock.runFor(300_000);
+      expect(await domainCalls('domains')).toHaveLength(settled);
+    });
+
+    it('gives an apex its ALIAS record with the A record that does instead, and refuses what isn’t a domain before asking the host', async () => {
+      await open({ setup: DOMAINS });
+      await section().getByRole('textbox', { name: 'Your domain' }).waitFor();
+      await addDomain('https://test-studio.org/about');
+      await expect.poll(() => section().getByRole('alert').first().innerText()).toContain('without https:// or a path');
+      expect(await domainCalls('addDomain')).toEqual([]);
+      await addDomain('test-studio.org');
+      const rows = domain('test-studio.org').getByTestId('publish-domain-record');
+      await expect.poll(() => rows.count()).toBe(2);
+      expect(await types(rows)).toEqual(['ALIAS', 'A']);
+      expect(await rows.getByTestId('publish-domain-record-value').allInnerTexts()).toEqual(['apex-loadbalancer.netlify.com', '75.2.60.5']);
+      expect(await rows.getByTestId('publish-domain-record-name').allInnerTexts()).toEqual(['test-studio.org', 'test-studio.org']);
+      expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your registrar has no ALIAS records, add this one instead:');
+      // The host's own refusal is said as it is.
+      await page.evaluate("window.__addAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is already attached to another Netlify site.' })");
+      await addDomain('shop.test-studio.org');
+      await expect.poll(() => section().getByTestId('publish-domain-failure').innerText()).toContain('already attached to another Netlify site');
+    });
+
+    it('offers www with forwarding, or moving the DNS with the email records checked first, for a domain the host serves only on its own DNS, and never moves it', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }];` });
+      const choices = domain('test-studio.org').getByTestId('publish-domain-managed');
+      await choices.waitFor();
+      expect(await status('test-studio.org')).toBe('Waiting for DNS');
+      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding there from test-studio.org to https://www.test-studio.org');
+      expect(await choices.getByTestId('publish-domain-email-warning').innerText()).toContain('MX, SPF, DKIM and DMARC');
+      expect(await choices.innerText()).toContain('never changes your nameservers');
+      await choices.getByRole('button', { name: 'Open Netlify dashboard' }).click();
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://app.netlify.com/']]);
+
+      await choices.getByRole('button', { name: 'Use www.test-studio.org' }).click();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-record').getAttribute('data-type')).toBe('CNAME');
+      // The bare domain stays at the host, said as forwarded to www rather than offered again.
+      expect(await status('test-studio.org')).toBe('Not used');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('Forward test-studio.org to https://www.test-studio.org');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-managed').count()).toBe(0);
+    });
+
+    it('offers both ways on when the host refuses a domain until it manages its DNS', async () => {
+      await open({ setup: `${DOMAINS} window.__addAnswer = (r) => r.name === 'test-studio.org' ? { ok: false, code: 'managed-dns-required', message: 'Netlify serves test-studio.org only once its DNS is on Netlify.' } : undefined;` });
+      await section().getByRole('textbox', { name: 'Your domain' }).waitFor();
+      await addDomain('test-studio.org');
+      const choices = section().getByTestId('publish-domain-managed');
+      await choices.waitFor();
+      expect(await section().getByTestId('publish-domain-failure').getAttribute('data-code')).toBe('managed-dns-required');
+      await page.evaluate('window.__addAnswer = null');
+      await choices.getByRole('button', { name: 'Use www.test-studio.org' }).click();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      expect(await section().getByTestId('publish-domain-managed').count()).toBe(0);
+    });
+
+    it('offers a live domain as the Public URL, asks first, then publishes with it', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'live', records: [], needsManagedDns: false }];` });
+      const offer = domain('www.test-studio.org').getByTestId('publish-domain-offer');
+      await offer.waitFor();
+      await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+      const question = page.getByRole('dialog', { name: 'Make this the Public URL and publish?' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('https://www.test-studio.org');
+      await question.getByRole('button', { name: 'Not now' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await applied()).toEqual([]);
+      expect(await publishes()).toBe(0);
+
+      // The host names another of the site's live addresses first: the one the author confirmed is still the one built with.
+      await page.evaluate("window.__live = 'https://shop.test-studio.org/'");
+      await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+      await question.getByRole('button', { name: 'Use it and publish' }).click();
+      await expect.poll(publishes).toBe(1);
+      expect(await applied()).toEqual([{ operations: [{ type: 'site.update', baseUrl: 'https://www.test-studio.org' }], opening: 'w1', label: 'Set the Public URL' }]);
+      expect(await builtWith()).toEqual(['https://www.test-studio.org']);
+      expect(await lastPublish()).toMatchObject({ publicUrl: 'https://www.test-studio.org' });
+      await expect.poll(() => domain('www.test-studio.org').getByTestId('publish-domain-is-public-url').count()).toBe(1);
+    });
+
+    it('asks the host nothing while a publish is under way, and reads the domains again once it ends', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'verifying', records: [], needsManagedDns: false }];`, clock: true });
+      await expect.poll(() => status('www.test-studio.org')).toBe('Checking DNS');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(publishes).toBe(1);
+      const during = (await domainCalls('domains')).length;
+      expect(await section().getByRole('button', { name: 'Check now' }).getAttribute('aria-disabled')).toBe('true');
+      await page.clock.runFor(120_000);
+      expect(await domainCalls('domains')).toHaveLength(during);
+      await page.evaluate("window.__domains[0].status = 'live'; window.__settlePublish({ ok: false, code: 'failed', message: 'The host refused it.', warnings: [] })");
+      await expect.poll(() => status('www.test-studio.org')).toBe('Live');
+      expect(await domainCalls('domains')).toHaveLength(during + 1);
+    });
+
+    it('publishes nothing for a target that changed while the Public URL was being saved, and offers nothing that can’t publish', async () => {
+      const LIVE_WWW = `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'live', records: [], needsManagedDns: false }];`;
+      await open({ setup: `${LIVE_WWW} window.__applyHeld = true;` });
+      const offer = domain('www.test-studio.org').getByTestId('publish-domain-offer');
+      await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+      await page.getByRole('dialog', { name: 'Make this the Public URL and publish?' }).getByRole('button', { name: 'Use it and publish' }).click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      // Another project shown in the dialog before the save landed.
+      await page.evaluate("window.__setOpening('w2')");
+      await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 150))');
+      expect(await publishes()).toBe(0);
+
+      // A static site with an endpoint that needs a server can't be published: the offer waits, and says why.
+      await page.context().close();
+      await open({ setup: `${LIVE_WWW} window.__routes = ['/api/hello'];` });
+      const blocked = domain('www.test-studio.org').getByTestId('publish-domain-offer');
+      await blocked.waitFor();
+      await expect.poll(() => blocked.getByRole('button', { name: 'Use as Public URL and publish' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await blocked.innerText()).toContain('Clear what stops the website from publishing first');
+      await blocked.getByRole('button', { name: 'Use as Public URL and publish' }).click({ force: true });
+      expect(await page.getByRole('dialog', { name: 'Make this the Public URL and publish?' }).count()).toBe(0);
+    });
+
+    it('offers only moving the DNS for a Worker, which takes no subdomain on outside DNS either', async () => {
+      const state = blank();
+      state.site.deployTarget = 'node';
+      await open({
+        state,
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__addAnswer = () => ({ ok: false, code: 'managed-dns-required', message: 'Cloudflare serves test-studio.org on a Worker only once its DNS is on this Cloudflare account.' });`
+      });
+      await section().getByRole('textbox', { name: 'Your domain' }).waitFor();
+      await addDomain('test-studio.org');
+      const choices = section().getByTestId('publish-domain-managed');
+      await choices.waitFor();
+      expect(await choices.getByTestId('publish-domain-choice-www').count()).toBe(0);
+      expect(await choices.getByTestId('publish-domain-choice-move').innerText()).toContain('add test-studio.org here again');
+      expect(await choices.getByTestId('publish-domain-email-warning').count()).toBe(1);
+      await choices.getByRole('button', { name: 'Open Cloudflare dashboard' }).click();
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://dash.cloudflare.com/?to=/:account/workers-and-pages']]);
+    });
+
+    it('keeps the way to move the DNS when the www domain used instead failed', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }, { name: 'www.test-studio.org', status: 'failed', reason: 'The CNAME points at another host.', records: [], needsManagedDns: false }];` });
+      await domain('test-studio.org').getByTestId('publish-domain-managed').waitFor();
+      expect(await status('test-studio.org')).toBe('Waiting for DNS');
+      expect(await status('www.test-studio.org')).toBe('Setup failed');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('The CNAME points at another host.');
+    });
+
+    it('links a host the app can’t add domains at to its own domain settings, and asks it nothing', async () => {
+      await open({ setup: "window.__connected = ['netlify', 'vercel']; window.__binding = { ...window.__binding, provider: 'vercel', siteName: 'test-studio' };" });
+      const link = section().getByTestId('publish-domains-settings');
+      await link.waitFor();
+      expect(await section().getAttribute('data-supported')).toBe('false');
+      expect(await section().innerText()).toContain('picked up as the website’s address');
+      await link.click();
+      expect(await section().getByRole('button', { name: /Open Vercel domain settings/ }).count()).toBe(1);
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://vercel.com/dashboard/domains']]);
+      expect(await domainCalls('domains')).toEqual([]);
+    });
+
+    it('asks after a domain waiting for its TXT record, and only lists the domains of a project open read-only', async () => {
+      const TXT = `${DOMAINS} window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [{ type: 'TXT', name: '_netlify-challenge.shop.test-studio.org', value: 'abc123' }, { type: 'CNAME', name: 'shop.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];`;
+      await open({ setup: TXT });
+      await domain('shop.test-studio.org').waitFor();
+      // Asking after it is how the host looks for its TXT record again (Netlify adds it again).
+      await expect.poll(() => domainCalls('checkDomain')).toEqual([['checkDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
+      expect(await types(domain('shop.test-studio.org').getByTestId('publish-domain-record'))).toEqual(['TXT', 'CNAME']);
+      // A check the host refuses is said, and stays said once the host no longer lists the domain.
+      await page.evaluate("window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org was added to another Netlify site.' })");
+      await section().getByRole('button', { name: 'Check now' }).click();
+      await expect.poll(() => section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
+      await page.evaluate('window.__domains = []');
+      await section().getByRole('button', { name: 'Check now' }).click({ trial: true }).catch(() => undefined);
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
+      expect(await section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
+      // Back at the host and past its TXT check: what the refused check said goes.
+      await page.evaluate("window.__checkAnswer = null; window.__domains = [{ name: 'shop.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Live');
+      expect(await section().getByTestId('publish-domain-note').count()).toBe(0);
+
+      await page.context().close();
+      await open({ setup: TXT });
+      await page.evaluate("window.__setReadOnly('Another window has this project open.')");
+      await page.evaluate("window.__calls = []; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => domainCalls('domains')).toHaveLength(1);
+      await domain('shop.test-studio.org').waitFor();
+      expect(await section().getByTestId('publish-domain-form').count()).toBe(0);
+      expect(await domainCalls('checkDomain')).toEqual([]);
     });
   });
 });

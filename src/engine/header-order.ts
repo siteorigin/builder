@@ -6,9 +6,11 @@
  * the places such links hold, so a link to another site, an email address, a section of a page or a page linked twice
  * stays where the author put it, and every submenu stays whole.
  */
-import { isBinding, type InstanceNode, type LinkValue, type ProjectState } from '@shared/types';
+import { isBinding, type InstanceNode, type LinkValue, type PageDoc, type ProjectState } from '@shared/types';
+import { pageLanguage } from '@shared/languages';
+import { isDraftPage } from '@generator/index';
 import { lockedAt } from './locks';
-import { headerMenu, isSubItem, menuGroups, shellMenus, shownUnder, topLevelCount } from './tree';
+import { headerMenu, headerMenuSlot, isSubItem, menuGroups, shellMenu, shellMenuRoom, shellMenus, shownUnder, topLevelCount } from './tree';
 
 /** A shared part's menu: its placement, and the list it shows. */
 type Menu = NonNullable<ReturnType<typeof headerMenu>>;
@@ -324,4 +326,48 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
   menu.node.props.links = out;
   const label = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
   return items.filter(goes).map(label);
+}
+
+/** Whether a menu item is a plain link to the page (a link to one of its sections is content, not the page's place in the menu). */
+const linksPlainlyTo = (it: MenuItem, pageId: string): boolean => {
+  const link = it?.link as LinkValue | undefined;
+  return !!link && typeof link === 'object' && link.type === 'page' && link.target === pageId && !link.anchor;
+};
+
+/**
+ * A page's place in the header menu of its own language (the one its pages show, shared/shell-languages.ts): whether
+ * the menu has a plain link to it, and, when a link cannot be added, why. Only that menu is read: the footer's links
+ * and other languages' menus are not the page's.
+ */
+export function pageHeaderMenu(state: ProjectState, page: PageDoc): { linked: boolean; blocked: string | null; removeBlocked: string | null } {
+  const language = pageLanguage(state.site, page);
+  const menu = shellMenu(state, 'header', language);
+  // A list filled from somewhere else shows no links of its own: the ones stored in it are not the menu.
+  const room = shellMenuRoom(state, 'header', language);
+  const items = menu && room ? menuItems(menu) : null;
+  const mine = items?.filter((it) => linksPlainlyTo(it, page.id)).length ?? 0;
+  const linked = mine > 0;
+  const locked = !!menu && !!lockedAt(state.site.shell.header, menu.node.id);
+  const min = menu?.schema.min;
+  const removeBlocked = !linked ? null : locked ? 'The header menu is locked.' : min !== undefined && items!.length - mine < min ? `The header menu needs at least ${min} links.` : null;
+  const none = { linked, removeBlocked };
+  if (isDraftPage(state, page)) return { ...none, blocked: 'A draft page is not on the website, so it cannot join the menu. Publish it first.' };
+  if (!menu || !room) return { ...none, blocked: 'The header has no menu of links here that pages can be added to (it is missing, or its links come from somewhere else).' };
+  if (locked) return { ...none, blocked: 'The header menu is locked.' };
+  if (!(room.top || room.sub)) return { ...none, blocked: 'The header menu is full.' };
+  const slot = headerMenuSlot(state, room.links, page.id, menu);
+  if (!(slot.sub ? room.sub : room.top)) return { ...none, blocked: slot.sub ? "The page's submenu in the header menu is full." : 'The top level of the header menu is full.' };
+  return { ...none, blocked: null };
+}
+
+/**
+ * Take the plain links to `pageId` out of the header menu its own language shows. Links under one that goes stay in the
+ * menu, as at the top level. Returns the labels taken out; none, and nothing changes, when there is no such link or the
+ * menu would end up with fewer links than it must hold. The footer and other languages' menus are left as they are.
+ */
+export function dropPageHeaderLinks(state: ProjectState, page: PageDoc): string[] {
+  const language = pageLanguage(state.site, page);
+  const menu = shellMenu(state, 'header', language);
+  if (!menu || !shellMenuRoom(state, 'header', language) || lockedAt(state.site.shell.header, menu.node.id)) return [];
+  return dropMenuLinks(menu, page.id, undefined, true);
 }
