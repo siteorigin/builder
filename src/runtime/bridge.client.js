@@ -5302,7 +5302,7 @@ function rhythm(vw, page, deadline) {
  * Measure the page. Images get until `deadline` to be requested again; the readability checks stop at
  * `readableBy`, so the report always reaches the editor before it stops waiting. `opts.readability` measures a
  * component shown on its own as a page is measured; `opts.gaps` adds the space between stacked elements.
- * `opts.page` ({ ctx, rootIds }) names the page's sections (`ctx`: the tree they belong to, `page:<id>` or `template:<collection id>`), for the notes on its rhythm. `opts.focus` (element IDs)
+ * `opts.page` ({ ctx, rootIds }) names the page's sections (`ctx`: the tree they belong to, `page:<id>`, `template:<collection id>` or `archive:<collection id>`), for the notes on its rhythm. `opts.focus` (element IDs)
  * keeps only the findings on those elements, before the list is capped, so a finding asked about is never cut.
  */
 async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
@@ -5374,15 +5374,19 @@ async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
   // its own has no page around it.
   // Advice about the whole page, so never for chosen elements.
   const notes = !preview && opts.page && !found ? rhythm(vw, opts.page, readableBy + 500) : null;
-  // Which top-level sections of the page's tree rendered ("page:<id>|<node>", or "template:<collection id>|<node>" on a
-  // collection entry's page), so the editor can tell a stale page load.
+  // Which top-level sections of the page's tree rendered ("page:<id>|<node>", "template:<collection id>|<node>" on a
+  // collection entry's page, or "archive:<collection id>|<node>" on a collection's index), so the editor can tell a
+  // stale page load.
   const sections = new Set();
-  for (const el of document.querySelectorAll('[data-so-ctx^="page:"][data-so-node], [data-so-ctx^="template:"][data-so-node]')) {
+  for (const el of document.querySelectorAll('[data-so-ctx^="page:"][data-so-node], [data-so-ctx^="template:"][data-so-node], [data-so-ctx^="archive:"][data-so-node]')) {
     const ctx = el.getAttribute('data-so-ctx');
     sections.add(ctx.includes('|') ? ctx.split('|').slice(0, 2).join('|') : `${ctx}|${el.getAttribute('data-so-node')}`);
   }
   const report = {
     path: shownPath(),
+    // Whether the page is a collection's index (its heading shows with its own layout or the ready-made cards), so the
+    // editor can tell an index from the not-found page at the same address.
+    archive: !!document.querySelector('.so-archive__heading'),
     sections: [...sections].slice(0, 500),
     viewportWidth: vw,
     documentWidth: docWidth,
@@ -6008,7 +6012,7 @@ window.addEventListener('message', async (e) => {
         const waited = await settled(started + 4000, m.payload.animations === true);
         // The page's sections, as the editor lists them, when it asks for the notes on their rhythm.
         const ids = Array.isArray(m.payload.rootIds) ? m.payload.rootIds.filter((id) => typeof id === 'string') : null;
-        const page = typeof m.payload.ctx === 'string' && /^(page|template):/.test(m.payload.ctx) && ids ? { ctx: m.payload.ctx, rootIds: ids } : null;
+        const page = typeof m.payload.ctx === 'string' && /^(page|template|archive):/.test(m.payload.ctx) && ids ? { ctx: m.payload.ctx, rootIds: ids } : null;
         // Elements asked for by the editor (inspect_layout with refs), as descriptors in the order asked.
         const targets = Array.isArray(m.payload.targets) ? m.payload.targets.slice(0, 20) : undefined;
         // Element IDs whose findings alone are listed (validate_project narrowed to them).
