@@ -288,6 +288,7 @@ describe('model text spans', () => {
     // Breaks inside emphasis (including when a trailing newline was folded before the closing mark), between formatted runs, and inside or beside links.
     expect(textSpans('**Line 1<br>Line 2**')).toEqual([strong('Line 1', br, 'Line 2')]);
     expect(textSpans('**First<br>\n**')).toEqual([strong('First', br)]);
+    expect(textSpans('**First<br>\r\n**')).toEqual([strong('First', br)]);
     expect(textSpans('_First<br>\n_')).toEqual([em('First', br)]);
     expect(textSpans('~~First<br>\n~~')).toEqual([del('First', br)]);
     expect(textSpans('**Line 1**<br>**Line 2**')).toEqual([strong('Line 1'), br, strong('Line 2')]);
@@ -317,6 +318,7 @@ describe('model text spans', () => {
       '<br id="1" />',
       '<br title="A<br>B">',
       '<img alt="<br>">',
+      "<img alt='<br>'>",
       '<!-- <br> -->',
       '</br>',
       '<break>',

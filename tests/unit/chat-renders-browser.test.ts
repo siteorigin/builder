@@ -237,6 +237,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       '| Banner | en-hero.png<br/>“Studio banner.”<br />Ready |',
       '| Aligned | First <br> Second |',
       '| Unspaced | First<br>Second |',
+      "| Code | `grep -F 'A  B' roster.txt` |",
       '| Literal | `<br>` and \\<br> and <b>plain</b> and <br title="A<br>B"> |',
       '',
       'First line<br>',
@@ -272,10 +273,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(aligned.lineDrop).toBeGreaterThan(0);
     expect(await cells.nth(5).innerText()).toBe('First\nSecond');
     expect(await cells.nth(7).innerText()).toBe('First\nSecond');
-    expect(await cells.nth(9).locator('br').count()).toBe(0);
-    expect(await cells.nth(9).locator('code').innerText()).toBe('<br>');
-    expect(await cells.nth(9).locator('b').count()).toBe(0);
-    expect(await cells.nth(9).innerText()).toBe('<br> and <br> and <b>plain</b> and <br title="A<br>B">');
+    // Inline code inside a table cell keeps significant spaces even with table white-space: normal.
+    expect(await cells.nth(9).locator('code').innerText()).toBe("grep -F 'A  B' roster.txt");
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`)).toBe('pre-wrap');
+    expect(await cells.nth(11).locator('br').count()).toBe(0);
+    expect(await cells.nth(11).locator('code').innerText()).toBe('<br>');
+    expect(await cells.nth(11).locator('b').count()).toBe(0);
+    expect(await cells.nth(11).innerText()).toBe('<br> and <br> and <b>plain</b> and <br title="A<br>B">');
     // Under white-space: pre-wrap, <br>\n breaks once, not twice.
     expect(await turn.locator('.reply-text p').locator('br').count()).toBe(1);
     expect(await turn.locator('.reply-text p').innerText()).toBe('First line\nSecond line');
@@ -291,10 +295,11 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await cell.waitFor();
     expect(await cell.locator('br').count()).toBe(0);
     expect(await cell.textContent()).toBe('`<br');
-    // Chunk 2: closing `>` before the closing backtick briefly parses as a break while the backtick is unclosed.
+    // Chunk 2: closing `>` before the closing backtick briefly parses as a break while keeping the open backtick.
     const c2 = '>';
     await stream(c2, c1.length);
     expect(await cell.locator('br').count()).toBe(1);
+    expect(await cell.textContent()).toBe('`');
     // Chunk 3: closing backtick reparses the whole cell into exact inline code with zero breaks and no stray backticks.
     await stream('` |', c1.length + c2.length);
     expect(await cell.locator('br').count()).toBe(0);

@@ -481,8 +481,8 @@
   .chip.add:hover { border-color: var(--accent); color: var(--accent-text); }
   .chip:not(:has(button)) { padding-right: 8px; }
   .composer textarea:focus-visible { box-shadow: none; }
-  .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); }
-  .md pre code { padding: 0; border-radius: 0; background: none; }
+  .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); white-space: pre-wrap; }
+  .md pre code { padding: 0; border-radius: 0; background: none; white-space: inherit; }
   /* The `@` menu (#1999) opens over the composer, as wide as it, with the cursor still in the message. */
   .composer { position: relative; }
   .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-width: none; max-height: min(300px, 50vh); overscroll-behavior: contain; cursor: default; }
