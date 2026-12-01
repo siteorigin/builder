@@ -200,7 +200,7 @@ function readYaml(raw: string[], first: number): Read {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
-  const skipped: string[] = [];
+  const skipped = new Set<string>();
   // Settings indented as a whole are read from their own margin.
   const margin = raw.reduce((m, l) => (l.trim() && !/^\s*#/.test(l) ? Math.min(m, /^ */.exec(l)![0].length) : m), 1000);
   const lines = raw.map((l) => (l.slice(0, margin).trim() ? l : l.slice(margin)));
@@ -238,6 +238,8 @@ function readYaml(raw: string[], first: number): Read {
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`line ${at}: ${key} is given twice`);
       unreadable.add(key);
+      // Said of already, so not named again as left out.
+      skipped.delete(key);
       continue;
     }
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
@@ -250,7 +252,7 @@ function readYaml(raw: string[], first: number): Read {
         const items = block.filter((l) => l.trim() && !/^\s*#/.test(l)).map((l) => scalar(l.replace(/^\s*-\s?/, '')));
         if (items.every((x) => typeof x === 'string')) data[key] = (items as string[]).filter(Boolean);
         else (problems.push(`line ${first + i}: ${key} holds a list that could not be read`), unreadable.add(key));
-      } else (unreadable.add(key), skipped.push(key));
+      } else (unreadable.add(key), skipped.add(key));
       // Nested settings: passed over, and named, so a setting the import reads is never taken from beside them.
       continue;
     }
@@ -270,14 +272,14 @@ function readYaml(raw: string[], first: number): Read {
     if (v === null) (problems.push(`line ${first + i}: ${key} holds a value that could not be read`), unreadable.add(key));
     else data[key] = v;
   }
-  return { data, problems, unreadable: [...unreadable], ...(skipped.length ? { skipped } : {}) };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}) };
 }
 
 function readToml(lines: string[], first: number): Read {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
-  const skipped: string[] = [];
+  const skipped = new Set<string>();
   // Past a table's name, every setting is the table's, not the post's own, and is passed over with it.
   let table = false;
   for (let i = 0; i < lines.length; i++) {
@@ -287,7 +289,7 @@ function readToml(lines: string[], first: number): Read {
     if (line.startsWith('[')) {
       const head = /^\[\[?\s*([\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')/.exec(line);
       const name = head ? keyName(head[1]) : null;
-      if (name && !skipped.includes(name)) skipped.push(name);
+      if (name) skipped.add(name);
       table = true;
       continue;
     }
@@ -331,7 +333,7 @@ function readToml(lines: string[], first: number): Read {
     if (v === null) (problems.push(`line ${at}: ${name} holds a value that could not be read`), unreadable.add(name));
     else data[name] = v;
   }
-  return { data, problems, unreadable: [...unreadable], ...(skipped.length ? { skipped } : {}) };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}) };
 }
 
 /** Where the JSON object opening `src` closes, brackets inside its text aside; -1 when it never does. */
@@ -363,20 +365,21 @@ function readJson(json: string, body: string): Frontmatter {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
-  const skipped: string[] = [];
+  const skipped = new Set<string>();
   for (const [name, v] of Object.entries(parsed)) {
     const key = name.toLowerCase();
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`${key} is given twice`);
       unreadable.add(key);
+      skipped.delete(key);
     } else if (typeof v === 'string' || typeof v === 'boolean') data[key] = v;
     else if (typeof v === 'number') data[key] = String(v);
     else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) data[key] = (v as string[]).filter(Boolean);
     // A null gives nothing; nested settings are passed over, and named.
-    else if (v !== null) (unreadable.add(key), skipped.push(key));
+    else if (v !== null) (unreadable.add(key), skipped.add(key));
   }
   for (const key of unreadable) delete data[key];
-  return { data, problems, unreadable: [...unreadable], ...(skipped.length ? { skipped } : {}), body };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}), body };
 }
 
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */

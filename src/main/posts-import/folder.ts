@@ -298,7 +298,8 @@ const NAMED_SETTINGS = 10;
  * archive's own settings are never lost without a word. One that could not be read is said so already, and not again.
  */
 function leftOutSettings(fm: Frontmatter): string | undefined {
-  const read = Object.keys(fm.data).filter((k) => !fm.unreadable.includes(k));
+  const unreadable = new Set(fm.unreadable);
+  const read = Object.keys(fm.data).filter((k) => !unreadable.has(k));
   const names = [...new Set([...read, ...(fm.skipped ?? [])])].filter((k) => !READ_KEYS.has(k));
   if (!names.length) return undefined;
   const shown = names.slice(0, NAMED_SETTINGS).map((k) => `“${k.length > 60 ? `${k.slice(0, 60)}…` : k}”`);
