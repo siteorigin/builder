@@ -2186,6 +2186,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'export through the controller' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'issue 55: keyboard focus stays in the dialog while exporting and lands on the result' },
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'the website exported to a folder holds the edit' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the exported hero is the warm photo with its description, and the library note stays out' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'export static' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Export and Close Project become available and act' },
       { test: 'tests/unit/export.test.ts', kind: 'unit' },
@@ -2543,6 +2544,9 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'the second photo, opened in Assets, says which one it is and goes to the AI chat' },
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'attached again and sent: the model gets the asset ID and name, never the picture' },
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the blue photo goes to the AI chat from Assets, and the request may change the whole site' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the assistant looks up both photos and asks which one to use' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the author compares them and chooses the warm photo; the edit uses exactly that one' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
       { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
       { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
@@ -2602,6 +2606,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'returning to a thread restores its own draft, across earlier threads' },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'a draft left in a new conversation can be picked up again' },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'a draft in a new conversation survives a restart' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'a new Kloof thread is left with an unsent draft and the blue photo' },
+      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'Kloof again: its draft and photo are back, and the first conversation shows the question, the answer and the edit' },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'an unfinished request offers Continue' },
       { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'keeps a message that has only images as a draft: listed, restored and moved with its conversation' }
     ],
