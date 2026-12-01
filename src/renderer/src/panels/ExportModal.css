@@ -93,6 +93,9 @@
   .export-samples-places li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; color: var(--text-2); }
   .export-samples-places li .btn { margin-right: -6px; }
   .export-samples-kept { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 2px; font-size: 12.5px; color: var(--text-2); }
+  /* The Public URL just set to the website's address (#2641), and the address asked for where it can't be read. */
+  .export-url-set { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 2px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+  .export-url-set > svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--green); }
   .export-review + .export-samples-kept { padding: 0 12px; }
   /* The SEO and agentic preflight: what keeps the website from being found or shared, with the way to all of it. */
   /* Everything else Project health lists: one quiet counted line, with the way there. */

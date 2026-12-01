@@ -131,3 +131,27 @@ export function placeholderHost(address: string): { host: string; kind: 'placeho
   if (RESERVED_TLDS.includes(tld) || EXAMPLE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return { host, kind: 'placeholder' };
   return null;
 }
+
+/** Whether a saved public URL counts as none set (#2641): none at all, or one on a stand-in host (`example.com`, `localhost`). */
+export function publicUrlUnset(baseUrl: unknown): boolean {
+  if (typeof baseUrl !== 'string' || !baseUrl.trim()) return true;
+  const text = baseUrl.trim();
+  // One written without its https:// (by hand, or by an earlier edit) is read as the address it names.
+  return !!placeholderHost(text.includes('://') ? text : `https://${text}`);
+}
+
+/** A host's address for a site as a public URL keeps it, or null when it is none a public URL can be. */
+export function hostPublicUrl(address: unknown): string | null {
+  if (typeof address !== 'string') return null;
+  const check = checkPublicUrl(address);
+  return check.ok && check.url && !publicUrlUnset(check.url) ? check.url : null;
+}
+
+/**
+ * How a saved public URL stands against the address the site is published at (`live`, as hostPublicUrl gives it):
+ * none set, that address however it is written, or another one, which one browsers can't use counts as too.
+ */
+export function publicUrlStanding(baseUrl: unknown, live: string): 'unset' | 'live' | 'other' {
+  if (publicUrlUnset(baseUrl)) return 'unset';
+  return publicUrl({ baseUrl: baseUrl as string }) === live ? 'live' : 'other';
+}

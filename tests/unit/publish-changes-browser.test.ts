@@ -43,6 +43,7 @@ const BRIDGE = `
     key === 'hostingStatus' ? async () => ({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [], complete: true })
+    : key === 'hostingProductionUrl' ? async () => ({ ok: true, url: 'https://test-studio.netlify.app/' })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settle = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), 'requested')
     : any('project.' + String(key)) });
@@ -83,7 +84,10 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
   let script: string;
   let page: Page;
   let errors: string[];
-  const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
+  const starter = createStarterState('blank', 'Test Studio', false);
+  // Its Public URL is the site's address, as the dialog sets it on the first publish (#2641).
+  starter.site.baseUrl = 'https://test-studio.netlify.app';
+  const project = JSON.stringify(starter).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);

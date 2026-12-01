@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
+import { HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
@@ -171,11 +171,12 @@ export interface HostingState {
    */
   keep(): void;
   /**
-   * `ready` is asked once the edits are saved, just before the main process is; false stops it there. `replaceLive`:
-   * the deployment live at the site that the author confirmed replacing (#2656). `force`: Publish anyway, sent even when
-   * the host already serves the website as it builds (#2651).
+   * `ready` is asked once the edits are saved, just before the main process is: null stops it there, and what it
+   * answers goes with the request. Its `stopped` says the publish was called off while it was still asking, so it
+   * changes nothing for it. `replaceLive`: the deployment live at the site that the author confirmed replacing (#2656).
+   * `force`: Publish anyway, sent even when the host already serves the website as it builds (#2651).
    */
-  publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string; force?: boolean }): Promise<void>;
+  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null>; replaceLive?: string; force?: boolean }): Promise<void>;
   cancel(): void;
   refresh(): Promise<void>;
   setTarget(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
@@ -396,11 +397,11 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const publishable = !choosing && targetPublishable(binding, bound, mode, refused);
 
   const publish = useCallback(
-    async ({ published, ready, replaceLive, force }: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string; force?: boolean }) => {
+    async ({ published, ready, replaceLive, force }: Parameters<HostingState['publish']>[0]) => {
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
     },
     [binding, mode, publishable, busy]
   );
@@ -535,7 +536,7 @@ function FirstPublishSteps({ host, form, formTests, disabled, onLeave }: { host:
         )}
         <li>
           <span id={domainId}>
-            <strong>Use your own domain</strong> by adding it to the site in {host}’s dashboard. Then set it as the Public URL and publish again.
+            <strong>Use your own domain</strong> by adding it to the site in {host}’s dashboard. Once it is live, SiteOrigin Builder offers to make it the Public URL here.
           </span>{' '}
           <button
             type="button"

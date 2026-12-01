@@ -49,6 +49,9 @@ try {
         capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: false, domains: false } } },
         verifyToken: async (t) => (check(t), { accounts: accounts.map(({ id, name }) => ({ id, name })) }),
         listSites: async (t) => (check(t), { accounts, sites }),
+        // By kind: a Pages project and a Worker may share a name. A Worker has no address until it is first published.
+        readProductionUrl: async (_t, { accountId, siteId, kind }) =>
+          kind === 'worker' ? (host.servers?.length ? 'https://harbour-lane.agency-team.workers.dev/' : null) : sites.find((s) => s.accountId === accountId && s.id === siteId && s.kind === kind).url,
         createSite: async (t, { accountId, name, kind }) => {
           check(t);
           // A Pages project and a Worker may share a name: each is its own kind of target.
@@ -155,6 +158,8 @@ try {
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
   assert.match(await outcome.innerText(), /Your website is live on Cloudflare\./);
+  // The new site had no Public URL: set to the target's address before it was built (#2641).
+  assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, LIVE.replace(/\/$/, ''));
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.deepEqual((await fake()).deployedTo, ['fedcba9876543210fedcba9876543210/harbour-lane']);
   assert.equal((await hosting('hostingBinding', 'static')).binding.receipt?.url, LIVE, 'the receipt is kept with the target');

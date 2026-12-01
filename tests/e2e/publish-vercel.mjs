@@ -30,6 +30,8 @@ try {
         return { accounts };
       },
       listSites: async () => ({ accounts, sites }),
+      // The address the deployment is served at, as the receipt says it.
+      readProductionUrl: async () => 'https://harbour-lane-live.vercel.app/',
       createSite: async (_token, { accountId, name }) => {
         if (sites.some((s) => s.accountId === accountId && s.name === name)) throw new hook.HostingError('invalid', `This Vercel team already has a project named ${name}. Choose that project, or another name.`);
         const site = { id: `prj_${name}`, name, accountId, kind: 'site', url: `https://${name}.vercel.app/` };
@@ -110,6 +112,8 @@ try {
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
   assert.match(await outcome.innerText(), /Your website is live on Vercel\./);
+  // The new site had no Public URL: set to the target's address before it was built (#2641).
+  assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, LIVE.replace(/\/$/, ''));
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.equal((await fake()).deployedTo, 'prj_harbour-lane-two');
   assert.equal(await outcome.getByRole('button', { name: 'Open live site' }).count(), 1);

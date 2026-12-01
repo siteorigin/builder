@@ -535,6 +535,8 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /** The Public URL the editor asked with, "" for none (#2641): a website staged with another is not built. */
+  publicUrl?: string;
   /**
    * Publish anyway (#2651): send the website even when it built the same as what the host serves, as after a change
    * made at the host (Netlify's form detection turned on, a variable set there).

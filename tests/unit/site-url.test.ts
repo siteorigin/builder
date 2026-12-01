@@ -3,7 +3,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GEN_ROOT, generateProject, generateRedirect, generateRobots, generateSitemap } from '@generator/index';
-import { checkPublicUrl, publicUrl } from '@shared/public-url';
+import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { LANGUAGE_CODE_ERROR, siteLanguageProblem } from '@shared/languages';
 import { publicUrlWarning } from '../../src/main/export';
 
@@ -189,5 +189,27 @@ describe('the site language', () => {
     expect(refusal(s, { language: 'English' })).toBe(LANGUAGE_CODE_ERROR);
     expect(siteLanguageProblem(s, 'en-GB')).toBeNull();
     expect(apply(s, { type: 'site.update', language: 'en-GB' }).site.language).toBe('en-GB');
+  });
+});
+
+describe('the public URL against a host’s address for the site (#2641)', () => {
+  it('counts none, and one on a stand-in host, as not set', () => {
+    for (const unset of [undefined, '', '  ', 'https://example.com', 'https://www.example.org/studio', 'https://localhost:4000', 'https://127.0.0.1', 'https://[::1]:8443', 'https://studio.test', 'example.com'])
+      expect(publicUrlUnset(unset), String(unset)).toBe(true);
+    for (const set of ['https://kloof.studio', 'https://kloof.netlify.app', 'not a url']) expect(publicUrlUnset(set), set).toBe(false);
+  });
+
+  it('takes a host’s address in the form a public URL keeps, and nothing a public URL can’t be', () => {
+    expect(hostPublicUrl('https://kloof.netlify.app/')).toBe('https://kloof.netlify.app');
+    expect(hostPublicUrl('https://BÜCHER.shop/')).toBe('https://xn--bcher-kva.shop');
+    expect(hostPublicUrl('https://kloof.shop:8443/studio/')).toBe('https://kloof.shop:8443/studio');
+    for (const none of [null, undefined, '', 'http://kloof.shop', 'https://localhost', 'https://kloof.example']) expect(hostPublicUrl(none), String(none)).toBeNull();
+  });
+
+  it('reads the same address however it is written as the live one, and any other as another', () => {
+    const live = 'https://kloof.studio';
+    for (const same of [live, 'https://Kloof.Studio:443/', ' https://kloof.studio ']) expect(publicUrlStanding(same, live), same).toBe('live');
+    for (const other of ['https://www.kloof.studio', 'https://kloof.studio/blog', 'https://kloof.studio:8443', 'http://kloof.studio', 'not a url']) expect(publicUrlStanding(other, live), other).toBe('other');
+    expect(publicUrlStanding(undefined, live)).toBe('unset');
   });
 });

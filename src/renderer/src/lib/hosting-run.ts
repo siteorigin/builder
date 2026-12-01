@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { HOSTING_CANCELLED, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -106,8 +106,12 @@ export interface RunOptions {
   host: string;
   /** The target, read once the run is held: a binding to publish to, or where the dialog opens instead. */
   target(): Promise<HostingBinding | RunStop>;
-  /** Asked once the edits are saved, just before the main process is: true to go, false to end saying nothing, or where the dialog opens instead. */
-  ready(): Promise<boolean | RunStop>;
+  /**
+   * Asked once the edits are saved, just before the main process is: true to go, or what goes with the request (the
+   * Public URL it is built with, #2641); false to end saying nothing, or where the dialog opens instead. `stopped` says
+   * the run was called off while it was still asking, so it changes nothing for it.
+   */
+  ready(stopped: () => boolean): Promise<boolean | RunStop | Pick<HostingPublishRequest, 'publicUrl'>>;
   /** The pages and entries the publish is started on (HostingPublishRequest.published). */
   published(): string[] | undefined;
   /** The revision its checks ran on (HostingPublishRequest.checked), asked just before the main process is. */
@@ -164,17 +168,17 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
       async (): Promise<HostingPublishResult | RunStop | null> => {
         if (!current()) return null;
         if (j.stopAsked) return cancelled();
-        const go = await o.ready();
+        const go = await o.ready(() => j.stopAsked);
         if (j.stopAsked) return cancelled();
         if (!current()) return null;
         // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out,
         // and that is what it says, whatever its checks found for the way it was asked.
         if (publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
         if (go === false) return null;
-        if (go !== true) return go;
+        if (go !== true && 'stop' in go) return go;
         j.asked = true;
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(go === true ? {} : go) });
       }
     );
     if (!started.ok) {

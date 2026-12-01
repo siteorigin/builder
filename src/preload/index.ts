@@ -137,6 +137,7 @@ const api: BuilderApi = {
     hostingCreateSite: invoke('project:hostingCreateSite'),
     hostingBinding: invoke('project:hostingBinding'),
     hostingSetBinding: invoke('project:hostingSetBinding'),
+    hostingProductionUrl: invoke('project:hostingProductionUrl'),
     hostingPublish: invoke('project:hostingPublish'),
     hostingCancel: invoke('project:hostingCancel'),
     hostingCheckLive: invoke('project:hostingCheckLive'),
