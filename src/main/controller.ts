@@ -4096,6 +4096,7 @@ export class Controller {
     // From here preview work still under way finds the project gone and starts nothing; an install into the folder is
     // cancelled. Close waits for that work (a copy being made, a removal) before letting the lock go.
     if (this.session === s) this.session = null;
+    if (this.formerOffer?.s === s) this.formerOffer = null;
     // Its notes go with it: a change to them still being made ends as it would, but tells nobody (noteChange).
     if (this.notesStore?.session === s) this.notesStore = null;
     // From here the project is gone, whatever fails while it is put away, so the editor is always told: a project
@@ -8657,16 +8658,17 @@ export class Controller {
       const blocked = await this.remoteBlocked(s);
       if (blocked) return blocked as HostingFailure;
       if (this.hostingRun || this.settingEnv(s)) return busyNow;
+      // Read again, the old folders looked for again: a move whose old folder is back (a copy now), or targets or
+      // folders other than those shown, keep nothing. Looked for outside the project's writes, so an old folder on a
+      // volume that stopped answering never holds up its saves. Whatever this says, the old folder's credential stays.
+      const former = await this.formerPublishing(s);
+      const offer = this.formerOffer;
+      if (!former || !offer || offer.s !== s || offer.opening !== r.opening || offer.seen !== Controller.formerSeen(former)) return changed;
+      if ((former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return changed;
+      const { copy } = former;
       let out: AdoptPublishingResult = changed;
       const wrote = await this.writeFence(s)(async () => {
         if (this.hostingRun || this.settingEnv(s)) return void (out = busyNow);
-        // Read again here, the old folders looked for again: a move whose old folder is back (a copy now), or targets
-        // or folders other than those shown, keep nothing.
-        const former = await this.formerPublishing(s);
-        const offer = this.formerOffer;
-        if (!former || !offer || offer.s !== s || offer.opening !== r.opening || offer.seen !== Controller.formerSeen(former)) return;
-        if ((former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return;
-        const { copy } = former;
         let git = false;
         if (former.git) {
           const { state, dir } = former.git;
@@ -8694,7 +8696,8 @@ export class Controller {
               (r) => ({ id: r?.binding.id ?? null }),
               () => null
             );
-            if (back && back.id !== id) await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            // A file not there (its volume gone a moment) says nothing either way.
+            if (back && back.id !== null && back.id !== id) await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
             if (back?.id !== id) return void (out = failed);
           }
           git = true;
@@ -8703,6 +8706,12 @@ export class Controller {
         if (former.host) {
           const was = former.host.binding;
           const next: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
+          // Read again just before it is written, so a target changed meanwhile (a sync of the folder, say) is never undone.
+          const now = await readFormerDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
+          if (!now || now.dir !== former.host.dir || JSON.stringify(now.binding) !== JSON.stringify(was)) {
+            out = git ? { ok: false, code: 'failed', message: 'This project now publishes to its Git repository here, but the site it published to changed meanwhile. Choose its site again.' } : changed;
+            return;
+          }
           try {
             await writeDeployBinding(s.dir, this.deployOwner(s), next);
             host = true;
