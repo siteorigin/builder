@@ -5,7 +5,7 @@
  * rebound without a yes, a moved project keeps its targets as they were, and a copy gets targets of its own, leaving
  * the original publishing where it did.
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +26,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { DEPLOY_STATE_FILE, writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { REMOTE_STATE_FILE } = await import('../../src/main/remote/binding');
-const { REMOTE_CREDENTIALS_FILE } = await import('../../src/main/remote/credentials');
+const { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE } = await import('../../src/main/remote/credentials');
 type RemotePushTransport = import('../../src/main/remote/transport').RemotePushTransport;
 
 const URL = 'https://git.example/site.git';
@@ -99,6 +99,9 @@ async function published(parent = temp('parent'), name = 'bookshop') {
   // Published there once: what the host said of it is kept with the target.
   const host = { ...set.binding, receipt: { url: 'https://bookshop.netlify.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_3', kind: 'site' as const, mode: 'static' as const } };
   await writeDeployBinding(dir, { projectId, dir }, host);
+  // And the repository's branch holds a publication of it.
+  const remoteFile = join(dir, REMOTE_STATE_FILE);
+  writeFileSync(remoteFile, JSON.stringify({ ...JSON.parse(readFileSync(remoteFile, 'utf8')), acknowledged: { commit: 'a'.repeat(40), at: '2026-11-30T10:00:00.000Z' } }));
   return { dir, parent, projectId, host, git: remote.state.binding };
 }
 
@@ -121,14 +124,22 @@ describe('a project folder that moved (#2654)', () => {
     expect(await c.gitRemoteStatus()).toEqual({ ok: true, remote: null });
     expect(await c.publishingFormer()).toEqual({ ok: true, former: { copy: false, host: { bindingId: p.host.id, provider: 'netlify', siteName: 'bookshop' }, git: { bindingId: p.git.id, url: URL, branch: p.git.branch } } });
 
+    const remoteBefore = JSON.parse(readFileSync(join(moved, REMOTE_STATE_FILE), 'utf8'));
     expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toEqual({ ok: true, host: true, git: true });
-    // The same targets, kept for this folder: the binding and what is known of it are as they were.
+    // The same targets, kept for this folder: the site's binding and what is known of it are as they were.
     expect(await c.hostingBinding()).toEqual({ ok: true, binding: p.host });
-    expect(await c.gitRemoteCheck(p.git.id)).toMatchObject({ ok: true, relation: 'absent' });
+    const remote = await c.gitRemoteStatus();
+    if (!remote.ok || !remote.remote) throw new Error('not connected');
+    expect(remote.remote).toMatchObject({ url: URL, branch: p.git.branch });
+    expect(await c.gitRemoteCheck(remote.remote.bindingId)).toMatchObject({ ok: true, relation: 'absent' });
     expect(signedIn).toEqual([{ username: USER, token: TOKEN }]);
-    expect(await c.gitRemoteStatus()).toMatchObject({ ok: true, remote: { bindingId: p.git.id, url: URL } });
-    expect(Object.keys(credentials())).toEqual([p.git.id]);
-    expect(credentials()[p.git.id].dir).toBe(moved);
+    // The repository under a binding of its own for this folder, with what is known of it kept.
+    const remoteAfter = JSON.parse(readFileSync(join(moved, REMOTE_STATE_FILE), 'utf8'));
+    expect(remoteBefore.acknowledged).toMatchObject({ commit: 'a'.repeat(40) });
+    expect({ ...remoteAfter, binding: { ...remoteAfter.binding, id: p.git.id } }).toEqual(remoteBefore);
+    expect(credentials()[remote.remote.bindingId].dir).toBe(moved);
+    // The old folder's credential stays: one that only looked moved (a volume offline) still publishes once back.
+    expect(credentials()[p.git.id].dir).toBe(p.dir);
     // Nothing is left to offer.
     expect(await c.publishingFormer()).toEqual({ ok: true, former: null });
   });
@@ -233,6 +244,26 @@ describe('a project folder that moved (#2654)', () => {
     // The Git credential is this project's still; the target names another project.
     expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { host: null, git: { bindingId: p.git.id } } });
     expect(creds[p.git.id].dir).toBe(p.dir);
+  });
+
+  it('keeps a credential for a new binding of the project in its new folder only, never in place of one', async () => {
+    const store = createRemoteCredentialStore(() => join(env.userData, 'store.json'));
+    const [a, b, c] = ['rb_0123456789abcdef01234567', 'rb_1123456789abcdef01234567', 'rb_2123456789abcdef01234567'];
+    const owner = { projectId: 'prj_books', dir: '/old/bookshop', url: URL, branch: 'siteorigin-publish' };
+    const here = { ...owner, dir: '/new/bookshop' };
+    await store.set(a, owner, { username: USER, token: TOKEN });
+    await store.set(c, { ...owner, projectId: 'prj_other' }, { username: USER, token: 'tok_other_0123456789' });
+    expect(await store.former(a, here)).toBe('/old/bookshop');
+    expect(await store.former(a, { ...here, branch: 'main' })).toBeNull();
+    expect(await store.former(a, { ...here, projectId: 'prj_other' })).toBeNull();
+    await expect(store.adopt(a, owner.dir, a, here)).rejects.toThrow();
+    // Another folder than the one shown, or a binding already kept, keeps nothing.
+    expect(await store.adopt(a, '/elsewhere', b, here)).toBe(false);
+    expect(await store.adopt(a, owner.dir, c, here)).toBe(false);
+    expect(await store.adopt(a, owner.dir, b, here)).toBe(true);
+    expect(await store.resolve(b, here)).toEqual({ username: USER, token: TOKEN });
+    expect(await store.resolve(a, owner)).toEqual({ username: USER, token: TOKEN });
+    expect(await store.resolve(c, { ...owner, projectId: 'prj_other' })).toEqual({ username: USER, token: 'tok_other_0123456789' });
   });
 
   it('offers nothing for a project that never moved', async () => {

@@ -52,14 +52,17 @@ export function formerPublishingQuestion(f: FormerPublishing): Omit<ConfirmReque
   };
 }
 
+/** Free of every dialog the store keeps: the editor's, Join live session, and why a project was not opened. */
+const isFree = (s: ReturnType<typeof getState>) => !s.modal && !s.joinOpen && !s.damagedProject;
+
 /** Ask about `f` for `opening`, and act on the answer. `again`: asked once more, after what was shown changed. */
 async function ask(opening: string, f: FormerPublishing, again = false): Promise<void> {
   const still = () => getState().snapshot?.workspaceKey === opening;
   const answer = await confirmDialog(formerPublishingQuestion(f));
   if (!still()) return;
   if (answer === false) {
-    // Never in place of a dialog opened meanwhile.
-    if (!getState().modal) setState({ modal: { kind: 'export', tab: 'publish' } });
+    // Never in place of, or beside, a dialog opened meanwhile.
+    if (isFree(getState())) setState({ modal: { kind: 'export', tab: 'publish' } });
     return;
   }
   if (answer !== true) return;
@@ -73,13 +76,11 @@ async function ask(opening: string, f: FormerPublishing, again = false): Promise
   if (r?.code === 'not-bound' && !again) {
     const now = await api.project.publishingFormer().catch(() => null);
     if (!still()) return;
-    if (now?.ok && now.former) return ask(opening, now.former, true);
+    // Asked again only with nothing else on screen: otherwise the next opening asks.
+    if (now?.ok && now.former && isFree(getState())) return ask(opening, now.former, true);
   }
   toast(r?.message ?? 'Where this project publishes to could not be kept.', 'error');
 }
-
-/** Free of every dialog the store keeps: the editor's, Join live session, and why a project was not opened. */
-const isFree = (s: ReturnType<typeof getState>) => !s.modal && !s.joinOpen && !s.damagedProject;
 
 /**
  * Ask about the targets `opening` published to from another folder, if it has any, and act on the answer. 'busy' when

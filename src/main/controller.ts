@@ -8672,26 +8672,30 @@ export class Controller {
           const { state, dir } = former.git;
           const credOwner = this.credentialOwner(s, state.binding);
           const failed: HostingFailure = { ok: false, code: 'failed', message: 'The Git repository’s credential could not be kept for this folder, so nothing was changed. Try again.' };
-          if (!copy) {
-            // Moved: the credential is kept for this folder, under the same binding, so what is known of it still holds.
-            const kept = await this.remoteCredentials.adopt(state.binding.id, dir, state.binding.id, credOwner, false).catch(() => null);
-            if (kept === null) return void (out = failed);
-            if (!kept) return;
-          } else {
-            // A copy: a binding of its own, signed in with the original's credential, which stays the original's.
-            const id = `rb_${randomBytes(12).toString('hex')}`;
-            const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner, true).catch(() => null);
-            if (kept === null) return void (out = failed);
-            if (!kept) return;
-            try {
-              await writeRemoteState(s.dir, { binding: { ...state.binding, id }, content: null, acknowledged: null, receipt: null });
-            } catch {
-              // Written, though not confirmed on disk: the project names the new binding, so its credential stays.
-              if ((await readRemoteState(s.dir).catch(() => null))?.binding.id !== id) {
-                await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
-                return void (out = failed);
-              }
-            }
+          // A binding of its own for this folder, signed in with the credential kept for the old one, which stays: a
+          // folder that looked moved may be the original on a volume that is offline. Moved or renamed, what is known
+          // of the repository still holds; a copy starts with nothing known of it.
+          const id = `rb_${randomBytes(12).toString('hex')}`;
+          const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner).catch(() => null);
+          if (kept === null) return void (out = failed);
+          if (!kept) return;
+          // Read again just before it is written, so a change made meanwhile (a sync of the folder, say) is never undone.
+          const now = await readRemoteState(s.dir).catch(() => null);
+          if (!now || !sameBinding(now.binding, state.binding)) {
+            await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            return;
+          }
+          try {
+            await writeRemoteState(s.dir, copy ? { binding: { ...now.binding, id }, content: null, acknowledged: null, receipt: null } : { ...now, binding: { ...now.binding, id } });
+          } catch {
+            // Written, though not confirmed on disk: the project may name the new binding, so its credential goes only
+            // when the project is read back naming another.
+            const back = await readRemoteState(s.dir).then(
+              (r) => ({ id: r?.binding.id ?? null }),
+              () => null
+            );
+            if (back && back.id !== id) await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            if (back?.id !== id) return void (out = failed);
           }
           git = true;
         }
