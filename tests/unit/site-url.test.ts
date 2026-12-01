@@ -218,6 +218,8 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(message('/.handbook')).toMatch(/“\.handbook” can’t be part .* hidden/);
     expect(message('https://example.com/docs/.hidden')).toMatch(/“\.hidden” can’t be part .* hidden/);
     expect(checkSiteUrl('/v1.2/handbook')).toEqual({ ok: true, url: '/v1.2/handbook' });
+    expect(message('/docs/.hidden/handbook')).toMatch(/“\.hidden” can’t be part/);
+    expect(checkSiteUrl('https://docs.example.org/.well-known/handbook')).toEqual({ ok: true, url: 'https://docs.example.org/.well-known/handbook' });
     expect(message('English')).toMatch(/or only the folder/);
   });
 

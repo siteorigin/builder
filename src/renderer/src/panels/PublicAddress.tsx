@@ -162,7 +162,8 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       if (!at || at !== asking || !snap) return null;
       const saved = snap.state.site.baseUrl ?? '';
       // As the author saw it when they asked: a Public URL already shown against the address, or none, chosen as it is.
-      if (saved === (publicUrlUnset(saved) ? without : seen)) return saved;
+      // One with a folder is read again: it is never published at an address served from another folder.
+      if (saved === (publicUrlUnset(saved) ? without : seen) && !folderOf(saved)) return saved;
       const answer = await readNow();
       const now = getState().snapshot;
       // Called off, or the project, the target or the dialog gone while the host answered: nothing is changed.
@@ -171,6 +172,9 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       // Published elsewhere now: nothing is asked or set for the target shown, and main refuses the publish, saying so.
       if (answer.moved) return latest;
       if (!publicUrlUnset(latest)) {
+        // The host serves the website from another folder than the one it is built for (#2916): its pages would load from
+        // none, so nothing is published until the two agree.
+        if (answer.url && folderOf(latest) !== folderOf(answer.url)) return null;
         // Another address, not yet said or kept: it is said first, and the next publish goes.
         const kept = getState().keptPublicUrl;
         return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
@@ -296,6 +300,8 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
   // Said while it is still the Public URL: an Undo takes it back.
   const said = !asking && !other && !!told && told === saved;
   const folder = other ? folderOf(saved) : '';
+  // Built for a folder the host doesn't serve the website from (#2916): kept, its pages would load from neither address.
+  const moves = other && !!live && folder !== folderOf(live);
   return (
     <>
       {asking && publishing && <AskPublicUrl key={ask.key} address={address} ask={ask} saved={saved} editable={editable} disabled={disabled} onPublish={onPublish} />}
@@ -318,7 +324,7 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               <span>
                 The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>.{' '}
                 {folderAlone(saved) ? 'It names only a folder, so the website has no address for canonical links, social previews, the sitemap and RSS.' : 'Canonical links, social previews, the sitemap and RSS use the Public URL.'}
-                {folder && folder !== folderOf(live) && ` Switching also takes the website out of its ${folder} folder.`}
+                {moves && ` ${host} serves it from ${folderOf(live) ? `the ${folderOf(live)} folder` : 'the root of that address'}${folder ? `, not the ${folder} folder it is built for` : ''}, so it can’t be published with this Public URL: use the live address${folder ? ', or export the website to serve it from its folder' : ''}.`}
                 {fixed && ' This web server folder is published only with the Public URL it is reached at: use it, or change the folder’s address under Web server.'}
                 {contentOn && ' Content mode is on, so the Public URL can’t be changed here.'}
               </span>
@@ -327,7 +333,7 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live)}>
                 Use the live address
               </button>
-              {!fixed && (
+              {!fixed && !moves && (
                 <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
                   Keep my Public URL
                 </button>

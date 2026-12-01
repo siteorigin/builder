@@ -110,8 +110,9 @@ function checkPath(rawPath: string): string | PublicUrlCheck {
   if (dots) return refuse(`The path of the public URL can’t have a “${dots}” part. Write the folder the site is published in.`);
   const bad = segments.find((s) => !SEGMENT.test(s));
   if (bad !== undefined) return refuse(`“${bad}” can’t be part of the public URL’s path. Use letters, numbers, “-”, “_” and “.”.`);
-  // Servers, and the app's own preview, hide a folder whose name starts with ".", so the site would never be found there.
-  const hidden = segments.find((s) => s.startsWith('.'));
+  // Servers, and the app's own preview, hide a folder whose name starts with "." but for .well-known, so the site would
+  // never be found there.
+  const hidden = segments.find((s) => s.startsWith('.') && s.toLowerCase() !== '.well-known');
   if (hidden) return refuse(`“${hidden}” can’t be part of the public URL’s path, since a folder starting with “.” is hidden.`);
   return path;
 }
