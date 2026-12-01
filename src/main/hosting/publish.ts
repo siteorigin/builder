@@ -338,7 +338,7 @@ export interface DeployBuiltOptions {
    * `token`: a sign-in that would expire during the upload, the polling and the cleanup is renewed first (#2629). A
    * failure stops it before anything is sent.
    */
-  uploadToken?(): Promise<{ ok: true; token: string } | HostingFailure>;
+  uploadToken?(): Promise<{ ok: true; token: string; secrets: readonly string[] } | HostingFailure>;
 }
 
 /**
@@ -380,7 +380,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     if (!fresh.ok) return { ...fresh, message: redact(fresh.message) };
     // A token renewed now was issued after the files were searched, so it cannot be in them: it is kept out of what is said.
     token = fresh.token;
-    if (token.length >= MIN_SECRET_LENGTH && !values.includes(token)) values.push(token);
+    // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
+    for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
   }
   // Asked after any renewal, so the project, its target and its owner are checked last, just before anything is sent.
   const stop = await opts.beforeUpload?.();

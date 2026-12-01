@@ -134,7 +134,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const focused = () => page.evaluate('document.activeElement?.labels?.[0]?.textContent ?? document.activeElement?.textContent');
   const publish = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
   const CONNECTED = "window.__connected = ['vercel'];";
-  const BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', receipt: null };";
+  const BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0e0123456789abcdef012345', provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', receipt: null };";
 
   it('draws the Vercel mark in the text’s colour, light and dark, beside its name', async () => {
     await open();

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
-import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
+import { sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
 import { Spinner } from '../components/ui';
@@ -88,8 +88,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
 
   // Each read's number: an answer to one asked before a later read, or before disconnecting, is dropped.
   const reads = useRef(0);
-  /** The connection the sites shown were listed or made with: the one a site chosen from them publishes with. */
-  const listedWith = useRef<string | undefined>(undefined);
+  /** The connection each site shown was listed or made with, by account and site: the one it publishes with once chosen. */
+  const rowsWith = useRef(new Map<string, string>());
   const forget = () => {
     reads.current++;
     made.current = [];
@@ -111,7 +111,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
-      listedWith.current = r.connectionId;
+      rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
       setUser(r.user ?? '');
       setTeams(r.accounts);
       const listed = r.sites.filter((s) => s.kind === 'site');
@@ -220,7 +220,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   };
 
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
-  const bound = binding?.mode === 'static' ? binding.siteId : '';
+  // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
+  const bound = binding?.mode === 'static' && sameConnection(binding.connectionId, rowsWith.current.get(`${binding.accountId} ${binding.siteId}`)) ? binding.siteId : '';
   const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? null;
 
   const create = async (e: FormEvent) => {
@@ -236,7 +237,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
         if (r.code !== 'invalid') void loadRef.current();
         return;
       }
-      listedWith.current = r.connectionId;
+      rowsWith.current.set(`${r.site.accountId} ${r.site.id}`, r.connectionId);
       made.current = [r.site, ...made.current];
       setSites((now) => [r.site, ...(now ?? []).filter((s) => s.id !== r.site.id)]);
       // Read again: a list on its way was asked for before the site was there, or none was read at all.
@@ -258,7 +259,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static', ...(listedWith.current ? { connectionId: listedWith.current } : {}) });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static', ...withConnection(rowsWith.current.get(`${picked.accountId} ${picked.id}`)) });
       if (!mounted.current) return;
       if (!r.ok) setUseProblem(r.message);
       else setNote(`This project now publishes to ${picked.name}.`);

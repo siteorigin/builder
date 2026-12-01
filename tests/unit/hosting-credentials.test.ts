@@ -56,6 +56,8 @@ describe('the hosting credential store', () => {
   const CF_REFRESH = 'cfrt_9f8e7d6c5b4a39281706f5e4';
   const NETLIFY_OAUTH = 'nfo_5s7u9w1y3a5c7e9g1i3k5m7o';
   const cloudflare = (expiresAt: number) => ({ kind: 'cloudflare-oauth' as const, accessToken: CF_ACCESS, refreshToken: CF_REFRESH, expiresAt });
+  /** The signal each renewal was handed. */
+  const signals: AbortSignal[] = [];
   afterEach(() => {
     writes.hold = null;
     writes.fail = 0;
@@ -73,9 +75,10 @@ describe('the hosting credential store', () => {
         ...extra,
         ...(renew
           ? {
-              renew: (provider, refreshToken) => {
+              renew: (provider, refreshToken, signal) => {
                 expect(provider).toBe('cloudflare');
                 asked.push(refreshToken);
+                signals.push(signal);
                 return renew(refreshToken);
               }
             }
@@ -342,6 +345,8 @@ describe('the hosting credential store', () => {
     const { file, asked, store } = storeWith(() => new Promise((resolve) => (answer = resolve)), { renewTimeoutMs: 30 });
     const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+    // Never called off: cut off after the host rotated the refresh token, the renewal would lose it.
+    expect(signals.at(-1)?.aborted).toBe(false);
     // Still in doubt: the refresh token may have been rotated, so it is not sent again.
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/has not finished renewing/) });
     expect(asked).toHaveLength(1);
@@ -411,6 +416,27 @@ describe('the hosting credential store', () => {
     const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(await store.list()).toEqual([]);
+  });
+
+  it('keeps a renewal good for too short a time, and hands out none of it', async () => {
+    const rotated = { accessToken: 'cfat_brief_1a2b3c4d5e6f7a8b9c', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + 10_000 };
+    const { file, store } = storeWith(async () => rotated);
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    const r = await store.access(cf.id);
+    expect(r).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/too short/) });
+    expect(JSON.stringify(r)).not.toContain(rotated.accessToken);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
+  });
+
+  it('keeps one pasted token per account: a new one for the same account replaces it under the same ID', async () => {
+    const { store } = storeWith();
+    const first = await store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY });
+    const other = await store.connect('netlify', 'Client Co', { kind: 'token', token: VERCEL });
+    const replaced = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-new` });
+    expect(replaced.id).toBe(first.id);
+    expect((await store.list()).map((c) => c.id)).toEqual([other.id, first.id]);
+    expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY}-new` });
+    expect(await store.values()).not.toContain(NETLIFY);
   });
 
   it('keeps one connection for one sign-in: connecting the same refresh token again replaces it', async () => {

@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import { PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
@@ -48,8 +48,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const [made, setMade] = useState('');
   // Each list read's number: an answer to one asked before a later read, a disconnect or the panel going is dropped.
   const lists = useRef(0);
-  /** The connection the sites shown were listed or made with: the one a site chosen from them publishes with. */
-  const listedWith = useRef<string | undefined>(undefined);
+  /** The connection each site shown was listed or made with, by account and site: the one it publishes with once chosen. */
+  const rowsWith = useRef(new Map<string, string>());
   // Each action's number (connect, choose, make, disconnect): only the latest one's answer is said here.
   const acts = useRef(0);
   // A token Cloudflare accepted, before the dialog has read the connection again: connected from here on, so no
@@ -87,7 +87,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
         setProblem(said(r, 'The Pages projects could not be read.'));
         return;
       }
-      listedWith.current = r.connectionId;
+      rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
       setAccounts(r.accounts);
       setSites(r.sites.filter((s) => s.kind === 'pages'));
     } catch {
@@ -112,7 +112,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
   const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : (accounts?.[0]?.id ?? '');
   const shownSites = (sites ?? []).filter((s) => s.accountId === account);
-  const bound = (s: HostingSite) => !!binding && binding.kind === 'pages' && binding.accountId === s.accountId && binding.siteId === s.id;
+  // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
+  const bound = (s: HostingSite) => !!binding && binding.kind === 'pages' && binding.accountId === s.accountId && binding.siteId === s.id && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`));
   const slug = pagesProjectName(name);
   const anyBusy = disabled || !!busy;
 
@@ -191,7 +192,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     setProblem('');
     setMade('');
     try {
-      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static', ...(listedWith.current ? { connectionId: listedWith.current } : {}) });
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static', ...withConnection(rowsWith.current.get(`${site.accountId} ${site.id}`)) });
       if (n === acts.current && workspace() === at && !r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be chosen.');
@@ -219,7 +220,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
         setProblem(said(r, 'The Pages project could not be made.'));
         return;
       }
-      listedWith.current = r.connectionId;
+      rowsWith.current.set(`${r.site.accountId} ${r.site.id}`, r.connectionId);
       setSites((all) => [...(all ?? []).filter((s) => !(s.accountId === r.site.accountId && s.id === r.site.id)), r.site]);
       setName('');
       setMade(r.site.name);

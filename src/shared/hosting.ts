@@ -202,6 +202,12 @@ export type HostingConnectionMethod = 'token' | 'oauth';
 /** A connection's ID in the user's credential file, which a project's binding names: random, and nothing else. */
 export const HOSTING_CONNECTION_ID_RE = /^hc_[0-9a-f]{24}$/;
 
+/** Whether a binding's connection is the one a site was listed with (a site listed with none named is taken as its). */
+export const sameConnection = (bound: string, listed: string | undefined): boolean => listed === undefined || bound === listed;
+
+/** The connection a target chosen from a listing publishes with: the listing's, when it named one. */
+export const withConnection = (connectionId: string | undefined): { connectionId?: string } => (connectionId ? { connectionId } : {});
+
 /**
  * Whether a provider can be used here (the app has its adapter), whether it is connected and how (its latest
  * connection's way: null when it has none), and what it can take. Never a secret.

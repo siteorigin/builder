@@ -242,19 +242,20 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     const label = HOSTING_PROVIDER_LABELS[c.provider];
     const transient: HostingFailure = { ok: false, code: 'failed', message: `${label} could not renew the app’s sign-in just now. Try again in a few minutes.` };
     if (!opts.renew) return transient;
-    const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let renewal: HostingRenewal;
     const renew = opts.renew;
+    // Never called off here, not even at the timeout: a renewal cut off after the host rotated the refresh token would
+    // lose it, so it is left to answer, and what it answers is kept (lateRenewal). The adapter bounds its own requests.
+    const signal = new AbortController().signal;
     // An adapter that throws at once is answered as one that rejects.
-    const asked = (async () => renew(c.provider, c.auth.refreshToken, abort.signal))();
+    const asked = (async () => renew(c.provider, c.auth.refreshToken, signal))();
     try {
       // A renewal that does not answer in time holds no one up: it is a failure that keeps the connection, and what it
       // brings if it answers later is still kept, so a refresh token the host rotated meanwhile is not lost.
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           lateRenewal(c, asked);
-          abort.abort();
           reject(new Error('timed out'));
         }, opts.renewTimeoutMs ?? HOSTING_RENEW_TIMEOUT_MS);
       });
@@ -271,6 +272,9 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     }
     const next = renewedAuth(c, renewal);
     if (!next) return transient;
+    // Kept whatever its lifetime, as the host may have rotated the refresh token; handed out only when it is good for
+    // the shortest time any call needs (a token shorter than a caller's window is still the best the host gives).
+    const tooShort = next.expiresAt - now() < HOSTING_ACCESS_MARGIN_MS;
     // Kept on disk before the new access token is used: a refresh token the host rotated is never only in memory once
     // anyone calls the host with it. Until it is written it stays pending, and the access token is not handed out.
     pending.set(c.id, { from: c.auth, to: next });
@@ -280,6 +284,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     } catch {
       return { ok: false, code: 'failed', message: `The renewed sign-in to ${label} could not be saved. Try again.` };
     }
+    if (tooShort) return { ok: false, code: 'failed', message: `${label} renewed the app’s sign-in for too short a time. Try again in a few minutes.` };
     return { ok: true, token: next.accessToken, expiresAt: next.expiresAt, renewed: true, provider: c.provider };
   };
   const mark = (f: HostingFailure, provider: HostingProviderId): Flight => ({ ...f, provider });
@@ -314,7 +319,12 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       return change((all) => {
         // The same sign-in (its refresh token), or else the same token, is the same connection: two would rotate one grant.
         const ofProvider = all.connections.filter((c) => c.provider === provider);
-        const same = (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ?? ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept));
+        // A pasted token for an account that already has one pasted replaces it, keeping its ID, so the projects bound to
+        // it publish with the new token (a token replaced after the host refused the old one).
+        const same =
+          (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
+          ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??
+          (kept.kind === 'token' ? ofProvider.find((c) => c.auth.kind === 'token' && c.accountName === accountName) : undefined);
         const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
         return { result: info(entry), changed: true };

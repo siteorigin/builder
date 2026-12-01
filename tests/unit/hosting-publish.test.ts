@@ -313,6 +313,15 @@ describe('connections and sign-ins (#2629)', () => {
     expect(JSON.stringify(sent)).not.toMatch(/nfo_|nfp_/);
   });
 
+  it('never says back a saved token the host’s answer to another token carries', async () => {
+    const { c, host } = await site();
+    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
+    host.adapter.verifyToken = async () => ({ accounts: [{ id: 'team_books', name: `Team ${OAUTH}` }], user: OAUTH });
+    const r = await c.hostingConnect('netlify', TOKEN);
+    expect(JSON.stringify(r)).not.toContain(OAUTH);
+    expect(JSON.stringify(await c.hostingCredentials.list())).not.toContain(OAUTH);
+  });
+
   it('publishes with the connection the target was chosen with, whichever account was connected since, and asks for it again once it is gone', async () => {
     const { c, dir, host } = await bound();
     const [own] = await c.hostingCredentials.list();
@@ -401,6 +410,19 @@ describe('connections and sign-ins (#2629)', () => {
     };
     expect(await publish(c, 'moved')).toMatchObject({ ok: false, code: 'not-bound' });
     expect(cf.deploys).toHaveLength(1);
+
+    // A host that says back the refresh token the renewal rotated, as the deployment's name: never kept or said.
+    const ROTATED_AGAIN = 'cfrt_fourth_6y7u8i9o0p1a2s3d4f';
+    const fourth = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const rebound = await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: fourth.id });
+    if (!rebound.ok || !rebound.binding) throw new Error('not bound');
+    cf.adapter.renew = async () => ({ accessToken: TOKEN, refreshToken: ROTATED_AGAIN, expiresAt: Date.now() + 60 * 60_000 });
+    const deployFiles = cf.adapter.deployFiles.bind(cf.adapter);
+    cf.adapter.deployFiles = async (token, request) => ({ ...(await deployFiles(token, request)), deployId: ROTATED_AGAIN });
+    const echoed = await publish(c, 'echoed');
+    expect(echoed).toMatchObject({ ok: false });
+    expect(JSON.stringify(echoed)).not.toContain(ROTATED_AGAIN);
+    expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(ROTATED_AGAIN);
   });
 });
 

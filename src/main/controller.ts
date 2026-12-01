@@ -8471,19 +8471,22 @@ export class Controller {
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
+      // Kept out of what the host's answer carries: this token, and every one saved before it.
+      let secrets = [typed];
       try {
+        secrets = [typed, ...(await this.hostingCredentials.values())];
         const checked = await adapter.verifyToken(typed);
-        const accounts = this.shownAccounts(checked.accounts, [typed]);
+        const accounts = this.shownAccounts(checked.accounts, secrets);
         // A publish to this provider that began while the token was checked keeps the token it started with.
         if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
         // The connection is for the account the host names: who the token belongs to, or else the first account it reaches.
-        const user = this.shownUser(checked.user, [typed]);
+        const user = this.shownUser(checked.user, secrets);
         const accountName = user.user ?? accounts[0]?.name;
         if (!accountName) return { ok: false, code: 'invalid', message: 'That token reaches no account at the host, so it was not kept.' };
         await this.hostingCredentials.connect(provider, accountName, { kind: 'token', token: typed });
         return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), accounts, ...user };
       } catch (e) {
-        return this.hostingFailed(e, [typed]);
+        return this.hostingFailed(e, secrets);
       }
     });
   }
@@ -8841,9 +8844,9 @@ export class Controller {
           uploadToken: async () => {
             const fresh = await this.hostingAccess(bound.provider, { connectionId: bound.connectionId, minValidMs: HOSTING_UPLOAD_WINDOW_MS });
             if ('ok' in fresh) return fresh;
-            if (!secretValues.includes(fresh.token)) secretValues.push(fresh.token);
+            secretValues.push(...fresh.secrets.filter((v) => !secretValues.includes(v)));
             uploadedWith = fresh.token;
-            return { ok: true, token: fresh.token };
+            return { ok: true, token: fresh.token, secrets: fresh.secrets };
           }
         });
         if (!d.ok) {
