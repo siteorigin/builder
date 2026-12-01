@@ -267,7 +267,15 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
         <Control control={control} closer={radixClose} silent={silent} />
       </Tip.Trigger>
       <Tip.Portal>
-        <Tip.Content className="tip" side={side} sideOffset={offset} collisionPadding={8} aria-hidden>
+        <Tip.Content
+          className="tip"
+          side={side}
+          sideOffset={offset}
+          collisionPadding={8}
+          aria-hidden
+          // React sends a click in a portal on to the control's ancestors: a tooltip over a row's text must not press the row.
+          onClick={(e) => e.stopPropagation()}
+        >
           {(label || keys) && (
             <span className="tip-main">
               {label && <span className="tip-name">{label}</span>}
