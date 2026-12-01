@@ -55,6 +55,11 @@ const ENTRY = [
   `import { registerFlush } from ${renderer('lib/pending')};`,
   'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
   // The project changed meanwhile (by a collaborator, say), for a test to send.
+  // Publish changes from the toolbar (#2650), the dialog opened at what it found, and Open details' kept outcome.
+  `import { publishChanges } from ${renderer('lib/publish-changes')};`,
+  `import { keepOutcome } from ${renderer('lib/hosting-run')};`,
+  'window.__publishChanges = publishChanges; window.__keepOutcome = keepOutcome; window.__store = useStore;',
+  'window.__reopenAt = (focus) => { draw(false); flushSync(() => useStore.setState({ modal: { kind: "export", focus } })); draw(true); };',
   "window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));",
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
   'window.__getProject = () => useStore.getState().snapshot.state;',
@@ -295,7 +300,7 @@ const HOSTING_BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
+  window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
   window.__connected = ['netlify'];
   window.__teams = [{ id: 'acc-1', name: 'Test team' }];
   window.__sites = [{ id: 'site-1', name: 'test-studio', accountId: 'acc-1', kind: 'site', url: 'https://test-studio.netlify.app/' }, { id: 'site-2', name: 'other-site', accountId: 'acc-1', kind: 'site', url: 'https://other-site.netlify.app/' }];
@@ -339,7 +344,7 @@ const HOSTING_BRIDGE = `
       const held = await window.__cf.wait('list');
       // A token a test maps to accounts of its own lists only those (window.__cf.tokens[token]).
       const only = window.__cf.tokens?.[window.__cf.token];
-      return held ?? window.__cf.listAnswer ?? { ok: true, accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
+      return held ?? window.__cf.listAnswer ?? { ok: true, connectionId: 'hc_0f0123456789abcdef012345', accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
     },
     hostingCreateSite: async (provider, accountId, name, kind) => {
       window.__calls.push(['create', provider, accountId, name, kind]);
@@ -358,7 +363,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), method: window.__connected.includes(provider) ? 'token' : null, capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
@@ -1703,7 +1708,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   let built: { script: string; styles: string };
   let page: Page;
   let errors: string[];
-  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', kind: 'site', mode: 'static', forms: {} };
+  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', digest: 'a'.repeat(64), kind: 'site', mode: 'static', forms: {} };
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(true), chromium.launch({ headless: true })]);
@@ -1735,7 +1740,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const banner = () => page.locator('.export-progress').innerText();
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
-  const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[] }>('window.__publishes.at(-1)');
+  const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
 
   it('opens a static website on Publish to web, with the readiness checks shared by both tabs and no hosting notice', async () => {
     await open({ state: createStarterState('business', 'Test Studio', false) });
@@ -1882,6 +1887,45 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
     expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+  });
+
+  it('says the live site is already up to date when nothing was sent, and publishes anyway when asked (#2651)', async () => {
+    await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect((await lastPublish()).force).toBeUndefined();
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('up-to-date');
+    expect(await outcome.innerText()).toContain('The live site on Netlify is already up to date.');
+    expect(await outcome.getByTestId('publish-up-to-date').innerText()).toContain('Nothing was sent');
+    expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
+    // The receipt it names is the target's own, drawn once.
+    expect(await page.getByTestId('publish-receipt').count()).toBe(1);
+
+    // Not while a publish runs.
+    const anyway = outcome.getByRole('button', { name: 'Publish anyway' });
+    expect(await anyway.getAttribute('aria-disabled')).toBeNull();
+    await anyway.click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    expect((await lastPublish()).force).toBe(true);
+    const sent = { ...RECEIPT, deployId: 'dep-3', revision: 8 };
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(sent)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    expect(await page.getByTestId('publish-outcome').innerText()).toContain('Your website is live on Netlify.');
+  });
+
+  it('publishes anyway only to the target said to be up to date, not one chosen elsewhere since (#2651)', async () => {
+    await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    // Another site chosen for the project meanwhile, as the target read after the result finds it.
+    await page.evaluate(`window.__binding = { ...window.__binding, id: 'hb_999999999999999999999999', siteId: 'other-site', siteName: 'Other', receipt: null }`);
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Other');
+    // What was said of the target before is not said of this one, and offers nothing to publish anyway.
+    expect(await page.getByTestId('publish-anyway').count()).toBe(0);
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
 
   it('shows the last receipt kept with the target when the dialog opens', async () => {
@@ -2121,6 +2165,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const row = (name: string) => page.getByTestId('publish-env').locator(`[data-name="${name}"]`);
     const place = (name: string) => row(name).getAttribute('data-place');
     const envCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'setEnv')");
+
+    it('opens from Publish changes at the first variable the host lacks, once they are read (#2650)', async () => {
+      await open({ state: full(), setup: ENV, ask: { kind: 'export', focus: 'env' } });
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name`)).toBe('LOCAL_KEY');
+    });
 
     it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
       await open({ state: full(), setup: ENV });
@@ -2627,7 +2676,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency' }]]);
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
       await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -2637,7 +2686,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {
-      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -2651,7 +2700,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('holds Publish while another project of the account is being chosen', async () => {
-      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
       await page.evaluate('window.__cf.hold.bind = true');
@@ -2665,10 +2714,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('opens on the account of the project it publishes to', async () => {
-      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
       expect(await host().getByLabel('Account').inputValue()).toBe('acc-b');
       expect(await row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
+    });
+
+    it('offers the project again once the connection it was chosen with is gone, and chooses it with the connection now listed', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_00000000000000000000dead', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      expect(await row('studio-site-b.pages.dev').innerText()).not.toContain('Chosen');
     });
 
     it('makes a Pages project with a valid name, lists it to be chosen, and says when the name is taken', async () => {
@@ -2737,7 +2792,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
     describe('a full site’s Worker (#2530)', () => {
       const WORKERS = "window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }; window.__connected = ['cloudflare'];";
-      const PAGES_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null };";
+      const PAGES_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null };";
       const workerRow = (name: string) => host().getByTestId('cloudflare-projects').locator('li', { hasText: name });
 
       it('lists, makes and chooses a Worker for a full site, keeping the static site’s Pages project of the same name bound apart', async () => {
@@ -2797,7 +2852,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
 
       it('holds a full site’s publish when the token may not use the bound Worker’s account, and still publishes the static site to Pages', async () => {
-        const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
+        const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
         const AGENCY_WORKER = "window.__cf.sites = [...window.__cf.sites, { id: 'agency-api', name: 'agency-api', accountId: 'acc-b', kind: 'worker', url: null }];";
         await open({ state: full(), setup: `${WORKERS} ${PAGES_BOUND} ${WORKER_BOUND} ${AGENCY_WORKER} window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }, { id: 'acc-b', name: 'Agency' }];` });
         await host().waitFor();
@@ -2832,7 +2887,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
 
       it('holds the full site’s publish for a Worker denial read while the static site was shown, once another host is shown', async () => {
-        const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
+        const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
         await open({ setup: `${WORKERS} ${PAGES_BOUND} ${WORKER_BOUND} window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }];` });
         await expect.poll(() => row('studio-site.pages.dev').innerText()).toContain('Chosen');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -2846,7 +2901,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
 
       it('keeps a Worker’s failed check said when the static site’s Pages project is chosen meanwhile', async () => {
-        const WORKER_ONLY = "window.__binding = { id: 'hb_fedcba9876543210fedcba98', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
+        const WORKER_ONLY = "window.__binding = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
         await open({ state: full(), setup: `${WORKERS} ${WORKER_ONLY} window.__cf.accounts = [window.__cf.accounts[0]];` });
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
@@ -3069,5 +3124,93 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     await netlify().getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  describe('Publish changes (#2650)', () => {
+    /** The toolbar's state of the bound host, as the main process says it (#2649), naming the binding the bridge has. */
+    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' } } } }))`;
+    const focused = () => page.evaluate(`(() => { const a = document.activeElement; return a?.closest('[data-testid]')?.dataset.testid ?? a?.tagName; })()`);
+
+    it('opens at the sample details to review, open, with focus on the first choice', async () => {
+      await open({ state: createStarterState('business', 'Test Studio', false), ask: { kind: 'export', focus: 'samples' } });
+      await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('[data-testid="export-sample-contacts"] .export-samples-list')`)).toBe(true);
+      expect(await page.locator('.export-samples-list').isHidden()).toBe(false);
+    });
+
+    it('opens at the links to drafts that stop the website', async () => {
+      const start = createStarterState('blank', 'Test Studio', false);
+      const home = { kind: 'page' as const, id: start.site.homePageId };
+      const { state } = applyOperations(start, [
+        { type: 'page.create', pageId: 'pg_plan', title: 'Plan', route: '/plan/' },
+        { type: 'page.update', pageId: 'pg_plan', draft: true },
+        { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+        { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+      ] as EditOperation[]);
+      await open({ state, ask: { kind: 'export', focus: 'draft-links' } });
+      await expect.poll(focused).toBe('export-draft-links');
+    });
+
+    it('opens at the site it publishes to once it is read, when that site can’t be published to now', async () => {
+      // Its host disconnected since the toolbar said so.
+      await open({ ask: { kind: 'export', focus: 'target' }, setup: 'window.__connected = [];' });
+      await expect.poll(focused).toBe('publish-target');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Publish');
+    });
+
+    it('shows a publish from the toolbar under way, locked as its own, and what it came to', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      // Started from the toolbar before the dialog opened over it (⌘E): never from over the dialog.
+      await page.evaluate("window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const asked = await lastPublish();
+      expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
+      await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 1, total: 3 })`);
+      await expect.poll(banner).toContain('Uploading to Netlify…');
+      expect(await tab('Export files').getAttribute('aria-disabled')).toBe('true');
+      // The dialog's own Publish starts no second one.
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate(`window.__settlePublish({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500 from the host' })`);
+      const outcome = page.getByTestId('publish-outcome');
+      await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('failed');
+      expect(await outcome.innerText()).toContain('Netlify refused the upload.');
+      expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    });
+
+    it('publishes from the dialog of a project opened while another’s Publish changes was still being checked', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      await page.evaluate("window.__scanHeld = true; window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('(window.__scansHeld ?? []).length')).toBeGreaterThan(0);
+      // Another project opens in this window: the dialog is for it now, and the first one's check holds nothing.
+      await page.evaluate("window.__setOpening('w2'); window.__releaseScans()");
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await page.evaluate('window.__store.getState().hostingRun?.opening')).toBe('w2');
+    });
+
+    it('goes to Publish to web for a variable the host lacks, opened on Export files', async () => {
+      await open({ ask: { kind: 'export', tab: 'files' } });
+      expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+      await page.evaluate("window.__store.setState({ modal: { kind: 'export', tab: 'files', focus: 'target' } })");
+      await expect.poll(() => tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid]')?.dataset.testid`)).toBe('publish-target');
+    });
+
+    it('opens its failure from Open details, focused, with its details', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      // Started from the toolbar before the dialog opened over it (⌘E): never from over the dialog.
+      await page.evaluate("window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate(`window.__settlePublish({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500 from the host' })`);
+      await expect.poll(() => page.evaluate('window.__store.getState().hostingRun?.outcome?.kind')).toBe('failed');
+      // As the popover's Open details does: the outcome kept for the dialog, opened at it.
+      await page.evaluate("window.__keepOutcome('w1', window.__store.getState().hostingRun.outcome); window.__store.setState({ hostingRun: null }); window.__reopenAt('outcome')");
+      await expect.poll(focused).toBe('publish-outcome');
+      expect(await page.getByTestId('publish-outcome').innerText()).toContain('Netlify refused the upload.');
+      expect(await page.getByTestId('export-build-details-text').textContent()).toContain('HTTP 500 from the host');
+    });
   });
 });

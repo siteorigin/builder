@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
-import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
+import { sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
@@ -90,6 +90,8 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
 
   // Each read's number: an answer to one asked before a later read, or before disconnecting, is dropped.
   const reads = useRef(0);
+  /** The connection each site shown was listed or made with, by account and site: the one it publishes with once chosen. */
+  const rowsWith = useRef(new Map<string, string>());
   const forget = () => {
     reads.current++;
     made.current = [];
@@ -111,6 +113,8 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
+      // A site made here that the list does not have yet keeps the connection it was made with.
+      rowsWith.current = new Map([...made.current.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, rowsWith.current.get(`${s.accountId} ${s.id}`)]), ...r.sites.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, r.connectionId])].filter((e): e is [string, string] => !!e[1]));
       setUser(r.user ?? '');
       setTeams(r.accounts);
       const listed = r.sites.filter((s) => s.kind === 'site');
@@ -224,8 +228,9 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
   const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
   const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
-  // The site chosen for the way the website goes out: one chosen the other way is chosen again for this one.
-  const bound = binding?.mode === mode ? binding.siteId : '';
+  // The site chosen for the way the website goes out, and with the connection it was listed with: one chosen the other
+  // way, or with a connection since removed, is chosen again for this one.
+  const bound = binding?.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${binding.accountId} ${binding.siteId}`)) ? binding.siteId : '';
   const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? (binding ? null : wasPublished) ?? null;
 
   const create = async (e: FormEvent) => {
@@ -241,6 +246,7 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
         if (r.code !== 'invalid') void loadRef.current();
         return;
       }
+      rowsWith.current.set(`${r.site.accountId} ${r.site.id}`, r.connectionId);
       made.current = [r.site, ...made.current];
       setSites((now) => [r.site, ...(now ?? []).filter((s) => s.id !== r.site.id)]);
       // Read again: a list on its way was asked for before the site was there, or none was read at all.
@@ -262,7 +268,7 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode, ...(teams.find((t) => t.id === picked.accountId)?.name ? { accountName: teams.find((t) => t.id === picked.accountId)!.name } : {}) });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode, ...(teams.find((t) => t.id === picked.accountId)?.name ? { accountName: teams.find((t) => t.id === picked.accountId)!.name } : {}), ...withConnection(rowsWith.current.get(`${picked.accountId} ${picked.id}`)) });
       if (!mounted.current) return;
       // A site serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
       if (!r.ok) setUseProblem(r.code === 'live-elsewhere' ? '' : r.message);

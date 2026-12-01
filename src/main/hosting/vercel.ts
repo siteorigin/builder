@@ -523,6 +523,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       try {
         const scope = await scopeOf(token, target.accountId, signal);
         const project = encodeURIComponent(target.siteId);
+        const got = await api(token, withScope(`/v9/projects/${project}`, scope), signal);
+        // A paused project serves its visitors an error, whatever deployment it points at: not wholly the site (#2651).
+        const paused = isRecord(got) && got.paused === true;
         // What visitors reach is what the project's production domains point at: a rollback in Vercel's dashboard
         // points them at an earlier deployment, so each is asked, and they must agree.
         const domains = (await pages(token, withScope(`/v9/projects/${project}/domains?production=true&redirects=false`, scope), 'domains', signal))
@@ -544,7 +547,6 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         }
         // No domain it could ask about (a wildcard domain alone, or none yet): the project's production deployment.
         if (!ids.size) {
-          const got = await api(token, withScope(`/v9/projects/${project}`, scope), signal);
           const production = isRecord(got) && isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
           const id = production ? str(production.id) : null;
           if (!id) return null;
@@ -556,7 +558,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const [deployId] = ids;
         const d = await api(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), signal);
         const created = isRecord(d) ? (typeof d.ready === 'number' ? d.ready : typeof d.createdAt === 'number' ? d.createdAt : null) : null;
-        return { deployId, deployedAt: created !== null && Number.isFinite(created) ? new Date(created).toISOString() : null, url: productionUrl(domains, null) };
+        return { deployId, deployedAt: created !== null && Number.isFinite(created) ? new Date(created).toISOString() : null, url: productionUrl(domains, null), ...(paused ? { whole: false as const } : {}) };
       } catch (e) {
         throw failure(e, token);
       }
@@ -779,8 +781,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         ...(how.full ? {} : { projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: VERCEL_OUTPUT_DIR, rootDirectory: null } })
       };
       // A full site is always a new deployment, never one Vercel already has of the same files: its functions read the
-      // project's variables as they are when it is made, and one set since must reach them.
-      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
+      // project's variables as they are when it is made, and one set since must reach them. So is one published anyway.
+      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : request.force ? '/v13/deployments?skipAutoDetectionConfirmation=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
       const total = files.length;
       const uploaded = new Set<string>();
       let deployment: Deployment | null = null;

@@ -37,9 +37,9 @@
  */
 import { posix } from 'node:path';
 import { parse as parseModule } from 'acorn';
-import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingLiveDeployment, type HostingSite } from '@shared/hosting';
+import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
+import { HostingError, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
@@ -505,7 +505,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
    * Cloudflare's dashboard makes a deployment of its own, so it never reads as the last publish. Its address is the
    * Worker's workers.dev one while that is turned on.
    */
-  async function liveDeployment(token: string, accountId: string, name: string, signal?: AbortSignal): Promise<HostingLiveDeployment | null> {
+  async function liveDeployment(token: string, accountId: string, name: string, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
     const path = scriptPath(accountId, name);
     let latest: ReturnType<typeof latestDeployment>;
     let listed: unknown;
@@ -522,17 +522,25 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
     const deployId = latest.id ?? latest.versions.find((v) => v.percentage === 100)?.id ?? null;
     if (!deployId) throw new HostingError('failed', 'Cloudflare’s reply about the Worker could not be read. Try again.');
+    // Wholly this deployment while one version takes all its traffic, and the Worker is where a publish leaves it (#2651):
+    // served at workers.dev, or at a custom domain of its own.
+    let whole = latest.versions.length === 1 && latest.versions[0].percentage === 100;
     // Its address, when Cloudflare says it: asked apart, so a Worker without one is still told about.
     let url: string | null = null;
     try {
       const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
-      const sub = isObject(route) && route.enabled === true ? (await retried<unknown>(`${accountPath(accountId)}/workers/subdomain`, { auth: token, signal })).result : null;
+      const on = isObject(route) && route.enabled === true;
+      const sub = on ? (await retried<unknown>(`${accountPath(accountId)}/workers/subdomain`, { auth: token, signal })).result : null;
       const label = isObject(sub) ? sub.subdomain : null;
       if (typeof label === 'string' && SUBDOMAIN_RE.test(label)) url = siteUrl(`${name}.${label}.workers.dev`);
+      // A publish turns workers.dev on for a Worker without a domain of its own: one turned off since is not as a
+      // publish leaves it, so the next one goes out and turns it on again. Domains that cannot be listed say nothing.
+      if (whole && !on) whole = !!(await domains.production(token, accountId, name, signal).catch(() => null))?.some((d) => d.enabled);
     } catch {
       if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      whole = false;
     }
-    return { deployId, deployedAt: latest.createdOn, url };
+    return { deployId, deployedAt: latest.createdOn, url, ...(whole ? {} : { whole: false as const }) };
   }
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {

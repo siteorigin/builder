@@ -841,6 +841,29 @@ describe('Vercel: what a project serves (#2656)', () => {
     expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { beforeLive: () => Promise.reject(stop) })))).toBe(stop);
     expect(net.requests.filter((r) => r.path === '/v13/deployments' && r.method === 'POST')).toEqual([]);
   });
+
+  it('says a paused project serves its deployment, though not wholly as published (#2651)', async () => {
+    const net = fakeVercel();
+    serving(net, { 'books.example': 'dpl_live' });
+    const serve = net.intercept!;
+    let paused = false;
+    net.intercept = (r) => (r.method === 'GET' && r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', paused, targets: { production: { id: 'dpl_live', alias: ['books.example'] } } } } : serve(r));
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/' });
+    // Paused: visitors get Vercel's error, whatever deployment its domains point at.
+    paused = true;
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/', whole: false });
+  });
+
+  it('asks for a new deployment, never one Vercel has of the same files, only when published anyway (#2651)', async () => {
+    const { files } = filesOf({ 'index.html': 'hello' });
+    const asked = async (force: boolean) => {
+      const net = fakeVercel();
+      await adapterFor(net).deployFiles(TOKEN, request(files, force ? { force: true } : {}));
+      return net.requests.filter((r) => r.path === '/v13/deployments' && r.method === 'POST').map((r) => r.query.get('forceNew'));
+    };
+    expect(new Set(await asked(false))).toEqual(new Set([null]));
+    expect(new Set(await asked(true))).toEqual(new Set(['1']));
+  });
 });
 
 describe('Vercel: what is refused before anything is sent, and answers read leniently', () => {
@@ -953,7 +976,7 @@ describe('Vercel: a built website published end to end', () => {
     const net = fakeVercel();
     const stages: Array<[string, number?, number?]> = [];
     const out = await deployBuilt({ root, adapter: adapterFor(net), token: TOKEN, accountId: 'team_books', siteId: 'prj_books', secrets: [], signal: new AbortController().signal, stage: (s, d, t) => stages.push([s, d, t]) });
-    expect(out).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 8 });
+    expect(out).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 8, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const sent = net.deployments.get('dpl_1')!.body as { files: { file: string }[]; projectSettings: { outputDirectory: string } };
     expect(sent.files.map((f) => f.file)).toEqual(['site/_app/immutable/app.js', 'site/about/index.html', 'site/api/data.js', 'site/copy/index.html', 'site/index.html', 'site/package.json', 'site/public/notes.txt', 'vercel.json']);
     // Served from site/, so public/, api/ and package.json are files of the site rather than Vercel's conventions.
@@ -1323,7 +1346,7 @@ describe('Vercel: a full site’s build published end to end', () => {
     writeFileSync(join(s.root, 'functions/fn.func/tool'), '#!/bin/sh\necho hi\n');
     chmodSync(join(s.root, 'functions/fn.func/tool'), 0o755);
     s.build.server.files = [...s.build.server.files, 'fn.func/tool'];
-    expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6 });
+    expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const body = net.deployments.get('dpl_1')!.body as { files: { file: string; mode?: number }[] };
     expect(body.files.find((f) => f.file === '.vercel/output/functions/api/hello.func')).toMatchObject({ mode: 0o120777 });
     // Windows keeps no bit to run a file by.

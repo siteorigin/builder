@@ -1,0 +1,119 @@
+/**
+ * Publish changes (#2650): the toolbar's main action once the project publishes to a host. One click saves what is
+ * being typed, runs the Publish dialog's own checks (lib/publish-readiness.ts) and publishes to the bound site, its
+ * stages and result shown in the toolbar's popover. Anything that would stop the publish or should be seen to first
+ * opens the dialog at it instead; so does a project with no host to publish to, or a Git repository.
+ */
+import { publicationIds, publicationPlan } from '@generator/checks';
+import type { HostingBinding, HostingProviderId } from '@shared/hosting';
+import { api, getState, setState, type State } from '../store';
+import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
+import { publishStopsNow, type PublishFocus } from './publish-readiness';
+import { isRemoteShell } from './remote-session';
+
+/** Whether the toolbar's main action publishes in one click now: the project publishes to a host, whatever it published to last. */
+export const publishesInOneClick = (s: Pick<State, 'snapshot'>): boolean => !!s.snapshot?.publishStatus?.hostTarget;
+
+/**
+ * Open the Publish dialog, at `focus` when there is something there to see to. Already open (from the shortcut while
+ * a publish from the toolbar was being checked, say), it goes there.
+ */
+export const openPublishDialog = (focus?: PublishFocus): void => {
+  const open = getState().modal;
+  if (open && open.kind !== 'export') return;
+  setState({ publishOpen: false, modal: { ...(open?.kind === 'export' ? open : { kind: 'export' as const }), ...(focus ? { focus } : {}) } });
+};
+
+/**
+ * The bound target, read as the dialog reads it, when it can be published to now; else where the dialog opens instead.
+ * `env`: whether the host can say which of a full site's variables it has (#2526), as the dialog's review reads them.
+ */
+async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof publishModeOf>>): Promise<(HostingBinding & { env: boolean }) | RunStop> {
+  // A target being chosen in a dialog closed since: the dialog shows what it came to.
+  if (targetChanges.size) return { stop: 'target' };
+  // The target for the way the website goes out: the other way's is never published to as it (#2530).
+  const [status, bound] = await Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding(mode).catch(() => null)]);
+  const binding = bound?.ok ? bound.binding : null;
+  const connection = status?.ok ? status.connections.find((c) => c.provider === binding?.provider) : null;
+  // Only the site the toolbar names: one changed since it said so is checked in the dialog first.
+  if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode)) return { stop: 'target' };
+  return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env };
+}
+
+/**
+ * A full site's variables, read again just before it is published, as the dialog's review reads them (#2526): one the
+ * host doesn't have, or an answer that couldn't say, is reviewed in the dialog first, where its warning would ask.
+ */
+async function envMissing(bindingId: string): Promise<boolean> {
+  const r = await api.project.hostingEnv(bindingId).catch(() => null);
+  return !r?.ok || r.variables.some((v) => !v.host);
+}
+
+/**
+ * The toolbar's Publish changes, its shortcut, the menu and the command menu: publish to the bound host now, or open
+ * the dialog. While a publish is under way, it shows that one.
+ */
+export function publishChanges(): void {
+  const s = getState();
+  const snap = s.snapshot;
+  // Never over a dialog: the shortcut and the menu reach here while one is open.
+  if (!snap || isRemoteShell(s) || s.modal) return;
+  // Opened read-only, nothing is published from here, and no target is said: the dialog says why.
+  if (snap.readOnly) return openPublishDialog('read-only');
+  const bindingId = snap.publishStatus?.hostTarget?.bindingId;
+  if (hostingRunBusy() && bindingId && s.hostingRun?.opening === snap.workspaceKey) return void setState({ publishOpen: 'focus' });
+  const mode = publishModeOf(snap);
+  if (!bindingId || !mode) return openPublishDialog();
+  // Anything in the way already: the dialog at once, with nothing saved or read first.
+  const first = publishStopsNow(s)[0];
+  if (first) return openPublishDialog(first.at);
+  const opening = snap.workspaceKey;
+  let env = false;
+  let provider: HostingProviderId | undefined;
+  // The revision the last of its checks ran on: the main process builds that one, or nothing (HostingPublishRequest.checked).
+  let checked: number | undefined;
+  setState({ publishOpen: 'focus' });
+  const started = startHostingRun({
+    source: 'toolbar',
+    opening,
+    mode,
+    host: snap.publishStatus!.hostTarget!.host,
+    target: async () => {
+      const t = await readTarget(bindingId, mode);
+      if ('env' in t) {
+        env = t.env;
+        provider = t.provider;
+      }
+      return t;
+    },
+    // Checked again once the edits are saved, as the dialog's Publish does: for a full site its variables on the host,
+    // for a static site the endpoints of the site's own that need a server, which its build would stop at; then, last,
+    // with nothing more to wait for, everything the dialog shows, on the revision the build must then be made from.
+    ready: async () => {
+      if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
+      if (mode === 'static') {
+        const r = await api.project.staticExportEndpoints(opening).catch(() => null);
+        if (r?.ok && r.routes.length) return { stop: 'endpoints' };
+      }
+      const now = getState();
+      const stop = publishStopsNow(now, provider)[0];
+      if (stop) return { stop: stop.at };
+      checked = now.snapshot?.revision;
+      return true;
+    },
+    checked: () => checked,
+    published: () => {
+      const state = getState().snapshot?.state;
+      return state ? publicationIds(publicationPlan(state)) : undefined;
+    }
+  });
+  const run = getState().hostingRun?.id;
+  void started.then((end) => {
+    const now = getState();
+    if (now.snapshot?.workspaceKey !== opening) return;
+    if (end.kind === 'stopped') openPublishDialog(end.stop);
+    // Put away while it ran: what it came to shows again, without taking focus from wherever the author is now, or
+    // once a dialog open now is closed (the popover never shows over one).
+    else if (!now.publishOpen && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome) setState({ publishOpen: 'quiet' });
+  });
+}

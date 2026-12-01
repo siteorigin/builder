@@ -1,3 +1,4 @@
+import { publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import './CommandMenu.css';
 import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
@@ -203,6 +204,7 @@ export function CommandMenu() {
   const leftTab = useStore((s) => s.leftTab);
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
+  const oneClick = useStore(publishesInOneClick);
   // Site styles hides its Deployment and API endpoints sections from a guest in the host's session.
   const admitted = useStore((s) => s.remote.phase === 'admitted');
   // A guest in another computer's live session (#1853) is offered only what its role reaches there.
@@ -291,6 +293,8 @@ export function CommandMenu() {
       ...(remote
         ? []
         : [
+            // Publish changes (#2650): to the project's host in one click once it has one.
+            ...(oneClick ? [{ id: 'publish-changes', kbd: '⇧⌘E', label: 'Publish changes', keywords: 'publish deploy host upload live update', action: 'Publish to the host', group: 'Project', icon: <Upload />, run: publishChanges }] : []),
             { id: 'client-review', label: 'Client review pages…', keywords: 'pictures screenshots capture edition share client', action: 'Open Client review pages in Publish', group: 'Project', icon: <FileImage />, run: () => setState({ modal: { kind: 'export', section: 'review' } }) },
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
@@ -321,7 +325,7 @@ export function CommandMenu() {
       return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !DESIGN_COMMANDS.has(c.id));
     }
     return all;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
+  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);

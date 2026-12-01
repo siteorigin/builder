@@ -14,6 +14,7 @@
  */
 import type { HostingAccount, HostingCapabilities, HostingDomain, HostingErrorCode, HostingLiveDeployment, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
+import type { HostingAuth, HostingRenewal } from './credentials';
 
 /** A file of the built website, as it is uploaded. */
 export interface DeployFile {
@@ -47,6 +48,8 @@ export interface DeployRequest {
   signal: AbortSignal;
   /** How many of the files the provider now has. */
   onProgress?(done: number, total: number): void;
+  /** Publish anyway (#2651): a new deployment, never one the host already has of the same files. */
+  force?: true;
   /**
    * Asked just before the request that can put the deployment live (#2656), once the files are uploaded where they go
    * first: throws when the target now serves a deployment the author did not agree to replace, and nothing is sent.
@@ -108,6 +111,13 @@ export interface DeployOutcome {
   url: string;
 }
 
+/**
+ * What liveDeployment says of a target. `whole: false` when its visitors do not get that deployment wholly where a
+ * publish leaves the target (#2651): Cloudflare splitting a Worker's traffic between versions, a Worker reachable at no
+ * address of its own, a paused Vercel project. It is live all the same, but a publish of the same website still sends it.
+ */
+export type AdapterLiveDeployment = HostingLiveDeployment & { whole?: false };
+
 export interface HostingProviderAdapter {
   readonly id: HostingProviderId;
   /**
@@ -128,8 +138,10 @@ export interface HostingProviderAdapter {
    * The deployment `target` serves now, as the provider says (#2656), or null when nothing is live there: its ID the
    * same name deployFiles and deployServer return for a deployment, so a receipt can be matched with it. Throws
    * `not-found` when the target is not there, and a HostingError of its own for anything else that stops the read.
+   * Also asked before a publish whose website built the same as the last one to the target (#2651): only while the host
+   * still serves that deployment, wholly, is nothing sent.
    */
-  liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingLiveDeployment | null>;
+  liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<AdapterLiveDeployment | null>;
   /** Deploy a static site's files to the site, and wait until the provider confirms the deployment went live. */
   deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome>;
   /** Deploy a full site's build to the target, as deployFiles does a static site's: the same errors, cancelling and progress. */
@@ -176,6 +188,14 @@ export interface HostingProviderAdapter {
    * upload says what it finds.
    */
   checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
+  /**
+   * Renew a sign-in's access token with its refresh token (#2629): throws HostingRenewalRefused (credentials.ts) when
+   * the host refuses it outright (`invalid_grant`, a 400 or 401), and anything else when it could not be asked or
+   * answered (a 429, a 5xx, the network). The provider's sign-in brings it; a pasted token is never renewed.
+   */
+  renew?(refreshToken: string, signal: AbortSignal): Promise<HostingRenewal>;
+  /** Revoke a sign-in at the host as the author signs out: the connection is already forgotten here, whatever it answers. */
+  revoke?(auth: HostingAuth, signal: AbortSignal): Promise<void>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */
