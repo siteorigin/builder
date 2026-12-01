@@ -263,9 +263,11 @@ describe('the collection changing a cell a section shows', () => {
     expect(s.collections.services.entries.en_paint.values.facts).toEqual(studio().collections.services.entries.en_paint.values.facts);
     // Nor may a cell filling a required item field stop being required, even if put back later in the batch.
     expect(refusal(s, update({ ...FACTS.fields, name: { type: 'string', label: 'Name' } }), update(FACTS.fields))).toMatch(/before changing it so: “Label” is required/);
-    // A cell no item field reads goes freely, and every row keeps the rest.
+    // A cell no item field reads goes freely, and every row keeps the rest. (The default layout's own block for the
+    // list repeats every cell, so it goes first: nothing else in the layout reads "years".)
     const { years: _years, ...withoutYears } = FACTS.fields;
-    const t = run(s, update(withoutYears));
+    const block = Object.values(s.collections.services.settings.template.nodes).find((n) => (n as { when?: unknown }).when && JSON.stringify((n as { when?: unknown }).when) === JSON.stringify({ $entry: 'field.facts' }))!;
+    const t = run(s, { type: 'node.remove', owner: SERVICES, nodeId: block.id }, update(withoutYears));
     expect((t.collections.services.entries.en_paint.values.facts as ListItem[]).map((r) => r.name)).toEqual(['Fee', 'Time on site']);
     expect(errors(t)).toEqual([]);
   });
