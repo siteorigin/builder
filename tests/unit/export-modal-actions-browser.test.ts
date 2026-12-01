@@ -48,7 +48,9 @@ const ENTRY = [
   // Whether Get started has ticked its last step, for a test that gives the project a list.
   'window.__online = () => !!useStore.getState().firstSteps?.online;',
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView }), (window.__content = [s.leftTab, s.contentCollection])));',
+  // How each source's last syncs went (#2812), as the main process reports them after a sync.
+  'window.__setSyncStatus = (sourceSyncStatus) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, sourceSyncStatus } })));',
   // What the main process reports later (the preview's state), for a test to send.
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));',
   // An edit still being saved, held until the test lets it land: an export waits for it (#1891).
@@ -806,6 +808,74 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await row.getByRole('button', { name: 'Go to field' }).click();
     await page.waitForFunction('window.__modal === null');
+  });
+
+  it('names a collection whose source’s last sync failed on both tabs, without stopping either, until a sync succeeds (#2812)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const made = applyOperations(blank, [{ type: 'collection.create', collectionId: 'catalog', name: 'Catalog' } as EditOperation]).state;
+    const state = {
+      ...made,
+      collections: { ...made.collections, catalog: { ...made.collections.catalog, settings: { ...made.collections.catalog.settings, sourceId: 'stock' } } },
+      sources: { stock: { schemaVersion: 1, id: 'stock', name: 'Stock API', adapter: 'rest', collectionId: 'catalog', config: { url: 'https://example.com/items' } } }
+    } as unknown as ProjectState;
+    await open(1480, 920, { quiet: true, state });
+    expect(await page.getByTestId('export-source-sync-review').count()).toBe(0);
+    await page.evaluate(`window.__setSyncStatus({ stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' } } })`);
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 failed source sync\b/);
+    await openChecks(page);
+    const box = page.getByTestId('export-source-sync-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('A source’s last sync failed');
+    const row = box.getByTestId('export-source-sync-note');
+    expect(await row.locator('.export-review-what').innerText()).toMatch(/^Catalog: the last sync from Stock API failed on .+\. The source could not be reached, or did not send its records\. Publishing uses the entries from the last sync that succeeded, on .+\.$/);
+    expect(await Promise.all([0, 1].map((i) => row.locator('time').nth(i).getAttribute('datetime')))).toEqual(['2026-11-29T14:05:00.000Z', '2026-11-28T09:30:00.000Z']);
+    // Nothing stops the export, and Publish to web says it too.
+    expect(await inReach()).toEqual([true, true]);
+    await page.getByRole('tab', { name: 'Publish to web' }).click();
+    expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
+    await openChecks(page);
+    expect(await page.getByTestId('export-source-sync-note').count()).toBe(1);
+    // A sync that succeeds since clears it.
+    await page.evaluate(`window.__setSyncStatus({ stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' } })`);
+    expect(await page.getByTestId('export-source-sync-review').count()).toBe(0);
+    // Failing again, it leads to the collection in Content, where the sync is tried again.
+    await page.evaluate(`window.__setSyncStatus({ stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z', lastFailure: { at: '2026-11-30T09:00:00.000Z', code: 'auth' } } })`);
+    expect(await page.getByTestId('export-source-sync-note').locator('.export-review-what').innerText()).toMatch(/^Catalog: the last sync from Stock API failed on .+\. The source refused its credentials\./);
+    // Publish changes stops at it with the dialog up and the fold put away: the fold opens, at its way to the collection.
+    const toggle = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+    const atRow = `document.activeElement?.textContent === 'Open collection' && !!document.activeElement.closest('[data-testid="export-source-sync-note"]')`;
+    await page.evaluate("window.__store.setState({ modal: { kind: 'export', focus: 'source-sync' } })");
+    await page.waitForFunction(atRow);
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    // So does a dialog opened at it.
+    await page.evaluate("window.__reopenAt('source-sync')");
+    await page.waitForFunction(atRow);
+    await page.getByTestId('export-source-sync-note').getByRole('button', { name: 'Open collection' }).click();
+    await page.waitForFunction('window.__modal === null');
+    await page.waitForFunction("window.__content?.[0] === 'posts' && window.__content?.[1] === 'catalog'");
+    expect(errors).toEqual([]);
+  });
+
+  it('says a failed sync’s entries stay in the project’s files while Coming soon is on, and a first sync that never landed brought none (#2812)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const made = applyOperations(blank, [{ type: 'collection.create', collectionId: 'catalog', name: 'Catalog' } as EditOperation, { type: 'collection.create', collectionId: 'team', name: 'Team' } as EditOperation, { type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    const source = (id: string, name: string, collectionId: string) => ({ schemaVersion: 1, id, name, adapter: 'rest', collectionId, config: { url: 'https://example.com/items' } });
+    const state = {
+      ...made,
+      collections: { ...made.collections, catalog: { ...made.collections.catalog, settings: { ...made.collections.catalog.settings, sourceId: 'stock' } } },
+      sources: { stock: source('stock', 'Stock API', 'catalog'), crew: source('crew', 'Crew API', 'team') }
+    } as unknown as ProjectState;
+    await open(1480, 920, { quiet: true, state });
+    await page.evaluate(`window.__setSyncStatus({ stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' } }, crew: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'auth' } } })`);
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b2 failed source syncs\b/);
+    await openChecks(page);
+    const box = page.getByTestId('export-source-sync-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('Sources’ last syncs failed');
+    expect(await box.getByTestId('export-source-sync-note').locator('.export-review-what').allInnerTexts()).toEqual([
+      expect.stringMatching(/^Catalog: the last sync from Stock API failed on .+\. The source could not be reached, or did not send its records\. Exported project files keep the entries from an earlier sync\. The website shows the holding page alone while it is on\.$/),
+      expect.stringMatching(/^Team: the last sync from Crew API failed on .+\. The source refused its credentials\. No entries from the source have come through yet\.$/)
+    ]);
+    expect(errors).toEqual([]);
   });
 
   it('reminds of open project tasks before the export, leading to the to-do list (#2315)', async () => {

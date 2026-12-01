@@ -39,13 +39,13 @@ import { archivePresetProblem, type ArchivePreset } from '@shared/archive-preset
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
-import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
+import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
-import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { MAX_ENTRY_CHARS, normalizeImage, normalizeLink, normalizeRichText, normalizeScalar, richTextChars } from './values';
 import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
@@ -595,9 +595,9 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
     case 'gallery':
       return galleryValue(state, v, label, stored);
     case 'link':
-      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { entries: true });
+      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label);
     case 'richtext':
-      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs, { entries: true, article: false });
+      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs);
     default:
       return normalizeScalar(schema, v, state, label, stored) as CollectionFieldValue;
   }
@@ -1276,7 +1276,7 @@ export function entryReferenceUses(state: ProjectState, entryIds: string | Reado
 type EntryFields = Partial<
   Pick<
     Op<'entry.update'>,
-    'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden' | 'structuredType'
+    'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative' | 'bodyPicture' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden' | 'structuredType'
   >
 >;
 
@@ -1310,19 +1310,29 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
   const describe = op.featuredImageAlt === undefined ? undefined : (op.featuredImageAlt ?? '').replace(/\s+/g, ' ').trim();
   if (op.featuredImage === null || op.featuredImage === '') {
     if (describe) fail(`${label}: a featured image description needs a featured image to describe.`);
+    if (op.featuredImageDecorative) fail(`${label}: a featured image marked decorative needs a featured image.`);
     delete entry.featuredImage;
     delete entry.featuredImageAlt;
+    delete entry.featuredImageDecorative;
   } else if (op.featuredImage !== undefined) {
     const a = own(state.assets.assets, op.featuredImage);
     if (!a) fail(`${label}: the featured image "${op.featuredImage.slice(0, 60)}" is not in the library.`);
     if (a!.kind !== 'image') fail(`${label}: “${a!.name}” is a ${a!.kind}, not a picture. Choose an image for the featured image.`);
-    if (op.featuredImage !== entry.featuredImage) delete entry.featuredImageAlt;
+    if (op.featuredImage !== entry.featuredImage) {
+      delete entry.featuredImageAlt;
+      delete entry.featuredImageDecorative;
+    }
     entry.featuredImage = op.featuredImage;
   }
   if (describe) {
     if (!entry.featuredImage) fail(`${label} has no featured image to describe. Choose one first.`);
     entry.featuredImageAlt = describe;
   } else if (describe === '') delete entry.featuredImageAlt;
+  // Whether the picture is decorative is of that one picture too; its description stays, for when it is turned off.
+  if (op.featuredImageDecorative === true) {
+    if (!entry.featuredImage) fail(`${label} has no featured image to mark decorative. Choose one first.`);
+    entry.featuredImageDecorative = true;
+  } else if (op.featuredImageDecorative === false) delete entry.featuredImageDecorative;
   if (op.terms !== undefined) {
     const terms = { ...entry.terms };
     for (const [tax, ids] of Object.entries(op.terms)) {
@@ -1360,11 +1370,43 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
     entry.values = values;
   }
   if (op.body !== undefined) {
-    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { entries: true });
+    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true });
     if (body.length && !collectionHasBody(c.settings)) fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
     entry.body = body;
   }
+  if (op.bodyPicture !== undefined) entry.body = withBodyPicture(state, entry, op.bodyPicture, op.body !== undefined, label);
   applyEntrySeo(state, entry, op, label);
+}
+
+/**
+ * The entry's text with one picture's words changed (#2786): its description, its caption or whether it is decorative,
+ * each left out staying as it is. Every other block is kept exactly as stored, never written again, so a change to a
+ * picture alone never touches the text around it. A picture that is not decorative is described.
+ */
+function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable<EntryFields['bodyPicture']>, withBody: boolean, label: string): RichText {
+  if (withBody) fail(`${label}: change a picture with bodyPicture or the whole text with body, not both.`);
+  const body: RichText = Array.isArray(entry.body) ? entry.body : [];
+  const was = body[edit.block];
+  if (!was || !isImageBlock(was)) fail(`${label}: block ${edit.block} of its text is not a picture.`);
+  const picture = was as RichImageBlock;
+  if (edit.alt === undefined && edit.caption === undefined && edit.decorative === undefined) fail(`${label}: say what changes about the picture: its description, caption or whether it is decorative.`);
+  const next: RichImageBlock = { ...picture };
+  if (edit.alt !== undefined) next.alt = edit.alt.replace(/\s+/g, ' ').trim();
+  if (edit.caption !== undefined) {
+    const caption = edit.caption.trim();
+    if (caption) next.caption = caption;
+    else delete next.caption;
+  }
+  if (edit.decorative === true) next.decorative = true;
+  else if (edit.decorative === false) delete next.decorative;
+  // Asked to be described, or its description taken away, a picture that says something needs words.
+  if (!next.decorative && !next.alt && (edit.alt !== undefined || edit.decorative === false)) fail(`${label}: picture ${body.filter(isImageBlock).indexOf(picture) + 1} in its text needs a description, or mark it decorative.`);
+  // The library, and the description's and caption's lengths, checked as any picture's are.
+  const [stored] = normalizeRichText([next], state, `${label} text`, undefined, { article: true });
+  const out = body.map((b, i) => (i === edit.block ? stored : b));
+  // Longer words still keep the whole text within an article's length, counted as a whole text is.
+  if (richTextChars(out) > MAX_ENTRY_CHARS) fail(`${label} text: text is too long: it is longer than ${MAX_ENTRY_CHARS} characters.`);
+  return out;
 }
 
 /**

@@ -16,6 +16,7 @@ import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
 import { todayArticleDate } from '@shared/articles';
+import { featuredPicture } from '@shared/entry-fields';
 import { publishedState, resolveLink } from '@generator/index';
 import { linkFromTarget, linkToTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
@@ -333,7 +334,7 @@ describe('collections', () => {
     expect(next.collections.posts.entries.en_odd.values).toEqual({ type: 'page', target: contact.id, anchor: 'original' });
   });
 
-  it('keeps links in an entry’s text to pages and entries, and refuses entry links outside text', () => {
+  it('keeps links in an entry’s text to pages and entries, and in link fields outside text (#2764)', () => {
     let s = blog();
     const about = pageAt(s, '/about/');
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [our studio](/about/), the [spring post](entry:en_spring) and [this](/blog/spring-open-studio/).'] });
@@ -346,14 +347,17 @@ describe('collections', () => {
     expect(linkToTarget(links[1], s.pages)).toBe('entry:en_spring');
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](entry:en_nothing)'] }])).toThrow(/entry "en_nothing" does not exist/);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](/blog/nothing/)'] }])).toThrow(/no page or entry has the route/);
-    // A link field outside an entry (a button's) cannot hold one: it has no way to choose one yet.
+    // A link field outside an entry (a button's) holds one too, by its ID, and only to an entry still there.
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring' } }])).toThrow(/only be made in text, or in an entry's fields/);
+    const linked = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring', query: '?ref=nav' } });
+    expect((linked.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink).toEqual({ type: 'entry', target: 'en_spring', query: '?ref=nav' });
+    expect(normalizeLink('entry:en_spring', s, 'Link')).toEqual({ type: 'entry', target: 'en_spring' });
+    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: 'entry:en_nothing' }])).toThrow(/entry "en_nothing" does not exist/);
     // The website sends such a link to the entry's page, at its current address (#393).
     expect(resolveLink({ type: 'entry', target: 'en_spring' }, { state: s } as never)).toEqual({ href: '/blog/spring-open-studio/' });
     // Structured blocks, list items included, are held to the same rule as text: any text can hold one (#2278).
     const list = [{ type: 'ul', items: [[{ text: 'Spring', link: { type: 'entry', target: 'en_spring' } }]] }];
-    expect(normalizeRichText(list, s, 'Text', undefined, { entries: true })).toEqual(list);
+    expect(normalizeRichText(list, s, 'Text', undefined, { article: true })).toEqual(list);
     expect(normalizeRichText(list, s, 'Text')).toEqual(list);
     expect(normalizeRichText('[Read](entry:en_spring?ref=home)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Read', link: { type: 'entry', target: 'en_spring', query: '?ref=home' } }] }]);
     expect(() => normalizeRichText('[Read](entry:en_nothing)', s, 'Text')).toThrow(/entry "en_nothing" does not exist/);
@@ -364,11 +368,13 @@ describe('collections', () => {
     expect(JSON.stringify(own.state.collections.posts.entries.en_launch.body)).toContain('{"type":"entry","target":"en_launch"}');
     const moved = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'hours', body: ['[Here](/blog/hours/)'] });
     expect(JSON.stringify(moved.collections.posts.entries.en_winter.body)).toContain('{"type":"entry","target":"en_winter"}');
-    // A link to an entry hand-written into a page is reported: the page could neither show nor keep it.
+    // A link to an entry hand-written into a page is kept while the entry is there, and reported once it is gone.
     const hand = structuredClone(s);
     const handHeader = hand.site.shell.header.nodes[hand.site.shell.header.rootIds[0]] as InstanceNode;
     handHeader.props.ctaLink = { type: 'entry', target: 'en_spring' };
-    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry, which only text can link to/);
+    expect(validateState(hand).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+    handHeader.props.ctaLink = { type: 'entry', target: 'en_nothing' };
+    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry that no longer exists/);
   });
 
   it('keeps a page’s text links to entries and terms’ archives, reads them back from the page, and keeps them to the terms (#2278)', () => {
@@ -462,9 +468,23 @@ describe('collections', () => {
     const copy = pasted.pages[about.id].nodes[pasted.pages[about.id].rootIds.at(-1)!] as InstanceNode;
     expect((copy.props.body as RichText).flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : [])).slice(2)).toEqual([{ type: 'collection', target: 'posts' }, { type: 'collection', target: 'posts' }]);
     const gone = run(s, { type: 'node.remove', owner: { kind: 'page', id: about.id }, nodeId: textOf(s).node.id }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
-    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to an entry/);
+    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
     // An entry the text links to is guarded like any other link to it.
     expect(entryLinkUses(s, 'en_spring').map((u) => u.owner)).toEqual([{ kind: 'page', id: about.id }]);
+  });
+
+  it('refuses to paste a copied button whose entry was removed since it was copied (#2764)', () => {
+    let s = blog();
+    const about = pageAt(s, '/about/');
+    const owner = { kind: 'page' as const, id: about.id };
+    s = run(s, { type: 'node.insert', owner, parentId: null, primitive: 'button', newNodeId: 'n_read' }, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } });
+    const clip = captureClipboard(s, about.id, 'n_read');
+    s = run(s, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
+    const copied = captureClipboard(s, about.id, 'n_read');
+    const pasted = applyOperations(s, [{ type: 'node.paste', clipboardId: copied.id, toOwner: owner }], { clipboards: [copied] }).state.pages[about.id];
+    expect(pasted.nodes[pasted.rootIds.at(-1)!]).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
+    const gone = run(s, { type: 'node.remove', owner, nodeId: 'n_read' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
+    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
   });
 
   it('guards links to an entry it removes, or points them at a replacement entry or page', () => {
@@ -617,6 +637,60 @@ describe('collections', () => {
     // Within a picture description's limit.
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'x'.repeat(300) }).ok).toBe(true);
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'x'.repeat(301) }).ok).toBe(false);
+  });
+
+  it('keeps whether an entry’s featured image is decorative with that picture alone, and its words for when it is turned off (#2786)', () => {
+    const at = (s: ProjectState) => s.collections.projects.entries.en_hall;
+    const update = (s: ProjectState, fields: Partial<Extract<EditOperation, { type: 'entry.update' }>>) => run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', ...fields } as EditOperation);
+    let s = run(site(), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall', featuredImage: 'img_a', featuredImageAlt: 'The hall', featuredImageDecorative: true });
+    expect(at(s)).toMatchObject({ featuredImage: 'img_a', featuredImageAlt: 'The hall', featuredImageDecorative: true });
+    expect(featuredPicture(s, at(s))).toEqual({ assetId: 'img_a', alt: '', decorative: true });
+    // The same picture again, or its words changed, leaves it decorative.
+    expect(at(update(s, { featuredImageAlt: 'The great hall' }))).toMatchObject({ featuredImageAlt: 'The great hall', featuredImageDecorative: true });
+    s = update(s, { featuredImage: 'img_a', featuredImageAlt: 'The town hall' });
+    expect(at(s)).toMatchObject({ featuredImageAlt: 'The town hall', featuredImageDecorative: true });
+    // Turned off, its own words are said again.
+    const off = at(update(s, { featuredImageDecorative: false }));
+    expect(off).not.toHaveProperty('featuredImageDecorative');
+    expect(featuredPicture(s, off)).toEqual({ assetId: 'img_a', alt: 'The town hall' });
+    // Another picture starts without it, unless it is said with the picture; removing the picture removes it.
+    expect(at(update(s, { featuredImage: 'img_b' }))).not.toHaveProperty('featuredImageDecorative');
+    expect(at(update(s, { featuredImage: 'img_b', featuredImageDecorative: true }))).toMatchObject({ featuredImage: 'img_b', featuredImageDecorative: true });
+    expect(at(update(s, { featuredImage: null }))).not.toHaveProperty('featuredImageDecorative');
+    // A picture that is not there is never decorative.
+    expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImage: null, featuredImageDecorative: true }])).toThrow(/decorative needs a featured image/);
+    expect(() => apply(update(s, { featuredImage: null }), [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageDecorative: true }])).toThrow(/no featured image to mark decorative/);
+    expect(update(update(s, { featuredImage: null }), { featuredImageDecorative: false })).toBeDefined();
+  });
+
+  it('changes one picture of an entry’s text alone, every other block as stored (#2786)', () => {
+    const at = (s: ProjectState) => s.collections.projects.entries.en_hall;
+    const picture = (s: ProjectState, bodyPicture: Record<string, unknown>) => run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture } as EditOperation);
+    const s = run(site(), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall', body: ['Before **it**.', { type: 'image', assetId: 'img_a', alt: 'The hall', caption: 'Dusk' }, { type: 'image', assetId: 'img_a', alt: 'The hall again' }, 'After.'] } as EditOperation);
+    // A block kept in a form the engine would write more simply (two spans with the same marks) stays as it is.
+    s.collections.projects.entries.en_hall.body[3] = { type: 'p', spans: [{ text: 'Af' }, { text: 'ter.' }] };
+    const body = structuredClone(at(s).body);
+    const quiet = picture(s, { block: 2, decorative: true });
+    expect(at(quiet).body).toEqual([body[0], body[1], { ...body[2], decorative: true }, body[3]]);
+    expect(at(picture(quiet, { block: 2, decorative: false })).body).toEqual(body);
+    expect(at(picture(s, { block: 1, alt: '  The hall\n at night ', caption: '  Night  ' })).body[1]).toEqual({ type: 'image', assetId: 'img_a', alt: 'The hall at night', caption: 'Night' });
+    expect(at(picture(s, { block: 1, caption: '' })).body[1]).toEqual({ type: 'image', assetId: 'img_a', alt: 'The hall' });
+    expect(() => picture(s, { block: 0, decorative: true })).toThrow(/block 0 of its text is not a picture/);
+    expect(() => picture(s, { block: 9, decorative: true })).toThrow(/block 9 of its text is not a picture/);
+    expect(() => picture(s, { block: 1 })).toThrow(/say what changes about the picture/);
+    expect(() => picture(s, { block: 1, alt: ' ' })).toThrow(/picture 1 in its text needs a description, or mark it decorative/);
+    expect(() => picture(s, { block: 1, caption: 'x'.repeat(301) })).toThrow(/caption/);
+    // Its words still keep the whole text within an article's length.
+    const full = structuredClone(s);
+    full.collections.projects.entries.en_hall.body[0] = { type: 'p', spans: [{ text: 'x'.repeat(150_000 - 'The hall'.length - 'Dusk'.length - 'The hall again'.length - 'Af'.length - 'ter.'.length) }] };
+    expect(at(picture(full, { block: 1, alt: 'The hall' })).body[1]).toMatchObject({ alt: 'The hall' });
+    expect(() => picture(full, { block: 1, caption: 'Dusk!' })).toThrow(/longer than 150000 characters/);
+    // Another picture stored without words (written by hand) is counted as having none, and never stops the edit.
+    const handmade = structuredClone(s);
+    delete (handmade.collections.projects.entries.en_hall.body[2] as { alt?: string }).alt;
+    expect(at(picture(handmade, { block: 1, decorative: true })).body[1]).toMatchObject({ decorative: true });
+    expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', body: [], bodyPicture: { block: 1, decorative: true } } as EditOperation])).toThrow(/not both/);
+    expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture: { block: 1, decorative: true, other: 1 } }).ok).toBe(false);
   });
 
   it("keeps an entry's own featured image description through an image replacement, as a picture field's (#1419)", () => {

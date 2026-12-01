@@ -681,6 +681,70 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await page.locator('.page-fold, .page-fold-space').count()).toBe(0);
     }));
 
+  it('shows a short address in folders whole, with no gap after the folders, and still cuts a long one (#2837)', () =>
+    withPanel(async (page) => {
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
+      // Where each part's text sits, and whether either part is cut.
+      const parts = (title: string) =>
+        page.evaluate<{ dirEnd: number; leafStart: number; dirCut: boolean; leafCut: boolean; leafWidth: number; dirWidth: number; overflow: boolean }>(`(() => {
+          const el = document.querySelector('[data-page="${idOf(title)}"]');
+          const text = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+          const dir = el.querySelector('.page-route-dir'), leaf = el.querySelector('.page-route-leaf'), meta = el.querySelector('.page-meta');
+          return { dirEnd: text(dir).right, leafStart: text(leaf).left, dirCut: dir.scrollWidth > dir.clientWidth || text(dir).width > dir.getBoundingClientRect().width + 0.01, leafCut: leaf.scrollWidth > leaf.clientWidth || text(leaf).width > leaf.getBoundingClientRect().width + 0.01, leafWidth: leaf.getBoundingClientRect().width, dirWidth: dir.getBoundingClientRect().width, overflow: meta.scrollWidth > meta.clientWidth };
+        })()`);
+      await page.evaluate('document.fonts.ready');
+      for (const route of ['/en/visit/', '/fr/visite/', '/ar/visit/', '/en/contact/', '/il/fill/']) {
+        await setRoute(page, 'Journal', route);
+        await expect.poll(async () => (await row(page, 'Journal').locator('.page-route').textContent())?.replace(/\u200e/g, '')).toBe(route);
+        const at = await parts('Journal');
+        expect(at.dirCut, route).toBe(false);
+        expect(at.leafCut, route).toBe(false);
+        expect(Math.abs(at.leafStart - at.dirEnd), route).toBeLessThanOrEqual(0.5);
+      }
+      // A long address in a wide sidebar, whose folders still have room to give: the page's own segment loses none.
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '420px'`);
+      await setRoute(page, 'Journal', '/a-very-long-folder-name/and-another-one-below-it/and-a-third/a-page-with-a-longer-own-segment/');
+      await expect.poll(() => parts('Journal').then((p) => p.dirCut)).toBe(true);
+      expect((await parts('Journal')).leafCut).toBe(false);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
+      // A long address still cuts within its line: the folders give way first, down to a few characters of their own,
+      // and the page's own segment after them.
+      await setRoute(page, 'Journal', '/a-very-long-folder-name/and-another-one-below-it/visit/');
+      await expect.poll(() => parts('Journal').then((p) => p.dirCut)).toBe(true);
+      let long = await parts('Journal');
+      expect(long.overflow).toBe(false);
+      expect(long.leafCut).toBe(false);
+      expect(long.dirWidth).toBeGreaterThan(10);
+      await setRoute(page, 'Journal', '/a-very-long-folder-name/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/');
+      await expect.poll(() => parts('Journal').then((p) => p.leafCut)).toBe(true);
+      long = await parts('Journal');
+      expect(long.overflow).toBe(false);
+      expect(long.dirCut).toBe(true);
+      expect(long.dirWidth).toBeGreaterThan(10);
+      expect(long.leafWidth).toBeGreaterThan(100);
+      // Crowded by a draft badge and a date, a short folder and a long page segment keep their ellipsis in view and
+      // leave every mark on the line.
+      const crowded = { route: '/fr/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/', draft: true, article: { date: '2025-03-14' } };
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(crowded)} } } } } }))`);
+      const journal = row(page, 'Journal');
+      await journal.locator('.page-date').waitFor();
+      long = await parts('Journal');
+      expect(long.overflow).toBe(false);
+      expect(long.leafCut).toBe(true);
+      expect(long.dirCut).toBe(false);
+      expect(Math.abs(long.leafStart - long.dirEnd)).toBeLessThanOrEqual(0.5);
+      const route = (await journal.locator('.page-route').boundingBox())!;
+      const leaf = (await journal.locator('.page-route-leaf').boundingBox())!;
+      expect(leaf.x + leaf.width).toBeLessThanOrEqual(route.x + route.width + 0.5);
+      expect(route.width).toBeGreaterThan(30);
+      const line = (await journal.locator('.page-meta').boundingBox())!;
+      for (const mark of ['.page-draft', '.page-date']) {
+        const box = (await journal.locator(mark).boundingBox())!;
+        expect(box.width, mark).toBeGreaterThan(8);
+        expect(box.x + box.width, mark).toBeLessThanOrEqual(line.x + line.width + 0.5);
+      }
+    }));
+
   it('moves a folded page, by keys and by a drop beside another, with everything under it', () =>
     withPanel(async (page) => {
       const moves = () => page.evaluate<string[][]>(`window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`);

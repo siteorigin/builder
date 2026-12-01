@@ -166,6 +166,40 @@ export function archivePages(state: ProjectState): ArchivePage[] {
   return out;
 }
 
+/**
+ * Finds the term of a collection whose archive's first page is at an address (lowercase, without a query or section)
+ * while no published entry is filed under it, so the archive is not there yet: it will be once one is (#2784). None
+ * when the collection, its term archives, the grouping or the term is gone, when a published entry is filed under it
+ * (whatever keeps its archive away then is a fault), or for any other address. Each collection's published terms are
+ * worked out once, the first time it is asked about, so a long list of old addresses walks its entries once.
+ */
+export function termArchiveAwaiter(state: ProjectState): (collectionId: string, path: string) => ArchiveTerm | undefined {
+  const published = new Map<string, Set<string>>();
+  const filed = (collection: Collection) => {
+    let terms = published.get(collection.settings.id);
+    if (terms) return terms;
+    terms = new Set<string>();
+    for (const e of Object.values(collection.entries)) {
+      if (!e || typeof e !== 'object' || isDraftEntry(e) || !e.terms || typeof e.terms !== 'object') continue;
+      // Only a term ID as hasTerm matches it: a hand-edited value of any other kind files the entry under nothing.
+      for (const [taxonomy, ids] of Object.entries(e.terms)) if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') terms.add(`${taxonomy}\n${id}`);
+    }
+    published.set(collection.settings.id, terms);
+    return terms;
+  };
+  return (collectionId, path) => {
+    const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+    const prefix: unknown = collection?.settings?.route;
+    if (!collection?.entries || typeof collection.entries !== 'object' || collection.settings?.id !== collectionId || !hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return undefined;
+    if (typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) return undefined;
+    for (const taxonomy of archiveGroupings(collection)) {
+      const term = archiveTerms(collection, taxonomy).find(({ id }) => archiveRoute(prefix, { taxonomy, id }, 1).toLowerCase() === path);
+      if (term) return filed(collection).has(`${taxonomy}\n${term.id}`) ? undefined : { taxonomy, id: term.id };
+    }
+    return undefined;
+  };
+}
+
 /** The key a term's archive is known by in termArchiveRoutes: its collection, grouping and ID. */
 export const termArchiveKey = (collectionId: string, term: ArchiveTerm): string => `${collectionId}\n${term.taxonomy}\n${term.id}`;
 

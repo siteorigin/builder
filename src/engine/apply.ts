@@ -171,6 +171,8 @@ export interface Clipboard {
   recordings?: Record<string, string>;
   /** Collections whose index its links go to, by name. */
   collections?: Record<string, string>;
+  /** Collection entries its links go to (#2764), in text or a link field, each with its title when copied. */
+  entries?: Record<string, string>;
   /** The library SVGs it shows as icons (#2112), by ID, each with its name when copied. */
   icons?: Record<string, string>;
 }
@@ -2938,6 +2940,7 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     else if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
     if (isDocumentLink(o)) (clip.documents ??= {})[o.target] = own(state.assets.assets, o.target)?.name ?? o.target;
     if (o.type === 'collection' && typeof o.target === 'string') (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;
+    if (o.type === 'entry' && typeof o.target === 'string') (clip.entries ??= {})[o.target] = findEntry(state, o.target)?.entry.title ?? o.target;
     Object.values(o).forEach(walk);
   };
   walk(clip.tree.nodes);
@@ -2970,18 +2973,18 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   // An index turned off since would show the pasted link as words alone, which the next edit of them on the page drops.
   const indexes = clip.collections ? collectionIndexRoutes(state) : {};
   for (const [id, name] of Object.entries(clip.collections ?? {})) if (!Object.hasOwn(indexes, id)) gone(`links to the ${name} index`);
+  for (const [id, title] of Object.entries(clip.entries ?? {})) if (!findEntry(state, id)) gone(`links to the "${title}" entry`);
   // Variant options and parts removed since copying are dropped, as they were from every live placement;
   // only then is what remains checked for site styles.
   const tree = clone(clip.tree);
-  // Text's links to entries and terms' archives (#2278): an entry removed since is said, and a term renamed or removed
-  // since leaves its link going to the collection's index, as the live links to it went.
+  // Text's links to terms' archives (#2278): a term renamed or removed since leaves its link going to the collection's
+  // index, as the live links to it went.
   const links = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(links);
     if (!v || typeof v !== 'object') return;
     // Only a span's link: what text holds, never a property's own object that happens to read alike.
     const o = v as { text?: unknown; link?: Partial<LinkValue> };
     const l = typeof o.text === 'string' && o.link && typeof o.link === 'object' ? o.link : undefined;
-    if (l?.type === 'entry' && typeof l.target === 'string' && !findEntry(state, l.target)) gone('links to an entry');
     if (l?.type === 'collection' && l.term && typeof l.target === 'string') {
       const t = state.collections?.[l.target]?.settings.taxonomies?.[l.term.taxonomy];
       if (!t || !Object.hasOwn(t.terms ?? {}, l.term.id)) delete l.term;

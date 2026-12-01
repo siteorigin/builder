@@ -47,7 +47,9 @@ const gone = (what: string): FieldRead => ({ found: false, what });
 
 /** Entry fields `entry.update` can set, and where each is stored: most under their own name, search settings in `seo`. */
 const ENTRY_FIELDS: Record<string, string[]> = {
-  ...Object.fromEntries(['title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'terms', 'values', 'body'].map((k) => [k, [k]])),
+  ...Object.fromEntries(['title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'featuredImageDecorative', 'terms', 'values', 'body'].map((k) => [k, [k]])),
+  // A change to one picture in the text is a change to the text.
+  bodyPicture: ['body'],
   seoTitle: ['seo', 'title'],
   description: ['seo', 'description'],
   socialImage: ['seo', 'socialImage'],
@@ -254,6 +256,9 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         read.values = Object.fromEntries(Object.keys(op.values).map((k) => [k, { value: at(entry, ['values', k]), schema: Object.hasOwn(fields, k) ? fields[k] : null }]));
       }
       if (op.terms) read.terms = Object.fromEntries(Object.keys(op.terms).map((k) => [k, at(entry, ['terms', k])]));
+      // A featured image's words and whether it is decorative belong to the picture they were set for: another picture
+      // chosen meanwhile is a conflict, even when neither has words of its own (#2786).
+      if (op.featuredImageAlt !== undefined || op.featuredImageDecorative !== undefined) read.featuredImageOf = at(entry, ['featuredImage']);
       return found(read);
     }
     case 'site.update': {

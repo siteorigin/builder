@@ -4,7 +4,8 @@ import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { Spinner } from '../components/ui';
 
 /** A sync's time as the author reads it: the day and the time, in their own locale. */
-function When({ at }: { at: string }) {
+/** A sync's time, as this computer writes dates, kept machine-readable. */
+export function SyncTime({ at }: { at: string }) {
   const d = new Date(at);
   return <time dateTime={at}>{Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>;
 }
@@ -58,10 +59,10 @@ export function SourceSyncNote({
       <div className="posts-source-note is-failed" data-testid="source-sync-failed">
         <AlertTriangle aria-hidden="true" />
         <span className="posts-source-text">
-          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <When at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
+          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <SyncTime at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
           {success ? (
             <>
-              The last sync that succeeded was on <When at={success} />.
+              The last sync that succeeded was on <SyncTime at={success} />.
             </>
           ) : attached ? (
             'Its entries are from an earlier sync.'
@@ -80,7 +81,7 @@ export function SourceSyncNote({
           `Connected to ${name ?? 'an external source'}. Its entries come in with its first sync.`
         ) : success ? (
           <>
-            Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <When at={success} />.
+            Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <SyncTime at={success} />.
           </>
         ) : (
           `Synced from ${name ?? 'an external source'}: its entries are changed there.`

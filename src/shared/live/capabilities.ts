@@ -103,7 +103,7 @@ export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle
  * text. Its address, its dates, whether it is published, and how search engines and the site's own search treat it
  * stay with the host, as a page's do; a new entry is always a draft, which only the host publishes.
  */
-export const COLLABORATOR_ENTRY_FIELDS = ['title', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'terms', 'values', 'body', 'seoTitle', 'description', 'socialImage'] as const;
+export const COLLABORATOR_ENTRY_FIELDS = ['title', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'featuredImageDecorative', 'terms', 'values', 'body', 'bodyPicture', 'seoTitle', 'description', 'socialImage'] as const;
 
 // A copy editor writes only what a collaborator may write too (#2187).
 const _copyPageFieldsCollaborate: readonly (typeof COLLABORATOR_PAGE_FIELDS)[number][] = COPY_EDITOR_PAGE_FIELDS;

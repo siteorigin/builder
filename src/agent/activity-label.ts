@@ -88,7 +88,7 @@ const theDesign = (ctx: LabelContext) => {
 const propLabel = (ctx: LabelContext, prop: unknown) => text((own(designOf(ctx)?.properties, prop) as { label?: unknown } | undefined)?.label, 60) || undefined;
 
 /** What a set_preview call is switching to, in the toolbar's words. */
-function previewLabel(args: Args): string {
+function previewLabel(args: Args, state: ProjectState): string {
   const parts: string[] = [];
   const preset = own({ desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }, args.viewport);
   if (preset) parts.push(preset);
@@ -102,6 +102,10 @@ function previewLabel(args: Args): string {
   if (sample) parts.push(sample);
   if (Array.isArray(studio?.variants) && studio.variants.length) parts.push(studio.variants.length === 1 ? 'another variant' : 'other variants');
   if (Array.isArray(studio?.states) && studio.states.length) parts.push(studio.states.length === 1 ? 'another UI state' : 'other UI states');
+  // The page by its title, as open_page names it (#2747): never the ID or address the call gives.
+  const page = args.page === undefined ? undefined : (openedPageTitle(state, args.page) ?? 'a page');
+  if (page && !parts.length) return `Opening ${page}`;
+  if (page) parts.push(page);
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
 }
 
@@ -258,7 +262,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const taxonomy = typeof a.taxonomyId === 'string' && c && Object.hasOwn(c.settings.taxonomies ?? {}, a.taxonomyId) ? c.settings.taxonomies[a.taxonomyId] : undefined;
     const term = typeof a.termId === 'string' && taxonomy?.terms && Object.hasOwn(taxonomy.terms, a.termId) ? taxonomy.terms[a.termId].label : undefined;
     const where = taxonomy ? ` in ${taxonomy.label}` : '';
-    return a.action === 'remove' ? `Removing ${quoted(term, 'a term')}${where}` : `Renaming ${quoted(term, 'a term')}${where}`;
+    if (a.action === 'remove') return `Removing ${quoted(term, 'a term')}${where}`;
+    return (a.label === undefined || (typeof a.label === 'string' && a.label.trim() === term)) && typeof a.newTermId === 'string' ? `Changing the address of ${quoted(term, 'a term')}${where}` : `Renaming ${quoted(term, 'a term')}${where}`;
   },
   define_collection: (a, { state }) => {
     const name = text(a.name, 60) || collectionName(state, a.collectionId);
@@ -309,7 +314,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
   read_attached_file: () => 'Reading an attached file',
   create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
-  set_preview: (a) => previewLabel(a),
+  set_preview: (a, { state }) => previewLabel(a, state),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;
     const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;

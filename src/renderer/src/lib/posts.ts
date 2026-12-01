@@ -391,6 +391,7 @@ export function duplicatePostOps(state: ProjectState, ref: PostRef): { ops: Edit
     ...(e.featuredImage ? { featuredImage: e.featuredImage } : {}),
     // Its own words for the picture, never the library's suggestion, which the copy follows as the post does.
     ...(e.featuredImage && typeof e.featuredImageAlt === 'string' && e.featuredImageAlt.trim() && e.featuredImageAlt.length <= TEXT_LIMITS.imageAlt ? { featuredImageAlt: e.featuredImageAlt } : {}),
+    ...(e.featuredImage && e.featuredImageDecorative === true ? { featuredImageDecorative: true } : {}),
     // Only what the copy can be made with: a description over the limit or an image gone from the library (written
     // by hand) would refuse the whole copy, so it starts without them.
     ...(typeof seo.description === 'string' && seo.description.trim() && seo.description.length <= TEXT_LIMITS.pageDescription ? { description: seo.description } : {}),

@@ -279,11 +279,11 @@ function storedPicture(state: Pick<ProjectState, 'assets'>, value: unknown): Ima
 
 /**
  * An entry's featured picture as it is published: the entry's own description of it, else the library's suggested
- * alt text for the file, so two entries showing one picture each say their own. Nothing for a picture the library
- * no longer has.
+ * alt text for the file, so two entries showing one picture each say their own; no description at all when the entry
+ * marks it decorative. Nothing for a picture the library no longer has.
  */
-export function featuredPicture(state: Pick<ProjectState, 'assets'>, entry: Pick<EntryDoc, 'featuredImage' | 'featuredImageAlt'>): ImageValue {
-  return storedPicture(state, { assetId: entry.featuredImage, alt: typeof entry.featuredImageAlt === 'string' ? entry.featuredImageAlt.trim() : '' });
+export function featuredPicture(state: Pick<ProjectState, 'assets'>, entry: Pick<EntryDoc, 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative'>): ImageValue {
+  return storedPicture(state, { assetId: entry.featuredImage, alt: typeof entry.featuredImageAlt === 'string' ? entry.featuredImageAlt.trim() : '', ...(entry.featuredImageDecorative === true ? { decorative: true } : {}) });
 }
 
 const entryLink = (e: EntryDoc | undefined): LinkValue => (e ? { type: 'entry', target: e.id } : { type: 'none', target: '' });

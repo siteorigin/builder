@@ -9,20 +9,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
-import type { InstanceNode } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { asksAboutStopping, asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
+import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-async function sessionFor() {
+async function sessionFor(change?: (state: ProjectState) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'so-editor-tools-'));
   dirs.push(dir);
-  return ProjectSession.create(dir, structuredClone(createStarterState('business', 'Studio', false)));
+  const state = structuredClone(createStarterState('business', 'Studio', false));
+  change?.(state);
+  return ProjectSession.create(dir, state);
 }
 
 /** The author renames Home, as the editor would: their own History step. */
@@ -56,7 +58,8 @@ function fakeEditor() {
   const asked: PreviewControlSettings[] = [];
   const controlPreview = async (s: PreviewControlSettings): Promise<PreviewControlResult> => {
     asked.push(s);
-    return { now: { width: s.viewport === 'phone' ? 390 : 1280, preset: s.viewport ?? 'desktop', scheme: s.scheme ?? 'system', mode: s.mode ?? 'edit', darkPalette: true }, changed: Object.keys(s) as Array<'viewport'>, refused: [] };
+    const changed = Object.keys(s).map((k) => (k === 'pageId' ? 'page' : k)) as Array<'viewport'>;
+    return { now: { width: s.viewport === 'phone' ? 390 : 1280, preset: s.viewport ?? 'desktop', scheme: s.scheme ?? 'system', mode: s.mode ?? 'edit', darkPalette: true, ...(s.pageId ? { page: { id: s.pageId, title: 'Page', route: '/' } } : {}) }, changed, refused: [] };
   };
   return { asked, controlPreview };
 }
@@ -323,6 +326,76 @@ describe('A question about reviewing with others is grounded in what Builder off
     expect(system).not.toContain('Reviewing the site with others');
     expect(system).not.toContain('About reviewing with others');
     expect(system).not.toContain('Builder imports no feedback file');
+  });
+});
+
+describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  const source = { schemaVersion: 1, id: 'cms', name: 'CMS', adapter: 'rest', collectionId: 'posts', config: { url: 'https://example.com/posts' } };
+  const systemFor = async (text: string, capabilities: Partial<ModelCapabilities>, withSource: boolean) => {
+    const session = await sessionFor(withSource ? (state) => void (state.sources = { cms: source }) : undefined);
+    const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run(text, { mode: 'ask' });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s on a project with a source that npm run sync regenerates the pages without Builder', async (_name, capabilities) => {
+    const system = await systemFor('Explain the current path from external data changes to rebuilt pages and export. Can sync alone regenerate all pages in this version?', capabilities, true);
+    expect(system).toMatch(/Sync now on the (synced )?collection in Content/);
+    expect(system).toMatch(/Publish to web/);
+    expect(system).toMatch(/Export files/);
+    expect(system).toContain('Editable project');
+    expect(system).toContain('Published content only off');
+    expect(system).toContain('`npm run sync`');
+    expect(system).toContain('scripts/sync-sources.mjs');
+    expect(system).toContain('`npm run sync && npm run build`');
+    for (const file of [/index and archive pages|pages, archives/, /sitemap/, /rss/i, /llms\.txt/, /Markdown copies/]) expect(system).toMatch(file);
+    expect(system).toContain('(`${secret:contentful-token}` is `CONTENTFUL_TOKEN`)');
+    expect(system).toMatch(/full size until (the project is next opened in Builder|Builder next opens the project)/);
+    // A project with a source still hears where code goes, and a small model hears only the short copy.
+    expect(system).toContain('`src/lib/siteorigin/custom/`');
+    if (capabilities === constrained) expect(system).not.toContain('Never say that a sync only refreshes');
+  });
+
+  it('tells a larger model that a sync writes every file or none and never to say it only refreshes data', async () => {
+    const system = await systemFor('Summarize which steps were autonomous commands and what would block a fully unattended CMS pipeline.', native, true);
+    expect(system).toContain('stops with nothing written when a generated one was changed by hand');
+    expect(system).toContain('run an interrupted one again to finish it');
+    expect(system).toContain('Never say that a sync only refreshes the data or that pages can be regenerated only in Builder.');
+  });
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('leaves npm run sync out of %s on a project with no source', async (_name, capabilities) => {
+    const system = await systemFor('How do I publish my site?', capabilities, false);
+    for (const text of ['npm run sync', 'sync-sources.mjs', 'CONTENTFUL_TOKEN', 'Sync now']) expect(system).not.toContain(text);
+  });
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s which files are generated and where custom code goes, not Component Studio', async (_name, capabilities) => {
+    const system = await systemFor('Explain which files or components are generated and which supported locations are intended for my custom code.', capabilities, false);
+    expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
+    expect(system).toMatch(/generated comment|start with a comment/);
+    expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
+    expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site styles|`src\/routes\/api\/`, made in Site styles under API endpoints/);
+    expect(system).toMatch(/`src\/hooks\.server\.ts`[^;]*`(handle = )?sequence\(siteoriginHandle, \w+\)`/);
+    expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
+    expect(system).toMatch(/Edit code/);
+    expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
+    expect(system).toMatch(/Full site/);
+    expect(system).toMatch(/Developer mode/);
+    expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
+    expect(system).toMatch(/Component Studio[^.]*is not where code files go/);
+    expect(system).not.toMatch(/(code|Svelte) (goes|belongs) in Component Studio/);
   });
 });
 
@@ -680,6 +753,70 @@ describe('Chat switches the preview controls (#1405)', () => {
     const { adapter, run } = runner(session, [() => [call('c1', 'set_preview', { scheme: 'dark' })], () => finish('This site has no dark colors.')], { controlPreview });
     await run('Dark mode please', { mode: 'ask' });
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'This site has a single color palette.' } });
+  });
+
+  it('opens a page nested under others in a question, by its title, without a revision or a History step (#2747)', async () => {
+    const session = await sessionFor();
+    await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
+    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'Sofia Rossi' })], () => finish('Sofia Rossi is open.')]);
+    const result = await run('Open Sofia’s profile; do not edit.', { mode: 'ask' });
+    expect(adapter.requests[0].tools.map((t) => t.name)).toContain('set_preview');
+    expect(adapter.requests[0].system).toContain('go to a page');
+    expect(editor.asked).toEqual([{ pageId: sofia.id }]);
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, changed: ['page'], now: { page: { id: sofia.id } } });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries.length).toBe(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('is offered to a small model asked to open a page by part of its title, in a question or an edit request', async () => {
+    const session = await sessionFor();
+    await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
+    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
+    for (const mode of ['ask', 'edit'] as const) {
+      const revision = session.revision;
+      const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
+      (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+      await run('Open Sofia’s profile; do not edit.', { mode });
+      expect(adapter.requests[0].tools.map((t) => t.name), mode).toContain('set_preview');
+      expect(editor.asked).toEqual([{ pageId: sofia.id }]);
+      expect(session.revision).toBe(revision);
+    }
+    // A small model asked for something else keeps its window for the rest.
+    const other = runner(session, [() => finish('Done.')]);
+    (other.adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+    await other.run('Change the heading on the Sofia Rossi page', { mode: 'ask' });
+    expect(other.adapter.requests[0].tools.map((t) => t.name)).not.toContain('set_preview');
+  });
+
+  it('hears a page asked for by one word of its title or address, and nothing else', () => {
+    const state = structuredClone(createStarterState('business', 'Studio', false));
+    const home = state.pages[state.site.homePageId];
+    state.pages.pg_sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/atelier/' };
+    // A word of the title, the last part of the address alone, or the page's ID.
+    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to the atelier', 'show me Rossi', 'Open pg_sofia']) expect(asksToShowPage(t, state), t).toBe(true);
+    for (const t of ['Change the heading on the Sofia Rossi page', 'Open our contacts list', 'Make the Sofia link open in a new tab', 'Open the menu']) expect(asksToShowPage(t, state), t).toBe(false);
+  });
+
+  it('refuses a page the site does not have, or one beside studio, before the editor is asked anything', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { page: 'pg_nothere', viewport: 'phone' })],
+      () => [call('c2', 'set_preview', { page: 'Home', studio: { sample: 'long' } })],
+      () => [call('c3', 'set_preview', { page: 'Home', studio: { variants: [{ axis: 'tone', option: 'muted' }] } })],
+      () => finish('There is no such page.')
+    ]);
+    await run('Open the Nowhere page at phone width', { mode: 'ask' });
+    // Not even the width asked beside it reaches the editor.
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(resultOf(adapter, 'c1').error.message).toContain('No page has the ID, route or title "pg_nothere"');
+    for (const id of ['c2', 'c3']) expect(resultOf(adapter, id), id).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
+    expect(editor.asked).toEqual([]);
   });
 
   it('is offered only when the app can run it, after whatever task chose the rest', () => {

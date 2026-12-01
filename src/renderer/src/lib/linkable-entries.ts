@@ -14,13 +14,23 @@ export interface LinkableEntry {
  * collections by ID. `self` (the entry being written) is left out when given.
  */
 export function linkableEntries(state: ProjectState, self?: string): LinkableEntry[] {
-  return Object.keys(state.collections ?? {})
-    .filter((id) => hasDetailPages(state.collections[id].settings))
+  const all = listed(state.collections ?? {});
+  return self === undefined ? all : all.filter((p) => p.id !== self);
+}
+
+/** Every link field on screen lists the same entries: worked out once per version of the collections. */
+const cache = new WeakMap<object, LinkableEntry[]>();
+function listed(collections: ProjectState['collections']): LinkableEntry[] {
+  const hit = cache.get(collections);
+  if (hit) return hit;
+  const out = Object.keys(collections)
+    .filter((id) => hasDetailPages(collections[id].settings))
     .sort()
     .flatMap((id) => {
-      const collection = state.collections[id];
+      const collection = collections[id];
       const titles = entryTitleCounts(collection);
       return orderedEntries(collection).map((e) => ({ id: e.id, title: entryPickerLabel(collection, e, titles), collectionId: id, collection: collection.settings.name }));
-    })
-    .filter((p) => p.id !== self);
+    });
+  cache.set(collections, out);
+  return out;
 }

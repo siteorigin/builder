@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
+import { claimsEdit, LIMITS, plainFailure, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
@@ -416,6 +416,24 @@ describe('agent orchestrator', () => {
     const { result } = await run('Rename a page');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/failed twice/);
+  });
+});
+
+describe('a question about a picture (#2847)', () => {
+  it.each([
+    ['a large model', undefined],
+    ['a small model', { toolCalling: 'constrained-json' as const }]
+  ])('tells %s in a question that it cannot see images and asks for words, never an upload', async (_, capabilities) => {
+    const env = await setup([() => finish('I cannot see images. What does it show?')], { capabilities });
+    await env.run('Describe what is in this image and choose an accurate alt text.', { mode: 'ask' });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/read-only/);
+    expect(system).toMatch(/You cannot see images: you never receive an image's pixels, even for an image attached in chat/);
+    expect(system).toMatch(/Never ask the author to upload, attach or share an image or screenshot/);
+    expect(system).toMatch(/ask the author to describe in words what it shows/);
+    expect(system).toMatch(/An image's description is a private note: never suggest it as alt text \(start from altSuggestion\)/);
+    // Each model reads its own version of the question's instructions, and both carry the rule.
+    expect(system.includes('read_page shows a page')).toBe(!capabilities);
   });
 });
 
@@ -1773,6 +1791,142 @@ describe('telling a path through the editor from any arrow (#1949)', () => {
     'No arrows here at all.'
   ])('hears "%s" as no path through the editor', (text) => {
     expect(pointsThroughEditor(text)).toBe(false);
+  });
+});
+
+describe('an edit request whose reply claims a change it never made (#2762)', () => {
+  const CLAIM = 'I split the opening paragraph before “See the preparation guide.” The wording, links, quote, and list are unchanged.';
+  const lastUserText = (req: CanonicalModelRequest) => (req.items.filter((i) => i.kind === 'user').at(-1) as { text: string }).text;
+
+  it('sends the reply back once, and never shows the claim above "No changes made" when it is said again', async () => {
+    const { session, run, adapter, orch, events } = await setup([() => finish(CLAIM), () => finish(CLAIM)]);
+    const revision = session.revision;
+    const { result } = await run('Make the opening paragraph easier to scan by splitting it into two short paragraphs; do not change wording.', { scope: 'page' });
+    expect(adapter.requests).toHaveLength(2);
+    // The claim streamed on the first pass is taken off the message before it is asked again, and never kept.
+    expect(events.some((e) => e.kind === 'message' && e.message?.role === 'assistant' && e.message.text === '' && !e.message.result)).toBe(true);
+    expect(orch.conversation!.messages.at(-1)).toMatchObject({ role: 'assistant', text: UNAPPLIED_EDIT });
+    expect(lastUserText(adapter.requests[1])).toMatch(/nothing on the site changed in this request/);
+    expect(result).toMatchObject({ status: 'no-changes', summary: UNAPPLIED_EDIT, changes: [], canUndo: false });
+    expect(result?.summary).not.toContain('I split');
+    expect(result?.checks).toContainEqual({ status: 'issue', text: UNAPPLIED_EDIT_CHECK });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('keeps the change the model makes once it is sent back', async () => {
+    const { session, run, adapter } = await setup([
+      () => finish('Updated the home page title.'),
+      () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('Renamed the home page to Start here.')
+    ]);
+    const { result } = await run('Rename the home page to Start here');
+    expect(adapter.requests).toHaveLength(3);
+    expect(result).toMatchObject({ status: 'completed', summary: 'Renamed the home page to Start here.', canUndo: true });
+    expect(session.state.pages[session.state.site.homePageId].title).toBe('Start here');
+  });
+
+  it('takes an honest answer the second time as it is', async () => {
+    const { run, adapter } = await setup([() => finish(CLAIM), () => finish('That paragraph is already split into two, so nothing needed changing.')]);
+    const { result } = await run('Split the opening paragraph into two.', { scope: 'page' });
+    expect(adapter.requests).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'That paragraph is already split into two, so nothing needed changing.' });
+    expect(result?.checks ?? []).not.toContainEqual({ status: 'issue', text: UNAPPLIED_EDIT_CHECK });
+  });
+
+  it('does not send back a reply that claims no change', async () => {
+    const { run, adapter } = await setup([() => finish('That paragraph is already split. Split the list too if you want it shorter.')]);
+    const { result } = await run('Is the opening paragraph split?', { scope: 'page' });
+    expect(adapter.requests).toHaveLength(1);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'That paragraph is already split. Split the list too if you want it shorter.' });
+  });
+
+  it.each(['Done.', ''])('flags a reply that says nothing more ("%s") once sent back', async (again) => {
+    const { session, run, adapter } = await setup([() => finish(CLAIM), () => finish(again)]);
+    const { result } = await run('Split the opening paragraph into two.', { scope: 'page' });
+    expect(adapter.requests).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'no-changes', summary: UNAPPLIED_EDIT });
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('sends back a claim after a read or a change that found nothing to change', async () => {
+    const { session, run, adapter } = await setup([
+      () => [call('r0', 'read_page', { pageId: session.state.site.homePageId })],
+      () => finish('Updated the home page title.'),
+      () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('Renamed the home page to Start here.')
+    ]);
+    const { result } = await run('Rename the home page to Start here');
+    expect(adapter.requests).toHaveLength(4);
+    expect(lastUserText(adapter.requests[2])).toMatch(/nothing on the site changed/);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+  });
+
+  it('flags a claim after a refused change without sending it back', async () => {
+    const { session, run, adapter } = await setup([
+      () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: 'p_missing', title: 'Start here' }] })],
+      () => finish('I renamed the home page to Start here.')
+    ]);
+    const revision = session.revision;
+    const { result } = await run('Rename the home page to Start here');
+    expect(adapter.requests).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'no-changes', summary: UNAPPLIED_EDIT });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: UNAPPLIED_EDIT_CHECK });
+    expect(session.revision).toBe(revision);
+  });
+
+  it.each([
+    CLAIM,
+    'Updated the heading.',
+    "I've now shortened the hero copy.",
+    'The heading has been updated to Calm rooms.',
+    'Both paragraphs are now split.',
+    'I split the opening paragraph, with no wording changes.',
+    '- Removed the second button.',
+    'The opening paragraph was split.',
+    "I've rewritten the introduction.",
+    'I built the pricing section.',
+    "I didn't touch the links, but I split the opening paragraph.",
+    'I moved the button to the footer.',
+    'I linked to the pricing page from the hero.',
+    'I fixed the link so it would open in a new tab.',
+    'I shortened the earlier version of the intro.',
+    'I removed any empty sections.',
+    'The buttons were hidden on phones.',
+    'I trimmed the intro; the list stays as it was.',
+    'I updated the heading, and I rewrote the intro in the previous request.',
+    'I updated the heading for your review.',
+    'I moved to a two-column layout.',
+    'Fixed the link so it would open in a new tab.',
+    'The list stays as it was; I trimmed the intro.'
+  ])('hears "%s" as a claimed change', (text) => {
+    expect(claimsEdit(text)).toBe(true);
+  });
+  it.each([
+    'The About page is open.',
+    'There is no Careers page.',
+    'Split the opening paragraph before “See the preparation guide” to make it easier to scan.',
+    'I can split the opening paragraph if you want.',
+    'Nothing was changed.',
+    "I haven't changed anything.",
+    'The paragraph was already split.',
+    'Should I split the opening paragraph?',
+    'The button reads “I updated this”.',
+    'I could not split it because the paragraph is one line.',
+    'I moved to the About page.',
+    'I made no changes. A working calculator needs Developer mode.',
+    'I changed nothing on the page.',
+    'Updated copy would read “Book a visit”.',
+    'I updated this in the previous request.',
+    'Should I have updated the heading?',
+    'Which section was updated, and which one still needs work?',
+    "I've rewritten the introduction below for you to review.",
+    'I updated the heading earlier.',
+    'I updated the heading last turn.',
+    'I moved to the About page so you can see it.',
+    'If the heading was updated, and the spacing was adjusted, the page should match the mockup.'
+  ])('hears "%s" as no claimed change', (text) => {
+    expect(claimsEdit(text)).toBe(false);
   });
 });
 
@@ -3818,7 +3972,7 @@ describe('library images in the chat (#12)', () => {
 
   it('attaches a downloadable document to a message by name, format and ID, and names it again later (#1924)', async () => {
     const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
-    const env = await setup([() => finish('Linked.'), () => finish('Again.')]);
+    const env = await setup([() => finish('Ready to link it.'), () => finish('Again.')]);
     await withLibrary(env);
     expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: guide }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
     expect((await env.orch.send('Link the hero button to this', { ...base(env), assetIds: [guide.id, first.id] })).ok).toBe(true);
@@ -7999,6 +8153,38 @@ describe('source patches bound to a revision and a scope (#740)', () => {
     // The run is kept, so the copy of what it wrote is let go: the project holds it.
     expect(result?.sourceDrafts).toBeUndefined();
     expect(existsSync(join(session.dir, '.siteorigin', 'recovery', 'ai-runs', runId))).toBe(false);
+  });
+
+  it('lets a selection make its shared placement unique and then edit inside that copy, in one turn (#2833)', async () => {
+    let session: ProjectSession;
+    let id = '';
+    let leaf = '';
+    const scope = () => ({ kind: 'selection', targetIds: [hero(session.state)] });
+    const env = await setup([
+      () => [call('u1', 'apply_operations', { expectedRevision: 2, scope: scope(), operations: [{ type: 'component.makeUnique', owner: owner(session.state), nodeId: hero(session.state), name: 'Home hero' }] })],
+      (req) => {
+        id = resultOf(req).results[0].definitionId;
+        const tree = session.state.components[id].tree!;
+        leaf = subtreeIds(tree, tree.rootIds[0]).at(-1)!;
+        return [call('e1', 'apply_operations', { expectedRevision: 3, scope: scope(), operations: [{ type: 'node.setStyle', owner: { kind: 'component', id }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } }] })];
+      },
+      () => finish('Done.')
+    ], { managed: ['hero.split'] });
+    session = env.session;
+    // A project component shared by the home page and another page.
+    const made = await session.apply({ operations: [{ type: 'component.makeUnique', owner: owner(session.state), nodeId: hero(session.state), name: 'Shared hero' }] }, { label: 'Make unique', source: 'user' });
+    const shared = (made as unknown as { results: Array<{ definitionId: string }> }).results[0].definitionId;
+    const otherId = Object.keys(session.state.pages).find((p) => p !== session.state.site.homePageId)!;
+    expect((await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: otherId }, parentId: null, definitionId: shared }] }, { label: 'Place', source: 'user' })).ok).toBe(true);
+    const sharedBefore = structuredClone(session.state.components[shared].tree);
+    const { result } = await env.run('Make this hero unique and recolour its text', selected(session.state));
+    expect(resultOf(env.adapter.requests[2]).error).toBeUndefined();
+    expect(session.state.components[id].tree!.nodes[leaf]).toMatchObject({ styles: { base: { paddingBlock: { token: 'space.lg' } } } });
+    expect((homeOf(session.state).nodes[hero(session.state)] as InstanceNode).definitionId).toBe(id);
+    // The other page keeps the shared component, whose design is as it was.
+    expect(Object.values(session.state.pages[otherId].nodes).some((n) => n.kind === 'instance' && n.definitionId === shared)).toBe(true);
+    expect(session.state.components[shared].tree).toEqual(sharedBefore);
+    expect(result?.status).toBe('completed');
   });
 
   it('refuses a patch from a selection to a code component placed outside it', async () => {

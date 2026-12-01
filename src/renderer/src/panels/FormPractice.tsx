@@ -50,7 +50,8 @@ export function FormPractice({
   folded,
   onFold,
   maxHeight,
-  previewOrigin
+  previewOrigin,
+  sentNote
 }: {
   forms: PreviewForm[];
   practice: PracticeResult;
@@ -67,6 +68,8 @@ export function FormPractice({
   maxHeight: number;
   /** The preview server's origin, whose port changes every run: an address there is one of the site's own. */
   previewOrigin: string | null;
+  /** What leaves the page, after the title (practiceSentNote). */
+  sentNote: string;
 }) {
   const live = forms.filter((f) => f.live);
   /** The published site's address, which a form posting to one of the site's own endpoints sends under once published. */
@@ -148,7 +151,7 @@ export function FormPractice({
         <Mail aria-hidden="true" />
         <p className="form-practice-title" id={titleId}>
           <strong>Form sends are practice in Preview.</strong>
-          {!folded && <> {live.length ? 'Only a real test is sent.' : 'Nothing is sent.'}</>}
+          {!folded && <> {sentNote}</>}
         </p>
         {folded && outcome && (
           <span ref={foldedLead} className="form-practice-lead" data-tone={outcome.tone} data-kind={last?.kind} aria-hidden="true">

@@ -318,6 +318,8 @@ export interface PublishChecks {
   search: boolean;
   /** Header notices past their end date. */
   notices: number;
+  /** Collections whose source's last sync failed (#2812). */
+  sourceSyncs: number;
   /** Open tasks on the project's to-do list. */
   tasks: number;
   /** Search and sharing suggestions, other notes, and sample items, as Project health counts them. */
@@ -333,7 +335,7 @@ export interface PublishChecks {
  */
 export function publishChecksText(c: PublishChecks): { kinds: number; lead: string; also: string[]; text: string; reach: boolean } {
   const reach = [c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '', c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '', c.search ? 'site search doesn’t work yet' : ''].filter(Boolean);
-  const rest = [c.notices ? count(c.notices, 'expired header notice') : '', c.tasks ? count(c.tasks, 'open task') : '', c.seo ? count(c.seo, 'search suggestion') : '', c.other ? count(c.other, 'note') : '', c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''].filter(Boolean);
+  const rest = [c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '', c.notices ? count(c.notices, 'expired header notice') : '', c.tasks ? count(c.tasks, 'open task') : '', c.seo ? count(c.seo, 'search suggestion') : '', c.other ? count(c.other, 'note') : '', c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''].filter(Boolean);
   const head = reach.length ? joinAnd(reach) : (rest[0] ?? '');
   const also = reach.length ? rest : rest.slice(1);
   const lead = head ? `${head[0].toUpperCase()}${head.slice(1)}.` : '';
