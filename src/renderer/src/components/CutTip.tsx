@@ -10,7 +10,8 @@ export function isCut(el: HTMLElement, text: string): boolean {
     const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) return false;
     ctx.font = style.font;
-    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 20;
+    // The right padding already holds the chevron.
+    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     return ctx.measureText(text).width > room + 1;
   }
   // The element itself, or a part of it that is shortened with an ellipsis (a summary's values).

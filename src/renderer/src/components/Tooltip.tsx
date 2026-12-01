@@ -166,7 +166,8 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   const keys = shortcut ? controlShortcut(shortcut, api.platform, askAi) : undefined;
 
   useEffect(() => {
-    if (!shownNow) return;
+    // Open for Radix's own bookkeeping (its handoff delay), but with nothing to show: it is not on screen for Escape or a scroll.
+    if (!shownNow || silent) return;
     me.openedAt = performance.now();
     open.add(me);
     // The control's own menu or popover opening (a combobox keeps focus as its list opens) closes it.
@@ -177,14 +178,13 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
       open.delete(me);
       watch?.disconnect();
     };
-  }, [shownNow, me]);
+  }, [shownNow, silent, me]);
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;
     focusing.current = false;
     const el = trigger.current;
     if (next) {
-      if (silent) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
@@ -253,6 +253,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
         <Control control={control} closer={radixClose} />
       </Tip.Trigger>
       <Tip.Portal>
+        {!silent && (
         <Tip.Content className="tip" side={side} sideOffset={offset} collisionPadding={8} aria-hidden>
           {(label || keys) && (
             <span className="tip-main">
@@ -271,6 +272,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
           )}
           {state && <span className="tip-state">{state}</span>}
         </Tip.Content>
+        )}
       </Tip.Portal>
     </Tip.Root>
   );

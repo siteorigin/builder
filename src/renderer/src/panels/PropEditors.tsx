@@ -371,7 +371,7 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
   };
   return (
     <div className="col" style={{ gap: 6 }}>
-      <CutTip text={chosen ? (labels.get(chosen.id) ?? '') : ''}>
+      <CutTip text={chosen && !typingAddress ? (labels.get(chosen.id) ?? '') : ''}>
         <select
           id={id}
           className="select"
@@ -1389,7 +1389,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
               </button>
             )}
             {(asset || gone) && !copyOnly && (
-              <Tooltip state="It stays in Assets" silent={!!picture}>
+              <Tooltip state={picture || gone ? undefined : 'It stays in Assets'} silent={!!picture || gone}>
                 <button
                   type="button"
                   className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
@@ -1756,7 +1756,7 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
             const nameCut = shortName(ownName, 22) !== ownName || (!!twin && shortName(twin, 30) !== twin);
             const why = hurt ? (hurt.original ? 'its file is missing, so fix it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
             return (
-              <Tooltip key={a.id} label={shownName} state={why || undefined} silent={!why && !nameCut}>
+              <Tooltip key={a.id} label={nameCut ? shownName : undefined} state={why || undefined} silent={!why && !nameCut}>
                 <button
                   type="button"
                   role="option"
@@ -2365,6 +2365,10 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onK
   const attempts = useRef(0);
   const draftKey = useId();
   const mounted = useRef(true);
+  // A row that goes away takes its unsaved note with it.
+  const keptNote = useRef(onKept);
+  keptNote.current = onKept;
+  useEffect(() => () => keptNote.current?.(false), []);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   // A label being typed when a live session ends is offered back to copy (see registerUnsent).
@@ -2493,7 +2497,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
   // A rename refused because another choice has that label: which row, and the label it was refused.
   const [clashAt, setClashAt] = useState<{ id: string; label: string } | null>(null);
   // The choice whose label was refused and kept as an unsaved draft: its note says how to use it or give it up.
-  const [keptAt, setKeptAt] = useState<string | null>(null);
+  const [keptAt, setKeptAt] = useState<ReadonlySet<string>>(new Set());
   // A duplicate the author was told about stops being one once the other choice is renamed or removed.
   const labelsKey = choices.map((c) => c.label).join('\u0000');
   useEffect(() => {
@@ -2624,10 +2628,18 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                   <ChoiceLabel
                     choice={c}
                     index={i}
-                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt === c.id ? `${hintId}-kept` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
+                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt.has(c.id) ? `${hintId}-kept` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
                     clash={(text) => choices.some((o) => o.id !== c.id && sameChoice(o.label, text))}
                     onClash={(text) => setClashAt(text ? { id: c.id, label: text } : null)}
-                    onKept={(on) => setKeptAt((now) => (on ? c.id : now === c.id ? null : now))}
+                    onKept={(on) =>
+                      setKeptAt((now) => {
+                        if (now.has(c.id) === on) return now;
+                        const next = new Set(now);
+                        if (on) next.add(c.id);
+                        else next.delete(c.id);
+                        return next;
+                      })
+                    }
                     onRename={(text, from) => act({ kind: 'rename', id: c.id, label: text, from })}
                   />
                   <button type="button" className="icon-btn sm" aria-label={`Move ${name} up`} data-choice-focus={`up-${c.id}`} disabled={i === 0} onClick={() => move(c, -1)}>
@@ -2645,7 +2657,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                     “{clashAt.label}” is already a choice, so this one keeps its name.
                   </div>
                 )}
-                {keptAt === c.id && (
+                {keptAt.has(c.id) && (
                   <div className="field-hint" id={`${hintId}-kept`}>
                     Not saved. Press Enter to save it, or Escape to keep the label the project has.
                   </div>

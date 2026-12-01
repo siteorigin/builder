@@ -87,7 +87,7 @@ import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, style
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
 import { isRequiredRefusal } from '@shared/required';
 import { CutTip } from '../components/CutTip';
-import { Tooltip } from '../components/Tooltip';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
 import { copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
@@ -514,7 +514,7 @@ const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
 /** The nearest repeat enclosing a node in a definition tree, if any. */
 const enclosingRepeat = enclosingRepeatProp;
 
-const focusName = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3')?.focus()));
+const focusName = () => requestAnimationFrame(() => requestAnimationFrame(() => { const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3'); if (name) quietFocus(name); }));
 
 /** Change the selection from inside the Inspector, then put focus on the new selection's name. */
 function selectAndFocus(ref: ElementRef) {
@@ -904,7 +904,7 @@ function SlotInspector({ label, description, placement, placementName }: { label
         kind={
           <>
             Place for content in{' '}
-            <Tooltip label="Select the whole component" shortcut="stepOut">
+            <Tooltip state="Select the whole component" shortcut="stepOut">
               <button className="link-btn" onClick={() => selectAndFocus(placement)}>
                 {placementName}
               </button>
@@ -1266,7 +1266,7 @@ function PartsButton({ title, parts }: { title: string; parts: Array<{ label: st
   const menu = useMenu();
   return (
     <>
-      <Tooltip label={`Select a part of ${title}`}>
+      <Tooltip state={`Select a part of ${title}`}>
         <button className="insp-mini" {...menu.triggerProps()} onClick={(e) => menu.openAt(e.currentTarget, parts.map((p) => ({ label: p.label, onSelect: p.select, ...(p.current !== undefined ? { checked: p.current } : {}) })), `Parts of ${title}`)}>
           Parts <ChevronDown aria-hidden="true" />
         </button>
@@ -1642,7 +1642,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
                 {partIds.length > 0 && <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />}
-                <Tooltip label="Go to Style">
+                <Tooltip state="Go to Style">
                   <button className="insp-mini" onClick={() => openSection('style')}>
                     Style <ArrowDown aria-hidden="true" />
                   </button>
@@ -2107,7 +2107,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const parentLink = (
     <>
       Part of{' '}
-      <Tooltip label={`Select the whole ${noun}`} shortcut="stepOut">
+      <Tooltip state={`Select the whole ${noun}`} shortcut="stepOut">
         <button className="link-btn" onClick={() => selectAndFocus(parent)}>
           {parentName}
         </button>
@@ -2524,7 +2524,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
         kind={
           <>
             Part of{' '}
-            <Tooltip label={`Select the whole ${noun}`} shortcut="stepOut">
+            <Tooltip state={`Select the whole ${noun}`} shortcut="stepOut">
               <button className="link-btn" onClick={() => selectAndFocus(parent)}>
                 {parentName}
               </button>
@@ -3426,7 +3426,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
     <>
       Part of{' '}
       {/* Back to the design's parts, as Esc goes: the whole design is one of them. */}
-      <Tooltip label={`Show the parts of ${def.name}`} shortcut="stepOut">
+      <Tooltip state={`Show the parts of ${def.name}`} shortcut="stepOut">
         <button
           className="link-btn"
           onClick={() => {

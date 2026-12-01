@@ -124,7 +124,9 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
   const tip = () => page.locator('.tip');
 
   /** Every native title in the panel: none belongs there (an `iframe` has none, and a component's `title` prop is no attribute). */
-  const nativeTitles = () => panel().evaluate((el) => [...el.querySelectorAll('.insp-head [title], .action-grid [title]')].map((n) => `${n.tagName.toLowerCase()}: ${n.getAttribute('title')}`));
+  const nativeTitles = () => page.evaluate(
+    `(() => { const el = document.querySelector('#dock-panel-inspect'); return [...el.querySelectorAll('.insp-head [title], .action-grid [title]')].map((n) => n.tagName.toLowerCase() + ': ' + n.getAttribute('title')); })()`
+  ) as Promise<string[]>;
 
   it('has no native title on a placed component or its design', async () => {
     await placedOnPage();
@@ -142,13 +144,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
     await expect.poll(() => tip().innerText()).toBe('More actions');
     await page.mouse.move(2, 2, { steps: 5 });
     await expect.poll(() => tip().count()).toBe(0);
-    // Only where Edit with AI is offered.
+    // Edit with AI, with the keys Settings lists for it.
     const ask = panel().getByRole('button', { name: /with AI/ });
-    if (await ask.count()) {
-      await ask.hover();
-      await expect.poll(() => tip().locator('.tip-name').innerText()).toBe('Edit with AI');
-      expect(await tip().locator('.tip-key').count()).toBeGreaterThan(0);
-    }
+    await ask.hover();
+    await expect.poll(() => tip().locator('.tip-name').innerText()).toBe('Edit with AI');
+    expect(await tip().locator('.tip-key').allInnerTexts()).toEqual(['⌘J']);
   });
 
   it('shows the same name when the keyboard reaches the control', async () => {
@@ -160,7 +160,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
     await more.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
-    await expect.poll(() => more.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('aria-label') ?? ''")).toMatch(/^More actions for/);
     await expect.poll(() => tip().innerText()).toBe('More actions');
     await page.keyboard.press('Escape');
     await expect.poll(() => tip().count()).toBe(0);
@@ -170,7 +170,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
     await design();
     const heading = panel().locator('.insp-name h3');
     await expect.poll(() => heading.innerText()).toBe(LONG_NAME);
-    expect(await heading.evaluate((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)).toBe(true);
+    expect(await page.evaluate("(() => { const el = document.querySelector('#dock-panel-inspect .insp-name h3'); return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1; })()")).toBe(true);
     await heading.hover();
     await expect.poll(() => tip().innerText()).toBe(LONG_NAME);
     await page.mouse.move(2, 2, { steps: 5 });
