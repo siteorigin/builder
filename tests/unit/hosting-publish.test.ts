@@ -800,7 +800,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
     // And so it is what is live now, with a version of its own (#2649).
     expect(c.snapshot()!.publishStatus).toMatchObject({ state: 'live', publishedAt: failed.receipt.publishedAt });
-    expect(c.snapshot()!.versions!.list.filter((v) => v.name.startsWith('Published to Netlify, '))).toHaveLength(2);
+    expect(c.snapshot()!.versions!.list.filter((v) => v.name.startsWith('Published to Vercel, '))).toHaveLength(2);
   });
 
   it('settles with the check interrupted when the project closes while the live site is checked', async () => {
