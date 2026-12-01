@@ -63,14 +63,20 @@ describe('strict policy for AI-written code', () => {
 });
 
 describe('strict policy lets the assistant call the site’s own /api/ endpoints (#2830)', () => {
-  const messages = async (body: string, markup = '<p>x</p>') =>
-    (await checkSvelteSource(`<script>\n\timport { onMount } from 'svelte';\n${body}\n</script>\n${markup}\n`, { strict: true })).filter((p) => p.severity === 'error').map((p) => p.message);
+  const ASSISTANT: CheckOptions = { strict: true, siteApi: true };
+  const messages = async (body: string, markup = '<p>x</p>', opts = ASSISTANT) =>
+    (await checkSvelteSource(`<script>\n\timport { onMount } from 'svelte';\n\timport { resolve } from '$app/paths';\n${body}\n</script>\n${markup}\n`, opts)).filter((p) => p.severity === 'error').map((p) => p.message);
   const inHandler = (call: string) => messages(`\tasync function send() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={send}>Send</button>');
 
   it('allows fetch of a literal same-origin /api/ path in code that runs in the browser', async () => {
     const form = `<script>\n\tlet email = $state('');\n\tlet status = $state('');\n\tasync function submit(e) {\n\t\te.preventDefault();\n\t\tconst res = await fetch('/api/interest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });\n\t\tconst data = await res.json();\n\t\tstatus = res.ok ? 'Thanks!' : (data.error ?? 'Something went wrong');\n\t}\n</script>\n<form onsubmit={submit}>\n\t<input type="email" bind:value={email} />\n\t<button type="submit">Send</button>\n\t{#if status}<p role="status">{status}</p>{/if}\n</form>\n`;
-    expect((await checkSvelteSource(form, { strict: true })).filter((p) => p.severity === 'error')).toEqual([]);
+    expect((await checkSvelteSource(form, ASSISTANT)).filter((p) => p.severity === 'error')).toEqual([]);
     expect(await inHandler(`fetch('/api/interest')`)).toEqual([]);
+    // Through $app/paths' resolve, which adds the sub-path the site is published under, under whatever name.
+    expect(await inHandler(`fetch(resolve('/api/interest'), { method: 'POST' })`)).toEqual([]);
+    expect(
+      (await checkSvelteSource(`<script>\n\timport { resolve as path } from '$app/paths';\n\tconst go = () => fetch(path('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`, ASSISTANT)).filter((p) => p.severity === 'error')
+    ).toEqual([]);
     expect(await inHandler('fetch(`/api/interest`)')).toEqual([]);
     expect(await inHandler(`fetch("/api/leads/new?source=home&page=2")`)).toEqual([]);
     expect(await inHandler(`fetch('/api/items/42/')`)).toEqual([]);
@@ -97,6 +103,12 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       `fetch('/api/' + 'interest')`,
       `fetch(new Request('/api/interest'))`,
       `fetch()`,
+      `fetch?.('/api/interest')`,
+      `fetch(resolve('https://example.com/api/interest'))`,
+      `fetch(resolve('/api/' + 'interest'))`,
+      `fetch(resolve('/api/interest', {}))`,
+      `fetch(resolve?.('/api/interest'))`,
+      `fetch(String('/api/interest'))`,
       `window.fetch('/api/interest')`,
       `self.fetch('/api/interest')`,
       `(0, fetch)('/api/interest')`,
@@ -105,6 +117,19 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       expect(await inHandler(call), call).toContainEqual(expect.stringMatching(/may not use network requests/));
     expect(await messages(`\tconst url = '/api/interest';\n\tonMount(() => { fetch(url); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
     expect(await messages(`\tconst f = fetch;\n\tonMount(() => { f('/api/interest'); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    // A resolve that is not $app/paths' own, or that a declaration in scope hides, could return any address.
+    expect(await messages(`\tonMount(() => new Promise((resolve) => fetch(resolve('/api/interest'))));`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tonMount(() => { const resolve = (u) => 'https://example.com' + u; fetch(resolve('/api/interest')); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    const other = `<script>\n\timport { resolve } from '$app/navigation';\n\tconst go = () => fetch(resolve('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
+    expect((await checkSvelteSource(other, ASSISTANT)).map((p) => p.message)).toContainEqual(expect.stringMatching(/may not use network requests/));
+  });
+
+  it('is the assistant’s alone: other strict code may still make no request', async () => {
+    const call = `\tonMount(() => { fetch('/api/interest'); });`;
+    expect(await messages(call, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(call, '<p>x</p>', { strict: true, author: 'Code in a component package' })).toContainEqual('Code in a component package may not use network requests.');
+    // A developer's own code was never held to it.
+    expect(await messages(`\tonMount(() => { fetch('https://example.com'); });`, '<p>x</p>', {})).toEqual([]);
   });
 
   it('still refuses every other network primitive, even aimed at /api/', async () => {
@@ -122,13 +147,16 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     expect(top).toHaveLength(1);
     expect(top[0]).toMatch(/\/api\//);
     expect(top[0]).toMatch(/onMount|event handler/);
+    expect(await messages('', `{#await fetch(resolve('/api/items')) then res}<p>{res.status}</p>{/await}`)).toHaveLength(1);
   });
 
   it('lets a component that calls /api/ be imported by other strict code', async () => {
     const DIR = 'src/lib/siteorigin/custom';
     const sender = `<script>\n\tasync function go() { await fetch('/api/interest', { method: 'POST' }); }\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
     const page = `<script>\n\timport Sender from './Sender.svelte';\n</script>\n<Sender />\n`;
-    expect((await checkSvelteSource(page, { strict: true, resolve: (p) => ({ [`${DIR}/Sender.svelte`]: sender })[p] })).filter((p) => p.severity === 'error')).toEqual([]);
+    const resolve = (p: string) => ({ [`${DIR}/Sender.svelte`]: sender })[p];
+    expect((await checkSvelteSource(page, { ...ASSISTANT, resolve })).filter((p) => p.severity === 'error')).toEqual([]);
+    expect((await checkSvelteSource(page, { strict: true, resolve })).map((p) => p.message)).toContainEqual(expect.stringMatching(/which uses network requests/));
   });
 });
 

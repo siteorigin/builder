@@ -155,14 +155,18 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** How a code component reaches the site's endpoints, as the strict code check allows it (#2830). */
+const CALLED_FROM_CODE =
+  "A code component calls one from the browser with fetch and its fixed address written in place through resolve, which adds the sub-path the site may be published under: import { resolve } from '$app/paths', then fetch(resolve('/api/interest'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }) inside an event handler, onMount or $effect. The code check refuses any other request, and an address held in a variable or built at run time.";
+
 /**
  * What a run with the endpoint tools is told of the site's own API endpoints (#1974): `writes`, whether it may change
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
   const deploy = node ? 'The site is set to Full site (a server), which runs them for visitors once published or exported as a Node.js server.' : 'The site is set to Static site: an endpoint that answers each request differently needs Full site (deployTarget "node"), which can be published to a host or exported as a Node.js server, or the publish or export stops.';
-  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
-  return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
+  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${CALLED_FROM_CODE} ${deploy}`;
+  return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${CALLED_FROM_CODE} ${deploy}`;
 }
 
 export interface RunSession {

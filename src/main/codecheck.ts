@@ -6,8 +6,8 @@
  * never mistaken for code, and an import split over several lines is still an import.
  *
  * Code the assistant writes is held to a stricter policy (`strict`): no network (but for fetch of a fixed address
- * under the site's own /api/), no Node.js, no dynamic loading, no global-object escapes and no remote or embedded
- * content, in the component itself or in any project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
+ * under the site's own /api/, see `siteApi`), no Node.js, no dynamic loading, no global-object escapes and no remote or
+ * embedded content, in the component itself or in any project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
 import { parse as parseSvelte } from 'svelte/compiler';
@@ -144,10 +144,10 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
 /** Network access the assistant's code may not reach, as globals or as properties (window.fetch). */
 const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'importScripts', 'WebTransport', 'RTCPeerConnection', 'serviceWorker']);
 /**
- * The one network request the assistant's code may make (#2830): `fetch` called by name with an address that spells out
- * a path to the site's own API endpoints (src/routes/api/…), the same origin as the page: segments of letters, numbers,
- * dots, hyphens and underscores (none of them `.` or `..`), with a plain query and nothing encoded, so the path cannot
- * climb out of /api/ or be read as another host.
+ * The address of the one network request the assistant's code may make (#2830, CheckOptions.siteApi): a path to the
+ * site's own API endpoints (src/routes/api/…), the same origin as the page, in segments of letters, numbers, dots,
+ * hyphens and underscores (none of them `.` or `..`), with a plain query and nothing encoded, so it can neither climb
+ * out of /api/ nor be read as another host.
  */
 const SITE_API_PATH = /^\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?(?:\?[A-Za-z0-9._~%&=+-]*)?$/;
 /** Constructors that load remote resources or run other scripts. */
@@ -377,6 +377,13 @@ export interface CheckOptions {
   /** Who wrote code held to the strict policy, as its messages name them. Defaults to the assistant. */
   author?: string;
   /**
+   * Under the strict policy, let the code call the site's own API endpoints (#2830): `fetch` called by name, in code that
+   * runs in the browser, with a fixed address under /api/ written in place (SITE_API_PATH), alone or through
+   * `resolve` from $app/paths, which adds the sub-path a site is published under. Only for the assistant's own code,
+   * which the author asked for in a project whose endpoints they allow one by one; never a pack's or a package's.
+   */
+  siteApi?: boolean;
+  /**
    * Files strict code may import besides project code components and the runtime helpers: the exact files the app
    * generates for the project's own designs (`src/lib/siteorigin/generated/…`), which no one hand-writes.
    */
@@ -538,7 +545,7 @@ async function checkSibling(path: string, opts: CheckOptions, reach: Reach): Pro
   if (source === null || source === undefined) return null;
   reach.visiting.add(path);
   try {
-    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
+    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, siteApi: opts.siteApi, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
     const checked = { errors: r.problems.filter((p) => p.severity === 'error'), sinks: r.sinks };
     reach.done.set(path, checked);
     return checked;
@@ -628,6 +635,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const imported = new Set<string>();
   const body = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
   for (const st of body) if (st.type === 'ImportDeclaration') for (const sp of st.specifiers as Node[]) imported.add(String((sp.local as Node).name));
+  /** The names $app/paths' resolve is imported under, which puts the site's sub-path before an address. */
+  const resolvers = new Set<string>();
+  for (const st of body)
+    if (st.type === 'ImportDeclaration' && (st.source as Node).value === '$app/paths')
+      for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportSpecifier' && nameOf(sp.imported as Node, false) === 'resolve') resolvers.add(String((sp.local as Node).name));
 
   // A project component the assistant imports runs as part of its code, so it is held to the same policy,
   // and what the assistant passes to its props is judged by where the component puts them.
@@ -681,6 +693,22 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const checkCss = (v: Seen, node: Node) => {
     v.props.forEach((p) => sinks.css.add(p));
     if (v.strs.some((t) => CSS_REMOTE.test(t))) forbid('remote stylesheets or images in CSS', node);
+  };
+  /**
+   * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
+   * under /api/ written in place or passed through $app/paths' resolve (a name no declaration in scope hides).
+   */
+  const fetchesSiteApi = (call: Node | null, key: string, scope: Node[]): boolean => {
+    if (!opts.siteApi || call?.type !== 'CallExpression' || key !== 'callee' || call.optional) return false;
+    let url = (call.arguments as Node[])[0];
+    if (url?.type === 'CallExpression' && !url.optional) {
+      const callee = url.callee as Node;
+      const args = url.arguments as Node[];
+      if (callee.type !== 'Identifier' || !resolvers.has(callee.name as string) || lookupIn(bindings, callee.name as string, scope) || args.length !== 1) return false;
+      url = args[0];
+    }
+    const text = literalText(url);
+    return text !== null && SITE_API_PATH.test(text);
   };
   /** Does setting `attr` on this element (named by bind:this) only open a link? Unknown elements get the benefit of the doubt. */
   const opensOnly = (receiver: Node | undefined, attr: string) => {
@@ -777,9 +805,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         if (notRef) break;
         if (strict) {
           // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
-          const api = name === 'fetch' && parent?.type === 'CallExpression' && key === 'callee' ? literalText((parent.arguments as Node[])[0]) : null;
-          if (api !== null && SITE_API_PATH.test(api)) {
-            if (deferred === 0) add('error', `fetch('${api}') would run while the page is rendered on the server, where it cannot reach /api/. Call it in an event handler, onMount or $effect.`, n);
+          if (name === 'fetch' && fetchesSiteApi(parent, key, scope)) {
+            if (deferred === 0) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', n);
           } else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);

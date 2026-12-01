@@ -517,6 +517,20 @@ describe('how the assistant is told to read a variable', () => {
   });
 });
 
+describe('how the assistant is told to call an endpoint from a component (#2830)', () => {
+  it('teaches the fixed-address fetch the strict code check allows, whether or not it may change endpoints', async () => {
+    const { checkSvelteSource } = await import('../../src/main/codecheck');
+    for (const told of [endpointGuidance(true, true), endpointGuidance(false, false)]) {
+      const imports = /import \{ resolve \} from '\$app\/paths'/.exec(told)?.[0];
+      const call = /fetch\(resolve\('\/api\/interest'\), \{[^\n]*?\}\)(?= inside)/.exec(told)?.[0];
+      expect(imports && call, told).toBeTruthy();
+      // The import and call it shows pass the assistant's strict check as written, in an event handler.
+      const source = `<script>\n\t${imports};\n\tlet data = $state({});\n\tasync function send() {\n\t\tawait ${call};\n\t}\n</script>\n<button type="button" onclick={send}>Send</button>\n`;
+      expect((await checkSvelteSource(source, { strict: true, siteApi: true })).filter((p) => p.severity === 'error')).toEqual([]);
+    }
+  });
+});
+
 describe('the variables an endpoint reads', () => {
   const app = "'$app/env/private'";
   const dynamic = "'$env/dynamic/private'";
