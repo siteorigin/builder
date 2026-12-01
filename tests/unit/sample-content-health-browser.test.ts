@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { keptSampleKey } from '@engine/sample-content';
 import { sampleDiagnostics, sampleGroups } from '../../src/renderer/src/lib/sample-review';
@@ -149,6 +150,40 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await large.getByRole('button', { name: 'Open in Assets' }).click();
     expect(await page.evaluate('window.__shown')).toEqual(['a_tour']);
     expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
+  });
+
+  it('heads an entry’s findings with the entry, apart from the page above them, and sets a loose row apart from both (#2821)', async () => {
+    await open();
+    const withPosts = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_reading', title: 'Reading', route: '/reading/' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_digest', title: 'Monthly digest', publishedAt: '2026-11-02', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_count', title: 'Workshop count', publishedAt: '2026-11-01', draft: true }
+    ]).state;
+    const posts = withPosts.collections.posts.settings.name;
+    const draft = 'Workshop count (/posts/workshop-count/), a draft the website leaves out.';
+    const diagnostics = [
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Reading: a link in the text goes to ${draft}`, owner: { kind: 'page', id: 'pg_reading' } },
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Monthly digest (${posts}): a link in the text goes to ${draft}`, owner: { kind: 'entry', id: 'en_digest' } },
+      // Collection checks name an entry the other way round; it is the same place.
+      { severity: 'error', code: 'ROUTE_INVALID', message: `${posts}: “Monthly digest”: its slug is not one lowercase part of an address.`, owner: { kind: 'entry', id: 'en_digest' } },
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Header: a link goes to ${draft}`, owner: { kind: 'shell', id: 'header' } },
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Footer: a link goes to ${draft}`, owner: { kind: 'shell', id: 'footer' } }
+    ];
+    await page.evaluate(`window.__project = ${json(withPosts)}; window.__send(${json(diagnostics)})`);
+    const problems = page.locator('[data-group="problems"] .health-list');
+    const places = problems.locator(':scope > .health-place');
+    await expect.poll(() => places.locator('h4').allTextContents()).toEqual(['Reading page', `Monthly digest · ${posts}`]);
+    // Each place holds only its own findings.
+    expect(await places.nth(0).locator('.health-row .health-text').allTextContents()).toEqual([expect.stringMatching(/^A link in the text goes to Workshop count/)]);
+    expect(await places.nth(1).locator('.health-row .health-text').allTextContents()).toEqual([
+      expect.stringMatching(/^A link in the text goes to Workshop count/),
+      expect.stringMatching(/^Its slug is not one lowercase part of an address\./)
+    ]);
+    // Findings about no one place stay in the list itself, the first below a heavier rule than the rows between them.
+    const loose = problems.locator(':scope > .health-row');
+    expect(await loose.locator('.health-text').allTextContents()).toEqual([expect.stringMatching(/^Header: /), expect.stringMatching(/^Footer: /)]);
+    expect(await loose.evaluateAll((rows) => rows.map((r) => getComputedStyle(r).borderTopWidth))).toEqual(['2px', '1px']);
   });
 
   it('offers no keeping in a project open read-only', async () => {
