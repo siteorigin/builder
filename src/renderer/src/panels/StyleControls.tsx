@@ -12,6 +12,7 @@ import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
 import { DraftInput, InfoTip } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
@@ -184,24 +185,26 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
   const option = (v: StyleScope) => {
     const marked = has(styles, v);
     const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
-    const title = isContainerScope(v) ? `${name}, ${CONTAINER_SCOPE_RANGE[v]}${marked ? ': has its own changes' : ''}` : marked ? (v === 'base' ? 'Has changes for all sizes' : `${SCOPE_LABEL[v]} has its own changes`) : undefined;
+    const note = isContainerScope(v) ? `${CONTAINER_SCOPE_RANGE[v]}${marked ? '. Has its own changes' : ''}` : marked ? (v === 'base' ? 'Has changes for all sizes' : 'Has its own changes') : undefined;
     return (
-      <button key={v} type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)} title={title}>
-        {isContainerScope(v) ? (
-          <>
-            {RANGE_SHORT[v]}
-            <span className="sr-only"> container</span>
-          </>
-        ) : (
-          SCOPE_LABEL[v]
-        )}
-        {marked && (
-          <>
-            <span className="style-scope-dot" aria-hidden="true" />
-            <span className="sr-only">{v === 'base' ? ', has changes for all sizes' : ', has its own changes'}</span>
-          </>
-        )}
-      </button>
+      <Tooltip key={v} label={isContainerScope(v) ? name : undefined} state={note}>
+        <button type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)}>
+          {isContainerScope(v) ? (
+            <>
+              {RANGE_SHORT[v]}
+              <span className="sr-only"> container</span>
+            </>
+          ) : (
+            SCOPE_LABEL[v]
+          )}
+          {marked && (
+            <>
+              <span className="style-scope-dot" aria-hidden="true" />
+              <span className="sr-only">{v === 'base' ? ', has changes for all sizes' : ', has its own changes'}</span>
+            </>
+          )}
+        </button>
+      </Tooltip>
     );
   };
   return (
@@ -213,7 +216,7 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
           </span>
           <InfoTip label="Edit styles for">{SCOPE_INFO}</InfoTip>
         </span>
-        <span className="style-scope-now" id={nowId} title={`The canvas is showing the ${preview} size`}>
+        <span className="style-scope-now" id={nowId}>
           <PreviewIcon aria-hidden="true" />
           {SCOPE_LABEL[preview]} preview
         </span>
@@ -550,21 +553,24 @@ export function StyleControls({
       <div className={`style-row${value !== undefined ? ' set' : ''}`} key={p.id} data-prop={p.id}>
         {/* Not a <label>: the reset button beside the name must never be the target of a click on the name.
             Each control carries its own accessible name. */}
-        <div className="style-label" title={p.description}>
-          <span>{label}</span>
+        <div className="style-label">
+          <Tooltip state={p.description}>
+            <span>{label}</span>
+          </Tooltip>
           {value !== undefined && (
-            <button
-              type="button"
-              className="reset-dot"
-              title={resetName}
-              aria-label={resetName}
-              onClick={() => {
-                focusNext(`[data-prop="${p.id}"] :is(select, input, textarea)`, `[data-group="${p.group}"] .style-group-toggle`, '[role="radio"][aria-checked="true"]');
-                onSet(p.id, null, undefined, state ?? undefined);
-              }}
-            >
-              <RotateCcw aria-hidden="true" />
-            </button>
+            <Tooltip label="Reset" state={resetName.replace(/^Reset /, '')}>
+              <button
+                type="button"
+                className="reset-dot"
+                aria-label={resetName}
+                onClick={() => {
+                  focusNext(`[data-prop="${p.id}"] :is(select, input, textarea)`, `[data-group="${p.group}"] .style-group-toggle`, '[role="radio"][aria-checked="true"]');
+                  onSet(p.id, null, undefined, state ?? undefined);
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
         </div>
         <div className="style-control">
@@ -1033,73 +1039,75 @@ function Control({
   };
   return (
     <>
-      <span className={`style-field${lead ? ' has-lead' : ''}`} title={linkedName}>
-        {lead && <Lead def={def} v={lead} tokens={tokens} />}
-        {lead && (
-          <span id={linkId} className="sr-only">
-            {linkedName}
-          </span>
-        )}
-        <select
-          ref={picker}
-          className={`select sm grow style-select${drafting && !literal ? ' is-drafting' : state}`}
-          value={selectValue}
-          aria-label={label}
-          aria-describedby={[describedBy, lead ? linkId : undefined].filter(Boolean).join(' ') || undefined}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && drafting && !literal) {
-              e.preventDefault();
+      <Tooltip state={linkedName}>
+        <span className={`style-field${lead ? ' has-lead' : ''}`}>
+          {lead && <Lead def={def} v={lead} tokens={tokens} />}
+          {lead && (
+            <span id={linkId} className="sr-only">
+              {linkedName}
+            </span>
+          )}
+          <select
+            ref={picker}
+            className={`select sm grow style-select${drafting && !literal ? ' is-drafting' : state}`}
+            value={selectValue}
+            aria-label={label}
+            aria-describedby={[describedBy, lead ? linkId : undefined].filter(Boolean).join(' ') || undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && drafting && !literal) {
+                e.preventDefault();
+                setDrafting(false);
+              }
+            }}
+            onChange={(e) => {
+              const v = e.target.value;
               setDrafting(false);
-            }
-          }}
-          onChange={(e) => {
-            const v = e.target.value;
-            setDrafting(false);
-            if (v === '') onSet(null);
-            else if (v === 'custom') setDrafting(true);
-            // Another site color keeps the strength the link in effect paints at.
-            else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
-            else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
-            else if (v === 'newprop') {
-              if (carried) onNewProperty?.(value);
-            }
-            else onSet(v);
-          }}
-        >
-          {ghost}
-          {def.options?.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-          {tokOpts.length > 0 && (
-            <optgroup label="Site styles">
-              {tokOpts.map((t) => (
-                <option key={t.id} value={`token:${t.id}`}>
-                  {tokenText(def, tokens, t.id)}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {linked && !tokOpts.some((t) => t.id === value.token) && <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>}
-          {(followable.length > 0 || creatable) && (
-            <optgroup label="Component properties">
-              {followable.map(([name, schema]) => (
-                <option key={name} value={`prop:${name}`}>
-                  {`${schema.label || name} (property)`}
-                </option>
-              ))}
-              {creatable && (
-                <option value="newprop" disabled={!carried}>
-                  {carried ? 'Each placement chooses…' : 'Each placement chooses… (set a full-strength site style here first)'}
-                </option>
-              )}
-            </optgroup>
-          )}
-          {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
-          {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : project ? 'Another font…' : 'Custom value…'}</option>}
-        </select>
-      </span>
+              if (v === '') onSet(null);
+              else if (v === 'custom') setDrafting(true);
+              // Another site color keeps the strength the link in effect paints at.
+              else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
+              else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
+              else if (v === 'newprop') {
+                if (carried) onNewProperty?.(value);
+              }
+              else onSet(v);
+            }}
+          >
+            {ghost}
+            {def.options?.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+            {tokOpts.length > 0 && (
+              <optgroup label="Site styles">
+                {tokOpts.map((t) => (
+                  <option key={t.id} value={`token:${t.id}`}>
+                    {tokenText(def, tokens, t.id)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {linked && !tokOpts.some((t) => t.id === value.token) && <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>}
+            {(followable.length > 0 || creatable) && (
+              <optgroup label="Component properties">
+                {followable.map(([name, schema]) => (
+                  <option key={name} value={`prop:${name}`}>
+                    {`${schema.label || name} (property)`}
+                  </option>
+                ))}
+                {creatable && (
+                  <option value="newprop" disabled={!carried}>
+                    {carried ? 'Each placement chooses…' : 'Each placement chooses… (set a full-strength site style here first)'}
+                  </option>
+                )}
+              </optgroup>
+            )}
+            {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
+            {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : project ? 'Another font…' : 'Custom value…'}</option>}
+          </select>
+        </span>
+      </Tooltip>
       {strength && (
         <span className="style-strength">
           <span className="style-strength-label" aria-hidden="true">

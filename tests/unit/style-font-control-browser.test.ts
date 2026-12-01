@@ -187,6 +187,12 @@ describe.skipIf(!browserInstalled)("An element's Font control (#2328)", { timeou
     // Escape on the draft's own buttons discards it, and never reaches the editor too.
     const before = await page.evaluate<number>('window.escapes');
     await page.getByLabel('Browse the font library for this element').focus();
+    // The keyboard's focus shows the button's tooltip, and the first Escape closes only that (WCAG 1.4.13).
+    await expect.poll(() => page.locator('.tip').count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.locator('.tip').count()).toBe(0);
+    expect(await fonts().count()).toBe(1);
+    expect(await page.evaluate<number>('window.escapes')).toBe(before);
     await page.keyboard.press('Escape');
     await expect.poll(() => fonts().count()).toBe(0);
     expect(await page.evaluate<number>('window.escapes')).toBe(before);

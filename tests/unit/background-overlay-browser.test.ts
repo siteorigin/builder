@@ -156,7 +156,9 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     await picker.waitFor();
     // A site colour copied into the overlay: the very one clicked.
     const background = picker.getByRole('toolbar', { name: 'Copy a site color' }).getByRole('button').filter({ hasText: /background/i }).first();
-    const copied = (await background.getAttribute('title'))!.replace(/^[^,]*, /, '');
+    // Named by its words and its value, hidden text for a screen reader and the app's tooltip, never a native title.
+    expect(await background.getAttribute('title')).toBeNull();
+    const copied = (await background.textContent())!.replace(/^[^,]*, /, '');
     expect(copied).toBe('#336699');
     await background.click();
     await expect.poll(async () => (await last(page))?.scrim).toBe('#336699');

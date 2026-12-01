@@ -15,6 +15,7 @@ import type { EditOperation } from '@shared/ops';
 import { declaredState } from '@engine/schema';
 import { applyOps, getState } from '../store';
 import { Disclosure, DraftInput, Field, Section, SwitchRow } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import {
   MAX_STATE_OPTIONS,
@@ -139,16 +140,17 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
               </span>
             )}
           </div>
-          <button
-            className="icon-btn sm"
-            aria-label={`Remove ${title}`}
-            aria-disabled={uses.length > 0 || undefined}
-            aria-describedby={uses.length ? `${id}-uses ${id}-stays` : undefined}
-            title={uses.length ? undefined : 'Remove'}
-            onClick={() => !uses.length && void run(def.id, (d) => removeStateOp(d, name), `Remove ${title} state`)}
-          >
-            <Trash2 />
-          </button>
+          <Tooltip label="Remove">
+            <button
+              className="icon-btn sm"
+              aria-label={`Remove ${title}`}
+              aria-disabled={uses.length > 0 || undefined}
+              aria-describedby={uses.length ? `${id}-uses ${id}-stays` : undefined}
+              onClick={() => !uses.length && void run(def.id, (d) => removeStateOp(d, name), `Remove ${title} state`)}
+            >
+              <Trash2 />
+            </button>
+          </Tooltip>
         </div>
       </div>
       {s.type === 'item' ? (
@@ -189,16 +191,17 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
                     }}
                   />
                 </div>
-                <button
-                  className="icon-btn sm"
-                  aria-label={`Remove ${o.label}`}
-                  title={atMinimum ? undefined : 'Remove'}
-                  aria-disabled={atMinimum || undefined}
-                  aria-describedby={atMinimum ? `${id}-minimum` : undefined}
-                  onClick={() => !atMinimum && void run(def.id, (d) => removeOptionOp(d, name, o.value), `Remove ${o.label} option`)}
-                >
-                  <Trash2 />
-                </button>
+                <Tooltip label="Remove">
+                  <button
+                    className="icon-btn sm"
+                    aria-label={`Remove ${o.label}`}
+                    aria-disabled={atMinimum || undefined}
+                    aria-describedby={atMinimum ? `${id}-minimum` : undefined}
+                    onClick={() => !atMinimum && void run(def.id, (d) => removeOptionOp(d, name, o.value), `Remove ${o.label} option`)}
+                  >
+                    <Trash2 />
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>

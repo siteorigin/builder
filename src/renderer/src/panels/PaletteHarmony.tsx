@@ -8,6 +8,7 @@ import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, harmonizePalette, paletteChanges, paletteSeed, type PaletteMood, type PaletteRole } from '@shared/palette';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 
 /** The colours the preview names, in the order an owner reads a page: grounds, text, the brand, dark sections. */
 const SHOWN: Array<[PaletteRole, string]> = [
@@ -145,11 +146,13 @@ export function PaletteHarmony({
         </div>
         <ul className="ss-harmony-chips" aria-label="Proposed colors">
           {chips.map(([id, chip]) => (
-            <li key={id} data-role={id} data-value={v[id]} title={`${chip}: ${v[id]}`}>
-              <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
-              {chip}
-              <span className="sr-only"> {v[id]}</span>
-            </li>
+            <Tooltip key={id} state={v[id]}>
+              <li data-role={id} data-value={v[id]}>
+                <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
+                {chip}
+                <span className="sr-only"> {v[id]}</span>
+              </li>
+            </Tooltip>
           ))}
         </ul>
       </div>

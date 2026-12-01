@@ -5,6 +5,7 @@ import { collectionLanguage, directionIn, isLanguageCode, pageLanguage, siteLang
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 
 /** The author's wording for one language that this panel edits: all but the not-found page's (Site settings > Not-found page). */
 const panelWording = (site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<Record<VisitorTextKey, string>> =>
@@ -85,20 +86,21 @@ export function WordingField({ f, own, fallback, fallbackEnglish, onCommit, limi
           {f.label}
         </label>
         {changed && (
-          <button
-            type="button"
-            className="reset-dot"
-            title={`Changed. Click to use “${fallback}” again.`}
-            aria-label={`Set ${f.label} back to ${fallback}`}
-            onClick={() => {
-              // Through the field, so text it is holding (refused as too long, say) goes with the wording it replaces.
-              if (handle.current) handle.current.commit('');
-              else void onCommit('');
-              input.current?.focus();
-            }}
-          >
-            <RotateCcw />
-          </button>
+          <Tooltip label="Reset" state={`Changed. Goes back to “${fallback}”.`}>
+            <button
+              type="button"
+              className="reset-dot"
+              aria-label={`Set ${f.label} back to ${fallback}`}
+              onClick={() => {
+                // Through the field, so text it is holding (refused as too long, say) goes with the wording it replaces.
+                if (handle.current) handle.current.commit('');
+                else void onCommit('');
+                input.current?.focus();
+              }}
+            >
+              <RotateCcw />
+            </button>
+          </Tooltip>
         )}
       </div>
       <DraftInput id={id} inputRef={input} handle={handle} wrap className="textarea vt-input" quietCount aria-describedby={`${id}-note`} lang={lang} dir={dir} value={own} placeholder={fallback} limit={limit} onDirty={onDirty} onCommit={onCommit} />

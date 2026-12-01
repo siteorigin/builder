@@ -22,6 +22,7 @@ import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
 import { Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
@@ -387,24 +388,25 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
   const say = useContext(SayContext);
   const [origin, whose] = RESET_FROM[from];
   return (
-    <button
-      className="reset-dot"
-      title={`Changed from ${origin}. Click to go back to ${whose} ${theme}.`}
-      aria-label={`Set ${label} back to ${whose} ${theme}`}
-      onClick={(e) => {
-        const row = e.currentTarget.closest('[data-ss-row]');
-        const item = e.currentTarget.closest('li');
-        // The next change's reset, or the one before when this was the last: never the list's own footer.
-        const next = item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? null;
-        const panel = e.currentTarget.closest('.ss');
-        const trigger = e.currentTarget;
-        // Said once the change has saved, never before: a refused reset says nothing.
-        void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
-        refocus(trigger, row, next, () => panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
-      }}
-    >
-      <RotateCcw />
-    </button>
+    <Tooltip label="Reset" state={`Changed from ${origin}. Goes back to ${whose} ${theme}.`}>
+      <button
+        className="reset-dot"
+        aria-label={`Set ${label} back to ${whose} ${theme}`}
+        onClick={(e) => {
+          const row = e.currentTarget.closest('[data-ss-row]');
+          const item = e.currentTarget.closest('li');
+          // The next change's reset, or the one before when this was the last: never the list's own footer.
+          const next = item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? null;
+          const panel = e.currentTarget.closest('.ss');
+          const trigger = e.currentTarget;
+          // Said once the change has saved, never before: a refused reset says nothing.
+          void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
+          refocus(trigger, row, next, () => panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
+        }}
+      >
+        <RotateCcw />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -1059,9 +1061,11 @@ export function SiteStyles() {
     return (
       <div className={`ss-color${shownChanged(t.id) ? ' set' : ''}${open ? ' open' : ''}${compact ? ' compact' : ''}${follows ? ' linked' : ''}`} key={t.id} data-ss-row data-token-id={compact ? undefined : t.id}>
         {!compact && (
-          <button className="ss-disclose" title="Linking, contrast and where it is used" aria-expanded={open} aria-controls={detailId} aria-label={`${t.label}: linking, contrast and where it is used`} onClick={() => setOpenDetail(open ? null : t.id)}>
-            <DisclosureMark />
-          </button>
+          <Tooltip label="Details" state="Linking, contrast and where it is used">
+            <button className="ss-disclose" aria-expanded={open} aria-controls={detailId} aria-label={`${t.label}: linking, contrast and where it is used`} onClick={() => setOpenDetail(open ? null : t.id)}>
+              <DisclosureMark />
+            </button>
+          </Tooltip>
         )}
         {/* Each palette has its own picker and field: a pick or a draft under way never carries over to the other. */}
         <ColorPick
@@ -1094,9 +1098,9 @@ export function SiteStyles() {
           )}
         </div>
         {follows ? (
-          <span className="ss-hex ss-hex-linked mono" title={lost ? 'The color it followed is no longer available. Open its details to choose another.' : `${value}. Follows ${follows}. Choose "Use its own color" to set it separately.`}>
-            {value || '—'}
-          </span>
+          <Tooltip state={lost ? 'The color it followed is no longer available. Open its details to choose another.' : `Follows ${follows}. Choose “Use its own color” to set it separately.`}>
+            <span className="ss-hex ss-hex-linked mono">{value || '—'}</span>
+          </Tooltip>
         ) : (
           <ColorTextInput key={`field-${palette}`} className="input sm mono ss-hex" errorClassName="ss-color-extra" value={value} onSave={(v) => setShown(t.id, v)} ariaLabel={`${t.label}${darkShown ? ' dark' : ''} color value`} />
         )}
