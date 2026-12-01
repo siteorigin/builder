@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
+import { connectedAccount, namedAccount, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
@@ -402,9 +402,11 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
+      // Named with the account it publishes with (#2653): “Publishing to client-site on Client Co’s Cloudflare”.
+      const accountName = namedAccount(bound, binding.connectionId);
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
     },
-    [binding, mode, publishable, busy]
+    [binding, bound, mode, publishable, busy]
   );
 
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
@@ -594,7 +596,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
   const shown: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? connections?.find((c) => c.connected)?.provider ?? HOSTING_PROVIDERS[0];
   const bound = binding ? connection(binding.provider) : null;
-  const label = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
+  // The account the target publishes with, while it is connected (#2653): “client-site on Client Co’s Cloudflare”.
+  const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
+  const label = binding ? hostWithAccount(binding.provider, namedAccount(bound, binding.connectionId)) : '';
   const live = outcome?.kind === 'live' ? outcome : null;
   const tone = !outcome
     ? ''
@@ -633,7 +637,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
       ? `Publishing to ${label} isn’t available in this version.`
       : !bound.connected
         ? `Connect ${label} below to publish to this site.`
-        : hosting.refused.includes(binding.provider)
+        : !boundAccount
+          ? `The ${label} account this project published with is no longer connected. Choose a connected account below, then choose the site again.`
+          : hosting.refused.includes(binding.provider)
           ? `${label} refused the saved token. Replace it below to publish to this site.`
           : !hostingCan(bound.capabilities, binding.kind, mode)
             ? `${label} can’t take a ${modeWord(mode)} site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`

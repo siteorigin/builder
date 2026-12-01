@@ -40,8 +40,12 @@ describe('the hosting IPC', () => {
       const at = main.indexOf(`handle('project:${method}'`);
       return main.slice(at, main.indexOf('handle(', at + 1));
     };
-    expect(body('hostingCreateSite')).toContain('(provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind)');
+    expect(body('hostingCreateSite')).toContain('(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId)');
     expect(body('hostingProductionUrl')).toContain('(bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId)');
+    // Which account (#2653): the connection a host's controls list, make, connect in place of and disconnect with.
+    expect(body('hostingListSites')).toContain('controller.hostingListSites(provider, connectionId)');
+    expect(body('hostingDisconnect')).toContain('controller.hostingDisconnect(provider, connectionId)');
+    expect(body('hostingConnect')).toContain('controller.hostingConnect(provider, token, replace)');
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
     expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');

@@ -214,7 +214,8 @@ describe('signing in to Cloudflare through the browser', () => {
     const result = await c.hostingSignIn('cloudflare');
     expect(result).toEqual({
       ok: true,
-      connection: expect.objectContaining({ provider: 'cloudflare', available: true, connected: true, method: 'oauth', browserSignIn: true }),
+      connection: expect.objectContaining({ provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'oauth' }], browserSignIn: true }),
+      connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/),
       accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }]
     });
 
@@ -478,7 +479,7 @@ describe('a sign-in through the browser among the app’s other changes', () => 
     expect(await listening(ports[0])).toBe(true);
     // One it accepts: the sign-in gives way to it.
     oauth.api.token = 'cfut_accepted_0123456789abcdef';
-    expect(await c.hostingConnect('cloudflare', 'cfut_accepted_0123456789abcdef')).toMatchObject({ ok: true, connection: { method: 'token' } });
+    expect(await c.hostingConnect('cloudflare', 'cfut_accepted_0123456789abcdef')).toMatchObject({ ok: true, connection: { accounts: [{ method: 'token' }] } });
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
     expect(await listening(ports[0])).toBe(false);
 

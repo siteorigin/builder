@@ -411,6 +411,13 @@
   .host-panel-fields { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .host-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .host-panel-account { max-width: 320px; }
+  /* The accounts connected to a host (#2653): which one its controls list sites for, and Connect another account. */
+  .host-accounts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .host-accounts-field { margin: 0; width: 100%; max-width: 320px; }
+  .host-accounts-add { min-height: 24px; }
+  .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
+  .host-accounts-signin > svg { flex: none; margin-top: 2px; }
   .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .host-panel-list-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
   .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); max-height: 200px; overflow-y: auto; }

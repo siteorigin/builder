@@ -37,7 +37,7 @@ import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useH
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
 import { publicUrlUnset } from '@shared/public-url';
-import type { HostingPublishMode } from '@shared/hosting';
+import { connectedAccount, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
 
@@ -768,7 +768,7 @@ export function ExportModal() {
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
-  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && boundConnection.connected && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
+  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && !!connectedAccount(boundConnection, hosting.binding?.connectionId) && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
   // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
   const envRead = env.refresh;
   const envActive = env.active;

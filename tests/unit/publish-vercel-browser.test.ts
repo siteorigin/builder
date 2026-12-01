@@ -60,16 +60,22 @@ const BRIDGE = `
     { id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }
   ];
   window.__done = [];
-  const connections = () => ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
+  const connections = () => ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts ?? [{ id: 'hc_0e0123456789abcdef012345', name: 'ada', method: 'token' }]) : [], capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
   let bindings = 0;
   const calls = {
     hostingStatus: () => answer('status', [], () => ({ ok: true, connections: connections() })),
     hostingBinding: async () => ({ ok: true, binding: window.__binding }),
-    hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), accounts: window.__accounts })),
-    hostingDisconnect: (...a) => answer('disconnect', a, () => (window.__connected = window.__connected.filter((p) => p !== a[0]), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), accounts: [] })),
-    hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', accounts: window.__accounts, sites: window.__sites }),
+    // Several accounts (#2653): window.__hostAccounts, each connection's listing in window.__listings by its ID, and the
+    // account a token connects in window.__nextAccount.
+    hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), window.__nextAccount && window.__hostAccounts.push(window.__nextAccount), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), connectionId: window.__nextAccount?.id ?? 'hc_0e0123456789abcdef012345', accounts: window.__accounts })),
+    hostingDisconnect: (...a) => answer('disconnect', a, () => {
+      if (window.__hostAccounts) window.__hostAccounts = window.__hostAccounts.filter((x) => x.id !== a[1]);
+      if (!window.__hostAccounts?.length) window.__connected = window.__connected.filter((p) => p !== a[0]);
+      return { ok: true, connection: connections().find((c) => c.provider === 'vercel'), connectionId: a[1], accounts: [] };
+    }),
+    hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? window.__listings?.[a[1]] ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', accounts: window.__accounts, sites: window.__sites }),
     // As main/controller.ts answers: the new site is in the account it was asked for.
-    hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
+    hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
     hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
     hostingPublish: (...a) => answer('publish', a, () => ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
@@ -201,10 +207,73 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     // Picking it in the list chooses nothing yet.
     expect(await calls('bind')).toEqual([]);
     await button('Use this project').click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
     // With the connection the projects were listed with.
     expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', connectionId: 'hc_0e0123456789abcdef012345' }]]);
     await expect.poll(() => button('In use').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  const CLIENT_ID = 'hc_0c0123456789abcdef012345';
+  /** Two Vercel accounts connected (#2653): Ada's own, and Client Co's, which reaches a team and project of its own. */
+  const TWO = `window.__connected = ['vercel']; window.__hostAccounts = [{ id: 'hc_0e0123456789abcdef012345', name: 'ada', method: 'token' }, { id: '${CLIENT_ID}', name: 'Client Co', method: 'token' }]; window.__listings = { '${CLIENT_ID}': { ok: true, connectionId: '${CLIENT_ID}', accounts: [{ id: 'team_client', name: 'Client team' }], sites: [{ id: 'prj_client', name: 'client-site', accountId: 'team_client', kind: 'site', url: null }] } };`;
+  const accountPicker = () => card().getByLabel('Connected account');
+
+  it('lists each connected account, opens on the one the project publishes with, and chooses a site with another', async () => {
+    await open(TWO + BOUND);
+    await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada (this project publishes with it)', 'Client Co']);
+    expect(await accountPicker().inputValue()).toBe('hc_0e0123456789abcdef012345');
+    await expect.poll(account).toBe('Connected as ada · 2 accounts.');
+    // The card names the account and the site it publishes to.
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
+    await expect.poll(() => card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_harbour');
+
+    // The client's account: its own projects, listed with its connection; nothing of Ada's is shown or chosen.
+    await accountPicker().selectOption(CLIENT_ID);
+    await expect.poll(() => card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'client-site']);
+    expect((await calls('list')).at(-1)).toEqual(['vercel', CLIENT_ID]);
+    expect(await page.getByTestId('vercel-missing').count()).toBe(0);
+    await card().getByLabel('Project', { exact: true }).selectOption('prj_client');
+    await button('Use this project').click();
+    expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', connectionId: CLIENT_ID }]);
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Client Co’s Vercel');
+    expect(await publish().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('disconnects the account shown alone, and asks for a connected account for a project bound to it', async () => {
+    await open(TWO + BOUND.replace('hc_0e0123456789abcdef012345', CLIENT_ID).replace("'team_harbour'", "'team_client'").replace("'prj_harbour'", "'prj_client'").replace("'harbour-lane'", "'client-site'"));
+    await expect.poll(() => accountPicker().inputValue()).toBe(CLIENT_ID);
+    await expect.poll(() => card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_client');
+    await button('Disconnect').click();
+    expect(await calls('disconnect')).toEqual([['vercel', CLIENT_ID]]);
+    // Ada's account stays connected, and is shown next with its own projects.
+    await expect.poll(account).toBe('Connected as ada.');
+    expect(await accountPicker().count()).toBe(0);
+    await expect.poll(() => card().getByLabel('Account or team').inputValue()).toBe('user-1');
+    expect((await calls('list')).at(-1)).toEqual(['vercel', 'hc_0e0123456789abcdef012345']);
+    // The project keeps its site, and asks for an account in place of publishing with another.
+    const target = page.getByTestId('publish-target');
+    await expect.poll(() => target.innerText()).toContain('The Vercel account this project published with is no longer connected. Choose a connected account below, then choose the site again.');
+    expect(await target.innerText()).toContain('Publishes to client-site on Vercel');
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    await publish().click({ force: true });
+    await page.waitForTimeout(300);
+    expect(await calls('publish')).toEqual([]);
+  });
+
+  it('connects another account beside the first, and says a browser sign-in would use the account signed in there', async () => {
+    await open(CONNECTED + "window.__hostAccounts = [{ id: 'hc_0e0123456789abcdef012345', name: 'ada', method: 'oauth' }]; window.__nextAccount = { id: '" + CLIENT_ID + "', name: 'Client Co', method: 'token' };");
+    await card().getByLabel('Account or team').waitFor();
+    expect(await card().getByLabel('Access token').count()).toBe(0);
+    await button('Connect another account').click();
+    expect(await card().getByTestId('host-account-signin').innerText()).toBe('Signing in through the browser uses the account the browser is already signed in to at Vercel. To connect another account, sign out of Vercel in the browser first, or paste an API token for it.');
+    expect(await card().innerText()).toContain('ada stays connected.');
+    await card().getByLabel('Access token').fill(TOKEN);
+    await card().getByLabel('Access token').press('Enter');
+    // Another account, never in place of the first: no connection is named to be replaced.
+    expect(await calls('connect')).toEqual([['vercel', TOKEN]]);
+    await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada', 'Client Co']);
+    expect(await accountPicker().inputValue()).toBe(CLIENT_ID);
+    expect(await card().getByLabel('Access token').count()).toBe(0);
   });
 
   it('opens on the account of the project in use, and says when the token no longer reaches it', async () => {
@@ -222,7 +291,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const name = card().getByLabel('New project name');
     expect(await name.inputValue()).toBe('harbour-lane-studio');
     await name.press('Enter');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on ada’s Vercel');
     expect(await calls('create')).toEqual([['vercel', 'user-1', 'harbour-lane-studio', 'site']]);
     expect(await card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_new');
   });
@@ -242,7 +311,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await button('Try again').click();
     await card().getByLabel('Account or team').waitFor();
     expect(await card().getByRole('alert').count()).toBe(0);
-    expect(await calls('list')).toEqual([['vercel'], ['vercel']]);
+    expect(await calls('list')).toEqual([['vercel', 'hc_0e0123456789abcdef012345'], ['vercel', 'hc_0e0123456789abcdef012345']]);
   });
 
   it('reads the projects again when asked, for one made at Vercel meanwhile', async () => {
@@ -361,7 +430,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await card().getByLabel('Account or team').count()).toBe(0);
     await page.evaluate("window.__release('status')");
     await expect.poll(account).toBe('Not connected.');
-    expect(await calls('disconnect')).toEqual([['vercel']]);
+    expect(await calls('disconnect')).toEqual([['vercel', 'hc_0e0123456789abcdef012345']]);
     await expect.poll(focused).toBe('Access token');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Connect Vercel below');
     expect(await publish().getAttribute('aria-disabled')).toBe('true');

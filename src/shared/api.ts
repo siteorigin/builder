@@ -2443,10 +2443,14 @@ export interface BuilderApi {
      * can take, by kind of target (a static site, a full site, its variables: #2522). Never a token.
      */
     hostingStatus(): Promise<HostingStatusResult>;
-    /** Check `token` with `provider` and keep it in the user's own credential file once it is accepted. Never sent back. */
-    hostingConnect(provider: HostingProviderId, token: string): Promise<HostingConnectResult>;
-    /** Forget the token kept for `provider`. Projects keep the sites they publish to. */
-    hostingDisconnect(provider: HostingProviderId): Promise<HostingConnectResult>;
+    /**
+     * Check `token` with `provider` and keep it in the user's own credential file once it is accepted, as another account's
+     * connection beside any already there (#2653), or in place of the connection `replace` names, for the same account.
+     * Never sent back.
+     */
+    hostingConnect(provider: HostingProviderId, token: string, replace?: string): Promise<HostingConnectResult>;
+    /** Forget the connection `connectionId` names at `provider` (left out: its latest); its other accounts stay. Projects keep the sites they publish to. */
+    hostingDisconnect(provider: HostingProviderId, connectionId?: string): Promise<HostingConnectResult>;
     /**
      * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
      * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off
@@ -2455,14 +2459,14 @@ export interface BuilderApi {
     hostingSignIn(provider: HostingProviderId): Promise<HostingSignInResult>;
     /** Call off the sign-in through the browser under way: `too-late` once it is being kept, `not-found` when there is none. */
     hostingSignInCancel(): Promise<HostingCancelResult>;
-    /** The accounts the saved token for `provider` reaches, every one of them, and their sites of every kind. */
-    hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
+    /** The accounts the connection `connectionId` (left out: the latest) reaches at `provider`, every one of them, and their sites of every kind. */
+    hostingListSites(provider: HostingProviderId, connectionId?: string): Promise<HostingSitesResult>;
     /**
      * Make a target of `kind` named `name` (one the provider chooses when none is given) in account `accountId` at
      * `provider`; `kind` need not be named at a provider with one kind of target alone. No project's target until one
      * chooses it.
      */
-    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind): Promise<HostingSiteResult>;
+    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind, connectionId?: string): Promise<HostingSiteResult>;
     /**
      * The open project's deployment target for publishing the way `mode` says (left out: Site settings › Deployment's),
      * and its last receipt, or null when it has none for that way here. A static site's and a full site's are kept apart.
