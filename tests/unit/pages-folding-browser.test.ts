@@ -716,6 +716,26 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(long.dirCut).toBe(true);
       expect(long.dirWidth).toBeGreaterThan(10);
       expect(long.leafWidth).toBeGreaterThan(100);
+      // Crowded by a draft badge and a date, a short folder and a long page segment keep their ellipsis in view and
+      // leave every mark on the line.
+      const crowded = { route: '/fr/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/', draft: true, article: { date: '2025-03-14' } };
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(crowded)} } } } } }))`);
+      const journal = row(page, 'Journal');
+      await journal.locator('.page-date').waitFor();
+      long = await parts('Journal');
+      expect(long.overflow).toBe(false);
+      expect(long.leafCut).toBe(true);
+      expect(long.dirCut).toBe(false);
+      const route = (await journal.locator('.page-route').boundingBox())!;
+      const leaf = (await journal.locator('.page-route-leaf').boundingBox())!;
+      expect(leaf.x + leaf.width).toBeLessThanOrEqual(route.x + route.width + 0.5);
+      expect(route.width).toBeGreaterThan(30);
+      const line = (await journal.locator('.page-meta').boundingBox())!;
+      for (const mark of ['.page-draft', '.page-date']) {
+        const box = (await journal.locator(mark).boundingBox())!;
+        expect(box.width, mark).toBeGreaterThan(8);
+        expect(box.x + box.width, mark).toBeLessThanOrEqual(line.x + line.width + 0.5);
+      }
     }));
 
   it('moves a folded page, by keys and by a drop beside another, with everything under it', () =>
