@@ -265,8 +265,11 @@ const GIT_BRIDGE = `
   window.__remote = null;
   window.__check = { ok: true, relation: 'absent', tip: null };
   window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false };
+  window.__author = null;
   const project = new Proxy({}, { get: (_, key) =>
-    key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
+    key === 'gitPublicationAuthor' ? async () => (window.__calls.push(['author']), { ok: true, saved: window.__author, suggested: { name: 'Jane Citizen', email: 'jane@example.com' } })
+    : key === 'gitSetPublicationAuthor' ? async (a) => (window.__calls.push(['set-author', a]), (window.__author = a), { ok: true, author: a })
+    : key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
     : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
     : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__check)
     : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
@@ -274,7 +277,8 @@ const GIT_BRIDGE = `
     : key === 'gitRemoteDisconnect' ? async () => (window.__calls.push(['disconnect']), (window.__remote = null), { ok: true, remote: null })
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+  const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'then' ? undefined : any(String(key))) });
 `;
 
 /**
@@ -1498,9 +1502,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await open(1100, 900, { quiet: true, bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`, ask: { kind: 'export' } });
     await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
     const section = page.getByTestId('git-publish');
-    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status']]);
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status'], ['author']]);
     const branch = section.getByLabel('Branch');
-    expect(await branch.inputValue()).toBe('siteorigin-publish');
+    // Left empty, the branch is chosen on connecting (#2662).
+    expect(await branch.inputValue()).toBe('');
     // A full ref name, or nothing given, is said before anything is asked.
     await branch.fill('refs/heads/main');
     await expect.poll(() => section.getByRole('alert').innerText()).toContain('without “refs/heads/”');
@@ -1514,6 +1519,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }]);
     await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
     expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
+    // Who publishes is asked once before publishing, from the user's Git settings (#2662).
+    await section.getByRole('button', { name: 'Save author' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
 
     // A branch with history of its own is said to be left as it is, before publishing.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
@@ -1564,6 +1573,43 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await section.getByRole('button', { name: 'Disconnect' }).click();
     await expect.poll(() => section.getByLabel('Branch').inputValue()).toBe('main');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['disconnect']);
+  });
+
+  it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    const section = page.getByTestId('git-publish');
+    // The hosts, each with its import page.
+    for (const [name, url] of [
+      ['Cloudflare', 'https://dash.cloudflare.com/?to=/:account/workers-and-pages'],
+      ['Netlify', 'https://app.netlify.com/start'],
+      ['Vercel', 'https://vercel.com/new']
+    ]) {
+      await section.getByRole('button', { name: `Import to ${name}` }).click();
+      await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['open', url]);
+    }
+    expect(await section.getByTestId('git-publish-hosts').innerText()).toContain('Cloudflare, Netlify and Vercel can each build the site from this repository and publish it on every push');
+    // Filled from the user's Git settings; refused when it is not an address, without asking the main process.
+    const email = section.getByLabel('Email');
+    await expect.poll(() => email.inputValue()).toBe('jane@example.com');
+    expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
+    await email.fill('jane');
+    await section.getByRole('button', { name: 'Save author' }).click();
+    await expect.poll(() => section.getByRole('alert').innerText()).toContain('Give one email address');
+    await email.fill('jane@studio.example');
+    await section.getByRole('button', { name: 'Save author' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
+    // Changed later, then left as it was.
+    await section.getByRole('button', { name: 'Change' }).click();
+    await section.getByLabel('Email').fill('other@example.com');
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
+    // No branch named: none is sent, and the one the main process chose is shown.
+    await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
+    await section.getByLabel('Username').fill('publisher');
+    await section.getByLabel('Access token').fill('tok_0123456789abcdef');
+    await section.getByRole('button', { name: 'Connect' }).click();
+    await expect.poll(() => page.evaluate(`window.__calls.find((c) => c[0] === 'connect')`)).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef' }]);
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {

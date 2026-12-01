@@ -47,6 +47,8 @@ const DRAFT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="launch-teas
 const PUBLIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="shelf"/></svg>';
 const APP = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const USER = 'publisher';
+/** Who publishes (#2662): saved once, for every project. */
+const AUTHOR = { name: 'Jane Citizen', email: 'jane@example.com' };
 const TOKEN = 'tok_5c7e1a9f3b2d4e6081a7c9e2';
 
 const dirs: string[] = [];
@@ -131,6 +133,8 @@ async function open(dir: string, ca: string) {
   const git = inProcessGit(ca);
   c.repository = (root) => git.repository(root);
   c.remoteTransport = httpsGitTransport(git);
+  let saved: { name: string; email: string } | null = AUTHOR;
+  c.publicationAuthors = { saved: async () => saved, save: async (a) => (saved = a as typeof AUTHOR), suggested: async () => ({}) };
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
   return { c, repo: git.repository(dir), sent };
@@ -498,6 +502,60 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(next.commit);
     expect(h.git(['rev-list', '--count', 'refs/heads/main']).trim()).toBe('2');
     expect(JSON.stringify([connected, published, next, await c.gitRemoteStatus(), sent])).not.toContain(TOKEN);
+  });
+
+  it('connected with no branch named, publishes to an empty repository’s default branch as the person publishing (#2662)', async () => {
+    const h = await host();
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/release/docs']);
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN });
+    expect(connected).toMatchObject({ ok: true, remote: { url: h.url, branch: 'release/docs' } });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    expect(h.requests.filter((r) => r.path.includes('receive-pack') && r.method === 'POST'), 'connecting pushes nothing').toEqual([]);
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/release/docs ${published.commit}`);
+    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', 'refs/heads/release/docs']).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
+    // History made at the host meanwhile, on that branch: it is left as it is, and nothing is sent.
+    const ours = published.commit;
+    const blob = h.git(['hash-object', '-w', '--stdin'], 'theirs').trim();
+    const tree = h.git(['mktree'], `100644 blob ${blob}\tREADME.md\n`).trim();
+    const theirs = h.git(['commit-tree', tree, '-p', ours, '-m', 'Theirs']).trim();
+    h.git(['update-ref', 'refs/heads/release/docs', theirs, ours]);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] })).ok).toBe(true);
+    const posts = h.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/git-receive-pack')).length;
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({ ok: false, code: 'diverged', actual: theirs });
+    expect(h.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/git-receive-pack'))).toHaveLength(posts);
+    expect(h.git(['rev-parse', 'refs/heads/release/docs']).trim()).toBe(theirs);
+  });
+
+  it('connected with no branch named to a repository with history, keeps to a branch of its own (#2662)', async () => {
+    const h = await host();
+    readmeAt(h, 'refs/heads/main');
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    // A wrong token connects nothing.
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: `${TOKEN}-wrong` })).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(existsSync(join(dir, REMOTE_STATE_FILE))).toBe(false);
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN })).toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    // A branch named is taken as it is, without asking the host.
+    const asked = h.requests.length;
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'siteorigin-publish' })).toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    expect(h.requests).toHaveLength(asked);
+  });
+
+  it('publishes nothing until the person publishing has said who they are (#2662)', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    c.publicationAuthors = { ...c.publicationAuthors, saved: async () => null };
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({ ok: false, code: 'no-author' });
+    expect(h.requests).toEqual([]);
+    expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
+    expect(await c.gitSetPublicationAuthor({ name: 'Bad <name>', email: 'jane@example.com' })).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('leaves a branch that holds history of its own as it is, saying so before and when publishing', async () => {

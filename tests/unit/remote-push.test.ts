@@ -290,6 +290,37 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(third);
   });
 
+  it('tells an empty repository, and the branch its HEAD names, from one with history (#2662)', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const repository = (auth: RemoteTarget['auth'] = { username: USER, password: TOKEN }) => ({ url: h.url, auth });
+    // An empty repository whose HEAD names a branch of its own: told through protocol version 2's unborn HEAD.
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/release/docs']);
+    expect(await git.remoteHead(repository())).toEqual({ empty: true, head: 'release/docs' });
+    expect(h.requests.filter((r) => r.method === 'POST').map((r) => r.path), 'a look, never a push').toEqual(['/site.git/git-upload-pack']);
+    // A refused credential connects nothing.
+    await expect(git.remoteHead(repository({ username: USER, password: `${TOKEN}-wrong` }))).rejects.toMatchObject({ code: 'auth-rejected' });
+    // A tag alone is history: the repository is not empty.
+    const readme = readmeAt(h, 'refs/tags/v1');
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    h.git(['update-ref', '-d', 'refs/tags/v1']);
+    readmeAt(h, 'refs/heads/main');
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    expect(readme).toMatch(/^[0-9a-f]{40}$/);
+    expect(h.git(['for-each-ref', '--format=%(refname)']).trim(), 'nothing at the host was changed').toBe('refs/heads/main');
+  });
+
+  it('reads an empty repository’s default branch from a host that speaks only version 0, or none when it does not say (#2662)', async () => {
+    const h = await startGitHost({ username: USER, password: TOKEN, protocolV0: true });
+    hosts.push(h);
+    const git = client(h.ca);
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    const head = await git.remoteHead({ url: h.url, auth: { username: USER, password: TOKEN } });
+    // Stock Git's version 0 names no unborn HEAD: a host that does not say leaves the choice to the app.
+    expect(head).toEqual({ empty: true, head: null });
+    expect(h.requests.filter((r) => r.method === 'POST'), 'no version 2 request is sent to a host that did not offer it').toEqual([]);
+  });
+
   it('refuses an address that is not plain HTTPS, or carries a credential, before anything is sent', async () => {
     const h = await host();
     const git = client(h.ca);

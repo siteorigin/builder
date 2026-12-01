@@ -166,7 +166,6 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         setToken('');
         setTried(false);
         say({ tone: 'ok', message: `Connected. Publishing sends the website to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before publishing to one with other history.' });
-        setBranch('');
       } else say({ tone: 'danger', message: r.message });
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be connected.' });
