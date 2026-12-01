@@ -169,6 +169,8 @@ export async function writeHandoverPublication(dest: string, published: Handover
   void _old;
   if (text !== null && JSON.stringify(inherited) === JSON.stringify(next) && JSON.stringify(doc.published) === JSON.stringify(next)) return;
   await fs.mkdir(dirname(file), { recursive: true });
+  // A copy keeps its source's mode, which may forbid writing it: replaced, not written over.
+  await fs.rm(file, { force: true });
   await fs.writeFile(file, toJson({ ...rest, ...(next ? { published: next } : {}) }));
 }
 

@@ -18,7 +18,8 @@ export function handoverNote(doc: Partial<ProjectHandoverDoc> | null | undefined
 
 /** A public HTTPS address with nothing signed into it: no login, query or fragment. */
 function publicAddress(v: unknown): v is string {
-  if (typeof v !== 'string' || v.length > 2048) return false;
+  // eslint-disable-next-line no-control-regex
+  if (typeof v !== 'string' || v.length > 2048 || /[\u0000-\u0020\u007f]/.test(v)) return false;
   try {
     const u = new URL(v);
     return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname && !u.search && !u.hash;
@@ -57,9 +58,18 @@ export function publicationSummary(p: HandoverPublication): string {
 export function publishedSiteIn(published: HandoverPublication | null, provider: HandoverPublication['provider'], sites: readonly HostingSite[], accountNames: ReadonlyMap<string, string>): HostingSite | null {
   if (!published || published.provider !== provider) return null;
   const named = sites.filter((s) => s.kind === published.kind && s.name === published.siteName && (!published.accountName || accountNames.get(s.accountId) === published.accountName));
-  if (named.length <= 1) return named[0] ?? null;
+  const host = (url: string | null | undefined) => {
+    try {
+      return url ? new URL(url).host : '';
+    } catch {
+      return '';
+    }
+  };
+  // One match of a name alone, with a live address on another host: another site of that name, so none is marked.
+  if (named.length === 1) return !published.accountName && host(named[0].url) && host(published.url) && host(named[0].url) !== host(published.url) ? null : named[0];
+  if (named.length === 0) return null;
   // The same name in several accounts, and no account named: the live address tells them apart, or none is marked.
-  const same = named.filter((s) => !!s.url && !!published.url && new URL(s.url).host === new URL(published.url).host);
+  const same = named.filter((s) => !!host(s.url) && host(s.url) === host(published.url));
   return same.length === 1 ? same[0] : null;
 }
 

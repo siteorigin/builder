@@ -33,6 +33,7 @@ import type {
 } from '@shared/types';
 import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
+import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
@@ -3980,7 +3981,7 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
 
 /** The client handover note (#2406), kept as typed. A note of nothing but spaces is no document at all. */
 function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): OpResult {
-  const published = state.handover?.published;
+  const published = handoverPublication(state.handover) ?? undefined;
   // The note cleared leaves no document, unless it still says where the site is published (#2655).
   if (!op.note.trim() && !published) delete state.handover;
   else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note.trim() ? op.note : '', ...(published ? { published } : {}) };

@@ -362,7 +362,8 @@ describe('publishing straight to a host', () => {
     const { c } = await open(dir);
     const exported = async (name: string) => {
       const zip = join(temp(name), 'bookshop.zip');
-      expect(await c.exportSourceTo(zip, 'zip')).toMatchObject({ ok: true });
+      const r = await c.exportSourceTo(zip, 'zip');
+      expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
       const found = await readProjectZip(zip);
       if (found.kind !== 'project') throw new Error('not a project ZIP');
       return unpackProject(zip, found, temp(`${name}-unzipped`), 'bookshop');

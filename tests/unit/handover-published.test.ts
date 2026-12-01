@@ -31,7 +31,7 @@ describe('the record of where the site is published', () => {
   it('keeps only the names and the address, and refuses what is not one', () => {
     expect(handoverPublicationOf({ ...PUBLISHED, accountId: 'team_1', siteId: 'site-1', token: 'secret-token' })).toEqual(PUBLISHED);
     expect(handoverPublicationOf({ provider: 'netlify', kind: 'site', siteName: 'x' })).toEqual({ provider: 'netlify', kind: 'site', siteName: 'x' });
-    for (const bad of [{ ...PUBLISHED, url: 'https://user:pw@x.test/' }, { ...PUBLISHED, url: 'https://x.test/?sig=abc' }, null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }]) expect(handoverPublicationOf(bad)).toBeNull();
+    for (const bad of [{ ...PUBLISHED, url: 'https://user:pw@x.test/' }, { ...PUBLISHED, url: 'https://x.test/?sig=abc' }, null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }, { ...PUBLISHED, url: 'https://x.test/\nmore' }]) expect(handoverPublicationOf(bad)).toBeNull();
     expect(handoverPublication({ schemaVersion: SCHEMA_VERSION, note: '' })).toBeNull();
     expect(publicationSummary(PUBLISHED)).toBe('Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)');
     expect(publicationSummary({ provider: 'cloudflare', kind: 'pages', siteName: 'shop' })).toBe('Cloudflare, Pages project shop');
@@ -45,7 +45,7 @@ describe('the record of where the site is published', () => {
     expect(applyOperations(withNote(undefined, 'Hi'), [{ type: 'handover.update', note: '' }]).state.handover).toBeUndefined();
   });
 
-  it('is written to the handover document and read back, and a document that holds a bad one is refused', async () => {
+  it('is written to the handover document and read back, and a bad one never stops the project', async () => {
     const docs = stateToDocs(withNote(PUBLISHED));
     expect(JSON.parse(docs.get('siteorigin/handover.json')!)).toMatchObject({ note: '', published: PUBLISHED });
     const dir = mkdtempSync(join(tmpdir(), 'so-handover-published-'));
@@ -59,7 +59,9 @@ describe('the record of where the site is published', () => {
       return readState(dir);
     };
     expect((await read(PUBLISHED)).handover?.published).toEqual(PUBLISHED);
-    await expect(read({ provider: 'netlify' })).rejects.toThrow(/does not say where the site is published/);
+    // A record that is not as the app writes it never stops the project: it is read as stored and used as none.
+    expect(handoverPublication((await read({ provider: 'netlify' })).handover)).toBeNull();
+    expect(handoverPublication((await read({ ...PUBLISHED, url: 'https://x.test/?sig=1' })).handover)).toBeNull();
   });
 });
 
@@ -111,6 +113,14 @@ describe('finding the named site among a host’s', () => {
     const bare = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery' };
     expect(publishedSiteIn(bare, 'netlify', twin, accounts)).toBeNull();
     expect(publishedSiteIn({ ...bare, url: 'https://b.netlify.app/' }, 'netlify', twin, accounts)?.id).toBe('b');
+  });
+
+  it('marks none for a lone match of the name alone when its address is on another host', () => {
+    const lone = [{ ...site('a', 'harbour-pottery', 'acct_1'), url: 'https://other.example.com/' }];
+    const bare = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery', url: 'https://harbour-pottery.netlify.app/' };
+    expect(publishedSiteIn(bare, 'netlify', lone, accounts)).toBeNull();
+    expect(publishedSiteIn({ ...bare, accountName: 'Ada' }, 'netlify', lone, accounts)?.id).toBe('a');
+    expect(publishedSiteIn(bare, 'netlify', [site('a', 'harbour-pottery', 'acct_1')], accounts)?.id).toBe('a');
   });
 
   it('finds none when the host, the kind, the name or the account differs, or nothing was published', () => {

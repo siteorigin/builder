@@ -2,7 +2,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AssetsDoc, Collection, CollectionDoc, ComponentDefinition, EntryDoc, PageDoc, ProjectBriefDoc, ProjectHandoverDoc, ProjectManifest, ProjectTasksDoc, ProjectState, PublishedDoc, SiteDoc, SourceDoc, ThemeLock, TokensDoc } from '@shared/types';
 import { BRIEF_FILE, BRIEF_FIELDS } from '@shared/brief';
-import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
+import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { isCollectionId, isEntryId } from '@shared/collections';
@@ -564,8 +564,8 @@ function tasksDoc(doc: unknown): ProjectTasksDoc {
 function handoverDoc(doc: unknown): ProjectHandoverDoc {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc) || typeof (doc as { note?: unknown }).note !== 'string') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} is not a handover note. Restore it from a copy, or remove it.`);
   if (typeof (doc as { schemaVersion?: unknown }).schemaVersion !== 'number') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} has no schema version. Restore it from a copy, or remove it.`);
-  const published = (doc as { published?: unknown }).published;
-  if (published !== undefined && !handoverPublicationOf(published)) throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} does not say where the site is published as it should. Restore it from a copy, or remove it.`);
+  // Kept as stored: where the site is published is a record the note can do without, so one that is not as the app
+  // writes it never stops the project (handoverPublication leaves it out where it is used, and an export re-emits only its own fields).
   return doc as ProjectHandoverDoc;
 }
 
