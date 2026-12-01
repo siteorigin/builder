@@ -319,7 +319,7 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     if (canonicalKept) {
       // Another plugin naming another address (#2785), however it ends its path or escapes its letters.
       if (!sameAddress(url, canonicalKept.url)) {
-        notes.push(disagree('canonical address', seo.canonical === '' ? 'it keeps its own address' : `${canonicalKept.plugin.name}’s was kept`));
+        notes.push(disagree('canonical address', seo.canonical === '' ? 'its page gives its own new address' : `${canonicalKept.plugin.name}’s was kept`));
         break;
       }
       continue;

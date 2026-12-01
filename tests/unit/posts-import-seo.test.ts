@@ -149,7 +149,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
   });
 
   it('keeps the first plugin’s search title, description and canonical address, and flags a later plugin that disagrees (#2785)', async () => {
-    const note = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept === 'own' ? 'it keeps its own address' : `${kept}’s was kept`}: check it in Search & sharing.`;
+    const note = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept === 'own' ? 'its page gives its own new address' : `${kept}’s was kept`}: check it in Search & sharing.`;
     const source = await read(
       post(
         1,
@@ -179,7 +179,11 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       post(4, 'Own', meta('_yoast_wpseo_canonical', 'https://old.example/2019/03/post-4/'), meta('rank_math_canonical_url', 'https://old.example/2019/03/post-4')),
       post(5, 'Own and other', meta('_yoast_wpseo_canonical', 'https://old.example/2019/03/post-5/'), meta('_seopress_robots_canonical', 'https://journal.example/own-and-other/')),
       // A stock title first leaves the title to the page, whatever a later plugin says.
-      post(6, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%%'), meta('rank_math_title', 'Custom words'))
+      post(6, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%%'), meta('rank_math_title', 'Custom words')),
+      // A third plugin that disagrees after one that agrees, and one past an address that is none.
+      post(7, 'Third', meta('_yoast_wpseo_title', 'Third'), meta('rank_math_title', 'Third'), meta('_seopress_titles_title', 'Fourth'), meta('_yoast_wpseo_canonical', 'https://journal.example/third/'), meta('rank_math_canonical_url', 'not a url'), meta('_seopress_robots_canonical', 'https://journal.example/fourth/')),
+      // An address on the old site that another plugin disagrees with: both said, in that order.
+      post(8, 'Old site', meta('_yoast_wpseo_canonical', 'https://old.example/2018/original/'), meta('rank_math_canonical_url', 'https://journal.example/original/'))
     );
     expect(source.posts.map((p) => p.seo)).toEqual([
       { title: 'Kiln Studio | Small pottery classes', description: 'Classes for six.', canonical: 'https://journal.example/kiln/' },
@@ -187,7 +191,9 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       { title: 'Unknown title', canonical: 'https://journal.example/unknown/' },
       { canonical: '' },
       { canonical: '' },
-      undefined
+      undefined,
+      { title: 'Third', canonical: 'https://journal.example/third/' },
+      { canonical: 'https://old.example/2018/original/' }
     ]);
     expect(source.posts.map((p) => p.notes)).toEqual([
       [note('search title', 'Yoast SEO'), note('search description', 'Yoast SEO'), note('canonical address', 'Rank Math')],
@@ -195,7 +201,9 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       [],
       [],
       [note('canonical address', 'own')],
-      []
+      [],
+      [note('search title', 'Yoast SEO'), note('canonical address', 'Yoast SEO')],
+      ['Its canonical address (https://old.example/2018/original/) is on the old site: change it in Search & sharing if the new site replaces that address.', note('canonical address', 'Yoast SEO')]
     ]);
   });
 
