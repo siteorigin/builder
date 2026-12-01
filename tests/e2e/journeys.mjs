@@ -121,7 +121,7 @@ try {
   await until('ui.present', { role: 'heading', name: HEADING, scope: 'preview' });
 
   step('principal journey: a question asked in Ask mode is answered, and the site is unchanged');
-  await click({ role: 'tab', name: 'AI', exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
   await mode('Edit', 'Ask');
   await ok('assistant.script', { scenario: 'read-and-answer', params: { text: ANSWER } });
   const revisionBeforeAsk = (await summary()).revision;

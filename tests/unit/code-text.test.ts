@@ -446,7 +446,10 @@ describe('typing over a code component’s marked text', () => {
     expect((props().features as Array<Record<string, unknown>>)[1].title).toBe('Building');
     expect(props().heading).toBe('What we offer');
     await bridge.project.undo();
-    expect(props().heading).toBe('Our services');
+    // Back to no value of its own: the placement shows the component's default again (#2831).
+    expect(Object.hasOwn(props(), 'heading')).toBe(false);
+    const def = session.state.components[(session.state.pages[owner.id].nodes[node] as InstanceNode).definitionId];
+    expect(def.properties.heading.default).toBe('Our services');
   });
 
   it('sets one field of an object as the inspector does, keeping its other fields, one step that Undo takes back (#1776)', async () => {

@@ -309,12 +309,18 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   const carried = new Set<string>();
   /** Which list of the new design each list of the old one went to, for the styles of single items. */
   const listTo = new Map<string, string>();
+  // What a project design's property starts at when nothing carries into it: its default, followed as it changes
+  // (#2831), as on a new placement; a list gets its own copy of the default items.
+  const startAt = (key: string, schema: PropSchema) => {
+    if (target.owner === 'project' && schema.type !== 'list') delete props[key];
+    else props[key] = freshDefault(schema);
+  };
   for (const [key, schema] of Object.entries(target.properties)) {
     if (schema.type === 'list' && schema.feed) continue;
     const from = map.get(key);
     const fromSchema = from === undefined ? undefined : source.properties[from];
     if (from === undefined || !fromSchema) {
-      props[key] = freshDefault(schema);
+      startAt(key, schema);
       continue;
     }
     const v = effectiveValue(node, from, fromSchema);
@@ -325,7 +331,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
         props[key] = clone(v);
         carried.add(from);
         kept.push({ from: fromSchema.label, to: schema.label });
-      } else props[key] = freshDefault(schema);
+      } else startAt(key, schema);
       continue;
     }
     if (fromSchema.type === 'list' && schema.type === 'list') {
@@ -353,7 +359,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       props[key] = r.value;
       if (content) kept.push({ from: fromSchema.label, to: schema.label });
     } else {
-      props[key] = freshDefault(schema);
+      startAt(key, schema);
       const setting = changedSetting(fromSchema, v);
       if (content) dropped.push({ label: fromSchema.label, reason: r.reason });
       else if (setting) restyled.push(setting);

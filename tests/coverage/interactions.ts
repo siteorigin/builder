@@ -2225,14 +2225,14 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Publish the latest changes to the project’s host in one click, without the Publish dialog',
     start: 'Blank site, a host connected and the site it publishes to chosen',
     routes: ['menu:File > Publish Changes', 'command:publish-changes'],
-    outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with Open details leading to the dialog at it; ⌘E still opens the dialog',
+    outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with View details leading to the dialog at it; ⌘E still opens the dialog',
     scenario: 'Blank starter · fake Netlify (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'with a site chosen at Netlify, the main action is Publish changes, and the menu has it on ⇧⌘E' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'one click publishes, saying its stages in the popover, without the dialog' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a link to a draft stops it: the dialog opens at the link, and nothing is built or sent' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: '⇧⌘E publishes changes, and Cancel publish calls it off' },
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a failure says its message, and Open details opens the dialog at it' },
+      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a failure says its message, and View details opens the dialog at it' },
       { test: 'tests/unit/publish-changes.test.ts', kind: 'unit' },
       { test: 'tests/unit/publish-changes-browser.test.ts', kind: 'unit' }
     ],
@@ -2914,6 +2914,17 @@ export const INTERACTIONS: Interaction[] = [
   },
   // ---- settings ----
   {
+    id: 'settings.ai-column-overflow',
+    area: 'settings',
+    intent: 'Show or hide the AI column from a host’s narrowest toolbar',
+    start: 'Hosting a live session in a window too narrow for the AI toggle beside the live Share pill',
+    routes: ['item:Toolbar:Show AI', 'item:Toolbar:Hide AI'],
+    outcome: 'The AI toggle leaves the bar for More, which shows the AI’s running state; Show AI and Hide AI there open and close the AI column, focus goes to More when the column hides, and the toggle comes back to the bar when a view covers the canvas or outside a session',
+    scenario: 'unit fixtures · hosting state',
+    proof: [{ test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit', step: "offers a host's AI from More where the overflow toolbar has no room for its toggle (#2895)" }],
+    gaps: []
+  },
+  {
     id: 'settings.provider',
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
@@ -2981,11 +2992,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'settings.site-settings',
+    area: 'settings',
+    intent: 'Open the website’s own settings in a workspace of their own, and be taken to the field anything names',
+    start: 'Business site, a section of Home selected',
+    routes: ['tab:site', 'command:settings:site', 'command:details:*', 'panel:Site settings › groups'],
+    outcome: 'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; a copy editor and Content mode never have it',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/site-settings-workspace.test.ts', kind: 'unit' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'settings.site-details',
     area: 'settings',
     intent: 'Set the site’s public address, language, favicon and sharing image',
-    start: 'Business site, Site styles › Site details',
-    routes: ['panel:Site styles › Site details'],
+    start: 'Business site, Site settings › Site details',
+    routes: ['panel:Site settings › Site details'],
     outcome: 'Text the project cannot take stays in the field as an unsaved draft with the reason and a fix beside the saved value; Add https:// saves; Escape discards for the saved value; the favicon and sharing image come from the library’s visual picker',
     scenario: 'Business starter · none',
     proof: [
@@ -3028,8 +3052,8 @@ export const INTERACTIONS: Interaction[] = [
     id: 'settings.site-rename',
     area: 'settings',
     intent: 'Rename the site and have its name change everywhere',
-    start: 'Business site, Site styles › Site details',
-    routes: ['panel:Site styles › Site details › Site name', 'inspector:Footer › Use the site name'],
+    start: 'Business site, Site settings › Site details',
+    routes: ['panel:Site settings › Site details › Site name', 'inspector:Footer › Use the site name'],
     outcome: 'The header’s brand, the footer’s brand and copyright line change in the live and the exported website; a footer name of the author’s own is kept and said so, and can follow the site name again',
     scenario: 'Business starter · none',
     proof: [
@@ -3045,14 +3069,14 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Show or hide the sidebar and the right panel, and switch their views',
     start: 'A project open',
     routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right panel tabs'],
-    outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the AI, its arrow keys move through the views, and the project reopens on the view chosen',
+    outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, its arrow keys move through the views, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'Show the Insert panel opens Insert with the cursor in its search' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the open view is listed but cannot be chosen again; the others can' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the sidebar hides from the menu, focus going to the view’s rail button, and shows again' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a drag ends when the layout changes under it, instead of jumping' },
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the AI, the first of its views' },
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the Inspector, the first of its views, and the AI has a column of its own beside it' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the views in that order' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
       { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },

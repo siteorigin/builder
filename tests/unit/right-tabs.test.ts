@@ -1,11 +1,11 @@
-// The right panel opens on the AI (#696): its tab comes first, a window with no saved view opens on it, and its
-// icon alone keeps the accent colour.
+// The right panel opens on the Inspector (#2895): the AI has a column of its own, so the panel's views are the
+// Inspector, Site styles and Project, and a window with no saved view opens on the Inspector.
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 
-type RightTab = 'chat' | 'inspect' | 'styles' | 'project';
+type RightTab = 'inspect' | 'styles' | 'project';
 const load = (path: string) => import(/* @vite-ignore */ path);
 let store: { RIGHT_TABS: readonly RightTab[]; restoreRightTab: (saved: unknown) => RightTab; getState: () => { rightTab: RightTab } };
 beforeAll(async () => {
@@ -13,8 +13,8 @@ beforeAll(async () => {
 });
 
 describe('right panel views', () => {
-  it('run AI, Inspector, Site styles, Project', () => {
-    expect(store.RIGHT_TABS).toEqual(['chat', 'inspect', 'styles', 'project']);
+  it('run Inspector, Site styles, Project, without the AI', () => {
+    expect(store.RIGHT_TABS).toEqual(['inspect', 'styles', 'project']);
   });
 
   it('build the dock tabs in that order, so the arrow keys follow it', () => {
@@ -27,15 +27,17 @@ describe('right panel views', () => {
     expect(editor).toContain('options={rightTabs.map((value) => ({ value, ...dockViews[value] }))}');
   });
 
-  it('open on the AI before a project says otherwise', () => {
-    expect(store.getState().rightTab).toBe('chat');
+  it('open on the Inspector before a project says otherwise, with the AI column hidden', () => {
+    expect(store.getState().rightTab).toBe('inspect');
+    expect((store.getState() as unknown as { aiOpen: boolean }).aiOpen).toBe(false);
   });
 
-  it('open on the AI with no saved view, or one this version does not have', () => {
-    expect(store.restoreRightTab(undefined)).toBe('chat');
-    expect(store.restoreRightTab(null)).toBe('chat');
-    expect(store.restoreRightTab('outline')).toBe('chat');
-    expect(store.restoreRightTab(3)).toBe('chat');
+  it('open on the Inspector with no saved view, or one this version does not have (the old AI tab included)', () => {
+    expect(store.restoreRightTab(undefined)).toBe('inspect');
+    expect(store.restoreRightTab(null)).toBe('inspect');
+    expect(store.restoreRightTab('outline')).toBe('inspect');
+    expect(store.restoreRightTab('chat')).toBe('inspect');
+    expect(store.restoreRightTab(3)).toBe('inspect');
   });
 
   it('keep a saved view', () => {
@@ -43,18 +45,19 @@ describe('right panel views', () => {
   });
 });
 
-describe('the AI tab icon', () => {
+describe('the AI toggle icon', () => {
   const layout = readFileSync('src/renderer/src/styles/layout.css', 'utf8');
   const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');
 
-  it('takes the accent whichever view is open', () => {
-    expect(layout).toMatch(/#dock-tab-chat svg \{ color: var\(--accent-text\); \}/);
-    // A narrow dock drops the other tabs' icons, never the AI's.
-    expect(layout).toContain('.dock-tab:not(#dock-tab-chat) > svg { display: none; }');
+  it('takes the accent, on the toolbar and in the column head', () => {
+    expect(layout).toMatch(/\.ai-toggle svg \{ color: var\(--accent-text\); \}/);
+    expect(layout).toMatch(/\.ai-column-title svg \{[^}]*color: var\(--accent-text\)/);
+    // A narrow dock drops its tabs' icons.
+    expect(layout).toContain('.dock-tab > svg { display: none; }');
   });
 
-  it('leaves the other tabs plain until selected', () => {
-    for (const tab of ['inspect', 'styles', 'project']) expect(layout).not.toContain(`#dock-tab-${tab}`);
+  it('leaves the dock tabs plain until selected', () => {
+    for (const tab of ['inspect', 'styles', 'project', 'chat']) expect(layout).not.toContain(`#dock-tab-${tab}`);
     expect(layout).toMatch(/\.dock-tab \{[^}]*color: var\(--text-2\)/);
   });
 

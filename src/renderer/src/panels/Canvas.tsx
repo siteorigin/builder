@@ -66,7 +66,7 @@ import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
 import { focusInspector, pointerPickOnPage } from '../lib/inspector-focus';
 import { keyboardLeavesPage } from '../lib/clip-keys';
-import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type PanelSide } from '../lib/layout';
+import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '../lib/layout';
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
@@ -3311,7 +3311,7 @@ export function Canvas() {
   // toolbar's width field accepts. The handle captures the pointer (as the panel splitters do), so the drag always
   // hears its release; the width is remembered once, for the opening it was made in. One drag at a time: a second
   // pointer, or one pressed during a block reorder, is ignored.
-  const startResize = (e: React.PointerEvent<HTMLDivElement>, side: PanelSide) => {
+  const startResize = (e: React.PointerEvent<HTMLDivElement>, side: FrameSide) => {
     if (e.button !== 0 || resizeDrag.current || dragging) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -3330,7 +3330,7 @@ export function Canvas() {
     setDragging(true);
     setResizing(side);
   };
-  const moveResize = (e: React.PointerEvent<HTMLDivElement>, side: PanelSide) => {
+  const moveResize = (e: React.PointerEvent<HTMLDivElement>, side: FrameSide) => {
     const d = resizeDrag.current;
     if (d?.pointer !== e.pointerId) return;
     // Another project opened under the drag: it is not this one's to resize.
@@ -3358,7 +3358,7 @@ export function Canvas() {
     if (!frameShown) endResize();
   }, [frameShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => endResize(), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const frameHandle = (side: PanelSide) => (
+  const frameHandle = (side: FrameSide) => (
     <div
       // Only the edge being dragged lights up (a block reorder lights neither).
       className={`frame-handle ${side}${resizing === side ? ' dragging' : ''}`}
@@ -3954,7 +3954,7 @@ export function Canvas() {
                       // To the answer box itself, as Write with AI does, in the thread that asked: the chat takes the
                       // request once it shows.
                       const { snapshot: snap, pageId: page } = getState();
-                      setState({ dockOpen: true, rightTab: 'chat' });
+                      setState({ aiOpen: true });
                       void openRunThread().then((shown) => shown && snap && page && getState().snapshot?.workspaceKey === snap.workspaceKey && setState({ chatFocus: { workspaceKey: snap.workspaceKey, pageId: page, at: Date.now() } }));
                     }}
                   >

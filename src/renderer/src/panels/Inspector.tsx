@@ -41,6 +41,7 @@ import {
   Download,
   Repeat,
   SearchCheck,
+  Settings2,
   CheckCheck,
   Lock,
   LockOpen
@@ -138,6 +139,8 @@ import { defaultReach, designContent, designContentOp, forwardedBinding, propDef
 import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-picks';
 import { footerCopyPlan } from '../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
+import { inheritsDefault } from '@engine/install';
+import { contentModeRefusal } from '@engine/content-mode';
 import { detailPlaces, placeNote } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
@@ -555,6 +558,26 @@ function elementKind(node: GraphNode): { name: string; icon: ReactNode } {
  * The Inspector, with one status line that outlives every selection's panel: problems a selection brings are said
  * through it as the selection arrives.
  */
+/**
+ * A project component's property on a placement (#2831): the field, and under it whether the placement shows the
+ * component's default (and follows it when it changes) or a value set here, which Reset gives up.
+ */
+function PropDefaultState({ own, label, reset, children }: { own: boolean; label: string; reset?: () => void; children: ReactNode }) {
+  return (
+    <div className="insp-prop-default">
+      {children}
+      <div className="insp-prop-default-state field-hint" data-default-state={own ? 'own' : 'default'}>
+        <span>{own ? 'Set on this placement.' : 'Uses the component’s default.'}</span>
+        {own && reset && (
+          <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset to default: ${label}`} onClick={reset}>
+            Reset to default
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Inspector() {
   useFocusRecovery();
   return (
@@ -605,6 +628,8 @@ function InspectorBody() {
   const st = snap.state;
   // The SEO view covers the canvas: what it has chosen is what is in front, never the page or selection under it (#700).
   if (workspace === 'seo') return <SeoOverview state={st} />;
+  // So does Site settings (#2894): the site's own settings are in front, and nothing here reaches the page under them.
+  if (workspace === 'site') return <SiteSettingsOverview />;
   // The post writer, or a post previewed: the post is what is in front, never the page under it (#578).
   if (workspace) return <PostOverview state={st} workspace={workspace} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
@@ -1711,6 +1736,24 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
               // fills itself (a post feed, a news list) has no items of its own to switch from.
               if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
+              // A project component's placement follows the component's default until it sets its own (#2831). Reset is
+              // offered only where it would be taken: not read-only, and not where Content mode refuses it.
+              const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
+              const inherits = inheritsDefault(def, key, node.props);
+              // Content mode's check is the costly one, so it runs last, for a value the placement set.
+              const canReset = inherits && !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
+              const shown = inherits ? (
+                <PropDefaultState
+                  key={key}
+                  own={Object.hasOwn(node.props, key)}
+                  label={label ?? schema.label}
+                  reset={canReset ? () => void applyOps([resetOp], `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`) : undefined}
+                >
+                  {field}
+                </PropDefaultState>
+              ) : (
+                field
+              );
               // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
               if (mapPlaceField(key))
                 return (
@@ -1731,10 +1774,10 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                       void claim(key, {}, () => mapPlace(key, text, undefined, true));
                     }}
                   >
-                    {field}
+                    {shown}
                   </div>
                 );
-              return field;
+              return shown;
             }}
           />
         </FieldHome>
@@ -4081,6 +4124,19 @@ function SeoOverview({ state }: { state: ProjectState }) {
       <div className="insp-empty">
         <SearchCheck aria-hidden="true" />
         <p>{doc ? `The SEO view shows this ${noun} in the canvas’s place. Nothing here changes the page under it.` : 'Choose a page or entry in the SEO list. The SEO view covers the canvas, and nothing here changes the page under it.'}</p>
+      </div>
+    </div>
+  );
+}
+
+/** While Site settings covers the canvas (#2894): that the site's settings are in front, and nothing here changes the page under them. */
+function SiteSettingsOverview() {
+  return (
+    <div className="panel-body insp" key="site-settings">
+      <Header title="Site settings" kind="Whole site" icon={<Settings2 />} />
+      <div className="insp-empty">
+        <Settings2 aria-hidden="true" />
+        <p>Site settings shows the website’s own settings in the canvas’s place. Nothing here changes the page under it.</p>
       </div>
     </div>
   );

@@ -910,16 +910,22 @@ describe('presence', () => {
 describe('the host’s AI (#769)', () => {
   const ai = (joinId: string, extra: Record<string, unknown> = {}) => ({ joinId, access: { allowed: true, turnsLeft: 2 }, turns: [], activeRunId: null, ...extra });
 
-  it('gives a collaborator the AI view, and a viewer never', () => {
-    expect([...session.remoteRightTabs('collaborator')].sort()).toEqual(['chat', 'inspect', 'styles']);
+  it('gives a collaborator the AI column, and a viewer or copy editor never', () => {
+    // The AI is a column of its own (#2895), apart from the right panel's views.
+    expect(session.remoteAiOffered('collaborator')).toBe(true);
+    expect(session.remoteAiOffered('viewer')).toBe(false);
+    expect(session.remoteAiOffered('copy-editor')).toBe(false);
+    expect(session.remoteAiOffered(undefined)).toBe(false);
+    expect([...session.remoteRightTabs('collaborator')].sort()).toEqual(['inspect', 'styles']);
     expect([...session.remoteRightTabs('viewer')].sort()).toEqual(['inspect', 'styles']);
     expect(session.remoteRightTabs(undefined).has('chat')).toBe(false);
     // A copy editor (#1318) has the Inspector alone, and the pages and their layers with nothing to insert, and both
-    // editing roles the Content and SEO views (#2187).
+    // editing roles the Content and SEO views (#2187). A viewer and a collaborator have Site settings, whose Site
+    // details they had in Site styles (#2894); a copy editor never had it.
     expect([...session.remoteRightTabs('copy-editor')]).toEqual(['inspect']);
     expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages']);
+    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo', 'site']);
+    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages', 'site']);
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
@@ -1104,7 +1110,7 @@ describe('the host’s AI (#769)', () => {
       store.setState({ remoteAi: ai('join-1'), mode: 'preview', modal: 'find', dockOpen: false, pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } } });
       expect(await actions.openSeoChat(toAbout)).toBe(true);
       expect(toasts()).toEqual([]);
-      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
+      expect(store.getState()).toMatchObject({ aiOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
       // The guest's AI view shows it in its box, ready to send, about the About page.
       const html = renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
       expect(html).toMatch(new RegExp(`<textarea[^>]*aria-label="Your request to the host’s AI"[^>]*>${toAbout.text}</textarea>`));

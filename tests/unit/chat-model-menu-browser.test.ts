@@ -39,7 +39,7 @@ const ENTRY = [
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId,",
   "    settings, providers, conversation: { id: 'c_m', title: 'Models', createdAt: time, messages: [] }, chatDrafts: { c_m: 'Which pages need images?' },",
-  "    runStatus: null, activeRunId: null, chatMode: 'ask', dockOpen: true, rightTab: 'chat'",
+  "    runStatus: null, activeRunId: null, chatMode: 'ask', aiOpen: true",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',

@@ -75,7 +75,9 @@ describe('Create component from a composed Section (#173)', () => {
     expect(page.rootIds).toEqual([before.rootIds[0], placed, before.rootIds[2]]);
     for (const id of [section, ...slotted]) expect(page.nodes[id]).toBeUndefined();
     expect(Object.keys(page.nodes).sort()).toEqual([before.rootIds[0], placed, before.rootIds[2]].sort());
-    expect((page.nodes[placed] as InstanceNode).props.heading).toBe('Welcome to Expo');
+    // The placement shows the section's content as the component's defaults, and follows them (#2831).
+    expect(Object.hasOwn((page.nodes[placed] as InstanceNode).props, 'heading')).toBe(false);
+    expect(generateProject(s.state).get('src/routes/+page.svelte')).toContain('Welcome to Expo');
 
     // Placed on another page, the copy shows the same section with the same content.
     const ins = await s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: otherPage }, parentId: null, definitionId: defId }] }, { label: 'Insert Welcome band' });

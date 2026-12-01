@@ -191,6 +191,13 @@
   .gs-step.done .gs-step-title {
     color: var(--text-3);
   }
+  /* The colors half of Change name or colors, under its title, lined up with it. */
+  .gs-step-also {
+    display: block;
+    margin: 0 0 4px 31px;
+    font-size: 12px;
+    line-height: 16px;
+  }
   .gs-step-hint {
     font-size: 12px;
     line-height: 16px;

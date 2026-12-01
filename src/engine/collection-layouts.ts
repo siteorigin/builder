@@ -146,7 +146,8 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
     nodes[id] = { ...n, id, ...(n.styles ? { styles: styles(n.styles as ResponsiveStyles) } : {}) } as unknown as GraphNode;
     return id;
   };
-  const entries = Object.entries(fields).filter(([, f]) => f && typeof f === 'object');
+  // A list field's rows get a block of their own with #2937; until then the ready-made layout leaves them out.
+  const entries = Object.entries(fields).filter(([, f]) => f && typeof f === 'object' && f.type !== 'list');
   const of = (block: FieldBlock) => entries.filter(([, f]) => blockOf(f) === block);
   const label = (f: CollectionFieldSchema) => (typeof f.label === 'string' && f.label.trim() ? f.label.trim() : 'Field');
   const lead: string[] = [];

@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { EntityKind, ProjectState, SiteIdentity, TextStyleValue, TokenDef } from '@shared/types';
+import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens, languageSelectorSets, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens, notFoundLanguageSections } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { huesDiffer } from '@shared/palette';
 import { resolveCssColor } from '../lib/color';
@@ -16,22 +16,18 @@ import { installedFonts } from '@catalogue/fonts';
 import { activePairing, activeTypeScale, availablePairings, pairingOps, scaleRoles, sizeAtWidth, typeScale, typeScaleOps, TYPE_SCALE_CHOICES, type TypeScaleChoice } from '@shared/type-scale';
 import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
 import { api, applyOps, claimRefusals, commitOps, dismissToast, getState, setState, shownAt, toast, undoAction, undoAvailable, useStore } from '../store';
-import { openSiteStyles } from '../lib/actions';
 import { afterEditsSettle } from '../lib/pending';
 import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
-import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
-import { SiteImageField } from './PropEditors';
-import { useCropWarning } from './SharingPreview';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
@@ -39,7 +35,7 @@ import type { ContrastPair, ForegroundSuggestion } from '@shared/contrast';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, notFoundCopy, notFoundEnglish } from '@shared/not-found';
 import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
 import { VisitorTextFields, WordingField, languageName, visitorTextScope, type Wording } from './VisitorText';
-import { directionHint, languageCodeFor, namedLanguage, notFoundScope, siteDetailsScope } from './site-details';
+import { notFoundScope } from './site-details';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
@@ -49,11 +45,7 @@ import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScop
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
-import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
-import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
-import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
+import { siteDirection, siteLanguage } from '@shared/languages';
 import './SiteStyles.css';
 
 /**
@@ -120,7 +112,7 @@ const JUMPS = [
   { id: 'tok-buttons', label: 'Buttons' },
   { id: 'tok-layout', label: 'Layout' },
   { id: 'tok-custom', label: 'Yours' },
-  { id: 'site-settings', label: 'Site' }
+  { id: 'site-visibility', label: 'Site' }
 ];
 /** The jump links for a theme: Buttons only when it declares a button style, as its section shows only then. */
 const jumpsFor = (buttons: boolean) => (buttons ? JUMPS : JUMPS.filter((j) => j.id !== 'tok-buttons'));
@@ -432,111 +424,8 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
   );
 }
 
-/** Site details, wherever the author has gone since: Keep editing returns to a field in it. */
-const revealSiteDetails = () => {
-  openSiteStyles();
-  openSection('site-settings', { scroll: false });
-};
-
-/** What the Public URL field is for, and how a site served from a folder (#2916) or on a private network is set. */
-const PUBLIC_URL_INFO =
-  'Where the site is published, for links search engines follow and the sitemap. A folder after the address, as in https://example.com/handbook, builds the site to be served from that folder; enter only the folder, such as /handbook, when the address is not public. A site on a private network can use http://.';
-
-/** Why the Public URL field can't save this text, with the address most likely meant. */
-function publicUrlProblem(text: string): DraftProblem | null {
-  const c = checkSiteUrl(text);
-  if (c.ok) return null;
-  return c.suggestion ? { message: c.message, suggestion: c.suggestion, fix: /^http:/i.test(text.trim()) ? 'Use https://' : 'Add https://' } : { message: c.message };
-}
-
-/**
- * A site setting checked before it is saved. Text it can't take stays in the field as an unsaved draft, with the
- * reason, the value still saved, and a correction when there is one, until it is corrected or discarded (Escape).
- * A saved value that can't be used (saved by hand or by an earlier version) is pointed out the same way.
- */
-function CheckedField({ label, hint, info, value: saved, check, onCommit, unusable, className, placeholder, id, multiline, rows }: { id?: string; label: string; hint?: ReactNode; info?: ReactNode; value: unknown; check: (v: string) => DraftProblem | null; onCommit: (v: string) => unknown; unusable: string; className?: string; placeholder?: string; multiline?: boolean; rows?: number }) {
-  // A value of another kind (written by hand into the project's files) is shown as text, to be corrected.
-  const value = typeof saved === 'string' ? saved : saved == null ? '' : JSON.stringify(saved);
-  const [problem, setProblem] = useState<DraftProblem | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const handle = useRef<DraftHandle | null>(null);
-  // What is wrong with the saved value describes the field only while it shows that value.
-  const shown = problem ?? (value && !dirty ? check(value) : null);
-  const fix = shown?.suggestion;
-  const error = shown && (
-    <>
-      <span role={problem ? 'alert' : undefined}>
-        {shown.message}{' '}
-        {problem ? (
-          <span className="field-saved">
-            Not saved. {value ? <>The saved value is still <bdi>{value}</bdi>.</> : 'Nothing is saved here yet.'}
-          </span>
-        ) : (
-          unusable
-        )}
-      </span>
-      {fix && (
-        <button type="button" className="link-btn field-fix" onClick={() => handle.current?.commit(fix)}>
-          {shown.fix ?? `Use ${fix}`}
-        </button>
-      )}
-    </>
-  );
-  return (
-    <Field label={label} hint={hint} info={info} error={error}>
-      <DraftInput id={id} className={className} value={value} placeholder={placeholder} multiline={multiline} rows={rows} check={check} onProblem={setProblem} onDirty={setDirty} reveal={revealSiteDetails} handle={handle} onCommit={onCommit} />
-    </Field>
-  );
-}
-
-/**
- * A site picture with its guidance: the card names it (the title sits inside, as every image field has it) and the
- * guidance under it is read with that name.
- */
-function SiteImage({ id, hint, ...field }: { id: string; hint: string } & Parameters<typeof SiteImageField>[0]) {
-  const hintId = `${id}-hint`;
-  return (
-    <div className="field" id={id}>
-      <SiteImageField {...field} describedBy={hintId} />
-      <div className="field-hint" id={hintId}>
-        {hint}
-      </div>
-    </div>
-  );
-}
-
 /** What a type scale does, behind the info button beside Type scale. */
 const SCALE_INFO = 'A scale sets the size, line height and letter spacing of every style in the table at once, keeping their fonts. The samples are drawn smaller; the numbers are the sizes on the site.';
-
-/** The longest language code a site can save (the site.update operation's limit). */
-const LANGUAGE_CODE_MAX = 20;
-/** The code the Language field saves for what was typed: a language's name ("French") as its code ("fr"), else the text. */
-const languageTyped = (v: string) => languageCodeFor(v) ?? v.trim();
-/** What the Language field says about text that is neither a code nor a language it knows by name. */
-const LANGUAGE_TYPED_ERROR = 'Type a language, such as Spanish, or a code, such as en-AU.';
-/** The site's language, typed as a code or as a language's name; either is checked as the code it saves. */
-function siteLanguageCheck(state: ProjectState) {
-  return (v: string): DraftProblem | null => {
-    const code = languageTyped(v);
-    if (!isLanguageCode(code)) return { message: LANGUAGE_TYPED_ERROR };
-    if (code.length > LANGUAGE_CODE_MAX) return { message: `A language code can be at most ${LANGUAGE_CODE_MAX} characters.` };
-    const problem = siteLanguageProblem(state, code);
-    return problem ? { message: problem } : null;
-  };
-}
-/**
- * The site name can't be empty, nor longer than a header or footer text that follows it can hold: the rename is tried
- * on a copy of the shared header and footer, so checking it changes nothing.
- */
-function siteNameCheck(state: ProjectState) {
-  return (v: string): DraftProblem | null => {
-    const name = siteNameText(v);
-    if (!name) return { message: 'Enter a site name.' };
-    if (name === state.site.name) return null;
-    const problem = carrySiteName({ ...state, site: { ...state.site, shell: structuredClone(state.site.shell) } }, state.site.name, name);
-    return problem ? { message: problem } : null;
-  };
-}
 
 /** The not-found page's three wordings, in page order: each falls back to the built-in wording when left empty. */
 const NOT_FOUND_FIELDS: Array<Wording & { key: NotFoundTextKey; copy: keyof typeof NOT_FOUND_PIECES }> = [
@@ -629,189 +518,6 @@ function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (l
         </div>
       </figure>
     </>
-  );
-}
-
-/** A check's refusal as a field shows it. */
-const refusalOf = <T,>(c: Checked<T>): DraftProblem | null => (c.ok ? null : { message: c.message });
-/**
- * Saves a field's checked value, or refuses the text (false) without saving anything: a field that leaves with text
- * its check refuses (one unmounted while focused) must never clear what was saved.
- */
-const commitChecked = <T,>(c: Checked<T>, save: (value: T) => unknown): unknown => (c.ok ? save(c.value) : false);
-const textOf = (v: unknown) => (typeof v === 'string' ? v : '');
-const linesOf = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').join('\n') : textOf(v));
-
-/**
- * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
- * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
- * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
- */
-function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState; workspaceKey?: string; onPatch: (patch: IdentityPatch) => unknown }) {
-  const uid = useId();
-  const raw: unknown = state.site.identity;
-  const identity = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Partial<Record<keyof SiteIdentity, unknown>>;
-  const kind: EntityKind | '' = isEntityKind(identity.kind) ? identity.kind : '';
-  const unusable = 'The website leaves it out until it is corrected.';
-  // Keyed by the project's opening: text one project refused never shows in the next.
-  const key = (field: string) => `identity-${field}-${workspaceKey}`;
-  // Where the sections, links and footer show each contact detail, which change with it (#1368).
-  const shown = publisherDetailNotes(state);
-  const shownAt = (detail: BusinessDetail) => shown[detail];
-  return (
-    <div className="ss-group sd-group" role="group" aria-labelledby={`${uid}-identity`}>
-      <div className="ss-group-label" id={`${uid}-identity`}>
-        Publisher
-      </div>
-      <Field
-        label="Published by"
-        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo || identity.businessType) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
-        info="Who search engines and AI answer engines are told the site belongs to."
-      >
-        <select id="site-identity-kind" className="select" value={kind} onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}>
-          <option value="">Organization (default)</option>
-          {ENTITY_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {ENTITY_KIND_LABELS[k]}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Name">
-        <DraftInput id="site-identity-name" value={textOf(identity.name)} placeholder={state.site.name} limit={IDENTITY_LIMITS.name} quietCount onCommit={(v) => onPatch({ name: v.trim() || null })} />
-      </Field>
-      <CheckedField
-        key={key('url')}
-        id="site-identity-url"
-        label="Home page"
-        info="The publisher’s own website, when it is not this one."
-        value={identity.url}
-        placeholder="https://"
-        check={(v) => refusalOf(checkProfileUrl(v, 'The home page address'))}
-        unusable={unusable}
-        onCommit={(v) => commitChecked(checkProfileUrl(v), (url) => onPatch({ url: url || null }))}
-      />
-      <SiteImage id="site-identity-logo" title={kind === 'Person' ? 'Photo' : 'Logo'} plain="logo" state={state} value={textOf(identity.logo) || null} onChange={(id) => onPatch({ logo: id })} hint={kind === 'Person' ? 'A photo shown beside your name' : 'Square, shown beside the name in results'} />
-      <CheckedField
-        key={key('profiles')}
-        id="site-identity-profiles"
-        label="Profiles"
-        hint="One address per line"
-        info="Pages elsewhere that say who it is, such as Wikidata, LinkedIn, GitHub, X or YouTube."
-        value={linesOf(identity.sameAs)}
-        placeholder="https://www.wikidata.org/wiki/…"
-        multiline
-        rows={3}
-        check={(v) => refusalOf(checkProfiles(v))}
-        unusable={unusable}
-        onCommit={(v) => commitChecked(checkProfiles(v), (sameAs) => onPatch({ sameAs }))}
-      />
-      <CheckedField key={key('x')} id="site-identity-x" label="X handle" value={identity.twitterSite} placeholder="@" check={(v) => refusalOf(checkTwitterHandle(v))} unusable={unusable} onCommit={(v) => commitChecked(checkTwitterHandle(v), (handle) => onPatch({ twitterSite: handle || null }))} />
-      <Field label="Address" info={shownAt('address')}>
-        <DraftInput id="site-identity-address" value={textOf(identity.address)} limit={IDENTITY_LIMITS.address} quietCount onCommit={(v) => onPatch({ address: v.trim() || null })} />
-      </Field>
-      <CheckedField key={key('telephone')} id="site-identity-telephone" label="Telephone" hint="With the country code" info={shownAt('telephone')} placeholder="+27 21 555 0134" value={identity.telephone} check={(v) => refusalOf(checkTelephone(v))} unusable={unusable} onCommit={(v) => commitChecked(checkTelephone(v), (telephone) => onPatch({ telephone: telephone || null }))} />
-      <CheckedField key={key('email')} id="site-identity-email" label="Email" info={shownAt('email')} value={identity.email} check={(v) => refusalOf(checkEmail(v))} unusable={unusable} onCommit={(v) => commitChecked(checkEmail(v), (email) => onPatch({ email: email || null }))} />
-      {kind === 'LocalBusiness' && (
-        <>
-          <CheckedField
-            key={key('areas')}
-            id="site-identity-areas"
-            label="Service area"
-            hint="One area per line"
-            info="Where the business works, such as Cape Town Southern Suburbs. Enough on its own for a business with no street address to give."
-            placeholder="Cape Town Southern Suburbs"
-            value={linesOf(identity.areaServed)}
-            multiline
-            rows={2}
-            check={(v) => refusalOf(checkAreaList(v))}
-            unusable={unusable}
-            onCommit={(v) => commitChecked(checkAreaList(v), (areaServed) => onPatch({ areaServed }))}
-          />
-          <CheckedField
-            key={key('hours')}
-            id="site-identity-hours"
-            label="Opening hours"
-            hint="One period per line"
-            info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')].filter(Boolean).join(' ')}
-            placeholder="Mon-Fri 9am-5pm"
-            value={linesOf(identity.openingHours)}
-            multiline
-            rows={3}
-            check={(v) => refusalOf(checkHoursList(v))}
-            unusable={unusable}
-            onCommit={(v) => commitChecked(checkHoursList(v), (openingHours) => onPatch({ openingHours }))}
-          />
-          <Field label="Hours note" info={['Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.', shownAt('openingHours')].filter(Boolean).join(' ')}>
-            <DraftInput id="site-identity-hours-note" placeholder="By appointment only" value={textOf(identity.hoursNote)} limit={IDENTITY_LIMITS.hoursNote} quietCount onCommit={(v) => onPatch({ hoursNote: v.trim() || null })} />
-          </Field>
-          <Field label="Business type" info="The Schema.org type search engines are told it is, such as Restaurant or Dentist.">
-            <select id="site-identity-business-type" className="select" value={isBusinessType(identity.businessType) ? identity.businessType : ''} onChange={(e) => onPatch({ businessType: isBusinessType(e.target.value) ? e.target.value : null })}>
-              <option value="">Local business (general)</option>
-              {BUSINESS_TYPES.map(([type, label]) => (
-                <option key={type} value={type}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {isFoodBusiness(identity.businessType) && (
-            <>
-              <CheckedField
-                key={key('cuisine')}
-                id="site-identity-cuisine"
-                label="Cuisine"
-                hint="One per line"
-                placeholder="Italian"
-                value={linesOf(identity.servesCuisine)}
-                multiline
-                rows={2}
-                check={(v) => refusalOf(checkCuisineList(v))}
-                unusable={unusable}
-                onCommit={(v) => commitChecked(checkCuisineList(v), (servesCuisine) => onPatch({ servesCuisine }))}
-              />
-              <CheckedField
-                key={key('menu')}
-                id="site-identity-menu"
-                label="Menu"
-                info="The address of the page or file with the menu."
-                value={identity.hasMenu}
-                placeholder="https://"
-                check={(v) => refusalOf(checkProfileUrl(v, 'The menu address'))}
-                unusable={unusable}
-                onCommit={(v) => commitChecked(checkProfileUrl(v, 'The menu address'), (hasMenu) => onPatch({ hasMenu: hasMenu || null }))}
-              />
-              <Field label="Reservations">
-                <select
-                  id="site-identity-reservations"
-                  className="select"
-                  value={typeof identity.acceptsReservations === 'boolean' ? String(identity.acceptsReservations) : ''}
-                  onChange={(e) => onPatch({ acceptsReservations: e.target.value === '' ? null : e.target.value === 'true' })}
-                >
-                  <option value="">Not said</option>
-                  <option value="true">Accepted</option>
-                  <option value="false">Not accepted</option>
-                </select>
-              </Field>
-            </>
-          )}
-          <Field label="Price range">
-            <DraftInput id="site-identity-price" placeholder="$$ or R100–R400" value={textOf(identity.priceRange)} limit={IDENTITY_LIMITS.priceRange} quietCount onCommit={(v) => onPatch({ priceRange: v.trim() || null })} />
-          </Field>
-          <CheckedField
-            key={key('geo')}
-            id="site-identity-geo"
-            label="Map position"
-            hint="Latitude, longitude, or a map link"
-            placeholder="-33.92, 18.42"
-            value={coordinatesText(identity.geo as SiteIdentity['geo'])}
-            check={(v) => refusalOf(checkCoordinates(v))}
-            unusable={unusable}
-            onCommit={(v) => commitChecked(checkCoordinates(v), (geo) => onPatch({ geo }))}
-          />
-        </>
-      )}
-    </div>
   );
 }
 
@@ -1235,7 +941,6 @@ export function SiteStyles() {
   const remotePhase = useStore((s) => s.remote.phase);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const uses = useMemo(() => (snap ? tokenUsePlaces(snap.state) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
@@ -1288,8 +993,6 @@ export function SiteStyles() {
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
   // Samples are drawn in the project's imported files themselves, which the editor loads under names of its own.
   const shownStack = usePreviewStack();
-  // The page in the canvas: Text direction says so when it is in another language than the site's.
-  const shownPageId = useStore((s) => s.pageId);
   if (!snap) return null;
   const st = snap.state;
   const theme = getTheme(st.site.themeId);
@@ -1344,9 +1047,6 @@ export function SiteStyles() {
     openSection('tok-layout', { focus: `${at} :is(input, select, button:not(.reset-dot))` });
   };
   const site = st.site;
-  // The newest website export said it had no public URL to build from, and one is saved now: it needs exporting again.
-  const lastSite = snap.recentExports?.find((e) => e.kind === 'site');
-  const urlSinceExport = !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   const changedIds = tokens.map((t) => t.id).filter(changed);
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
@@ -2386,83 +2086,6 @@ export function SiteStyles() {
 
       <Section title="Your styles" id="tok-custom" defaultOpen={st.tokens.custom.length > 0} scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}>
         <CustomTokens state={st} say={say} whereUsed={(id) => usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))} onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))} />
-      </Section>
-
-      <Section title="Site details" id="site-settings" defaultOpen={false} keepMounted scope={siteDetailsScope(site)}>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-website">
-          <div className="ss-group-label" id="site-details-website">
-            Website
-          </div>
-          <CheckedField key={`name-${snap?.workspaceKey}`} id="site-name" label="Site name" info={siteNameNote(st)} value={site.name} check={siteNameCheck(st)} unusable="" onCommit={(v) => (v.trim() ? updSite({ name: v.trim() }) : false)} />
-          <Field label="Default description" info={siteDescriptionNote(st)}>
-            <DraftInput id="site-description" multiline limit={TEXT_LIMITS.siteDescription} keep="site:description" value={site.description} onCommit={(v) => updSite({ description: v })} />
-          </Field>
-          {/* Keyed by the project's opening: text one project refused never shows in the next. */}
-          <CheckedField
-            key={`url-${snap?.workspaceKey}`}
-            id="site-public-url"
-            label="Public URL"
-            hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
-            info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
-            value={site.baseUrl}
-            placeholder="https://example.com"
-            check={publicUrlProblem}
-            unusable="The website is built without it until it is corrected."
-            onCommit={(v) => updSite({ baseUrl: v.trim() })}
-          />
-        </div>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-language">
-          <div className="ss-group-label" id="site-details-language">
-            Language and direction
-          </div>
-          <CheckedField
-            key={`lang-${snap?.workspaceKey}`}
-            label="Language"
-            hint={namedLanguage(siteLanguage(site)) ? <strong className="sd-lang-name">{namedLanguage(siteLanguage(site))}</strong> : undefined}
-            info="Type a language or a code, such as Spanish or en-AU."
-            className="input ss-lang"
-            value={site.language}
-            check={siteLanguageCheck(st)}
-            unusable="The website is built in English (en) until it is corrected."
-            onCommit={(v) => updSite({ language: languageTyped(v) })}
-          />
-          <ChoiceField
-            label="Text direction"
-            full
-            value={site.direction === 'ltr' || site.direction === 'rtl' ? site.direction : 'auto'}
-            options={[
-              { value: 'auto', label: 'Automatic' },
-              { value: 'ltr', label: 'Left to right' },
-              { value: 'rtl', label: 'Right to left' }
-            ]}
-            hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
-            onChange={(direction) => updSite({ direction })}
-          />
-          <SwitchRow
-            id="site-language-switcher"
-            checked={site.languageSwitcher === true}
-            onChange={(v) => updSite({ languageSwitcher: v })}
-            label="Language switcher in the header"
-            infoLabel="Language switcher in the header"
-            info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
-          />
-          <SwitchRow
-            id="site-language-selector"
-            checked={site.languageSelector === true}
-            onChange={(v) => updSite({ languageSelector: v })}
-            label="Language selector"
-            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).' : undefined}
-            info="A bar above the header on each page with published translations, leading to the page in each of its languages, each named in its own language."
-          />
-        </div>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">
-          <div className="ss-group-label" id="site-details-images">
-            Images
-          </div>
-          <SiteImage id="site-favicon" title="Favicon" plain="favicon" state={st} value={site.favicon} onChange={(id) => updSite({ favicon: id })} hint="Square, larger than 48 × 48 pixels" />
-          <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'} />
-        </div>
-        <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
       </Section>
 
       <Section title="Site visibility" id="site-visibility" defaultOpen={false} scope={siteVisibilityScope(site)}>

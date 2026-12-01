@@ -31,7 +31,7 @@ const ENTRY = [
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId, selection: null,",
   "    settings, providers: [provider], conversation: { id: 'c_1', title: 'Team', createdAt: '2026-11-28T00:00:00.000Z', messages: [] },",
   // The author chose Whole site on the page before opening the layout.
-  "    chatMode: 'edit', dockOpen: true, rightTab: 'chat', mode: 'edit', chatContextEnabled: { page: true, scope: 'site' }, templateMode: { collectionId: 'team', entryId: 'en_ana' }",
+  "    chatMode: 'edit', aiOpen: true, mode: 'edit', chatContextEnabled: { page: true, scope: 'site' }, templateMode: { collectionId: 'team', entryId: 'en_ana' }",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',

@@ -270,7 +270,7 @@ function siteFields(state: ProjectState): ContentField[] {
   const owner: SiteOwner = { kind: 'site', id: 'site' };
   const fields: Array<['name' | 'description', string, string]> = [
     ['name', state.site.name, 'Site name'],
-    ['description', state.site.description, 'Default description']
+    ['description', state.site.description, 'Default search description']
   ];
   const site = fields.filter(([, value]) => typeof value === 'string' && value.trim()).map(([field, value, label]) => settingField(['site', 'site', field], owner, 'site', value, 'Site details', 'Site details', label, { kind: 'site', field }, { kind: 'site', field }));
   return [...site, ...identityFields(state, owner)];

@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -14,7 +14,6 @@ import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
-import { PUBLISH_STATE_LABELS, publishedWhen, publishStateDetail } from '../lib/publish-state';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -25,10 +24,34 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { aiChatOffered, confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
+import { useAskAiKeys } from '../lib/ask-ai-key';
+import { useAiRunMark } from '../lib/ai-run-mark';
 import { shownLive } from '../lib/live-host';
-import { PublishButton } from './PublishChanges';
+import { PublishControls } from './PublishChanges';
+
+/**
+ * The AI column's toggle (#2895), beside the right panel's: it shows and hides the column, and carries the run's state
+ * the column's own head does, so a run working or waiting for an answer is seen with the column hidden: a solid pulse
+ * while it works, a ring while it waits for the author. Only where the editor offers the AI (a guest viewer or copy
+ * editor has none).
+ */
+function AiToggle() {
+  const offered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
+  const { hint, aria } = useAskAiKeys();
+  const run = useAiRunMark();
+  if (!offered) return null;
+  // The key shows the column from anywhere, and hides it only from inside: the toggle names it where it does the same.
+  const title = `${aiOpen ? 'Hide AI' : `Show AI (${shortcutLabel(hint, api.platform)})`}${run ? `. AI: ${run.label}` : ''}`;
+  return (
+    <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} title={title} aria-label="AI" aria-description={run ? `AI: ${run.label}` : undefined} data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
+      <Sparkles />
+      {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+    </button>
+  );
+}
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -69,6 +92,9 @@ export function Toolbar() {
   // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
   const workspace = useStore(activeWorkspace);
   const seo = workspace === 'seo';
+  // Site settings (#2894) names itself the same way.
+  const siteSetting = workspace === 'site';
+  const ownName = seo || siteSetting;
   const covered = canvasCovered(workspace);
   const post = useStore((s) => s.post);
   const listed = useStore((s) => s.contentCollection);
@@ -145,6 +171,15 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
+  // A host's widest end (the live Share pill) leaves the overflow toolbar no room for the AI toggle: it joins Zoom and
+  // Preview colors in More, and the save state still says when the AI works or waits (#2895). Covered, the canvas has
+  // no More, and the toggle takes its place.
+  const aiInMore = tier === 'overflow' && session === 'hosting' && !covered;
+  const aiOffered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
+  // There, More carries the AI's run mark in its place.
+  const aiRun = useAiRunMark();
+  const moreRun = aiInMore && aiOffered ? aiRun : null;
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
   // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
@@ -310,9 +345,9 @@ export function Toolbar() {
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
-    setState({ dockOpen: true, rightTab: 'chat' });
-    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()));
-    else requestAnimationFrame(() => document.getElementById('dock-tab-chat')?.focus({ focusVisible: true }));
+    setState({ aiOpen: true });
+    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus()));
+    else requestAnimationFrame(() => document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true }));
   };
   // An edit on hold: its row's first choice, with a visible ring even after a click.
   const goToHeld = () => {
@@ -331,11 +366,11 @@ export function Toolbar() {
   // the library before the first collection.
   const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : listedCollection(state, listed, post)) : undefined;
   const EntryGlyph = !shownCollection ? Library : isArticleCollection(shownCollection) ? Newspaper : FileText;
-  const defName = !shown && !seo && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
+  const defName = !shown && !ownName && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
   // A collection's layout open on the canvas covers the page that was open, which is named again once it is left.
-  const layoutName = !shown && !seo && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
-  const placeName = seo ? 'SEO' : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
-  const isHome = seo ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
+  const layoutName = !shown && !ownName && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
+  const placeName = seo ? 'SEO' : siteSetting ? 'Site settings' : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
+  const isHome = ownName ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
   // The width is a whole number from 240 to 2560. Anything else is not applied: the field says why and
   // keeps focus after Enter so it can be corrected, or goes back to the current width when left.
   const validWidth = (raw: string) => {
@@ -384,7 +419,12 @@ export function Toolbar() {
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
   // Covered, the canvas has none of them, and there is no More (#2887).
-  moreRows.current = [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])];
+  moreRows.current = [
+    { heading: 'Zoom' },
+    ...zoomItems,
+    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []),
+    ...(aiInMore && aiOffered ? [{ separator: true }, { label: aiOpen ? 'Hide AI' : 'Show AI', icon: <Sparkles />, onSelect: () => setState({ aiOpen: !aiOpen }) }] : [])
+  ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
   // (#766) has only Leave in place of the project items: the host's project is the host's to open, copy and close.
@@ -429,6 +469,8 @@ export function Toolbar() {
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
+  ) : siteSetting ? (
+    <Settings2 aria-hidden="true" />
   ) : defName ? (
     <Component role="img" aria-label="Component" />
   ) : layoutName ? (
@@ -503,7 +545,7 @@ export function Toolbar() {
               </button>
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
-              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : `${placeName}, in Content`}>
+              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : siteSetting ? 'Site settings: Esc goes back to the page' : `${placeName}, in Content`}>
                 {place}
               </span>
             )}
@@ -636,17 +678,20 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
+        {!aiInMore && <AiToggle />}
         {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
         {tier === 'overflow' && !covered && (
           <button
             key="more"
             className="icon-btn toolbar-more"
             {...menu.triggerProps('more')}
-            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ' and preview colors' : ''}`}
+            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}${aiInMore && aiOffered ? ' and AI' : ''}`}
             aria-label="More"
+            aria-description={moreRun ? `AI: ${moreRun.label}` : undefined}
             onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
           >
             <Ellipsis />
+            {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
           </button>
         )}
         {/* The shown project's pinned notes (#770), the host's own or, in the remote shell, the host's. */}
@@ -658,28 +703,9 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
             <ShareControl compact={tier !== 'full'} />
-            {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
-            {publish && (
-              <button
-                className="publish-state"
-                data-testid="publish-state"
-                data-state={publish.state}
-                data-compact={!roomForState || undefined}
-                title={publishStateDetail(publish)}
-                aria-label={publishStateDetail(publish)}
-                onClick={() => setState({ modal: { kind: 'export' } })}
-              >
-                {publish.state === 'live' ? <CircleCheck aria-hidden /> : publish.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-                {roomForState && (
-                  <span className="publish-state-words">
-                    <strong>{PUBLISH_STATE_LABELS[publish.state]}</strong>
-                    <small>{publish.publishedAt ? `${publishedWhen(publish.publishedAt)} · ${publish.host}` : publish.host}</small>
-                  </span>
-                )}
-              </button>
-            )}
-            {/* Publish, or once the project publishes to a host, Publish changes in one click (#2650). */}
-            <PublishButton keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} />
+            {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
+                click (#2650), which share a popover (#2898). */}
+            <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
           </>
         )}
       </div>

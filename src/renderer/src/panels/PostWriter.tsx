@@ -1442,7 +1442,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
   const detailsScope = [formatArticleDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
-  const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
+  // A list's rows have no editor here yet (#2940), so a collection with only lists shows no custom fields.
+  const hasFields = Object.values(collection.settings.fields ?? {}).some((f) => f?.type !== 'list');
 
   return (
     <>

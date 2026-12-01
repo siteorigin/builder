@@ -29,7 +29,7 @@ const ENTRY = [
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId, selection: null,",
   "    settings, providers: [provider], conversation: { id: 'c_1', title: 'Home', createdAt: '2026-11-29T00:00:00.000Z', messages: [] },",
-  "    chatMode: 'edit', dockOpen: true, rightTab: 'chat', mode: 'edit', chatContextEnabled: { page: true, scope: 'selection' }",
+  "    chatMode: 'edit', aiOpen: true, mode: 'edit', chatContextEnabled: { page: true, scope: 'selection' }",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',

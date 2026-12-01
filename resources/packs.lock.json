@@ -1,13 +1,13 @@
 {
-	"builderComponentsCommit": "b401469cc65cb3b6a8335578744c5ebec845356e",
+	"builderComponentsCommit": "6327f3e62724b532f5f7d65c128fa039b9bfa40b",
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "c9c311ce00ab35a7e3e7a1de7c6ed3280aa952515fdbc2934729e87856016719"
+			"digest": "420dccbf83b00d17fcba776f7f243f6e32b00704b715b305e28dd960815851b3"
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "0d6785eff342c9e4611c04e95da1d0a75699690a47ba17cae80b5f148039b586"
+			"digest": "b715728c2981e79419d02f0aa6d38330a4791c04ca89c8a0616a02171bc6d2d5"
 		}
 	}
 }

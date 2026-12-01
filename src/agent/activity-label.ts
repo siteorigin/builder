@@ -33,7 +33,7 @@ export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
 const FALLBACK_LABEL = 'Working on the request';
 
 /** The editor's views as the activity line names them (open_in_editor, #1406). */
-const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
+const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', site_settings: 'Site settings', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
 
 const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 /** An API endpoint by its route, as the author knows it: `the /api/search endpoint`. */

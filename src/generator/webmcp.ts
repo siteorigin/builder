@@ -350,8 +350,9 @@ export function formToolDescription(state: ProjectState, node: Pick<InstanceNode
   const own = webMcpText(toolOverrides(node).toolDescription);
   if (own) return own;
   const site = webMcpText(state.site.name, 120) || 'this website';
-  const heading = webMcpText(node.props?.heading, 120);
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  // A placement without a heading of its own shows its form's default heading (#2831).
+  const heading = webMcpText(node.props && Object.hasOwn(node.props, 'heading') ? node.props.heading : def?.properties.heading?.default, 120);
   const does =
     formNoun(def) === 'signup form' ? `Sign up with ${site}: fills in this form, which the visitor checks and sends.` : `Contact ${site}: fills in this form with a message, which the visitor checks and sends.`;
   return heading ? webMcpText(`${heading.replace(/[.:!?]+$/, '')}. ${does}`) : does;

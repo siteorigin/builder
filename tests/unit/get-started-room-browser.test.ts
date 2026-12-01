@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const page = await open(business, 280, 820, false, wide);
       try {
         await page.evaluate(
-          `window.store.setState({ rightTab: 'chat' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+          `window.store.setState({ rightTab: 'project' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
         );
         await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
         const heading = firstStepsStart(business, colorIds(business)).heading!;
@@ -243,6 +243,20 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.evaluate(`window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`);
       await page.getByRole('button', { name: 'Add a page' }).click();
       expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection?.nodeId, s.leftTab]; })()`)).toEqual(['edit', nodeId, 'pages']);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // The name is in Site settings and the colors in Site styles (#2894): each half of the step has its own button.
+  it('takes Change name or colors to the site name in Site settings, and its colors button to Site styles', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      await page.getByRole('button', { name: 'Change name or colors' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.leftTab]; })()`)).toEqual(['site', 'site']);
+      await page.evaluate(`window.store.setState({ leftTab: 'pages' })`);
+      await page.getByRole('button', { name: 'Change colors in Site styles' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual([null, 'styles', true]);
     } finally {
       await page.context().close();
     }

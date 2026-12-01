@@ -2,7 +2,8 @@
 // changes. One click builds, checks and publishes to the bound site through the real controller and build, to a fake
 // Netlify the test stands in for the provider (src/main/hosting/test-hook.ts), with its stages, Cancel publish and the
 // receipt in a popover under the button. Something in the way (a link to a draft) opens the Publish dialog at it
-// instead, a failure leads to the dialog with Open details, ⌘E still opens the dialog, and ⇧⌘E publishes changes.
+// instead, a failure leads to the dialog with View details, ⌘E still opens the dialog, and ⇧⌘E publishes changes. Once
+// the site is up to date, the main action reads Published (#2898).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, desktopCursor, desktopIntents, eventually, launch, menuItem, scratch, step, withTimeout } from './harness.mjs';
@@ -78,21 +79,24 @@ try {
   assert.equal((await menuItem(app, 'File', 'Publish…')).accelerator, 'CmdOrCtrl+E', 'Publish… keeps ⌘E');
 
   step('one click publishes, saying its stages in the popover, without the dialog');
+  // Its Public URL is the site's address, as the dialog sets it on the first publish (#2641).
+  await apply([{ type: 'site.update', baseUrl: LIVE.replace(/\/$/, '') }]);
   await button.click();
   await popover.waitFor();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500), BUILD + 10000, 'The first publish');
-  await eventually(async () => assert.match(await win.getByTestId('publish-popover-stage').innerText(), /Uploading to Netlify…/));
+  await eventually(async () => assert.match(await win.getByTestId('publish-popover-stage').innerText(), /Uploading to .*Netlify…/));
   assert.equal((await button.innerText()).trim(), 'Publishing…');
   assert.equal(await dialog.count(), 0, 'the dialog never opened');
   await release();
   await eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await popover.innerText(), /Your website is live on Netlify\./);
+  assert.match(await popover.innerText(), /Your changes are live\./);
   assert.equal(await popover.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.equal((await fake()).deploys, 1, 'one deployment went live');
   const mark = await desktopCursor(app);
-  await popover.getByRole('button', { name: 'Open live site' }).click();
+  await popover.getByRole('button', { name: 'View website' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
   await eventually(async () => assert.equal(await toolbar.getByTestId('publish-state').getAttribute('data-state'), 'live'), 30000);
+  await eventually(async () => assert.equal((await button.innerText()).trim(), 'Published'));
   await win.keyboard.press('Escape');
   await popover.waitFor({ state: 'hidden' });
 
@@ -134,12 +138,12 @@ try {
   await popover.getByRole('button', { name: 'Close' }).click();
   await popover.waitFor({ state: 'hidden' });
 
-  step('a failure says its message, and Open details opens the dialog at it');
+  step('a failure says its message, and View details opens the dialog at it');
   await app.evaluate(() => (globalThis.__fakeNetlify.fail = 'Netlify refused the upload.'));
   await button.click();
   await withTimeout(eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'failed'), BUILD, 500), BUILD + 10000, 'The failed publish');
   assert.match(await popover.innerText(), /Netlify refused the upload\./);
-  await popover.getByRole('button', { name: 'Open details' }).click();
+  await popover.getByRole('button', { name: 'View details' }).click();
   await dialog.waitFor();
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'failed'));

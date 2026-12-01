@@ -190,6 +190,19 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;
       return null;
     }
+    case 'instance.resetProp': {
+      // Going back to the design's default is the same change as setting that default as the placement's own value.
+      let node;
+      try {
+        node = own(getTree(state, op.owner).nodes, op.nodeId);
+      } catch {
+        return STRUCTURE;
+      }
+      const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+      const schema = def ? own(def.properties, op.prop) : undefined;
+      if (!schema) return STRUCTURE;
+      return operationProblem(state, { type: 'instance.setProp', owner: op.owner, nodeId: op.nodeId, prop: op.prop, value: (schema as { default?: unknown }).default }, formDestination);
+    }
     case 'entry.create':
       // An old address kept working, or a record of where a post came from, is the site's setup.
       return op.redirectFrom !== undefined || op.imported !== undefined ? STRUCTURE : null;

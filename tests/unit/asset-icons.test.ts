@@ -151,8 +151,9 @@ describe('the uses of an SVG shown as an icon', () => {
     const { s, id } = insert(start, home, { primitive: 'icon' });
     const made = apply(s, [{ type: 'node.setContent', owner: home, nodeId: id, field: 'icon', value: MARK }]).state;
     const def = apply(made, [{ type: 'component.createFromNode', owner: home, nodeId: id, name: 'Mark' }]);
-    // The design's icon became a property whose default is the mark, and the placement is given it too.
-    expect(assetUsages(def.state).a_mark).toBeGreaterThanOrEqual(2);
+    // The design's icon became a property whose default is the mark, which the placement shows and follows (#2831).
+    expect(assetUsages(def.state).a_mark).toBe(1);
+    expect(Object.hasOwn((def.state.pages[home.id].nodes[def.results[0].nodeId as string] as InstanceNode).props, 'icon')).toBe(false);
     expect(imageUseRows(def.state, 'a_mark').some((r) => r.definitionId === def.results[0].definitionId)).toBe(true);
   });
 

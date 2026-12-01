@@ -49,16 +49,19 @@ const samples = Object.values((await win.evaluate(() => window.builder.project.s
 assert.ok(samples.length, 'the sample images are in the library');
 assert.deepEqual(samples.filter((a) => 'originalName' in a).map((a) => a.id), [], 'a bundled sample is no file of the author’s, so none has an original name');
 
-step('the right panel opens on the AI, the first of its views, at its setup with no provider connected (#696)');
+step('the right panel opens on the Inspector, the first of its views, and the AI has a column of its own beside it, at its setup with no provider connected (#696, #2895)');
 const dockTabs = win.locator('#editor-dock > .dock-tabs > [role="tab"]');
-assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-chat', 'dock-tab-inspect', 'dock-tab-styles', 'dock-tab-project']);
-assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['AI', 'Inspector', 'Site styles', 'Project']);
+assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-inspect', 'dock-tab-styles', 'dock-tab-project']);
+assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['Inspector', 'Site styles', 'Project']);
 const selectedTab = () => win.locator('#editor-dock > .dock-tabs > [role="tab"][aria-selected="true"]').getAttribute('id');
-assert.equal(await selectedTab(), 'dock-tab-chat', 'a new window opens on the AI');
-await win.locator('#dock-panel-chat').getByText('Connect an AI provider').first().waitFor();
+assert.equal(await selectedTab(), 'dock-tab-inspect', 'a new window opens on the Inspector');
+// The default window has room for both: a new project shows the AI beside the Inspector.
+const aiToggle = win.locator('.toolbar .ai-toggle');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'a new project in a wide window shows the AI column');
+assert.equal(await win.locator('#editor-dock').isVisible(), true, 'beside the right panel');
+await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
 
-step('the AI tab’s icon keeps the accent colour while another view is open, in light and dark, and shows in the default dock');
-await win.locator('#dock-tab-inspect').click();
+step('the AI toggle’s icon keeps the accent colour, in light and dark, and the dock’s tabs stay plain');
 const icons = () =>
   win.evaluate(() => {
     const accent = document.createElement('span');
@@ -66,28 +69,23 @@ const icons = () =>
     document.body.append(accent);
     const want = getComputedStyle(accent).color;
     accent.remove();
-    const icon = (view) => {
-      const style = getComputedStyle(document.querySelector(`#dock-tab-${view} svg`));
+    const icon = (sel) => {
+      const style = getComputedStyle(document.querySelector(sel));
       return { colour: style.color, shown: style.display !== 'none' };
     };
-    return { want, chat: icon('chat'), styles: icon('styles'), project: icon('project'), inspect: icon('inspect') };
+    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('#dock-tab-styles svg'), project: icon('#dock-tab-project svg') };
   });
 const appearance = await win.evaluate(() => document.documentElement.dataset.appearance ?? null);
 for (const theme of ['light', 'dark']) {
   await win.evaluate((t) => (document.documentElement.dataset.appearance = t), theme);
   const c = await icons();
-  assert.equal(c.chat.colour, c.want, `the AI icon is in the accent colour with the Inspector open (${theme})`);
-  assert.equal(c.chat.shown, true, `the AI icon shows in the default-width dock (${theme})`);
+  assert.equal(c.ai.colour, c.want, `the AI icon is in the accent colour (${theme})`);
   for (const view of ['styles', 'project']) assert.notEqual(c[view].colour, c.want, `the ${view} icon stays plain (${theme})`);
-  // The dock's default width drops the other views' icons, never the AI's.
-  for (const view of ['inspect', 'styles', 'project']) assert.equal(c[view].shown, false, `the ${view} icon gives way in the default-width dock (${theme})`);
 }
 await win.evaluate((a) => (a === null ? delete document.documentElement.dataset.appearance : (document.documentElement.dataset.appearance = a)), appearance);
-await win.locator('#dock-tab-chat').click();
-await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-chat'));
 
 step('the arrow keys move through the views in that order');
-await win.locator('#dock-tab-chat').focus();
+await win.locator('#dock-tab-inspect').focus();
 const focusedTab = () => win.evaluate(() => document.activeElement?.id);
 /** The key selects the view and moves the focus to its tab. */
 async function key(name, tab, message) {
@@ -97,39 +95,41 @@ async function key(name, tab, message) {
     assert.equal(await focusedTab(), tab, `${message ?? tab}: the focus follows`);
   });
 }
-await key('ArrowRight', 'dock-tab-inspect');
 await key('ArrowRight', 'dock-tab-styles');
 await key('End', 'dock-tab-project');
-await key('ArrowRight', 'dock-tab-chat', 'Right from the last view wraps to the AI');
-await key('ArrowLeft', 'dock-tab-project', 'Left from the AI wraps to the last view');
-await key('Home', 'dock-tab-chat');
+await key('ArrowRight', 'dock-tab-inspect', 'Right from the last view wraps to the Inspector');
+await key('ArrowLeft', 'dock-tab-project', 'Left from the Inspector wraps to the last view');
+await key('Home', 'dock-tab-inspect');
 
 step('select the hero, then its heading');
 const h1 = frame.locator('h1').first();
 const chipLabel = () => win.locator('.ov-chip .label').first().innerText();
 await h1.click();
 await eventually(async () => assert.equal(await chipLabel(), 'Split hero', 'the first click selects the hero section'));
-assert.equal(await selectedTab(), 'dock-tab-chat', 'selecting on the canvas keeps the AI open');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'selecting on the canvas keeps the AI open');
 await win.waitForTimeout(400);
 for (let i = 0; i < 3 && !/heading/i.test(await chipLabel()); i++) await h1.click();
 await eventually(async () => assert.match(await chipLabel(), /heading/i, 'clicking through the code component selects its heading'));
 await win.screenshot({ path: join(OUT, '04-selected-heading.png') });
-assert.equal(await selectedTab(), 'dock-tab-chat', 'and so does selecting inside the selection');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'and so does selecting inside the selection');
 
-step('a view chosen in the project is the one it reopens on');
+step('a view chosen in the project is the one it reopens on, and so is the AI column hidden');
 const projectDir = (await win.evaluate(() => window.builder.project.snapshot())).dir;
-await win.locator('#dock-tab-inspect').click();
-await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-inspect'));
-await eventually(() => assert.equal(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8')).rightTab, 'inspect', 'the view is saved with the project'));
+await win.locator('#dock-tab-styles').click();
+await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles'));
+await aiToggle.click();
+await eventually(async () => assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false'));
+await eventually(() => assert.deepEqual((({ rightTab, aiOpen }) => ({ rightTab, aiOpen }))(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8'))), { rightTab: 'styles', aiOpen: false }, 'the view and the hidden AI are saved with the project'));
 assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
 await win.waitForSelector('.welcome');
 assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
 await win.waitForSelector('.editor');
-await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-inspect', 'the saved view is kept'));
+await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles', 'the saved view is kept'));
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
 
-step('the view is read from the project on opening: a saved view is kept, an unknown one opens the AI');
+step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI tab too) opens the Inspector');
 const workspaceFile = join(projectDir, '.siteorigin', 'workspace.json');
-for (const [saved, opens] of [['project', 'dock-tab-project'], ['outline', 'dock-tab-chat']]) {
+for (const [saved, opens] of [['project', 'dock-tab-project'], ['outline', 'dock-tab-inspect'], ['chat', 'dock-tab-inspect']]) {
   assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
   await win.waitForSelector('.welcome');
   writeFileSync(workspaceFile, JSON.stringify({ ...JSON.parse(readFileSync(workspaceFile, 'utf8')), rightTab: saved }));

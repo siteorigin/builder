@@ -1,0 +1,33 @@
+@layer components {
+  /* Site settings (#2894): its groups in the sidebar, and the chosen group's fields in the canvas's place. */
+  .site-settings-holder { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; min-width: 0; background: var(--bg); }
+  .site-settings-holder[hidden] { display: none; }
+  .site-settings-holder:focus:not(:focus-visible) { outline: none; }
+  .site-settings-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ssv-bar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; min-width: 0; }
+  .ssv-bar > svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+  .ssv-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); min-width: 0; flex: 1; }
+  .ssv-leave { flex: none; }
+  .ssv-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  /* One readable column, wider than the right panel's, so long addresses and lists of profiles fit on a line. */
+  .ssv-group { max-width: 640px; margin: 24px auto 64px; padding: 0 24px; display: flex; flex-direction: column; gap: 16px; }
+  .ssv-group-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
+  .ssv-group-title:focus:not(:focus-visible) { outline: none; }
+  .ssv-group-description { margin: -10px 0 0; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+  .ssv-group .sd-group + .sd-group { padding-top: 16px; }
+
+  /* The sidebar's list of groups. */
+  .site-settings-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .ssg-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; overflow-y: auto; }
+  .ssg-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+  .ssg-row:hover { background: var(--hover); }
+  .ssg-row[aria-current] { background: var(--active); }
+  .ssg-label { font-size: 13px; font-weight: 600; }
+  .ssg-description { font-size: 12px; color: var(--text-3); line-height: 1.35; }
+
+  /* Site details in groups by what they describe, each field standing apart so a hint never reads as the next label's. */
+  .ss-lang { max-width: 140px; }
+  .sd-group.ss-group { gap: 14px; }
+  .sd-group > .ss-group-label { padding-bottom: 0; }
+  .sd-lang-name { font-weight: 600; color: var(--text); }
+}

@@ -953,7 +953,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(
       await page.evaluate('(() => { const s = window.__store.getState(); return { modal: s.modal, rightTab: s.rightTab, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()')
-    ).toEqual({ modal: null, rightTab: 'chat', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
+    ).toEqual({ modal: null, rightTab: 'inspect', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
   });
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
@@ -4911,7 +4911,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   describe('Publish changes (#2650)', () => {
     /** The toolbar's state of the bound host, as the main process says it (#2649), naming the binding the bridge has. */
-    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' } } } }))`;
+    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app', provider: 'netlify', state: 'changes' } } } }))`;
     const focused = () => page.evaluate(`(() => { const a = document.activeElement; return a?.closest('[data-testid]')?.dataset.testid ?? a?.tagName; })()`);
 
     it('opens at the sample details to review, open, with focus on the first choice', async () => {

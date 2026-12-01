@@ -8,7 +8,10 @@ import {
   windowChrome,
 } from "@shared/window-chrome";
 
-export type PanelSide = "left" | "right";
+/** The sidebar, the right panel (the dock: Inspector, Site styles, Project) and the AI column at the window's right edge. */
+export type PanelSide = "left" | "right" | "ai";
+/** A side of the preview frame, whose handles resize it. */
+export type FrameSide = "left" | "right";
 
 /** The icon rail at the window's left edge. */
 export const RAIL_WIDTH = 48;
@@ -18,16 +21,31 @@ export const CANVAS_MIN = 440;
 export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
   left: { min: 200, max: 420 },
   right: { min: 300, max: 560 },
+  ai: { min: 300, max: 560 },
 };
 export const PANEL_DEFAULTS: Record<PanelSide, number> = {
   left: 260,
   right: 340,
+  ai: 360,
 };
 
 /** At high View zoom, show one panel at a time once both panels at their minimum widths would leave the canvas less than CANVAS_MIN (#2153). */
 export const compactSidePanels = (width: number): boolean =>
   Math.floor(width) <
   RAIL_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
+
+/**
+ * Whether the AI column and the right panel can show side by side (#2895): every panel at its minimum, the sidebar
+ * included, still leaves the canvas CANVAS_MIN. Decided by the window alone, so showing or hiding the sidebar never
+ * moves the right panel. 1288px with the limits above: a 1440px window shows both, an 1100px one shows one at a time.
+ */
+export const aiBesideDock = (width: number): boolean =>
+  Math.floor(width) >=
+  RAIL_WIDTH +
+    PANEL_LIMITS.left.min +
+    PANEL_LIMITS.right.min +
+    PANEL_LIMITS.ai.min +
+    CANVAS_MIN;
 
 /** The Insert panel's own width (its scrollbar included) at or under which it lays out narrow: one column of tiles, icons for its actions. */
 export const INSERT_NARROW_MAX = 232;
@@ -38,10 +56,17 @@ export const INSERT_NARROW_MAX = 232;
 export const narrowLayout = (width: number, was: boolean) =>
   width > 0 ? width <= INSERT_NARROW_MAX : was;
 
-/** Each panel's preferred width, or null while it is closed. */
-export type PanelPrefs = Record<PanelSide, number | null>;
+/** Each panel's preferred width, or null while it is closed. The AI column is closed when left out. */
+export type PanelPrefs = { left: number | null; right: number | null; ai?: number | null };
 /** The width each panel is drawn at; 0 while it is closed. */
 export type PanelWidths = Record<PanelSide, number>;
+
+/**
+ * The order the panels give way in when the window is short of room: the sidebar first (the Pages and Layers lists
+ * already work at 200px), then the AI column, whose conversation reflows, then the right panel, whose Inspector and
+ * Site styles are where editing happens.
+ */
+const GIVE_WAY: readonly PanelSide[] = ["left", "ai", "right"];
 
 export const clampPanel = (side: PanelSide, w: number) =>
   Math.round(
@@ -54,50 +79,51 @@ export const restorePanelWidth = (side: PanelSide, saved: unknown) =>
     ? clampPanel(side, saved)
     : PANEL_DEFAULTS[side];
 
+const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
+  prefs[side] ?? null;
+
 /**
  * The widths the open panels are drawn at in a window `windowWidth` wide. Each keeps its preferred width
- * while the canvas still gets CANVAS_MIN. Past that the left panel gives way first, down to its minimum,
- * then the right dock: the Inspector, AI and Site styles are where editing happens, and the Pages and
- * Layers lists already work at 200px. Preferences are not changed, so a wider window gives the room back.
- * Below the panels' combined minimums the canvas takes what is left.
+ * while the canvas still gets CANVAS_MIN. Past that the panels give way in GIVE_WAY's order, each down to its
+ * minimum. Preferences are not changed, so a wider window gives the room back. Below the panels' combined minimums
+ * the canvas takes what is left.
  */
 export function fitPanels(windowWidth: number, prefs: PanelPrefs): PanelWidths {
   const budget = Math.floor(windowWidth) - RAIL_WIDTH - CANVAS_MIN;
-  const leftFloor = prefs.left === null ? 0 : PANEL_LIMITS.left.min;
-  const right =
-    prefs.right === null
-      ? 0
-      : Math.min(
-          clampPanel("right", prefs.right),
-          Math.max(PANEL_LIMITS.right.min, budget - leftFloor),
-        );
-  const left =
-    prefs.left === null
-      ? 0
-      : Math.min(
-          clampPanel("left", prefs.left),
-          Math.max(PANEL_LIMITS.left.min, budget - right),
-        );
-  return { left, right };
+  const widths: PanelWidths = { left: 0, right: 0, ai: 0 };
+  for (const side of GIVE_WAY) {
+    const p = preferred(prefs, side);
+    if (p !== null) widths[side] = clampPanel(side, p);
+  }
+  let over = widths.left + widths.right + widths.ai - budget;
+  for (const side of GIVE_WAY) {
+    if (over <= 0) break;
+    if (!widths[side]) continue;
+    const give = Math.min(over, widths[side] - PANEL_LIMITS[side].min);
+    widths[side] -= give;
+    over -= give;
+  }
+  return widths;
 }
 
 /**
- * The widest a splitter can make `side`, by the same priority as fitPanels: the right dock may take the
- * sidebar down to its minimum (the sidebar then gives way as it would in a smaller window, and gets its room
- * back when the dock narrows); the sidebar only gets the room the dock leaves.
+ * The widest a splitter can make `side`, by the same priority as fitPanels: a panel may take the ones that give way
+ * before it down to their minimums (they give way as they would in a smaller window, and get their room back when it
+ * narrows); it only gets the room the ones after it leave.
  */
 export function panelMax(
   side: PanelSide,
   windowWidth: number,
   prefs: PanelPrefs,
 ): number {
-  const other =
-    side === "right"
-      ? prefs.left === null
-        ? 0
-        : PANEL_LIMITS.left.min
-      : fitPanels(windowWidth, prefs).right;
-  const room = Math.floor(windowWidth) - RAIL_WIDTH - CANVAS_MIN - other;
+  const fitted = fitPanels(windowWidth, prefs);
+  const at = GIVE_WAY.indexOf(side);
+  let others = 0;
+  GIVE_WAY.forEach((o, i) => {
+    if (o === side || preferred(prefs, o) === null) return;
+    others += i < at ? PANEL_LIMITS[o].min : fitted[o];
+  });
+  const room = Math.floor(windowWidth) - RAIL_WIDTH - CANVAS_MIN - others;
   return Math.max(
     PANEL_LIMITS[side].min,
     Math.min(PANEL_LIMITS[side].max, room),
@@ -125,7 +151,7 @@ export function resizePanel(
  * session into its icon. 'overflow' also moves Zoom and Settings into a More menu. The thresholds are for
  * macOS, whose traffic lights take 70px of the toolbar. Elsewhere the window's own chrome takes other room
  * (ToolbarChrome): the menu button at the start, and on Windows the caption buttons at the end (#1355). The
- * full toolbar needs about 1390px on macOS, with Notes counting open notes, Preview colors for a website
+ * full toolbar needs about 1390px on macOS, with Notes counting open notes, the AI toggle (#2895), Preview colors for a website
  * with a dark palette, and the Mode group's third option, SEO (#1583).
  *
  * A live session widens the toolbar's end (#1342): a host's Share pill says how long is left, who is in and
@@ -259,7 +285,7 @@ export const FRAME_KEY_STEP = 16;
  * and when the width is already at the limit the key pushes against.
  */
 export function frameKeyResize(
-  side: PanelSide,
+  side: FrameSide,
   key: string,
   width: number,
 ): number | null {

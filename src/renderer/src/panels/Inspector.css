@@ -173,6 +173,9 @@
   .insp-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 0 -6px; font-size: 12px; }
   .insp-parts > .faint { padding: 0 4px 0 6px; }
   .insp-inline-btn, .insp-add, .insp-fill { align-self: flex-start; }
+  /* A project component's property (#2831): the field, then whether it follows the component's default or is set here. */
+  .insp-prop-default { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .insp-prop-default-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .insp-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
   /* A copy editor's list (#2191): its items, each a framed group of the fields it may reword. */
   .insp .copy-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
@@ -493,7 +494,7 @@ export function Chat() {
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
   const chatFocus = useStore((s) => s.chatFocus);
-  const dockOpen = useStore((s) => s.dockOpen);
+  const aiOpen = useStore((s) => s.aiOpen);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
   const [draftFirst, setDraftFirst] = useState(false);
@@ -560,7 +561,6 @@ export function Chat() {
   const trackedRun = useRef<string | null>(null);
   const shownConversation = useRef<string | null>(null);
   const history = useStore((s) => s.snapshot?.history);
-  const rightTab = useStore((s) => s.rightTab);
 
   const provider = providers.find((p) => p.id === settings?.ai.provider);
   const configured = !!provider?.configured;
@@ -771,7 +771,7 @@ export function Chat() {
 
   // A restored draft (after a restart, a retry, or returning to its conversation, or once a question is answered)
   // gets its full height back.
-  useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, rightTab, conversation?.id, askingKey]);
+  useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, aiOpen, conversation?.id, askingKey]);
   // A draft is measured again when the box changes width (the dock resized), so it neither scrolls early nor keeps
   // the height of a narrower box.
   useEffect(() => {
@@ -966,7 +966,7 @@ export function Chat() {
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
-  const chatShown = dockOpen && rightTab === 'chat';
+  const chatShown = aiOpen;
   const suggestions: Array<{ text: string; kind: string }> = !chatShown
     ? shownStarters.current
     : (shownStarters.current = !fresh
@@ -1344,7 +1344,7 @@ export function Chat() {
   useLayoutEffect(() => {
     if (!chatFocus) return;
     const ta = taRef.current;
-    const step = chatFocusStep(chatFocus, { now: Date.now(), workspaceKey: snap?.workspaceKey, pageId, chatShown: dockOpen && rightTab === 'chat', box: !!ta, boxForced: draftFirst, configured, asking: !!asking });
+    const step = chatFocusStep(chatFocus, { now: Date.now(), workspaceKey: snap?.workspaceKey, pageId, chatShown: aiOpen, box: !!ta, boxForced: draftFirst, configured, asking: !!asking });
     if (step === 'drop') return void setState({ chatFocus: null });
     if (step === 'show-box') return setDraftFirst(true);
     if (step === 'wait' || !ta) return;
@@ -1373,7 +1373,7 @@ export function Chat() {
     };
     frame = requestAnimationFrame(retry);
     return () => cancelAnimationFrame(frame);
-  }, [chatFocus, snap?.workspaceKey, pageId, dockOpen, rightTab, configured, asking, draftFirst]);
+  }, [chatFocus, snap?.workspaceKey, pageId, aiOpen, configured, asking, draftFirst]);
 
   /** Answer the waiting question, with a choice, an offered picture or the composer's text. Each question takes one answer. */
   const answer = async (q: WaitingQuestion, value: string | ChatImageRef, typed: boolean) => {
@@ -1809,7 +1809,7 @@ export function Chat() {
     if (chatCommand.workspaceKey !== snap.workspaceKey) return void setState({ chatCommand: null });
     // Asked from the menu a moment ago: one that waited longer (the chat put away meanwhile) is let go.
     if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
-    if (!(dockOpen && rightTab === 'chat') || !conversation) return;
+    if (!aiOpen || !conversation) return;
     setState({ chatCommand: null });
     if (clearingHistory || sending) return void toast('Try again when the AI finishes.', 'info');
     if (chatCommand.kind === 'new') {
@@ -3114,6 +3114,8 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
 /** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
 function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
   const kind = l.destination.kind;
+  // Site details' fields are in Site settings (#2894).
+  if (l.destination.kind === 'site' && isSiteDetailsField(l.destination.field)) return { label: 'Site settings', icon: <Settings2 /> };
   if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
   if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
   return { label: 'inspector', icon: <SlidersHorizontal /> };

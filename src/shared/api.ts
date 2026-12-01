@@ -83,7 +83,7 @@ export interface RecentProject {
 }
 
 /** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
-export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'viewport' | 'zoom'>;
+export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'aiWidth' | 'aiOpen' | 'viewport' | 'zoom'>;
 
 export interface AppSettings {
   appearance: Appearance;
@@ -525,9 +525,12 @@ export interface LocalWorkspaceState {
   zoom?: number | 'fit';
   leftTab?: string;
   rightTab?: string;
-  /** The widths the sidebar and right panel were last given; a small window draws them narrower. */
+  /** The widths the sidebar, right panel and AI column were last given; a small window draws them narrower. */
   leftWidth?: number;
   rightWidth?: number;
+  aiWidth?: number;
+  /** Whether the AI column was showing (#2895). */
+  aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
@@ -928,9 +931,10 @@ export interface PublishStatus {
   branch?: string;
   /**
    * The host the project publishes to, whichever target this status speaks of (#2650): Publish changes publishes there,
-   * and only while that binding is still the one bound.
+   * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
+   * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string };
+  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
 }
@@ -1142,7 +1146,6 @@ export type SiteStylesSection =
   | 'tok-buttons'
   | 'tok-layout'
   | 'tok-custom'
-  | 'site-settings'
   | 'site-visibility'
   | 'site-search'
   | 'site-agents'
@@ -1155,12 +1158,20 @@ export type SiteStylesSection =
   | 'site-visitor-text'
   | 'site-not-found';
 
+/** The groups of the Site settings workspace (#2894). */
+export type SiteSettingsGroup = 'details';
+
+/** The site settings in Site settings' Site details group, each reached by its own control there. */
+export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
- * palette) while it is still in the site; Assets at the file `assetId` while it is still in the library.
+ * palette) while it is still in the site; Site settings at its `group`, focused on `field`; Assets at the file
+ * `assetId` while it is still in the library.
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
+  | { kind: 'siteSettings'; group: SiteSettingsGroup; field?: SiteDetailsField }
   | { kind: 'assets'; assetId?: string }
   | { kind: 'brief' }
   /** The project's to-do list (#1928): there whatever the change did, a removed task included. */
@@ -1471,7 +1482,7 @@ export interface AiEvent {
  * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
  * Developer mode on.
  */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
+export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**

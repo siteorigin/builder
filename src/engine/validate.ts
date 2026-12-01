@@ -15,7 +15,7 @@ import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, 
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
 import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isCollectionLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { validateRoute } from '@shared/routes';
 import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
@@ -600,6 +600,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
+  /** A project component's placement as it shows, with the defaults it follows filled in (#2831). */
+  const shownNodes = new Map<string, GraphNode>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, nodeId, shown && !ignored.has(v)));
     if (!v || typeof v !== 'object' || isBinding(v)) return;
@@ -633,16 +635,23 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
     // A lone { assetId } is a picture missing its description when the library holds a picture by that ID (#1899).
     if ('assetId' in o && o.assetId && !(isVideoValue(v) && asset?.kind !== 'image') && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
-      out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId, ...withField(contentFieldHolding(state, tree.nodes[nodeId], (x) => x === v)) });
+      out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId, ...withField(contentFieldHolding(state, shownNodes.get(nodeId) ?? tree.nodes[nodeId], (x) => x === v)) });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
   for (const n of Object.values(tree.nodes)) {
     const props = n.kind === 'instance' ? state.components[n.definitionId]?.properties : undefined;
     ignored = new Set(Object.entries(props ?? {}).flatMap(([k, sch]) => (sch.type === 'list' && sch.feed && n.kind === 'instance' && Array.isArray(n.props[k]) ? [n.props[k]] : [])));
+    // A project component's placement shows the defaults it has no value of its own for (#2831): they are checked as
+    // its content, as a theme placement's copies are.
+    const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+    const inherited = n.kind === 'instance' && def?.owner === 'project' ? Object.entries(def.properties).filter(([k, sch]) => !Object.hasOwn(n.props, k) && !(sch.type === 'list' && sch.feed)) : [];
+    const shownProps = n.kind === 'instance' && inherited.length ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props } : undefined;
+    if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
     recordings = new Set();
-    if (n.kind === 'instance') for (const [k, sch] of Object.entries(props ?? {})) if (Object.hasOwn(n.props, k)) audioValuesIn(sch, n.props[k], recordings);
+    if (n.kind === 'instance') for (const [k, sch] of Object.entries(props ?? {})) if (Object.hasOwn(shownProps ?? n.props, k)) audioValuesIn(sch, (shownProps ?? n.props)[k], recordings);
     // Style rules hold no content: a background image in one is checked with the other styles, and describes nothing.
     const { styles: _styles, overrides: _overrides, itemOverrides: _items, ...content } = n as GraphNode & { overrides?: unknown; itemOverrides?: unknown };
+    if (shownProps) (content as { props?: unknown }).props = shownProps;
     walk(content, n.id);
   }
   // A page list's card with no image of its own shows its page's sharing image, which needs a description too.
@@ -1309,7 +1318,7 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
       continue;
     }
     // A gallery's photos fill a list of pictures (see shared/gallery-field.ts), not one a collection fills.
-    const fit = slot.field === 'prop' && schema.type === 'list' ? galleryFitProblem(schema, nested?.[slot.prop!]) : null;
+    const fit = slot.field === 'prop' && schema.type === 'list' ? (entryRowsBindingProblem(collection, b.$entry) ?? galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows "${schema.label}" in "${slot.prop}", but ${fit}`);
       continue;

@@ -1,4 +1,4 @@
-import type { ProjectState, TokensDoc } from './types';
+import type { GraphNode, ProjectState, TokensDoc } from './types';
 import { richTextToPlain, type RichText } from './richtext';
 
 /**
@@ -51,12 +51,23 @@ export function homeHeading(state: ProjectState, first = false): Heading | undef
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return undefined;
   for (const id of page.rootIds) {
-    const n = page.nodes[id];
-    if (n?.kind !== 'instance' || !Object.hasOwn(n.props, 'heading')) continue;
-    const value = headingText(n.props.heading);
+    const shown = shownHeading(state, page.nodes[id]);
+    if (shown === undefined) continue;
+    const value = headingText(shown);
     if (value || first) return { pageId, nodeId: id, prop: 'heading', value };
   }
   return undefined;
+}
+
+/**
+ * The heading a placement shows: its own, or the default of its component's `heading` property, which it follows
+ * while it has none (#2831). Undefined when the placement has no heading property at all.
+ */
+function shownHeading(state: ProjectState, n: GraphNode | undefined): unknown {
+  if (n?.kind !== 'instance') return undefined;
+  if (Object.hasOwn(n.props, 'heading')) return n.props.heading;
+  const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  return def && Object.hasOwn(def.properties, 'heading') ? (def.properties.heading.default ?? '') : undefined;
 }
 
 /**
@@ -92,7 +103,7 @@ export function firstStepsStart(state: ProjectState, colorIds: string[]): FirstS
     colors: colorsOf(state.tokens, colorIds),
     pages: [...state.site.pageOrder],
     heading: homeHeading(state),
-    headings: [...new Set(Object.values(state.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (n.kind === 'instance' && Object.hasOwn(n.props, 'heading') ? [headingText(n.props.heading)] : []))))].filter(Boolean)
+    headings: [...new Set(Object.values(state.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]))))].filter(Boolean)
   };
 }
 

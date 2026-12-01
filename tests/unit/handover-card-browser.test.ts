@@ -36,7 +36,7 @@ const ENTRY = [
   '};',
   "const snapshot = { state, revision: 1, workspaceKey: 'w1' };",
   // As the project arrives, with a dialog up when the test asks for one (Export, chosen while it was on its way).
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'chat', modal: window.__dialog ? { kind: 'export' } : null, joinOpen: !!window.__join }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'preview', leftTab: 'layers', dockOpen: false, pageId: state.site.homePageId, snapshot, selection: null, rightTab: 'project', modal: window.__dialog ? { kind: 'export' } : null, joinOpen: !!window.__join }));",
   // As the editor does: it offers the card, and shows it for its own opening only.
   "const Card = () => { useHandoverWelcome(); const m = useStore((s) => s.modal); const o = useStore((s) => s.snapshot?.workspaceKey); return m?.kind === 'handover' && m.opening === o ? h(HandoverCard) : null; };",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'panel-body' }, h(ProjectBrief)), h(Card))));",

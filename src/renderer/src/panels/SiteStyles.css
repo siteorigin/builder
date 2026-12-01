@@ -376,12 +376,7 @@
   .ss-border { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: center; }
   .ss-border > select:last-child { grid-column: 1 / -1; }
   .ss-border .ss-num { grid-template-columns: 44px auto; }
-  .ss-lang { max-width: 140px; }
-  /* ---------- Site details and the Not-found page ---------- */
-  /* Site details in groups by what they describe, each field standing apart so a hint never reads as the next label's. */
-  .sd-group.ss-group { gap: 14px; }
-  .sd-group > .ss-group-label { padding-bottom: 0; }
-  .sd-lang-name { font-weight: 600; color: var(--text); }
+  /* ---------- The Not-found page ---------- */
   /* The page as it reads with the wording above: a small page, centred like the built one, in the site's language. */
   .nf-preview { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; }
   .nf-preview > .ss-group-label { min-height: 0; padding: 0; }

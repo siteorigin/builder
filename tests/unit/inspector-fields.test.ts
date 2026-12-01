@@ -479,20 +479,20 @@ describe('locate', () => {
     return { state: s, pageNamed: (title: string) => Object.values(s.pages).find((p) => p.title === title) as PageDoc, unused: pageNamed };
   };
 
-  it('names a site setting by its section, group and label in Site styles', () => {
+  it('names a site setting by where it is (Site settings or Site styles), its section, group and label', () => {
     const { state } = business();
-    expect(locate(state, { kind: 'site', field: 'favicon' })).toEqual({ ok: true, path: ['Site styles', 'Site details', 'Images', 'Favicon'], value: null });
+    expect(locate(state, { kind: 'site', field: 'favicon' })).toEqual({ ok: true, path: ['Site settings', 'Site details', 'Images', 'Favicon'], value: null });
     state.site.baseUrl = 'https://studio.example';
-    expect(locate(state, { kind: 'site', field: 'baseUrl' })).toEqual({ ok: true, path: ['Site styles', 'Site details', 'Website', 'Public URL'], value: 'https://studio.example' });
+    expect(locate(state, { kind: 'site', field: 'baseUrl' })).toEqual({ ok: true, path: ['Site settings', 'Site details', 'Website', 'Public URL'], value: 'https://studio.example' });
     expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ ok: true, path: ['Site styles', 'Crawlers', 'Crawler policy'] });
     expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ ok: true, path: ['Site styles', 'AI agents', 'Page index for AI tools'] });
     state.site.headCode = '<meta name="x" content="y">';
     expect(locate(state, { kind: 'site', field: 'headCode' })).toEqual({ ok: true, path: ['Site styles', 'Custom code', 'Head code'], value: '<meta name="x" content="y">' });
     // A person's publisher has a photo where an organization has a logo.
-    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site styles', 'Site details', 'Publisher', 'Logo'] });
+    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Logo'] });
     state.site.identity = { kind: 'Person' };
-    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site styles', 'Site details', 'Publisher', 'Photo'] });
-    expect(locate(state, { kind: 'site', field: 'robots' as never })).toMatchObject({ ok: false, message: 'Site styles has no such setting.' });
+    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Photo'] });
+    expect(locate(state, { kind: 'site', field: 'robots' as never })).toMatchObject({ ok: false, message: 'Site settings and Site styles have no such setting.' });
     // A setting left alone reports the choice the control shows, not nothing.
     expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ value: true });
     expect(locate(state, { kind: 'site', field: 'webmcp' })).toMatchObject({ value: false });

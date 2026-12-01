@@ -2573,10 +2573,10 @@ export function publicUrlWarning(state: ProjectState): string | null {
   const translated = live.site.pageOrder.some((id) => live.pages[id] && pageAlternates(live, live.pages[id]).length > 0);
   const parts = ['canonical links', 'social image URLs', ...(translated ? ['search-engine links between translations'] : []), 'the sitemap', ...(hasFeedEntries(state) ? ['the RSS feed'] : [])];
   const omitted = `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-  if (!check.ok) return `The public site URL “${saved}” can’t be used, so ${omitted} were omitted. ${check.message} Correct the Public URL in Site styles › Site details.`;
+  if (!check.ok) return `The public site URL “${saved}” can’t be used, so ${omitted} were omitted. ${check.message} Correct the Public URL in Site settings › Site details.`;
   // Optional: a site handed over without a domain of its own is still a whole website.
-  if (check.url) return `The public site URL names only the folder ${check.url}, so ${omitted} were omitted. If the site will have its own address, add it before the folder in Site styles › Site details.`;
-  return `No public site URL is set, so ${omitted} were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.`;
+  if (check.url) return `The public site URL names only the folder ${check.url}, so ${omitted} were omitted. If the site will have its own address, add it before the folder in Site settings › Site details.`;
+  return `No public site URL is set, so ${omitted} were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.`;
 }
 
 /** The public URL warning as an export note, leading to the Public URL field. */

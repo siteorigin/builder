@@ -92,11 +92,11 @@ export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT
 }
 
 /**
- * A placement's props as the AI reads them. Every table it shows is included, its definition's own when the
- * placement has none, so its rows can be addressed by ID. `full` keeps other values whole and a table whole
+ * A placement's props as the AI reads them. Every value it shows is included, its definition's default when the
+ * placement has none of its own, so a table's rows can be addressed by ID. `full` keeps other values whole and a table whole
  * unless it is very large; otherwise values are summarized.
  */
-export function agentProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, pages: RichPages, full = false): Record<string, unknown> {
+export function agentProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, pages: RichPages, full = false, defaults = true): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const schemas = def?.properties ?? {};
   // Every table the placement shows shares one allowance, so together they fit in a tool result.
@@ -108,8 +108,22 @@ export function agentProps(def: ComponentDefinition | undefined, props: Record<s
     return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
   for (const [k, v] of Object.entries(props)) out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
-  for (const [k, schema] of Object.entries(schemas)) if (schema.type === 'table' && !Object.hasOwn(props, k)) out[k] = table(schema.default);
+  // A placement without a value of its own shows its component's current default (#2831). A design read as stored
+  // (`defaults` false) leaves them out, so writing it back keeps them following the default.
+  for (const [k, schema] of Object.entries(schemas)) {
+    if (Object.hasOwn(props, k) || (schema.type === 'list' && schema.feed)) continue;
+    if (schema.type === 'table') out[k] = table(schema.default);
+    else if (defaults) out[k] = full ? schema.default : summarizeValue(schema.default, pages, 1);
+  }
   return out;
+}
+
+/** The properties a placement shows its component's default for, and follows when it changes (#2831). */
+export function inheritedProps(def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
+  if (!def) return [];
+  return Object.entries(def.properties)
+    .filter(([k, schema]) => !Object.hasOwn(props, k) && !(schema.type === 'list' && schema.feed))
+    .map(([k]) => k);
 }
 
 /** Rich text longer than this is summarized as a preview; inspect_element with a prop reads it whole. */
@@ -572,7 +586,9 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
     label: f.label,
     ...(f.required ? { required: true } : {}),
     ...(f.type === 'enum' ? { options: (Array.isArray(f.options) ? f.options : []).flatMap((o) => (o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : [])) } : {}),
-    ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {})
+    ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
+    // Its rows are the author's to edit in Content until the assistant can write them (#2941).
+    ...(f.type === 'list' ? { editorOnly: true } : {})
   };
 }
 
@@ -727,6 +743,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (def?.owner === 'project') base.projectOwned = true;
       if (def?.variantAxes) base.variants = selectedVariants(def, n.variants);
       base.props = agentProps(def, n.props, state.pages);
+      // Shown from the component's default: instance.resetProp puts a property the placement set back on it.
+      const inherits = inheritedProps(def, n.props);
+      if (inherits.length) base.inheritsDefault = inherits;
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
@@ -1134,7 +1153,7 @@ function structureNode(state: ProjectState, n: GraphNode, parts: string[] | unde
     const def = nested(n.definitionId);
     rec.component = def?.name;
     rec.componentId = def?.componentId;
-    rec.props = agentProps(def, n.props, state.pages);
+    rec.props = agentProps(def, n.props, state.pages, false, false);
   }
   if (parts?.length) rec.parts = parts;
   return rec;

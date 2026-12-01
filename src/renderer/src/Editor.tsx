@@ -1,10 +1,10 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
+import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed, X } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, type LeftTab, type RightTab } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -22,6 +22,7 @@ import { FirstSteps, GetStartedStatus, useFirstStepsTracking } from './panels/Fi
 import { PostsPanel } from './panels/PostsPanel';
 import { PostWriter } from './panels/PostWriter';
 import { SeoPanel, SeoView, useLeaveInspectorForSeo } from './panels/SeoView';
+import { SiteSettingsPanel, SiteSettingsView } from './panels/SiteSettings';
 import { LayersPanel } from './panels/LayersPanel';
 import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
@@ -56,19 +57,19 @@ import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
 import { useTransitionAnnouncement } from './lib/announce';
-import { runPhase } from './lib/savestate';
-import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, compactSidePanels, fitPanels, panelMax, resizePanel, type PanelPrefs, type PanelSide } from './lib/layout';
+import { useAiRunMark } from './lib/ai-run-mark';
+import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, aiBesideDock, compactSidePanels, fitPanels, panelMax, resizePanel, type PanelPrefs, type PanelSide } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
-import { isAskAiKey } from './lib/ask-ai-key';
+import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
-import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
+import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, aiChatOffered, remoteAiOffered, remoteLeftTabs, remoteRightTabs, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
-import { cyclePane, notePaneFocus } from './lib/pane-cycle';
+import { canFocus, cyclePane, notePaneFocus } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 
@@ -106,7 +107,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // asks the AI about it until that page shows again (#578, #700).
   const covered = canvasCovered(activeWorkspace(s));
   if (askAi) {
-    askAiAbout(covered ? null : s.selection, true);
+    // It shows and hides the AI column (#2895): from inside the column it hides it, from anywhere else it brings the
+    // column forward about what is selected, as Edit with AI always has.
+    if (s.aiOpen && document.activeElement?.closest('#editor-ai, .seam.ai')) setState({ aiOpen: false });
+    else askAiAbout(covered ? null : s.selection, true);
     return true;
   }
   // F6 and Shift+F6 move focus between the editor's panes (lib/pane-cycle), from a field or the page too. Never from
@@ -196,7 +200,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
       if (s.seoSubject) setState({ seoSubject: null });
       else leaveSeoView();
-    } else if (covered) return true;
+    }
+    // Site settings is left the same way, back to where it was opened from (#2894).
+    else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
+    else if (covered) return true;
     // Several layers selected together: the first Escape keeps only the one everything follows.
     else if (planLayers(s)?.several) setState({ layerSet: null });
     // A slot picked for Insert is let go first, as a selection would be; editing a component everywhere stays.
@@ -226,16 +233,31 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   return false;
 }
 
+/** Set while the editor moves the panels to fit the window (layoutChange): those moves are not the author's choices. */
+let layoutDriven = false;
+/** A panel change the window's room made, not the author: the AI column it hides or shows is not saved as their choice. */
+function layoutChange(p: Partial<State>) {
+  const outer = layoutDriven;
+  layoutDriven = true;
+  try {
+    setState(p);
+  } finally {
+    layoutDriven = outer;
+  }
+}
+
 /** Each panel's preferred width, or null while it is closed. */
 function panelPrefs(): PanelPrefs {
   const s = getState();
-  return { left: s.leftTab ? s.leftWidth : null, right: s.dockOpen ? s.rightWidth : null };
+  return { left: s.leftTab ? s.leftWidth : null, right: s.dockOpen ? s.rightWidth : null, ai: s.aiOpen && aiChatOffered(s) ? s.aiWidth : null };
 }
+
+/** The store's preferred width for each panel. */
+const WIDTH_KEY = { left: 'leftWidth', right: 'rightWidth', ai: 'aiWidth' } as const satisfies Record<PanelSide, keyof State>;
 
 /** Keep a panel width with the open project. The main process writes it in order, and before the project closes. */
 function saveWidth(side: PanelSide) {
-  const s = getState();
-  saveLocal(side === 'left' ? { leftWidth: s.leftWidth } : { rightWidth: s.rightWidth });
+  saveLocal({ [WIDTH_KEY[side]]: getState()[WIDTH_KEY[side]] });
 }
 
 /** A shortcut as this platform writes it, as the toolbar's hints do. */
@@ -244,8 +266,12 @@ const shortcutKeys = (k: string) => shortcutLabel(k, api.platform);
 /** Each splitter's name, the panel it sizes (its aria-controls), and its grip's name. */
 const SPLIT = {
   left: { label: 'Resize sidebar', panel: 'editor-sidebar', hide: 'Hide sidebar', grip: 'Sidebar width' },
-  right: { label: 'Resize right panel', panel: 'editor-dock', hide: 'Hide right panel', grip: 'Right panel width' }
+  right: { label: 'Resize right panel', panel: 'editor-dock', hide: 'Hide right panel', grip: 'Right panel width' },
+  ai: { label: 'Resize AI', panel: 'editor-ai', hide: 'Hide AI', grip: 'AI width' }
 } as const;
+
+/** What closes each panel. */
+const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOpen: false } } as const satisfies Record<PanelSide, Partial<State>>;
 
 /**
  * A panel's seam: a splitter (WAI-ARIA APG window splitter) and its visible grip, drawn on the edge between the
@@ -307,7 +333,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
     const prefs = panelPrefs();
     const w = resizePanel(side, requested, window.innerWidth, prefs);
     if (w === fitPanels(window.innerWidth, prefs)[side]) return null;
-    setState(side === 'left' ? { leftWidth: w } : { rightWidth: w });
+    setState({ [WIDTH_KEY[side]]: w });
     return w;
   };
   const drawn = () => fitPanels(window.innerWidth, panelPrefs())[side];
@@ -317,29 +343,30 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
   };
   /** Back to the default width: the preference itself, so a window too small to show it still gets it back later. */
   const reset = () => {
-    setState(side === 'left' ? { leftWidth: PANEL_DEFAULTS.left } : { rightWidth: PANEL_DEFAULTS.right });
+    setState({ [WIDTH_KEY[side]]: PANEL_DEFAULTS[side] });
     saveWidth(side);
   };
   const hide = () => {
-    setState(side === 'left' ? { leftTab: null } : { dockOpen: false });
+    setState(CLOSED[side]);
     // Hidden from the grip's menu, focus would go back to a grip that has gone: the seam takes it instead.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const a = document.activeElement;
-        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) splitter.current?.focus();
+        // The AI column's seam goes with the column: its toggle takes focus instead.
+        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')) : null))?.focus();
       })
     );
   };
   const items = (): MenuItem[] => {
     const w = drawn();
-    const preferred = side === 'left' ? getState().leftWidth : getState().rightWidth;
+    const preferred = getState()[WIDTH_KEY[side]];
     return [
       { heading: `Width: ${w} px` },
       { label: 'Narrower', onSelect: () => step(w - 40), disabled: w <= PANEL_LIMITS[side].min, description: w <= PANEL_LIMITS[side].min ? 'This is as narrow as it goes.' : undefined },
       { label: 'Wider', onSelect: () => step(w + 40), disabled: w >= max, description: w >= max ? 'This is as wide as the window allows.' : undefined },
       { label: 'Default width', hint: `${PANEL_DEFAULTS[side]} px`, onSelect: reset, disabled: preferred === PANEL_DEFAULTS[side], description: preferred === PANEL_DEFAULTS[side] ? 'It is at the default width now.' : undefined },
       { separator: true },
-      { label: SPLIT[side].hide, shortcut: shortcutKeys(side === 'left' ? '⌘\\' : '⇧⌘\\'), onSelect: hide }
+      { label: SPLIT[side].hide, shortcut: side === 'ai' ? shortcutKeys(askAiHint()) : shortcutKeys(side === 'left' ? '⌘\\' : '⇧⌘\\'), onSelect: hide }
     ];
   };
   /** The width menu at a point: a right-click on the seam, or Shift+F10 / the context menu key. */
@@ -398,7 +425,8 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
   }, [lit, side]);
   useEffect(() => () => document.body.classList.remove(`splitting-${side}`), [side]);
   return (
-    <div className={`seam ${side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
+    // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
+    <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
       <div
         ref={splitter}
         className={`resizer${lit ? ' dragging' : ''}`}
@@ -485,14 +513,20 @@ export function Editor() {
   const leftTab = useStore((s) => s.leftTab);
   const heldWorkspace = useStore((s) => s.workspace);
   const rightTab = useStore((s) => s.rightTab);
+  const aiOpen = useStore((s) => s.aiOpen);
+  const dockYielded = useStore((s) => s.dockYielded);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
+  const aiWidth = useStore((s) => s.aiWidth);
+  // The AI column (#2895): over this computer's own project, or for a collaborator's requests to the host's AI.
+  const aiOffered = useStore(aiChatOffered);
   const storedModal = useStore((s) => s.modal);
   const definitionModeOn = useStore((s) => !!s.definitionMode);
   const templateModeOn = useStore((s) => !!s.templateMode);
   const editMode = useStore((s) => s.mode === 'edit');
   const modal = remoteShell && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
-  // Content mode (#2403) protects the site's design: nothing to insert, and no Site styles.
+  // Content mode (#2403) protects the site's design: nothing to insert, no Site styles, and no Site settings, whose
+  // changes it refuses too.
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
@@ -504,19 +538,22 @@ export function Editor() {
     const s = getState();
     if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
+    // The AI column is a collaborator's alone (#769): a viewer or a copy editor never has it, however it was asked for.
+    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) layoutChange({ aiOpen: false });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
     // a guest's to open, however it was asked for. In Preview, a collection's layout stands for an entry the visitor
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [remoteShell, remoteTabs, remoteLeft, leftTab, heldWorkspace, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
+  }, [remoteShell, remoteTabs, remoteLeft, leftTab, heldWorkspace, rightTab, aiOpen, storedModal, definitionModeOn, templateModeOn, editMode]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {
     if (!contentOn) return;
     const s = getState();
     if (s.leftTab === 'insert') setState({ leftTab: 'pages' });
+    if (s.workspace === 'site') leaveSiteSettings();
     if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
@@ -525,44 +562,63 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; kept: PanelSide } | null>(null);
+  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; dock: boolean; ai: boolean; kept: 'left' | 'right' } | null>(null);
   // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
-  // Widening brings the other panel back if the author still has the same view open.
+  // The dock and the AI column are the right side's one panel. Widening brings the other panel back if the author
+  // still has the same view open.
   useLayoutEffect(() => {
     const s = getState();
     if (!onePanel) {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
-      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen) setState({ dockOpen: true });
+      // Both, where they were both open: without room for them side by side, the AI column takes the dock's place.
+      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) layoutChange({ dockOpen: from.dock, aiOpen: from.ai });
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from.kept === 'right' && s.dockOpen && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
+      if (from.kept === 'right' && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       return;
     }
-    if (!s.leftTab || !s.dockOpen) return;
-    const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .seam.right');
-    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
-    setState(keepRight ? { leftTab: null } : { dockOpen: false });
+    if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
+    const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .ai-column, .seam.right');
+    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, dock: s.dockOpen || s.dockYielded, ai: s.aiOpen, kept: keepRight ? 'right' : 'left' };
+    if (keepRight) setState({ leftTab: null });
+    else layoutChange({ dockOpen: false, aiOpen: false });
   }, [onePanel, opening]);
+  // The AI hidden by the author while the compact layout holds it back is not brought back with the room.
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (prev.aiOpen && !s.aiOpen && aiOpenAsked() && !layoutDriven && beforeZoom.current) beforeZoom.current.ai = false;
+      }),
+    []
+  );
+  // A window that loses the room for the AI column beside the dock (#2895, lib/layout aiBesideDock) puts the dock away
+  // for the AI, as opening the AI in it would, unless the author is working in the dock: then the AI gives way. One
+  // that gains the room brings a dock put away that way back.
+  const roomForBoth = aiBesideDock(windowWidth);
+  useLayoutEffect(() => {
+    const s = getState();
+    if (roomForBoth) {
+      if (s.dockYielded && s.aiOpen && !s.dockOpen) layoutChange({ dockOpen: true });
+    } else if (s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
+  }, [roomForBoth, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.
-  const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen ? rightWidth : null };
+  const aiShown = aiOpen && aiOffered;
+  const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen ? rightWidth : null, ai: aiShown ? aiWidth : null };
   const shown = fitPanels(windowWidth, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
   // view while its panel shows (#700). The canvas stays loaded under either, out of reach.
   const workspace = useStore(activeWorkspace);
   const writing = workspace === 'write';
   const seoing = workspace === 'seo';
+  const siteSetting = workspace === 'site';
+  const siteOffered = leftTabs.some((t) => t.id === 'site');
   const covered = canvasCovered(workspace);
   // A field with focus in the Inspector is left as the SEO view comes in front, the first time too (it is built then).
   useLeaveInspectorForSeo();
-  // In the remote shell, this collaborator's own request to the host's AI (#769).
-  const aiStatus = useStore((s) => (isRemoteShell(s) ? remoteRunStatus(s) : s.runStatus));
-  const aiBusy = !!aiStatus;
-  const aiPhase = runPhase(aiStatus);
-  const aiReading = useStore((s) => s.runMode === 'ask');
-  // What the AI tab's mark says while a run goes on: a solid pulse while it works, a ring while it waits for you.
-  const aiLabel = aiPhase === 'asking' ? 'Waiting for your answer' : aiPhase === 'checking' ? 'Checking' : aiPhase === 'stopping' ? 'Stopping' : aiReading ? 'Reading the site' : 'Working';
+  // What the AI column's mark says while a run goes on: a solid pulse while it works, a ring while it waits for you.
+  const aiRun = useAiRunMark();
   const leaving = useStore((s) => s.leaving);
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
@@ -639,11 +695,12 @@ export function Editor() {
       const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && !e.isComposing && e.keyCode !== 229 && focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
-      // Escape in a checkbox or other button-like input is no typing: it leaves the SEO view all the same. Held down, it
+      // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
+      // no typing: it leaves the SEO view or Site settings all the same. Held down, it
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && getState().workspace === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
@@ -751,6 +808,9 @@ export function Editor() {
   useEffect(() => {
     const unsub = useStore.subscribe((s, prev) => {
       if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
+      // Over this computer's own project: a guest's column is the session's, not the project's.
+      // Only the author's own choice: never the column given way for another panel, or for want of room.
+      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDriven && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
     });
     return unsub;
   }, []);
@@ -811,14 +871,43 @@ export function Editor() {
   }, []);
 
   // A panel that closes around the focused control (its shortcut, its splitter's menu) hands focus to the
-  // control that opens it again: the view's rail button, or the toolbar's Right panel toggle.
+  // control that opens it again: the view's rail button, or the toolbar's Right panel toggle. The AI column hands it
+  // back to where it was before the column opened (#2895), the dock it brings back included, or else to its toggle.
+  // A dock put away for the AI leaves focus to the AI.
+  const beforeAi = useRef<HTMLElement | null>(null);
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
         const a = document.activeElement;
         const label = LEFT_TABS.find((t) => t.id === prev.leftTab)?.label;
         if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail [aria-label="${label}"]`)?.focus());
-        if (prev.dockOpen && !s.dockOpen && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
+        if (prev.dockOpen && !s.dockOpen && !s.dockYielded && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
+        if (s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) beforeAi.current = null;
+        if (!prev.aiOpen && s.aiOpen) beforeAi.current = a instanceof HTMLElement && a !== document.body && !a.closest('#editor-ai') ? a : null;
+        // The dock put away around the focused control: focus goes to the AI that took its place, unless whatever
+        // opened it puts focus there itself (the message box).
+        if (prev.dockOpen && !s.dockOpen && s.dockYielded && a?.closest('.dock'))
+          requestAnimationFrame(() => {
+            const now = document.activeElement;
+            if (!now || now === document.body || !canFocus(now)) document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus();
+          });
+        if (prev.aiOpen && !s.aiOpen) {
+          const back = beforeAi.current;
+          beforeAi.current = null;
+          // Only when focus was in the column (its splitter's menu included), or went with it: focus the author has moved
+          // elsewhere stays there.
+          if (!(a?.closest('#editor-ai, .seam.ai, [role="menu"]') || !a || a === document.body)) return;
+          // Two frames: the dock the column gave back is drawn by then.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const now = document.activeElement;
+              if (now && now !== document.body && !now.closest('#editor-ai')) return;
+              const tab = document.querySelector<HTMLElement>('#editor-dock [role="tab"][aria-selected="true"]');
+              // The toggle, or More where the overflow toolbar keeps it (Toolbar).
+              (canFocus(back) ? back : canFocus(tab) ? tab : (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')))?.focus();
+            })
+          );
+        }
       }),
     []
   );
@@ -833,10 +922,10 @@ export function Editor() {
     []
   );
 
-  // The band names the component edited on the canvas, so it goes while the SEO view covers the canvas: its buttons
-  // would act on what is out of sight. The mode itself is kept for when the canvas shows again.
+  // The band names the component edited on the canvas, so it goes while the SEO view or Site settings covers the canvas:
+  // its buttons would act on what is out of sight. The mode itself is kept for when the canvas shows again.
   const definitionMode = useStore((s) => s.definitionMode);
-  const defining = seoing ? null : definitionMode;
+  const defining = seoing || siteSetting ? null : definitionMode;
   // The page row is outlined only while the page itself is what the inspector shows, on screen.
   const pageInspected = useStore((s) => s.mode === 'edit' && !s.selection && !s.definitionMode && s.dockOpen && s.rightTab === 'inspect' && !activeWorkspace(s));
   const defName = useStore((s) => (s.definitionMode ? s.snapshot?.state.components[s.definitionMode.definitionId]?.name ?? 'component' : null));
@@ -861,14 +950,6 @@ export function Editor() {
     return prev ? `Finished editing ${name} everywhere` : null;
   });
   const dockViews: Record<RightTab, { label: ReactNode; icon: ReactNode; extra?: ReactNode; panel: () => ReactNode }> = {
-    chat: {
-      label: aiBusy ? <span title={`AI: ${aiLabel}`}>AI</span> : 'AI',
-      icon: <Sparkles />,
-      extra: aiBusy ? <span className={`live${aiPhase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiLabel} title={`AI: ${aiLabel}`} /> : undefined,
-      // In the remote shell the AI is the host's, asked for this collaborator's own requests (#769). Built at once, shown
-      // or not: it announces a run's progress, which can start while another view is in front.
-      panel: () => timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)
-    },
     inspect: {
       label: 'Inspector',
       icon: <SlidersHorizontal />,
@@ -983,6 +1064,7 @@ export function Editor() {
                     {t === 'insert' && <InsertPanel />}
                     {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
                     {t === 'seo' && <SeoPanel />}
+                    {t === 'site' && <SiteSettingsPanel />}
                   </Hideable>
                 </ShownOnce>
               )}
@@ -991,14 +1073,14 @@ export function Editor() {
           ))}
         </aside>
         <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
-        {/* While a post is being written, or the SEO view is open, the canvas stays loaded under it, as it was. */}
+        {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
-        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!writing}>
+        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
-        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!seoing}>
+        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!seoing}>
           {timedPanel(
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.
@@ -1007,10 +1089,23 @@ export function Editor() {
             </ShownOnce>
           )}
         </div>
-        <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={shown.right} restore={() => setState({ dockOpen: true })} />
+        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!siteSetting}>
+          {timedPanel(
+            'siteSettings',
+            // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
+            // goes (with any picker it has open) once a guest's role or Content mode takes it away.
+            siteOffered && (
+              <ShownOnce shown={siteSetting}>
+                <SiteSettingsView shown={siteSetting} />
+              </ShownOnce>
+            )
+          )}
+        </div>
+        {/* A dock put away for the AI column has no seam of its own: the AI's toggle gives it back. */}
+        {!dockYielded && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={shown.ai + shown.right} restore={() => setState({ dockOpen: true })} />}
         <aside id="editor-dock" className="dock" style={{ width: shown.right, display: dockOpen ? undefined : 'none' }} aria-label="Right panel">
-          {/* Every dock panel but the AI's is built the first time it shows, and each stays mounted from then on, so
-              the chat and the inspector keep their state while hidden. */}
+          {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
+              keeps its state while hidden. */}
           <Tabs<RightTab>
             className="dock-tabs"
             label="Right panel views"
@@ -1020,10 +1115,33 @@ export function Editor() {
             keepMounted
             panelClassName="dock-panel"
             panelsStyle={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-            // The views run in RIGHT_TABS' order, the AI first, so the tabs and their arrow keys follow it (#696).
+            // The views run in RIGHT_TABS' order, so the tabs and their arrow keys follow it (#696).
             options={rightTabs.map((value) => ({ value, ...dockViews[value] }))}
           />
         </aside>
+        {aiOffered && (
+          <>
+            {/* Only while the column shows: hidden, its toggle brings it back, and a second hidden seam would sit on the dock's. */}
+            {aiShown && <Seam side="ai" width={shown.ai} max={panelMax('ai', windowWidth, prefs)} at={shown.ai} restore={() => setState({ aiOpen: true })} />}
+            {/* The AI column (#2895), at the window's right edge. Built at once, shown or not, and never unmounted while
+                hidden: it announces a run's progress, which can start while it is hidden, and its conversation, draft
+                and waiting question are all there when it shows again. In the remote shell the AI is the host's, asked
+                for this collaborator's own requests (#769). */}
+            <aside id="editor-ai" className="ai-column" style={{ width: shown.ai, display: aiShown ? undefined : 'none' }} aria-label="AI">
+              <div className="ai-column-head">
+                <h2 className="ai-column-title" tabIndex={-1}>
+                  <Sparkles aria-hidden="true" />
+                  AI
+                </h2>
+                {aiRun && <span className={`live${aiRun.phase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiRun.label} title={`AI: ${aiRun.label}`} />}
+                <button type="button" className="icon-btn sm" title={`Hide AI (${shortcutKeys(askAiHint())})`} aria-label="Hide AI" onClick={() => setState({ aiOpen: false })}>
+                  <X />
+                </button>
+              </div>
+              <div className="ai-column-body">{timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)}</div>
+            </aside>
+          </>
+        )}
       </div>
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}

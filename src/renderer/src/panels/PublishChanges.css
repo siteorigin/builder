@@ -17,4 +17,19 @@
   .publish-popover .publish-popover-line.danger > svg { color: var(--danger, var(--red)); }
   .publish-popover .publish-popover-line.warn > svg { color: var(--amber); }
   .publish-popover .publish-popover-details { align-self: flex-start; }
+  .publish-popover .publish-popover-line > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .publish-popover .publish-popover-line > svg.is-live { color: var(--green); }
+  .publish-popover .publish-popover-actions .btn svg { width: 13px; height: 13px; }
+  /* What is worth checking, and Publish settings (#2898): quiet full-width rows under the body, in every state. */
+  .publish-popover .publish-popover-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin: 0 -14px; padding: 6px 14px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; }
+  .publish-popover .publish-popover-body + .publish-popover-row { margin-top: 12px; }
+  .publish-popover > .publish-popover-row:last-child { margin-bottom: -14px; }
+  .publish-popover .publish-popover-settings { color: var(--text-2); cursor: pointer; border-radius: 0 0 var(--r-md) var(--r-md); }
+  .publish-popover .publish-popover-settings:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+  .publish-popover .publish-popover-settings svg { width: 14px; height: 14px; }
+
+  /* Published (#2898): nothing left to send, so the main action steps back to a quiet button with a tick. */
+  .toolbar .export-btn.is-published { background: none; border-color: var(--border); color: var(--text-2); }
+  .toolbar .export-btn.is-published:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .toolbar .export-btn.is-published svg { color: var(--green); }
 }

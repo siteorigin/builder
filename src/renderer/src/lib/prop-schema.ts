@@ -387,6 +387,44 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
 }
 
 /**
+ * The rows with each default the saved code changed carried into its property (#2831), so the placements that follow
+ * the default show the new one: where the stored code wrote one literal for a stored property and the saved code
+ * another, and the property's stored default was the stored code's while the rows leave it as stored (an edit of the
+ * default in Properties in the same save wins). A renamed property is read under its stored name in the stored code and
+ * its new one in the saved code. A default the property cannot take as it is stays for Declare from code to report.
+ * `saved` is the stored schema the rows were made from. The same rows when nothing moves.
+ */
+export function sourceDefaults(rows: SchemaRow[], saved: Record<string, unknown>, before: CodePropsTaken | null | undefined, after: CodePropsTaken | null | undefined): SchemaRow[] {
+  if (!before || !after) return rows;
+  const names = rows.map((r) => r.name.trim());
+  if (new Set(names).size !== names.length) return rows;
+  const literals = (taken: CodePropsTaken) => new Map(taken.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
+  const was = literals(before);
+  const now = literals(after);
+  const moved = new Map<string, string | number | boolean>();
+  for (const row of rows) {
+    const name = row.name.trim();
+    const stored = row.orig !== undefined && Object.hasOwn(saved, row.orig) ? (saved[row.orig] as { default?: unknown } | undefined) : undefined;
+    const old = row.orig === undefined ? undefined : was.get(row.orig);
+    const value = now.get(name);
+    if (!stored || old === undefined || value === undefined || old === value) continue;
+    if (stored.default === old && row.schema.default === old && takesLiteral(row.schema, value)) moved.set(name, value);
+  }
+  if (!moved.size) return rows;
+  return rows.map((r) => (moved.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: moved.get(r.name.trim()) } } : r));
+}
+
+/** Whether a property takes a literal the code writes as its default: as Declare from code would, or one of its choices. */
+function takesLiteral(schema: Record<string, unknown>, value: string | number | boolean): boolean {
+  if (schema.type === 'enum') return Array.isArray(schema.options) && (schema.options as Array<{ value?: unknown }>).some((o) => o?.value === value);
+  // A date takes a calendar date (YYYY-MM-DD) or nothing; other text would be refused, and the save with it.
+  if (schema.format === 'date' && typeof value === 'string' && value !== '' && !isCalendarDate(value)) return false;
+  return takesDefault(schema, value);
+}
+
+const isCalendarDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+
+/**
  * Declare from the code what `sync` found: the defaults it writes, then the properties it adds after those there
  * are. `drop` holds the keys of rows to take out at the same time (a new component's starter properties, never edited).
  */

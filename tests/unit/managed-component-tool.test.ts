@@ -1105,7 +1105,10 @@ describe('upsert_managed_component: reusing components the site already has (#11
     const sw = await call(swapped);
     expect(sw.ok, JSON.stringify(sw.content)).toBe(true);
     const fresh = s.state.components[cardId].tree!.nodes.badge as InstanceNode;
-    expect(fresh).toMatchObject({ definitionId: other.content.definitionId, props: { label: 'New' } });
+    // It holds nothing of its own: it shows the new component's defaults, and follows them (#2831).
+    expect(fresh.definitionId).toBe(other.content.definitionId);
+    expect(fresh.props).toEqual({});
+    expect(s.state.components[other.content.definitionId as string].properties.label.default).toBe('New');
     expect(fresh.overrides).toBeUndefined();
     expect(fresh.variants).toBeUndefined();
     const reset = await call(again);

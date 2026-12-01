@@ -768,6 +768,14 @@ export const OPERATION_SCHEMAS = {
     field: z.string().optional().describe('For list properties: the item field to set. For object properties: the one field to set, keeping the others.'),
     value: z.unknown().describe(`${RICH_TEXT_VALUE} For choices: the whole set in order, { label } for a new choice and the saved { id, label, value } for one kept or renamed. ${TABLE_VALUE}`)
   }),
+  'instance.resetProp': z
+    .object({
+      type: z.literal('instance.resetProp'),
+      owner,
+      nodeId: z.string().describe('Instance node ID.'),
+      prop: z.string().describe('A property the placement set a value of its own for. Not a list: a placement keeps its own items.')
+    })
+    .describe("Drop a placement's own value for one property, so it shows the component's default again and follows that default when it changes."),
   'instance.setListSource': z
     .object({
       type: z.literal('instance.setListSource'),
