@@ -1,6 +1,7 @@
 /**
- * Foundation's card and contact links at phone width (#2017), in a real browser as the exported site prerenders them:
- * every link in an unmodified Page list, News list, Featured post, Post grid, Post list and Contact details measures
+ * Foundation's card, contact and profile links at phone width (#2017, #2694), in a real browser as the exported site
+ * prerenders them: every link in an unmodified Page list, News list, Featured post, Post grid, Post list, Contact details
+ * and linked Team measures
  * at least 44×44px on its own box below 768px, as the preview's tap-target check (bridge.client.js `readability`)
  * measures it, so a clean page build reports no small tap targets. On a touch screen a card whose only destination is
  * its title's page takes a tap anywhere on it; under a mouse its picture and text stay their own, and so they do in the
@@ -48,15 +49,16 @@ const SECTIONS = {
   'blog.featured': { root: 'featured-post', card: 'featured-post__card', title: 'featured-post__title' },
   'blog.grid': { root: 'post-grid', card: 'post-grid__card', title: 'post-grid__title' },
   'blog.list': { root: 'post-list', card: 'post-list__row', title: 'post-list__title' },
-  'contact.details': { root: 'contact', card: 'contact__method', title: 'contact__value' }
+  'contact.details': { root: 'contact', card: 'contact__method', title: 'contact__value' },
+  'team.grid': { root: 'team', card: 'team__member', title: 'team__link' }
 } as const;
 /** The cards whose only destination is their title's page, which take a tap anywhere on them on a touch screen. */
 const WHOLE_CARDS = ['content.pages', 'content.news', 'blog.featured', 'blog.grid'] as const;
 
 /**
- * Home with only the six sections as an author places them, over a few short-titled posts and pages to list: the
+ * Home with only the seven sections as an author places them, over a few short-titled posts and pages to list: the
  * pages in two categories, so the Page list shows its filter pills, and a contact method whose label and value are a
- * word each, so its text is narrower than a fingertip.
+ * word each, so its text is narrower than a fingertip. Every Team member has a profile link, one under a name as short.
  */
 function project(): ProjectState {
   const start = createStarterState('business', 'Riverside Studio', false);
@@ -78,7 +80,9 @@ function project(): ProjectState {
     { type: 'page.create', pageId: 'pg_winter', title: 'Winter hours', starter: 'article', articleDate: '2025-11-14', excerpt: 'Shorter days from December.' }
   ] as EditOperation[]).state;
   const contact = catalogueComponent('foundation', 'contact.details')!.properties.items.default as Array<Record<string, unknown>>;
+  const people = (catalogueComponent('foundation', 'team.grid')!.properties.people.default as Array<Record<string, unknown>>).map((person, i) => ({ ...person, ...(i === 0 ? { name: 'Jo' } : {}), link: { type: 'url', target: `https://a.test/${i}` } }));
   const props: Record<string, Record<string, unknown>> = {
+    'team.grid': { people },
     'content.pages': { items: pages },
     'contact.details': { items: [...contact, { id: 'item-short', icon: 'mail', label: 'X', value: 'GP', link: { type: 'url', target: 'https://a.test/' } }] }
   };
@@ -156,7 +160,7 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
     return { page, close: () => context.close() };
   }
 
-  it.each([320, 390, 767])('gives every link and button in the six sections a 44×44px box at %ipx', async (width) => {
+  it.each([320, 390, 767])('gives every link and button in the seven sections a 44×44px box at %ipx', async (width) => {
     const { page, close } = await open(width);
     try {
       const measured = (await page.evaluate(`Object.entries(${JSON.stringify(SECTIONS)}).map(([section, c]) => ({
@@ -171,8 +175,23 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
       // The Page list's three pills (All and its two categories), and the short contact method.
       expect(measured.find((m) => m.section === 'content.pages')!.links.map((l) => l.text)).toEqual(expect.arrayContaining(['All', 'Studio', 'Kitchens']));
       expect(measured.find((m) => m.section === 'contact.details')!.links.map((l) => l.text)).toContain('GP');
+      expect(measured.find((m) => m.section === 'team.grid')!.links.map((l) => l.text)).toContain('Jo');
       const small = measured.flatMap((m) => m.links.filter((l) => l.width < TAP || l.height < TAP).map((l) => `${m.section} “${l.text}” ${Math.round(l.width)}×${Math.round(l.height)}`));
       expect(small).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([768, 1280])('leaves a linked Team name as a line of its heading at %ipx', async (width) => {
+    const { page, close } = await open(width);
+    try {
+      const names = (await page.evaluate(`[...document.querySelectorAll('#app a.team__link')].map((a) => {
+        const s = getComputedStyle(a);
+        return { display: s.display, minWidth: s.minWidth, minHeight: s.minHeight };
+      })`)) as Array<Record<string, string>>;
+      expect(names.length).toBeGreaterThan(0);
+      for (const name of names) expect(name).toEqual({ display: 'inline', minWidth: '0px', minHeight: '0px' });
     } finally {
       await close();
     }
