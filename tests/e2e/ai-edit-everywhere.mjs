@@ -54,7 +54,7 @@ try {
     return definition.results[0].definitionId;
   }, initial.state.site.homePageId);
   assert.ok(made, 'the project has a managed component for design editing');
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
   await eventually(async () => assert.ok((await win.locator('.chat .suggestions').count()) > 0, 'a page offers starters'));
 
@@ -80,7 +80,7 @@ try {
   const homeBefore = JSON.stringify(home);
 
   step('the composer is about the component, not the page behind it');
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
   await eventually(async () => assert.match(await chips().locator('.chip.def').innerText(), /\bSplit hero\b/));
   assert.doesNotMatch(await chips().innerText(), /Home|Whole site/, 'no page chip and no whole-site choice');

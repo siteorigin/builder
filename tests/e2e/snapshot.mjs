@@ -297,7 +297,7 @@ try {
   assert.deepEqual(fresh.node.semantic, heading.node.semantic);
 
   step('opening another project makes every ref from the last one stale');
-  const settingsBefore = (await locate({ role: 'button', name: 'Right panel', scope: 'editor' })).node.ref;
+  const settingsBefore = (await locate({ role: 'button', name: 'Inspector', scope: 'editor' })).node.ref;
   const created = await withTimeout(
     session.page.evaluate((parentDir) => window.builder.projects.create({ name: 'Second Business', starter: 'business', sampleImages: false, parentDir }), session.paths.projects),
     120000,

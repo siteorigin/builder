@@ -4,28 +4,28 @@
   /* 12px from the window's edges, the same 12px the 28px controls keep above and below. On macOS the start clears the
      traffic lights (16px in, 52px wide) by the same 12px. */
   .toolbar {
-    /* What the start column needs to show the mark, Sidebar, an ordinary project and page name in full ("Harbour Lane
+    /* What the start column needs to show the mark, an ordinary project and page name in full ("Harbour Lane
        Studio / Home") and the save status's slot, plus the traffic lights on macOS. */
-    --start-need: 430px;
-    display: grid; align-items: center; gap: 18px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; z-index: var(--z-chrome);
+    --start-need: 536px;
+    display: grid; align-items: center; gap: 8px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; z-index: var(--z-chrome);
     /* The centre group is centred on the window whenever both sides fit beside it. When they do not, it moves only as
        far as it has to: the start column takes what it needs (--start-need), but never more than the centre and end
        groups leave (--toolbar-rest, their measured width, set by Toolbar.tsx), so the identity gives way before
        anything overlaps, and the end column takes the rest. Only the controls' widths enter the tracks, never what the
        start column holds, so a status changing length never moves the centre group. */
-    grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--toolbar-rest, 760px) - 36px)), 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--toolbar-rest, 760px) - 16px)), 1fr) auto minmax(max-content, 1fr);
   }
-  .toolbar.mac { --start-need: 496px; }
+  .toolbar.mac { --start-need: 604px; }
   .toolbar.mac .toolbar-start { padding-left: 68px; }
   /* Off macOS the menu button takes the bar's start, and on Windows the caption buttons its end (WindowMenuButton.tsx,
      lib/window-chrome.ts), and the bar keeps its 12px edge beyond them (the menu button, 10px in and 28px wide, then
-     sits 10px from the home button, as Sidebar does). On one row their room is held inside the start and end columns,
+     sits 10px from the app mark). On one row their room is held inside the start and end columns,
      as the traffic lights' is on macOS, so the centre group still centres on the window; wrapped, the whole bar keeps
      it free, on every row. */
-  .toolbar:not(.mac) { --start-need: calc(430px + var(--chrome-start, 0px)); }
+  .toolbar:not(.mac) { --start-need: calc(536px + var(--chrome-start, 0px)); }
   .toolbar:not(.mac):not([data-tier='overflow']) .toolbar-start { padding-left: var(--chrome-start, 0px); }
   .toolbar:not(.mac):not([data-tier='overflow']) .toolbar-end { padding-right: var(--chrome-end, 0px); }
-  .toolbar:not(.mac)[data-tier='overflow'] { --start-need: 430px; padding-left: calc(12px + var(--chrome-start, 0px)); padding-right: calc(12px + var(--chrome-end, 0px)); }
+  .toolbar:not(.mac)[data-tier='overflow'] { --start-need: 536px; padding-left: calc(12px + var(--chrome-start, 0px)); padding-right: calc(12px + var(--chrome-end, 0px)); }
   /* The caption buttons keep their height as the editor zooms out, so the bar is never shorter than they are and nothing
      below it runs under them (env(): the overlay's height in this page's pixels, on Windows only). */
   .toolbar:not(.mac) { min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px)); }
@@ -52,7 +52,7 @@
   .toolbar .icon-btn { flex: none; width: 28px; height: 28px; }
   /* At the narrowest start column a long page name is capped, so a long name, a long project name and the longest
      status still fit beside each other instead of running into the centre group. */
-  /* The crumbs and status measure the room they have themselves, after whatever leads the bar (Sidebar and the App menu;
+  /* The crumbs and status measure the room they have themselves, after whatever leads the bar (the App menu;
      a menu button too where #1355 adds one), so a control added before them never starves them unnoticed. */
   .toolbar-group { container: chrome-start / inline-size; flex: 1 1 0; }
   @container chrome-start (max-width: 328px) { .toolbar-page .page { max-width: 128px; } .toolbar-project .brand { display: none; } }

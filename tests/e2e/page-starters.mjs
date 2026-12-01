@@ -45,7 +45,7 @@ try {
   const scopeIs = (title) => eventually(async () => assert.equal(await win.locator('.composer .scope-chip').getAttribute('aria-label'), `What the AI may change: ${title}`));
   /** Hide the AI column, so the next Write with AI has to open it. */
   const leaveChat = async () => {
-    const toggle = win.locator('.toolbar .ai-toggle');
+    const toggle = win.locator('.rail-right [data-rail="ai"]');
     if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
     await eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), false));
   };

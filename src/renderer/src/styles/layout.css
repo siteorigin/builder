@@ -92,9 +92,9 @@
     .rail .icon-btn[aria-pressed='true'] { border: 2px solid ButtonText; }
     .dock-tab[aria-selected='true']::after { background: Highlight; forced-color-adjust: none; }
     .split-grip::before { background: ButtonText; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live { background: Highlight; forced-color-adjust: none; }
+    :is(.ai-column-head, .rail-ai) .live { background: Highlight; forced-color-adjust: none; }
     .resizer:focus-visible ~ .split-grip::before, .seam.collapsed .resizer:focus-visible::before, .seam.collapsed .resizer:focus-visible::after { background: Highlight; outline-color: Highlight; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live.asking { background: Canvas; border-color: Highlight; }
+    :is(.ai-column-head, .rail-ai) .live.asking { background: Canvas; border-color: Highlight; }
   }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
   /* The first tab's icon starts on the dock's 14px content inset, like the sidebar's title. */
@@ -108,15 +108,14 @@
   /* One tab idiom: a short accent underline, as in dialog tabs. */
   .dock-tab[aria-selected='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -7px; height: 2px; border-radius: 2px; background: var(--accent); }
   .dock-tab[aria-selected='true'] svg { color: var(--accent-text); }
-  /* The AI's run mark (#2895), on the toolbar's AI toggle, the right rail's AI button and in the AI column's head, sits in a corner, so nothing
+  /* The AI's run mark (#2895), on the right rail's AI button and in the AI column's head, sits in a corner, so nothing
      shifts while a run starts and ends. It differs by shape as well as motion: a solid dot that pulses while the AI
      works, a still ring while it waits for an answer. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
+  :is(.ai-column-head, .rail-ai) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
   /* The ring is a real border, so it survives forced colours. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
-  .ai-toggle, .toolbar-more, .rail-ai { position: relative; }
-  /* The toggle's icon keeps the accent: the one quiet mark that sets the assistant apart. */
-  .ai-toggle svg { color: var(--accent-text); }
+  :is(.ai-column-head, .rail-ai) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
+  .rail-ai { position: relative; }
+  /* The AI button's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .rail-ai svg { color: var(--accent-text); }
   /* The AI column's one head, level with the panels' heads: its name, its run mark and its working notes. The right
      rail's AI button hides it. */

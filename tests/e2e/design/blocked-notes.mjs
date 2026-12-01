@@ -328,7 +328,7 @@ await pause(1200);
 // ---- 3. The AI conversations manager ----
 {
   const manager = win.getByRole('dialog', { name: 'AI conversations' });
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(400);
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
   await win.getByRole('menuitem', { name: 'Find, rename or delete…' }).click();

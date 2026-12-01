@@ -83,7 +83,7 @@ await selectedIs(1);
 
 step('Previous scrolls a card out of sight back into view, with the Inspector closed');
 // The Inspector reveals its item on the page too: closed, only the selection's own scroll can bring the card back.
-await win.getByRole('button', { name: 'Right panel', exact: true }).click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await eventually(async () => assert.equal(await chip.getByRole('button', { name: 'Inspect', exact: true }).count(), 1, 'the Inspector is closed: the chip offers the way back'));
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 await eventually(async () => {
@@ -97,7 +97,7 @@ await eventually(async () => {
 });
 await selectedIs(0, { inspector: false });
 assert.match((await win.locator('[role="status"]').allInnerTexts()).join(' '), /1 of 3/, 'the new position is announced');
-await win.getByRole('button', { name: 'Right panel', exact: true }).click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 
 step('stepping only moved the selection');
 const after = await cards();

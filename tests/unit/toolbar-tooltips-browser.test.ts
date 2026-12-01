@@ -112,17 +112,13 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo Rename page' }))).toEqual({ name: 'Redo Rename page', keys: ['⇧⌘Z'], state: null });
   });
 
-  it('names the panel toggles and the AI with their keys, and the AI by what it is doing', async () => {
+  it('has no panel toggle or AI button: the rails name those with their keys (#2966)', async () => {
     await open(1440);
-    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Sidebar' }))).toEqual({ name: 'Show or hide the sidebar', keys: ['⌘\\'], state: null });
-    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Right panel' }))).toEqual({ name: 'Show or hide the right panel', keys: ['⇧⌘\\'], state: null });
-    const ai = toolbar().getByRole('button', { name: 'AI', exact: true });
-    expect(await hoverTip(page, ai)).toEqual({ name: 'Show AI', keys: ['⌘J'], state: null });
+    for (const name of ['Sidebar', 'Right panel', 'AI']) expect(await toolbar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
+    // A run's state is carried by the right rail's AI button, and the save state in the bar still says it in words.
     await set({ aiOpen: true, runStatus: 'running' });
-    expect(await hoverTip(page, ai)).toEqual({ name: 'Hide AI', keys: [], state: 'AI: Working' });
-    await set({ runStatus: 'awaiting-input' });
-    expect((await hoverTip(page, ai)).state).toBe('AI: Waiting for your answer');
-    expect(await ai.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+    expect(await toolbar().getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
+    expect(await toolbar().locator('.live').count()).toBe(0);
   });
 
   it('names the preview widths and the two modes, which have no key', async () => {

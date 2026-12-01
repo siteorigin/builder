@@ -131,7 +131,7 @@ const openRail = async (name, open = true) => {
 // The right panel's views are shown from the right rail (#2965).
 const dockTab = (name) => win.locator(`.rail-right [aria-label="${name}"]`);
 const setDock = async (open) => {
-  const b = win.locator('.toolbar [aria-label="Right panel"]');
+  const b = win.locator('.rail-right [data-rail="inspect"]');
   if (((await b.getAttribute('aria-pressed')) === 'true') !== open) await b.click();
   await pause(400);
 };
@@ -168,9 +168,9 @@ await shot('shell-assets', '.rail [aria-label="Assets"][aria-pressed="true"]', {
 await openRail('Pages');
 
 // The AI column (#2895), then Site styles.
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(500);
-await shot('shell-ai', '.toolbar .ai-toggle[aria-pressed="true"]', { themes: ['light'] });
+await shot('shell-ai', '.rail-right [data-rail="ai"][aria-pressed="true"]', { themes: ['light'] });
 await dockTab('Site styles').click();
 await pause(700);
 await shot('shell-styles', '.rail-right [data-rail="styles"][aria-pressed="true"]');

@@ -38,7 +38,7 @@ try {
 
   step('a project, with the AI tab open');
   await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'blank', sampleImages: false });
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
 
   step('an interview request; a message drafted while the AI starts');
@@ -60,9 +60,9 @@ try {
   assert.match(await toolbarState.innerText(), /AI is waiting for you/);
   // The chat shows the question, so the canvas does not repeat it (#1328); with the AI column hidden it points back.
   assert.equal(await win.locator('.canvas-notice.ai-run').count(), 0, 'no canvas notice while the chat shows the question');
-  await win.locator('.toolbar .ai-toggle').click();
+  await win.locator('.rail-right [data-rail="ai"]').click();
   assert.match(await win.locator('.canvas-notice.ai-run').innerText(), /question for you/);
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await card().getByText(audience.question).waitFor();
   assert.equal(await win.locator('.ai-column-head .live').getAttribute('aria-label'), 'Waiting for your answer');
   assert.equal(await win.locator('.chat .spinner').count(), 0, 'no spinner in the chat while it waits');

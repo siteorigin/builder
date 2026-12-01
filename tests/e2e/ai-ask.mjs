@@ -48,7 +48,7 @@ try {
   await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Home/));
 
   step('the composer asks a read-only question');
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
   assert.equal(await message().getAttribute('placeholder'), 'What would you like to change?', 'a new message is an edit unless the author chooses Ask');
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
@@ -139,11 +139,11 @@ try {
 
   step('once the row is gone, the same button says so and nothing moves');
   assert.equal((await apply([{ type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: hours.id }])).ok, true);
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
   await win.locator('.toast', { hasText: 'Value can no longer be opened' }).waitFor();
   assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/);
-  assert.equal(await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed'), 'true', 'the AI column stays open; nothing moves');
+  assert.equal(await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed'), 'true', 'the AI column stays open; nothing moves');
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

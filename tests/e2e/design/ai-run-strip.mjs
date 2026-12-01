@@ -116,7 +116,7 @@ await win.waitForSelector('.editor');
 // The strip needs the editor and the dock, not the preview, so a slow preview never holds a capture.
 await win.waitForSelector('.dock');
 await pause(1200);
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(300);
 // A fresh project opens on an empty conversation, which the runs go into.
 await win.waitForSelector('.chat-empty');

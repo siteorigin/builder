@@ -37,7 +37,7 @@ const chipLabel = async () => ((await win.locator('.ov-chip .label').count()) ? 
 
 /** Send a prompt; `whileRunning` runs once the reply is streaming. Resolves with the finished result card. */
 async function runChat(prompt, shot, whileRunning) {
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   const before = await win.locator('.result-card').count();
   const recipient = `${model.label}, ${chosen.label}.`;
   await eventually(async () => assert.ok((await win.locator('.composer-model').getAttribute('aria-label'))?.includes(recipient), `the composer sends to ${recipient}`));

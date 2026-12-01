@@ -219,10 +219,10 @@ await pause(300);
 
 // Both side panels hidden: the toolbar toggles and rail at rest.
 await openRail('Pages', false);
-await win.locator('.toolbar [aria-label="Right panel"]').click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await pause(700);
 await shot('tb-panels-closed', '.toolbar', { themes: ['light'], area: 'toolbar' });
-await win.locator('.toolbar [aria-label="Right panel"]').click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await pause(400);
 
 // Rail: a page tool selected, then a workspace.

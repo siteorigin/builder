@@ -1151,7 +1151,7 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
 const EVERY_PANEL = [
   ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
   // The AI has a column of its own (#2895), shown by its toolbar toggle.
-  { id: 'chat' as const, trigger: '.toolbar .ai-toggle', shown: '#editor-ai .ai-column-body > *' },
+  { id: 'chat' as const, trigger: '.rail-right [data-rail="ai"]', shown: '#editor-ai .ai-column-body > *' },
   ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `.rail-right [data-rail="${id}"]`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
 ];
 
@@ -1162,7 +1162,7 @@ const EVERY_PANEL = [
  */
 async function showEveryPanel(ctx: ScenarioContext): Promise<void> {
   const { win } = ctx;
-  if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
+  if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
   for (const p of EVERY_PANEL) {
     // A rail button pressed again hides its view: one whose list the sidebar already shows is left as it is (a
     // workspace's button stays pressed with its list hidden).
@@ -1188,7 +1188,7 @@ export const panels: Scenario = {
     const pressed = win.locator('.rail button[aria-pressed="true"]');
     if (await pressed.count()) await pressed.first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
-    if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
+    if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
     await win.getByRole('tab', { name: 'Project', exact: true }).first().click();
     await win.locator('#dock-panel-project').waitFor({ state: 'visible', timeout: 15_000 });
     // Nothing of the hero selected (a scenario before this one may have left it so), so the click changes the selection.
@@ -3397,7 +3397,7 @@ async function showSideView(win: Page, id: (typeof PANEL_SIDE_VIEWS)[number]): P
 
 /** The AI column shown (#2895), by its toolbar toggle, unless it already shows. */
 async function showAi(win: Page): Promise<void> {
-  const toggle = win.locator('.toolbar .ai-toggle');
+  const toggle = win.locator('.rail-right [data-rail="ai"]');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
   await win.locator('#editor-ai').waitFor({ state: 'visible', timeout: 15_000 });
 }
@@ -6030,7 +6030,7 @@ export const colour: Scenario = {
     const frame = preview(win);
     const path = colourPath();
     const last = path[path.length - 1];
-    if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
+    if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
     // Site styles from the right rail (#2965), left alone when it already shows: pressing it then would hide it.
     if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="styles"]').click();
     const section = win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Basics' }) });

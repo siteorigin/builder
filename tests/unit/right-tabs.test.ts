@@ -46,14 +46,15 @@ describe('right panel views', () => {
   });
 });
 
-describe('the AI toggle icon', () => {
+describe('the AI icon', () => {
   const layout = readFileSync('src/renderer/src/styles/layout.css', 'utf8');
   const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');
 
-  it('takes the accent, on the toolbar and in the column head', () => {
-    expect(layout).toMatch(/\.ai-toggle svg \{ color: var\(--accent-text\); \}/);
+  it('takes the accent, on the right rail and in the column head', () => {
+    expect(layout).toMatch(/\.rail-ai svg \{ color: var\(--accent-text\); \}/);
+    expect(layout).not.toContain('.ai-toggle');
     expect(layout).toMatch(/\.ai-column-title svg \{[^}]*color: var\(--accent-text\)/);
-    // The right rail's AI button carries the run's mark, as the toggle does (#2965).
+    // The right rail's AI button carries the run's mark (#2965).
     expect(layout).toMatch(/:is\([^)]*\.rail-ai\) \.live \{/);
   });
 

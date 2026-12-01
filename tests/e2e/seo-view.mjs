@@ -893,11 +893,12 @@ await win.keyboard.press(`${MOD}+\\`);
 await seoHeld('the sidebar shortcut', false);
 await win.keyboard.press(`${MOD}+\\`);
 await seoHeld('the sidebar shortcut again', true);
-const sidebarButton = win.locator('.toolbar [aria-label="Sidebar"]');
-await sidebarButton.click();
-await seoHeld('the toolbar’s Sidebar button', false);
-await sidebarButton.click();
-await seoHeld('the Sidebar button again', true);
+// With the mouse (#2966): the seam's width menu hides the sidebar, and the rail's SEO button brings its list back.
+await win.getByRole('button', { name: 'Sidebar width' }).click();
+await win.getByRole('menuitem', { name: 'Hide sidebar' }).click();
+await seoHeld('the seam’s Hide sidebar', false);
+await rail('seo').click();
+await seoHeld('the rail’s SEO button', true);
 const splitter = win.getByRole('separator', { name: 'Resize sidebar' });
 await splitter.focus();
 await win.keyboard.press('Enter');

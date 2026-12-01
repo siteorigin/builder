@@ -73,7 +73,7 @@ try {
   };
   const offered = (post) => (post.body.tools ?? []).map((t) => t.function?.name ?? t.name);
   const openAiTab = async () => {
-    if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+    if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
     await message().waitFor();
   };
   const composerIs = (text) => eventually(async () => assert.equal(await message().inputValue(), text));

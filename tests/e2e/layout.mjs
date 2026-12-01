@@ -22,7 +22,7 @@ await win.locator('.pages-list [data-page]', { hasText: title }).click();
 await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open'));
 
 step('a new project opens with the Inspector shown and the AI closed (#2964), so the panels measured below are the sidebar and the right panel');
-const aiToggle = win.locator('.toolbar .ai-toggle');
+const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'the AI column is closed');
 assert.ok((await win.locator('#editor-dock').isVisible()) && !(await win.locator('#editor-ai').isVisible()), 'the right panel shows alone');
 
@@ -151,7 +151,8 @@ assert.equal(l.height, 700);
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.equal(l.tier, 'compact');
 assertToolbarFits(l, '1100px');
-for (const n of ['Sidebar', /^Undo/, /^Redo/, 'Right panel', 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'App', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
+for (const n of [/^Undo/, /^Redo/, 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'App', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
+for (const n of ['Sidebar', 'Right panel', 'AI']) assert.equal(await button(n).count(), 0, `${n} is the rails’ to show and hide, not the toolbar’s (#2966)`);
 assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom stays in the toolbar');
 assert.equal(await button('More').count(), 0, 'nothing needs a More menu yet');
 assert.equal(await button('Edit').innerText(), '', 'Edit shows its icon only');
@@ -260,7 +261,7 @@ const beforeNarrow = await layout();
 l = await zoomUi(2, 550);
 assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canvas.width}px)`);
 assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
-assert.equal(await button('Right panel').getAttribute('aria-pressed'), 'false');
+assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'false');
 // The project's name may give way here, and the App menu then carries its actions.
 for (const action of [button('App'), toolbar.locator('.toolbar-page'), button('Desktop'), button('Publish')]) await action.click({ trial: true });
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
@@ -279,7 +280,7 @@ await layers.focus();
 await win.keyboard.press('Enter');
 l = await settled(550);
 assert.ok(l.side && !l.dock && l.canvas.width >= 200, 'switching to Layers keeps the preview and closes the other panel');
-await button('Right panel').click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 l = await settled(550);
 assert.ok(!l.side && l.dock && l.canvas.width >= 150, 'the right panel can be reopened directly at this zoom');
 await zoomUi(1, 1100);

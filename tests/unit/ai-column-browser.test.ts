@@ -2,8 +2,8 @@
  * The AI assistant's own column (#2895), in the real editor with its own styles, at the widths a laptop gives the
  * window: beside the Inspector at 1728px, each resized on its own; in its place at 1600px and under (#2964), with the
  * Inspector and focus given back when the AI is hidden, and nothing brought back by a window that widens again; and as
- * the right side's one panel in the compact layout. The toolbar's AI toggle and the right rail's AI button (#2965)
- * show and hide it and carry a run's state, and a guest's role decides whether it is there at all.
+ * the right side's one panel in the compact layout. The right rail's AI button (#2965)
+ * shows and hides it and carry a run's state, and a guest's role decides whether it is there at all.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -123,12 +123,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
         aiRight: right('#editor-ai'), dockRight: right('#editor-dock'),
         rail: [...document.querySelectorAll('.rail-right button')].map((b) => b.getAttribute('aria-label')),
         pressed: [...document.querySelectorAll('.rail-right [aria-pressed="true"]')].map((b) => b.getAttribute('aria-label')),
-        toggle: document.querySelector('.toolbar .ai-toggle')?.getAttribute('aria-pressed') ?? null
+        toggle: document.querySelector('.rail-right [data-rail="ai"]')?.getAttribute('aria-pressed') ?? null
       };
     })()`);
   const state = <T>(expr: string) => page!.evaluate<T>(`(() => { const s = window.__store.getState(); return ${expr}; })()`);
   const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.id || a?.getAttribute('aria-label') || a?.className || ''; })()`);
-  const toggle = () => page!.locator('.toolbar .ai-toggle');
+  const toggle = () => page!.locator('.rail-right [data-rail="ai"]');
   /** Focus a control in the Inspector, marked so a test can tell focus came back to the same one. */
   const focusDock = async () => {
     const ok = await page!.evaluate(`(() => {
@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await open(1100, { aiOpen: true });
     expect(await layout()).toMatchObject({ dock: 0 });
     await page!.evaluate(`window.__store.getState(); window.__store.setState({ leftTab: 'seo' })`);
-    await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
     const l = await layout();
     expect([l.dock > 0, l.ai]).toEqual([true, 0]);
     expect(await state('[s.workspace, s.aiOpen]')).toEqual(['seo', false]);
@@ -219,7 +219,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       await toggle().click();
       l = await layout();
       expect([l.dock, l.ai > 0, l.aiRight]).toEqual([0, true, width - 48]);
-      await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+      await page!.locator('.rail-right [data-rail="inspect"]').click();
       l = await layout();
       expect([l.dock > 0, l.ai]).toEqual([true, 0]);
       // The sidebar hidden and shown again never closes the right panel.
@@ -364,7 +364,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect([l.sidebar, l.dock, l.ai > 0, l.canvas >= 440, l.aiRight]).toEqual([0, 0, true, true, 900 - 48]);
     expect(await state('s.leftTab')).toBe(null);
     // And the right panel brought forward takes the AI's place.
-    await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
     l = await layout();
     expect([l.sidebar, l.dock > 0, l.ai]).toEqual([0, true, 0]);
   });
@@ -379,23 +379,21 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await page!.locator('#editor-ai .chat').count()).toBe(1);
   });
 
-  it('carries a run’s state on the toolbar’s AI toggle and the right rail’s AI button while the column is hidden', async () => {
+  it('carries a run’s state on the right rail’s AI button while the column is hidden', async () => {
     await open(1440);
-    const rail = page!.locator('.rail-right [data-rail="ai"]');
+    const rail = toggle();
+    // The toolbar has no AI button to carry it (#2966).
+    expect(await page!.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     await page!.evaluate(`window.__store.setState({ runStatus: 'running', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
-    for (const b of [toggle(), rail]) {
-      expect(await b.getAttribute('aria-description')).toBe('AI: Working');
-      expect(await b.getAttribute('data-run')).toBe('working');
-      expect(await b.locator('.live:not(.asking)').count()).toBe(1);
-    }
+    expect(await rail.getAttribute('aria-description')).toBe('AI: Working');
+    expect(await rail.getAttribute('data-run')).toBe('working');
+    expect(await rail.locator('.live:not(.asking)').count()).toBe(1);
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
-    for (const b of [toggle(), rail]) {
-      expect(await b.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
-      expect(await b.locator('.live.asking').count()).toBe(1);
-      expect(await b.getAttribute('aria-label')).toBe('AI');
-      expect(await b.getAttribute('aria-pressed')).toBe('false');
-    }
-    // The run ends: both marks go.
+    expect(await rail.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+    expect(await rail.locator('.live.asking').count()).toBe(1);
+    expect(await rail.getAttribute('aria-label')).toBe('AI');
+    expect(await rail.getAttribute('aria-pressed')).toBe('false');
+    // The run ends: the mark goes.
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
     expect(await rail.locator('.live').count()).toBe(0);
     expect(await rail.getAttribute('aria-description')).toBeNull();

@@ -175,7 +175,7 @@ const setDockWidth = async (width) => {
   await pause(400);
 };
 const rightPanel = async (open) => {
-  const b = win.locator('.toolbar [aria-label="Right panel"]');
+  const b = win.locator('.rail-right [data-rail="inspect"]');
   const pressed = (await b.getAttribute('aria-pressed')) === 'true';
   if (pressed !== open) await b.click();
   await pause(500);
@@ -202,7 +202,7 @@ await escape();
 
 // ---- 4. The AI at work: a real new section on the canvas, the run's log in the dock ----
 await openRail('Pages');
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 await win.waitForSelector('.chat-empty');
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;

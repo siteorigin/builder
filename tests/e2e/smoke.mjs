@@ -58,7 +58,7 @@ assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
 const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
 assert.equal(await selectedTab(), 'inspect', 'a new window opens on the Inspector');
 // A new project shows the Inspector alone; the default window has no room for the AI beside it, so the AI takes its place.
-const aiToggle = win.locator('.toolbar .ai-toggle');
+const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
 assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and the right panel showing');
 await aiToggle.click();
@@ -79,7 +79,7 @@ const icons = () =>
       const style = getComputedStyle(document.querySelector(sel));
       return { colour: style.color, shown: style.display !== 'none' };
     };
-    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('.rail-right [data-rail="styles"] svg') };
+    return { want, ai: icon('.rail-right [data-rail="ai"] svg'), styles: icon('.rail-right [data-rail="styles"] svg') };
   });
 const appearance = await win.evaluate(() => document.documentElement.dataset.appearance ?? null);
 for (const theme of ['light', 'dark']) {
